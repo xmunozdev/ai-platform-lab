@@ -11,7 +11,8 @@ Every task follows the loop: **plan → approve → build together → I verify 
 Goal: a working dev environment and a shared understanding of the plan.
 - [ ] Set up WSL2 (Ubuntu), `.wslconfig` memory cap, tools inside WSL (git, node, gh, kubectl, helm, opencode, claude)
 - [ ] Create GitHub repo, push this skeleton, run the issues script, create the Projects board
-- [ ] Review CLAUDE.md with Claude Code; configure `.claude/settings.json` permissions together (deny `.env`, ask for kubectl/helm)
+- [x] ~~Review CLAUDE.md with Claude Code; configure `.claude/settings.json` permissions together (deny `.env`, ask for kubectl/helm)~~
+  Skipped: permissions are added ad hoc via approval prompts when needed (issue #3).
 - [ ] Explain the architecture back in my own words in `docs/learning-log.md`
 
 **Verify:** `wsl -l -v` shows VERSION 2; repo is in `~/projects`; board shows all milestones.
