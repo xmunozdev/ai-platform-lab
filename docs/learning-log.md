@@ -24,7 +24,7 @@ One entry per phase (or per meaningful task). Keep it short.
     `gh auth login` can set up both. One key per purpose → revoke one without breaking others.
   - The `project` token scope is needed for board commands; it's not in the default login.
   - The first commit can't go through a PR: a PR needs an existing base branch.
-- **What surprised me / broke:** TODO(human)
+- **What surprised me / broke:** Nothing at all on this phase
 - **Enterprise takeaway (for the hub):** PRs are the change-approval gate (L5), but on a
   private repo with GitHub Free, branch protection/rulesets aren't enforced — "PR-only" is a
   convention, not a control. A gate you can bypass is a workflow, not infrastructure.
