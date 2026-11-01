@@ -1,0 +1,97 @@
+# Phase plan
+
+Each phase = one GitHub milestone. Each task = one issue → one branch → one PR.
+Every task follows the loop: **plan → approve → build together → I verify → ADR/log → merge**.
+
+`scripts/create-github-issues.sh` creates these milestones and issues for you.
+
+---
+
+## Phase 0 — Foundations
+Goal: a working dev environment and a shared understanding of the plan.
+- [ ] Set up WSL2 (Ubuntu), `.wslconfig` memory cap, tools inside WSL (git, node, gh, kubectl, helm, opencode, claude)
+- [ ] Create GitHub repo, push this skeleton, run the issues script, create the Projects board
+- [ ] Review CLAUDE.md with Claude Code; configure `.claude/settings.json` permissions together (deny `.env`, ask for kubectl/helm)
+- [ ] Explain the architecture back in my own words in `docs/learning-log.md`
+
+**Verify:** `wsl -l -v` shows VERSION 2; repo is in `~/projects`; board shows all milestones.
+
+## Phase 1 — Cluster (infra)
+Goal: k3s on the VM, reachable safely from the laptop.
+- [ ] Install k3s (pinned version), disable what we don't need, namespaces: `platform`, `identity`, `tools`, `agents`, `observability`
+- [ ] Default LimitRange/ResourceQuota per namespace
+- [ ] SSH tunnel + kubeconfig on the laptop (no public ports)
+- [ ] NetworkPolicy baseline (default deny; allow only what's needed)
+
+**Verify:** `kubectl get nodes` from WSL; a pod without limits gets defaults; a test pod can't reach the internet.
+**Lesson link:** "controls in infrastructure, not in workflows".
+
+## Phase 2 — Model gateway (L1)
+Goal: one OpenAI-compatible endpoint with zero-cost failover.
+- [ ] Sign up for 2–3 free providers; store keys as Kubernetes Secrets
+- [ ] Install agentgateway (pinned); model aliases `coder`, `fast`, `judge`
+- [ ] Priority groups + health policy (`response.code >= 500 || response.code == 429`)
+- [ ] OpenCode on the laptop → gateway via tunnel (`clients/opencode/opencode.json`)
+
+**Verify:** OpenCode answers via the gateway; force a 429 (bad key or mock) and watch failover in logs.
+
+## Phase 3 — Observability (L4)
+Goal: every model call is traced.
+- [ ] OTel collector in `observability` namespace, export to Grafana Cloud free
+- [ ] agentgateway exports traces/metrics to the collector
+- [ ] Decide content-capture policy (metadata only by default) → ADR
+
+**Verify:** see the trace of one OpenCode request in Grafana with model, tokens, latency.
+
+## Phase 4 — Tools and fake knowledge (L2)
+Goal: an info agent over fake Jira/Confluence.
+- [ ] Create Atlassian Free site; generate "Contoso Iberia" fake data (scripts in `data/fake-contoso/`)
+- [ ] Connect OpenCode directly to Atlassian Rovo MCP (OAuth)
+- [ ] Write `catalog/agents/jira-scout.md` (read-only, cites sources, step limit)
+- [ ] Mini golden set: 10 questions with expected sources
+
+**Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct citations.
+
+## Phase 5 — Identity (Lesson 5 / Phase 2 security)
+Goal: identity comes from the token.
+- [ ] Keycloak (≥ 26.2) in `identity` namespace; realm `contoso`; users Ana/Luis/Marta; roles hr/finance/employee
+- [ ] OpenCode/clients obtain a Keycloak token
+- [ ] agentgateway validates JWTs (issuer, audience, JWKS)
+
+**Verify:** request without token → 401; with Marta's token → 200; expired token → 401.
+
+## Phase 6 — MCP gateway (deep dive)
+Goal: the three authorization levels and OBO, end to end.
+- [ ] Build `contoso-hr` MCP server (tools: `get_my_absences`, `get_team_absences`, `get_salary_bands`)
+- [ ] Federate it (and others) behind agentgateway's MCP endpoint
+- [ ] CEL `mcpAuthorization` rules by role (tool visibility + per-call)
+- [ ] Token exchange (RFC 8693) to mint a `contoso-hr`-scoped token; server filters data by subject
+- [ ] Revocation test: remove Ana's role → blocked after token refresh
+
+**Verify:** Marta can't see `get_salary_bands`; Luis sees only his team; traces show user identity per call.
+
+## Phase 7 — Catalog (L5)
+Goal: one catalog for MCP servers, skills, prompts.
+- [ ] Install agentregistry (pinned; shared Postgres)
+- [ ] Publish `contoso-hr` MCP + 2 skills; metadata: owner, tier, data classification
+- [ ] Script to sync catalog → OpenCode config (`clients/opencode/sync.sh`)
+
+**Verify:** add a skill to the registry → it appears in OpenCode after sync, no manual edits.
+
+## Phase 8 — Autonomous agent (L3)
+Goal: an agent that runs without me, under its own identity.
+- [ ] Install kagent (pinned, minimal profile)
+- [ ] Agent: nightly digest of new Jira tickets → GitHub issue comment (read-only on Jira)
+- [ ] Own Keycloak client (service identity), least privilege, step/budget limits
+
+**Verify:** it runs with my laptop off; trace shows the agent identity, not mine.
+
+## Phase 9 — Evals and governance (L4/L5)
+Goal: changes can't silently make things worse.
+- [ ] Golden sets for jira-scout and contoso-hr (incl. permission + injection cases)
+- [ ] Calibrated LLM judge (`judge` alias) for groundedness
+- [ ] GitHub Action: run evals on PRs touching prompts/agents/gateway config
+- [ ] Registry metadata review: every agent has owner, tier, data class (AI Act-style inventory)
+- [ ] Optional: Entra ID Free as second IdP (Entra OBO via agentgateway)
+
+**Verify:** a deliberately bad prompt change fails CI.
