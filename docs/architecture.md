@@ -145,6 +145,8 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 - Does OpenCode emit useful OTel traces itself, or do we rely on gateway traces?
 - Best way to sync catalog → OpenCode config (`arctl configure` doesn't list OpenCode).
 - Keycloak RAM footprint on the VM: acceptable, or run it in dev mode with an embedded DB?
+- **Control-plane API + UI** (after Phase 9): self-service API/UI to create and manage hub
+  elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
 See `docs/adr/`. Current: 0001–0006.

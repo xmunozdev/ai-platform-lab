@@ -13,7 +13,30 @@ One entry per phase (or per meaningful task). Keep it short.
 ---
 
 ## Phase 0 — Foundations
-- **The architecture in my own words:** TODO(human)
+### Task 4 — The architecture in my own words (2026-11-01)
+- **Hub and spoke:** the hub (platform) owns the critical, global parts — authentication,
+  which models are available, permissions — and adds the guardrails, hiding that complexity
+  from end users. Spokes (business units) build the agents, workflows and data sets they
+  need on top of the hub, so the platform team isn't a bottleneck.
+- **Building blocks:** an LLM gateway for model access, a registry for agents, role-based
+  controls, and later a control-plane API (+ UI) to create and manage hub elements.
+  OpenCode for conversational/dev work; kagent for unattended agents.
+- **Gaps found in review:**
+  - agentgateway is the front door for **tools (MCP)** too, not only models.
+  - Authorization has 3 levels: tool visibility, per-call check (gateway), data filter (MCP
+    server). Identity always comes from the **token**, never from the agent.
+  - **Token exchange / OBO**: the gateway swaps my token for a narrower one scoped to one
+    server → the agent acts as me, with no more rights than me.
+  - **Observability + evals** are hub services: they prove the guardrails work (AI Act).
+  - The registry is a **catalog** (MCP servers, skills, prompts, agents + owner, tier,
+    data class) = the AI inventory.
+- **Flow D (unattended agent):** kagent uses its own agent identity with access only to
+  what it needs. *Review:* also gives accountability — traces show the agent, not me — and
+  it keeps working when I'm offline without borrowing my (broader) rights.
+- **Flow C (Marta asks for salary bands):** the MCP server stops her if OBO is done right
+  and it gets her identity; the gateway can also block it via CEL. *Review:* in our design
+  it's **both, always** (defense in depth): the gateway hides the tool and blocks the call;
+  the server filters data as the last line, in case the gateway is misconfigured or bypassed.
 
 ### Task 2 — Repo, issues and board (2026-11-01)
 - **What I built:** private repo `xmunozdev/ai-platform-lab` (SSH remote); 10 milestones,
