@@ -63,8 +63,11 @@ most 2 more rounds; still blocking after that → blocked protocol.
 
 ## 6. Ship
 
-- Docs in the same PR: component README, `docs/architecture.md` (§7 budget, §9 versions,
-  components/flows if they changed), tick the task in `docs/phases.md`, ADR for lasting decisions.
+- Docs in the same PR: component README, tick the task in `docs/phases.md`, ADR for lasting
+  decisions, and `docs/architecture.md`: §3 components, §7 budget, §9 versions, and **every
+  Mermaid diagram the change affects** (new component or edge in §2.1, switch its node from
+  `planned` to live once it deploys with this PR, delivery steps in §2.2, request flows in §5,
+  authorization in §6). Render-check changed diagrams (`scripts/check.sh` once it exists).
 - **Phase close**: if this issue is the last open one in its milestone, add the phase's
   `docs/learning-log.md` entry (what was built, what was learned, surprises, enterprise takeaway).
 - Commit with Conventional Commits (`feat(gateway): add model aliases`), body ends with

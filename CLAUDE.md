@@ -24,7 +24,8 @@ task = issue). Decisions: `docs/adr/`. How we work: ADRs 0007–0009.
 6. **Small PRs**, one issue each, from a `claude/` branch, Conventional Commits. Never push to
    `main`.
 7. **Explain for learning.** Each PR has a "Why / enterprise mapping" section (which layer in
-   `docs/architecture.md` §4 it maps to). When a phase's milestone closes, write its
+   `docs/architecture.md` §4 it maps to), and updates the architecture diagrams it affects in
+   the same PR, so `docs/architecture.md` always shows what is really deployed. When a phase's milestone closes, write its
    `docs/learning-log.md` entry and an ADR for any lasting decision.
 8. When a rule here and an issue disagree, or a product behaves differently than its docs,
    stop and ask (blocked protocol); don't silently pick one.

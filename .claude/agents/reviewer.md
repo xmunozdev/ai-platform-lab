@@ -27,6 +27,9 @@ Check, in this order:
    egress; anything exposed outside the cluster; guarded paths touched without `needs-human`.
 5. **Docs**: component README (install, verify, resources, secrets, docs link), `phases.md`
    ticked, ADR for lasting decisions, PR "Why / enterprise mapping" accurate.
+   `docs/architecture.md` matches the change: components, versions, budget, and the Mermaid
+   diagrams (nodes, edges, namespaces, flows, planned vs live). A diagram that no longer
+   matches what the PR deploys is **blocking**.
 6. **Scope & simplicity**: no unrelated changes, no speculative config, no new tool without a
    reason.
 

@@ -59,5 +59,7 @@ platform/<name>/
 - **Secrets**: referenced by name only; the README lists each one (name, namespace, keys, who
   creates it). Values never in Git, logs, PRs or chat. Fake e2e Secrets use obviously fake values.
 - **Data**: fake Contoso data only.
+- **Architecture doc**: the component appears in `docs/architecture.md` §3 and in the §2.1
+  diagram (in its namespace, with its real edges); flows it takes part in are drawn in §5.
 - **Cluster-scoped resources** (CRDs, ClusterRoles, namespaces) are allowed but flagged in the
   PR; they make the PR `needs-human` when the deploy identity needs new rights.
