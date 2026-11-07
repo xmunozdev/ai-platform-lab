@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the pinned CLIs the throwaway cluster needs (ADR 0009): kubectl, helm, k3d.
+# Installs the pinned CLIs for the throwaway cluster and the static checks (ADR 0009):
+# kubectl, helm, k3d, kubeconform, gitleaks, shellcheck (+ PyYAML for scripts/policy.py).
 # Idempotent; verifies SHA-256 against values pinned here. Linux amd64 only.
 # Versions must match docs/architecture.md -> Versions.
 set -euo pipefail
@@ -10,6 +11,13 @@ HELM_VERSION=v4.3.1
 HELM_SHA256=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
 K3D_VERSION=v5.8.3
 K3D_SHA256=dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e
+KUBECONFORM_VERSION=v0.7.0
+KUBECONFORM_SHA256=c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3
+GITLEAKS_VERSION=8.28.0
+GITLEAKS_SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+SHELLCHECK_VERSION=v0.11.0
+SHELLCHECK_SHA256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 # no upstream checksum file; pinned on first download
+PYYAML_VERSION=6.0.3
 
 BIN_DIR="${BIN_DIR:-$([[ $(id -u) == 0 ]] && echo /usr/local/bin || echo "$HOME/.local/bin")}"
 mkdir -p "$BIN_DIR"
@@ -36,6 +44,20 @@ if ! have "$K3D_VERSION" k3d version; then
   fetch "https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION/k3d-linux-amd64" "$K3D_SHA256" "$tmp/k3d"
   install -m 755 "$tmp/k3d" "$BIN_DIR/k3d"
 fi
+if ! have "${KUBECONFORM_VERSION#v}" kubeconform -v; then
+  fetch "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz" "$KUBECONFORM_SHA256" "$tmp/kc.tgz"
+  tar -xzf "$tmp/kc.tgz" -C "$tmp" kubeconform && install -m 755 "$tmp/kubeconform" "$BIN_DIR/kubeconform"
+fi
+if ! have "$GITLEAKS_VERSION" gitleaks version; then
+  fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" "$tmp/gl.tgz"
+  tar -xzf "$tmp/gl.tgz" -C "$tmp" gitleaks && install -m 755 "$tmp/gitleaks" "$BIN_DIR/gitleaks"
+fi
+if ! have "${SHELLCHECK_VERSION#v}" shellcheck --version; then
+  fetch "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz" "$SHELLCHECK_SHA256" "$tmp/sc.txz"
+  tar -xJf "$tmp/sc.txz" -C "$tmp" && install -m 755 "$tmp/shellcheck-$SHELLCHECK_VERSION/shellcheck" "$BIN_DIR/shellcheck"
+fi
+python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
+  python3 -m pip install -q --user --break-system-packages "PyYAML==$PYYAML_VERSION"
 
 # Cloud sessions ship the Docker CLI without a running daemon: start it.
 if command -v dockerd >/dev/null && ! docker info >/dev/null 2>&1 && [[ $(id -u) == 0 ]]; then
@@ -43,4 +65,4 @@ if command -v dockerd >/dev/null && ! docker info >/dev/null 2>&1 && [[ $(id -u)
   for _ in $(seq 1 20); do docker info >/dev/null 2>&1 && break; sleep 1; done
 fi
 
-echo "tools: kubectl $KUBECTL_VERSION, helm $HELM_VERSION, k3d $K3D_VERSION in $BIN_DIR"
+echo "tools: kubectl $KUBECTL_VERSION, helm $HELM_VERSION, k3d $K3D_VERSION, kubeconform $KUBECONFORM_VERSION, gitleaks $GITLEAKS_VERSION, shellcheck $SHELLCHECK_VERSION in $BIN_DIR"

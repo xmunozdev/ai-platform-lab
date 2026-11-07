@@ -20,7 +20,9 @@ Option 2.
   `blocked` (one question for the owner), `needs-human` (guarded paths), `human-task` (only the
   owner can do it: sign-ups, API keys, laptop steps, the one-time VM bootstrap).
 - Guarded paths need the owner's `human-approved` label: `infra/`, `platform/keycloak/`, any
-  NetworkPolicy, `deploy/`, `.github/`, `.claude/`. Everything else auto-merges on green CI.
+  NetworkPolicy, `deploy/`, `.github/`, `.claude/` (later also cluster-wide RBAC/CRDs and the
+  check tooling; the list lives in `.github/workflows/guard.yml`). Everything else auto-merges
+  on green CI.
 - Models: Sonnet builds; Opus plans M issues and new patterns, reviews M issues, runs `/spec`,
   `/roadmap`, `/checkin`. One issue per session.
 - Learning moves to reading: each PR has a "Why / enterprise mapping" section, and Claude writes

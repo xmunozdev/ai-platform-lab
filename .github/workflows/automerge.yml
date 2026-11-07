@@ -1,0 +1,59 @@
+# When check, e2e and guard are green on the head of a claude/ PR, squash-merge it and deploy.
+# Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
+# be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
+name: Automerge
+
+on:
+  workflow_run:
+    workflows: [CI, Guard]
+    types: [completed]
+
+concurrency:
+  group: automerge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+  checks: read
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'claude/')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Merge when every required check is green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          [[ -n "$pr" ]] || { echo "No open PR for $BRANCH"; exit 0; }
+          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences)"
+          [[ "$(jq -r .headRefOid <<<"$info")" == "$SHA" ]] || { echo "PR head moved on; a newer run decides."; exit 0; }
+          [[ "$(jq -r .isDraft <<<"$info")" == "false" ]] || { echo "Draft PR"; exit 0; }
+          [[ "$(jq -r .baseRefName <<<"$info")" == "main" ]] || { echo "Base is not main"; exit 0; }
+          if jq -e '.labels[].name | select(. == "hold" or . == "blocked")' <<<"$info" >/dev/null; then
+            echo "PR is on hold"; exit 0
+          fi
+          for check in check e2e guard; do
+            latest="$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?check_name=$check" \
+              --jq '[.check_runs[]] | sort_by(.started_at) | last | .conclusion // "missing"')"
+            echo "$check: $latest"
+            [[ "$latest" == "success" ]] || exit 0
+          done
+          gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
+          # Merges made with GITHUB_TOKEN don't trigger push workflows, so start Deploy explicitly
+          # (once it exists, ADR 0008).
+          if gh workflow view deploy.yml >/dev/null 2>&1; then gh workflow run deploy.yml --ref main; fi
+          # Nor do they close the PR's "Closes #n" issues, so close those here.
+          for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do
+            gh issue close "$issue" --reason completed --comment "Closed by #$pr (merged by Automerge)."
+          done

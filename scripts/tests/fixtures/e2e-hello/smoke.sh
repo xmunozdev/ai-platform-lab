@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# One check per acceptance criterion; prints ok/FAIL per AC, runs all, exits non-zero on any FAIL.
+set -uo pipefail
+: "${KUBE_CONTEXT:?}"
+k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+fail=0
+ok() { echo "ok $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+
+# Fetch the page from a throwaway pod with the given name and labels (prints the body, if any).
+probe() {
+  k -n tools run "$1" --rm -i --restart=Never --quiet --labels="$2" --image=busybox:1.37 \
+    --overrides='{"spec":{"containers":[{"name":"'"$1"'","image":"busybox:1.37","command":["wget","-qO-","-T","5","http://hello:8080"],"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}}}]}}' \
+    2>/dev/null
+}
+
+if probe smoke-client role=client | grep -q "Welcome to nginx"; then
+  ok "AC1 allowed client gets the page"
+else bad "AC1 allowed client gets the page"; fi
+
+if probe smoke-other role=other | grep -q "Welcome to nginx"; then
+  bad "AC2 other pods are blocked by NetworkPolicy"
+else ok "AC2 other pods are blocked by NetworkPolicy"; fi
+
+exit $fail

@@ -1,0 +1,13 @@
+# expect: resources
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nolimits, namespace: platform}
+spec:
+  template:
+    spec:
+      initContainers:
+        - {name: init, image: busybox:1.37, resources: {requests: {cpu: 10m, memory: 16Mi}}}
+      containers:
+        - name: c
+          image: busybox:1.37
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 32Mi}}

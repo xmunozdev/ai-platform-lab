@@ -75,9 +75,9 @@ most 2 more rounds; still blocking after that → blocked protocol.
 - Open the PR with `.github/pull_request_template.md` (or its sections: What changed; Why /
   enterprise mapping; AC → smoke check table; Verification output; Owner steps; Checklist).
   Title = the commit subject.
-- If the diff touches a guarded path (`infra/`, `platform/keycloak/`, any NetworkPolicy,
-  `deploy/`, `.github/`, `.claude/`) or adds cluster-scoped rights → add label `needs-human` and
-  say why in the PR. **Never add `human-approved` yourself.**
+- If the diff touches a guarded path (`.github/workflows/guard.yml`: `infra/`,
+  `platform/keycloak/`, any NetworkPolicy/ClusterRole/CRD, `deploy/`, `.github/`, `.claude/`, the
+  check tooling) → add label `needs-human` and say why in the PR (the `guard` check also adds it). **Never add `human-approved` yourself.**
 - Don't merge yourself: the Automerge workflow squash-merges when checks are green and starts
   Deploy. (`hold` label = don't merge.)
 

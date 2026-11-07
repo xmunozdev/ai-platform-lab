@@ -1,0 +1,22 @@
+# name|color|description - synced to GitHub by .github/workflows/labels.yml (add or update only)
+idea|c2e0c6|Something to discuss; /spec turns it into tasks
+spec-review|fbca04|Drafted task waiting for the owner's approval
+ready|0e8a16|Specified and buildable; /implement and /nightly pick these up
+go|0e8a16|Owner asks Claude to build this now
+in-progress|1d76db|Claude is building it
+blocked|b60205|Waiting on one question for the owner
+human-task|d93f0b|Only the owner can do it (sign-up, API key, laptop, VM bootstrap)
+needs-human|d93f0b|PR touches guarded paths; waits for human-approved
+human-approved|5319e7|Owner approved a guarded PR (only the owner adds this)
+hold|000000|Do not auto-merge
+bug|d73a4a|Something is broken
+priority:high|b60205|Pick before other ready issues
+checkin|cccccc|Weekly check-in
+infra|5319e7|Cluster, network, VM
+gateway|0e8a16|agentgateway: models, MCP, authz
+identity|d93f0b|Keycloak, tokens, OBO
+observability|1d76db|OTel, traces, metrics
+catalog|fbca04|agentregistry, skills, agents
+agents|c5def5|OpenCode / kagent agents
+evals|b60205|Golden sets, judge, CI
+docs|cccccc|Architecture, ADRs, learning log

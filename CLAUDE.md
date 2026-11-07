@@ -40,7 +40,7 @@ clients/opencode/ OpenCode config template + catalog sync (laptop side)
 data/fake-contoso fake Jira/Confluence data generators
 evals/            golden sets, judge, CI gate
 deploy/           bootstrap-vm.sh (one-time VM setup), deploy.sh (every deploy)
-scripts/          e2e.sh, helpers
+scripts/          check.sh, e2e.sh, render.sh, policy.py, install-tools.sh, lib/, tests/
 docs/             architecture, phases, ADRs, learning log
 ```
 
@@ -53,8 +53,10 @@ Issue lifecycle: `idea` → `spec-review` → `ready` → `in-progress` → PR �
 `blocked` = waiting on one question for the owner. `human-task` = only the owner can do it
 (sign-ups, API keys, laptop steps, VM bootstrap); Claude writes the exact steps into the issue
 and never picks it up. `needs-human` = the PR touches guarded paths (`infra/`,
-`platform/keycloak/`, NetworkPolicies, `deploy/`, `.github/`, `.claude/`) and waits for the
-owner's `human-approved` label. Never add `human-approved` yourself.
+`platform/keycloak/`, any NetworkPolicy, ClusterRole(Binding) or CRD, `deploy/`, `.github/`,
+`.claude/`, the check tooling in `scripts/`; source of truth: `.github/workflows/guard.yml`) and
+waits for the owner's `human-approved` label. Never add `human-approved` yourself. Green
+`claude/` PRs (`check`, `e2e`, `guard`) are squash-merged by the Automerge workflow.
 
 | Skill              | Use                                                                 |
 | ------------------ | ------------------------------------------------------------------- |
@@ -74,11 +76,15 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 
 ## Commands
 
-| Task                                      | Command                                   |
-| ----------------------------------------- | ----------------------------------------- |
-| Install pinned kubectl, helm, k3d         | `scripts/install-tools.sh`                |
-| Static checks (what CI runs first)        | `scripts/check.sh` (PR 3 of the rollout)  |
-| Throwaway k3s + install + smoke + teardown | `scripts/e2e.sh <component paths>` (PR 3) |
+| Task                                               | Command                                     |
+| -------------------------------------------------- | ------------------------------------------- |
+| Install pinned CLIs                                | `scripts/install-tools.sh`                  |
+| Static checks (CI job `check`)                     | `scripts/check.sh`                          |
+| Throwaway k3s + install + smoke (CI job `e2e`)     | `scripts/e2e.sh <component paths>`          |
+| e2e for what changed / everything                  | `scripts/e2e.sh --changed origin/main`, `--all` |
+| Keep the e2e cluster to debug (`k3d-lab-e2e`)      | `E2E_KEEP=1 scripts/e2e.sh …`               |
+| Render one component without a cluster             | `scripts/render.sh <component> [vm\|e2e]`   |
+| Tooling self-tests (policy, deps)                  | `scripts/tests/run.sh`                      |
 
 ## Environment
 

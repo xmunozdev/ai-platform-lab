@@ -13,7 +13,7 @@ block() { echo "Blocked by .claude/hooks/guard-bash.sh: $1" >&2; exit 2; }
 # Golden rule 1: Git is the only way into the real cluster. Mutating kubectl/helm commands and
 # secret dumps are allowed only against a throwaway k3d cluster (context k3d-*).
 verb() { # first non-flag word after the tool name; skips the values of -n/--namespace/--context/...
-  local tool="$1" rest="${cmd#*"$1"}" skip=0 w
+  local rest="${cmd#*"$1"}" skip=0 w
   for w in $rest; do
     if ((skip)); then skip=0; continue; fi
     case "$w" in

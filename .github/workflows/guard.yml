@@ -1,0 +1,55 @@
+# Required check. PRs that touch guarded paths need the owner to add the `human-approved` label.
+# A new push removes the label again. Agents must never add `human-approved` themselves.
+# This file is the source of truth for what is guarded (ADR 0007, CLAUDE.md).
+name: Guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check guarded changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          HAS_APPROVAL: ${{ contains(github.event.pull_request.labels.*.name, 'human-approved') }}
+        run: |
+          changed="$(git diff --name-only "$BASE...$HEAD")"
+          reasons=""
+          # Cluster foundations, identity, deploy path, CI, Claude config, and the checks themselves.
+          guarded="$(echo "$changed" | grep -E '^(infra/|platform/keycloak/|deploy/|\.github/|\.claude/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/|tests/))' || true)"
+          [[ -n "$guarded" ]] && reasons+=$'Guarded paths:\n'"$guarded"$'\n'
+          # NetworkPolicies and cluster-wide rights anywhere (before or after the change).
+          for f in $changed; do
+            if { git show "$BASE:$f" 2>/dev/null; git show "$HEAD:$f" 2>/dev/null; } |
+              grep -qE '^kind:[[:space:]]*(NetworkPolicy|ClusterRole|ClusterRoleBinding|CustomResourceDefinition)\b'; then
+              reasons+="NetworkPolicy or cluster-scoped RBAC/CRD: $f"$'\n'
+            fi
+          done
+
+          if [[ -z "$reasons" ]]; then echo "No guarded changes."; exit 0; fi
+          echo "$reasons"
+
+          if [[ "$ACTION" == "synchronize" && "$HAS_APPROVAL" == "true" ]]; then
+            gh pr edit "$PR" --remove-label human-approved
+            echo "::error::New commits after approval. The owner must re-add 'human-approved'."
+            exit 1
+          fi
+          if [[ "$HAS_APPROVAL" == "true" ]]; then echo "Approved by owner."; exit 0; fi
+          gh pr edit "$PR" --add-label needs-human || true
+          echo "::error::This PR needs the owner to add the 'human-approved' label."
+          exit 1

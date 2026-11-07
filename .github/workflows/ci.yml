@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ai-platform-lab
+            ~/.cache/puppeteer
+          key: check-${{ hashFiles('scripts/check.sh') }}
+      - name: Install pinned tools
+        run: |
+          ./scripts/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Static checks (scripts/check.sh)
+        run: ./scripts/check.sh
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Install pinned tools
+        run: |
+          ./scripts/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Throwaway k3s for changed components (scripts/e2e.sh)
+        run: |
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
+          else
+            ./scripts/e2e.sh --changed HEAD~1
+          fi

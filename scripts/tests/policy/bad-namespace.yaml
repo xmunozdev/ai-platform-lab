@@ -1,0 +1,4 @@
+# expect: namespace
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: cm, namespace: default}
