@@ -85,6 +85,7 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 | Keep the e2e cluster to debug (`k3d-lab-e2e`)      | `E2E_KEEP=1 scripts/e2e.sh …`               |
 | Render one component without a cluster             | `scripts/render.sh <component> [vm\|e2e]`   |
 | Tooling self-tests (policy, deps)                  | `scripts/tests/run.sh`                      |
+| Debug the VM cluster (read-only)                   | Actions → Inspect (namespace)               |
 
 ## Environment
 

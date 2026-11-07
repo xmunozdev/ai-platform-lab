@@ -1,0 +1,68 @@
+# Push deploy over SSH (ADR 0008). Automerge dispatches it after each merge; a manual merge to
+# main triggers it via push. The deploy key can only run the VM's root-owned ssh-entry.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: vm
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      PORT: ${{ secrets.DEPLOY_SSH_PORT || '22' }}
+    steps:
+      - name: Skip until the VM is bootstrapped
+        id: ready
+        run: |
+          if [[ -z "$HOST" ]]; then
+            echo "::notice::DEPLOY_HOST is not set yet (run deploy/bootstrap-vm.sh, see the human-task issue). Skipping."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.ready.outputs.ok == 'true'
+      - name: Configure SSH
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          # Secrets pasted from a Windows terminal often carry CRLF and indentation; normalize.
+          clean() { printf '%s\n' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
+          clean "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          clean "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null ||
+            { echo "::error::DEPLOY_SSH_KEY is not a valid private key (paste BEGIN..END lines inclusive)."; exit 1; }
+          [[ -s ~/.ssh/known_hosts ]] || { echo "::error::DEPLOY_KNOWN_HOSTS is empty."; exit 1; }
+      - name: Deploy this commit (install + smoke, rollback on failure)
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          git archive --format=tar.gz HEAD |
+            ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "labdeploy@$HOST" "deploy $GITHUB_SHA"
+      - name: k3s API not reachable from the internet
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          for p in 6443 10250; do
+            if timeout 5 bash -c "</dev/tcp/$HOST/$p" 2>/dev/null; then
+              echo "::error::Port $p is reachable from the internet. Check the VM firewall (ADR 0010)."; exit 1
+            fi
+          done
+          echo "k3s API not reachable from the internet"
+      - name: Cluster status
+        if: always() && steps.ready.outputs.ok == 'true'
+        run: ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "labdeploy@$HOST" status || true
