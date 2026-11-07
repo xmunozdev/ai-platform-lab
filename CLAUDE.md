@@ -55,8 +55,29 @@ and never picks it up. `needs-human` = the PR touches guarded paths (`infra/`,
 `platform/keycloak/`, NetworkPolicies, `deploy/`, `.github/`, `.claude/`) and waits for the
 owner's `human-approved` label. Never add `human-approved` yourself.
 
-Skills (`/roadmap`, `/spec`, `/implement`, `/nightly`, `/checkin`, `steward`) and the
-`planner`/`reviewer` agents follow the habit-quest pattern; they are being added (ADR 0007).
+| Skill              | Use                                                                 |
+| ------------------ | ------------------------------------------------------------------- |
+| `/roadmap [topic]` | discuss and change `docs/phases.md` with the owner                  |
+| `/spec <idea>`     | turn an idea or phase task into `ready` / `human-task` issues       |
+| `/implement <n>`   | build one issue end to end, no human interaction                    |
+| `/nightly [N]`     | fix own red PRs, then implement up to N (default 3) ready issues    |
+| `/checkin`         | weekly status issue                                                 |
+| `steward`          | how to drive a PR to green and deployed                             |
+| `k8s-component`    | component contract: install.sh, smoke.sh, limits, pins, netpols     |
+
+Subagents: `planner` (Opus, read-only plan for M issues, new components, new versions) and
+`reviewer` (read-only review before every PR; Opus for M, Sonnet for S). Broad searches: the
+built-in `Explore` agent. Hooks: `guard-bash.sh` blocks force/main pushes, `.env` reads, and
+kubectl/helm changes or secret dumps outside a `k3d-*` context; `session-start.sh` installs the
+pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
+
+## Commands
+
+| Task                                      | Command                                   |
+| ----------------------------------------- | ----------------------------------------- |
+| Install pinned kubectl, helm, k3d         | `scripts/install-tools.sh`                |
+| Static checks (what CI runs first)        | `scripts/check.sh` (PR 3 of the rollout)  |
+| Throwaway k3s + install + smoke + teardown | `scripts/e2e.sh <component paths>` (PR 3) |
 
 ## Environment
 

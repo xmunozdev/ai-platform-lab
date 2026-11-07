@@ -139,6 +139,14 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 | helm | v4.3.1 | binary, sha256 verified |
 | claude | 2.1.316 | auto-updates |
 
+### Test tooling (cloud sessions and CI, `scripts/install-tools.sh`, SHA-256 pinned)
+
+| Tool | Version |
+|---|---|
+| kubectl | v1.36.6 |
+| helm | v4.3.1 |
+| k3d | v5.8.3 (runs `rancher/k3s:v1.36.5-k3s1`) |
+
 ## 10. Open questions
 - Does the Atlassian Rovo MCP server work on the Free plan for our site? (Sources disagree — verify in Phase 4.)
 - Do Atlassian Free plans support space-level restrictions for permission tests?
