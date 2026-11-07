@@ -1,7 +1,10 @@
 # Architecture — AI Platform Lab
 
-> Living document. Update it whenever a phase changes the architecture.
-> Last updated: 2026-11-07 (autonomous workflow, SSH deploy, throwaway-k3s testing: ADRs 0007–0009).
+> Living document, kept current by the workflow: any PR that adds or changes a component, flow,
+> namespace, network path or pinned version updates the matching diagram and tables here in the
+> same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
+> and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
+> Last updated: 2026-11-07 (diagrams; autonomous workflow, SSH deploy, throwaway-k3s testing).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -10,19 +13,83 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 ## 2. Overview
 
+### 2.1 Platform (target state)
+
+Solid boxes are live on the VM; dashed boxes are planned (phase in brackets).
+
+```mermaid
+flowchart LR
+  subgraph laptop["Laptop · WSL2"]
+    oc["OpenCode<br/>coder · jira-scout"]
+  end
+
+  subgraph vm["VM · k3s (default-deny network)"]
+    subgraph ns_platform["ns: platform"]
+      gw["agentgateway<br/>LLM routing · MCP federation<br/>JWT · CEL authz · token exchange [P2,5,6]"]
+      reg["agentregistry<br/>catalog [P7]"]
+      pg[("Postgres<br/>shared [P5,7]")]
+    end
+    subgraph ns_identity["ns: identity"]
+      kc["Keycloak<br/>users · roles · STS [P5]"]
+    end
+    subgraph ns_tools["ns: tools"]
+      hr["contoso-hr MCP<br/>row-level filtering [P6]"]
+    end
+    subgraph ns_agents["ns: agents"]
+      ka["kagent<br/>unattended agents [P8]"]
+    end
+    subgraph ns_obs["ns: observability"]
+      otel["OTel collector [P3]"]
+    end
+  end
+
+  subgraph saas["SaaS (free tiers)"]
+    llm["Model APIs<br/>Gemini · Groq · Cerebras · OpenRouter"]
+    atl["Atlassian Free<br/>fake Jira/Confluence · Rovo MCP"]
+    graf["Grafana Cloud<br/>traces · metrics"]
+    gh["GitHub<br/>repo · issues · Actions"]
+  end
+
+  oc -- "SSH tunnel · JWT" --> gw
+  oc -. "OAuth, direct [P4]" .-> atl
+  gw --> llm
+  gw -- "exchanged token" --> hr
+  gw -. "JWKS · token exchange" .-> kc
+  ka -- "service identity" --> gw
+  ka -- "digest comment" --> gh
+  reg --> pg
+  kc --> pg
+  oc -. "catalog sync [P7]" .-> reg
+  gw -- "OTLP" --> otel
+  hr -- "OTLP" --> otel
+  otel --> graf
+
+  classDef planned stroke-dasharray: 5 4
+  class gw,reg,pg,kc,hr,ka,otel,oc planned
 ```
- LAPTOP (Windows + WSL2)            VM (Linux, k3s)                         SaaS (free)
- ┌──────────────────────┐   SSH    ┌──────────────────────────────────┐    ┌────────────────────┐
- │ OpenCode             │  tunnel  │ agentgateway                     │───▶│ Free model APIs    │
- │  - coder agent       │─────────▶│  - LLM routing + failover        │    │ (Gemini, Groq, …)  │
- │  - jira-scout agent  │          │  - MCP federation + CEL authz    │    └────────────────────┘
- │ Claude Code (builds  │          │  - JWT validation, token exchange│───▶┌────────────────────┐
- │  this lab)           │          │ Keycloak (identity, roles, STS)  │    │ Atlassian Free     │
- │ Repo (~/projects)    │          │ agentregistry (catalog)          │    │ (fake Jira/Conf.)  │
- └──────────────────────┘          │ contoso-hr MCP server (ours)     │    └────────────────────┘
-                                   │ OTel collector ──────────────────┼───▶ Grafana Cloud
-                                   │ kagent (later: unattended agents)│    GitHub (code, board)
-                                   └──────────────────────────────────┘
+
+### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
+
+```mermaid
+flowchart TD
+  idea["Idea / phase task"] -- "/spec with owner" --> issue["Issue: ready<br/>(or human-task → owner)"]
+  issue -- "/implement · /nightly" --> plan["Plan comment<br/>planner agent for M"]
+  plan --> build["Smoke check first,<br/>then config (component contract)"]
+  build --> local["check.sh + e2e.sh<br/>throwaway k3s in Docker"]
+  local --> rev["reviewer agent"]
+  rev -- "blocking findings" --> build
+  rev --> pr["PR"]
+  pr --> ci["CI: static checks · e2e on k3d · guard"]
+  ci -- "red" --> build
+  ci --> guarded{"guarded path?"}
+  guarded -- "yes" --> owner["owner adds human-approved"]
+  guarded -- "no" --> merge["Automerge (squash)"]
+  owner --> merge
+  merge --> deploy["Deploy workflow → SSH<br/>forced command: deploy.sh"]
+  deploy --> vmrun["install.sh + smoke.sh<br/>per changed component"]
+  vmrun -- "green" --> done["Deployed · issue closed"]
+  vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
+  rollback --> issue
 ```
 
 ## 3. Components
@@ -66,22 +133,85 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 ## 5. Key flows
 
-**A. Interactive coding**
-OpenCode (laptop) → SSH tunnel → agentgateway `/v1` → model alias `coder` → priority groups of
-free providers; 429 evicts a provider (honoring `Retry-After`) and traffic fails over.
+### A. Interactive coding with failover (Phase 2–3)
 
-**B. Info agent over fake Atlassian**
-`jira-scout` (OpenCode, read-only) → Atlassian Rovo MCP (direct in Phase 4; Atlassian OAuth,
-not Keycloak). Answers cite issue keys and page titles.
+```mermaid
+sequenceDiagram
+  autonumber
+  participant OC as OpenCode (laptop)
+  participant GW as agentgateway
+  participant P1 as Provider 1 (priority 1)
+  participant P2 as Provider 2 (priority 2)
+  participant OT as OTel → Grafana
+  OC->>GW: POST /v1/chat/completions model=coder (via SSH tunnel)
+  GW->>P1: forward
+  P1-->>GW: 429 Too Many Requests (Retry-After)
+  Note over GW: health policy evicts P1 for Retry-After
+  GW->>P2: retry on next priority group
+  P2-->>GW: 200
+  GW-->>OC: 200 (alias hides the provider)
+  GW-)OT: span: model, tokens, latency, provider
+```
 
-**C. Governed tool call (Phase 6)**
-OpenCode presents a Keycloak JWT → agentgateway validates it → CEL rule decides tool visibility
-and per-call access → token exchange (RFC 8693) mints a token for `contoso-hr` → the server
-filters records by the user in that token → every hop traced.
+### B. Info agent over fake Atlassian (Phase 4)
 
-**D. Unattended agent (Phase 8)**
-kagent agent on a schedule → own service identity → agentgateway (models + tools) → output to
-GitHub/Jira → traced.
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Owner
+  participant JS as jira-scout (OpenCode, read-only)
+  participant GW as agentgateway
+  participant RV as Atlassian Rovo MCP
+  U->>JS: "my open VPN tickets?"
+  JS->>GW: model call (alias fast)
+  JS->>RV: search Jira / Confluence (Atlassian OAuth, not Keycloak)
+  RV-->>JS: issues + pages
+  JS-->>U: answer citing issue keys and page titles
+```
+
+### C. Governed tool call with OBO (Phases 5–6)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant OC as OpenCode as Marta
+  participant KC as Keycloak
+  participant GW as agentgateway
+  participant HR as contoso-hr MCP
+  OC->>KC: log in (realm contoso)
+  KC-->>OC: JWT (sub=marta, role=employee, aud=gateway)
+  OC->>GW: MCP tools/list + JWT
+  GW->>GW: validate issuer, audience, JWKS
+  GW->>GW: CEL level 1: hide tools Marta may not see
+  GW-->>OC: tools without get_salary_bands
+  OC->>GW: tools/call get_my_absences
+  GW->>GW: CEL level 2: per-call check
+  GW->>KC: token exchange RFC 8693 (subject=Marta's JWT, audience=contoso-hr)
+  KC-->>GW: narrow token for contoso-hr
+  GW->>HR: call with exchanged token
+  HR->>HR: level 3: filter rows by token subject
+  HR-->>GW: Marta's absences only
+  GW-->>OC: result (every hop traced with user identity)
+```
+
+### D. Unattended agent (Phase 8)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SCH as Schedule (kagent)
+  participant AG as digest agent
+  participant KC as Keycloak
+  participant GW as agentgateway
+  participant GH as GitHub
+  SCH->>AG: nightly run
+  AG->>KC: client credentials (own service identity)
+  KC-->>AG: token (least privilege)
+  AG->>GW: model + read-only Jira tools (step/budget limits)
+  GW-->>AG: new tickets + summary
+  AG->>GH: post digest as issue comment
+  Note over AG,GW: traces show the agent identity, not the owner's
+```
 
 ## 6. Identity and access (target state)
 - IdP: **Keycloak** (Entra Free added later as a second IdP to learn Entra OBO specifics).
@@ -91,6 +221,16 @@ GitHub/Jira → traced.
   2. Per-call check — same rules evaluated on each `call_tool`.
   3. Data-level — `contoso-hr` filters rows by the subject of the exchanged token.
 - Atlassian stays outside Keycloak OBO (own OAuth) → illustrates the "token broker" problem.
+
+```mermaid
+flowchart LR
+  req["Request + user JWT"] --> l1{"Level 1<br/>tool visible?<br/>CEL on jwt + tool name"}
+  l1 -- "no" --> hidden["tool not listed"]
+  l1 -- "yes" --> l2{"Level 2<br/>call allowed?<br/>CEL per call_tool"}
+  l2 -- "no" --> deny["403"]
+  l2 -- "yes" --> tx["token exchange<br/>audience = server"]
+  tx --> l3["Level 3<br/>server filters data<br/>by token subject"]
+```
 
 ## 7. Resource budget (VM, 8 GB) — estimates, measure with `kubectl top`
 
@@ -138,6 +278,14 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 | kubectl | v1.36.6 | pkgs.k8s.io `v1.36` repo + `apt-mark hold` |
 | helm | v4.3.1 | binary, sha256 verified |
 | claude | 2.1.316 | auto-updates |
+
+### Test tooling (cloud sessions and CI, `scripts/install-tools.sh`, SHA-256 pinned)
+
+| Tool | Version |
+|---|---|
+| kubectl | v1.36.6 |
+| helm | v4.3.1 |
+| k3d | v5.8.3 (runs `rancher/k3s:v1.36.5-k3s1`) |
 
 ## 10. Open questions
 - Does the Atlassian Rovo MCP server work on the Free plan for our site? (Sources disagree — verify in Phase 4.)

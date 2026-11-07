@@ -1,0 +1,65 @@
+---
+name: k8s-component
+description: The ai-platform-lab component contract - folder layout, install.sh, smoke.sh, deps, e2e stand-ins, limits, pinning, NetworkPolicies, secrets. Load before adding or changing anything under infra/ or platform/.
+---
+
+# Component contract
+
+Every deployable unit is one folder: `infra/k3s/` or `platform/<name>/`. The same scripts run
+on the throwaway k3d cluster (`scripts/e2e.sh`, ADR 0009) and on the VM (`deploy/deploy.sh`,
+ADR 0008), so what passes e2e is exactly what deploys.
+
+```
+platform/<name>/
+  README.md        what it is, enterprise mapping, install, verify, resources, secrets needed,
+                   docs link for the pinned version
+  install.sh       idempotent install/upgrade (contract below)
+  smoke.sh         one check per acceptance criterion (contract below)
+  deps             components that must be installed first, one path per line (e.g. infra/k3s)
+  values.yaml      Helm values (charts) and/or manifests/ with a kustomization.yaml
+  values-e2e.yaml  optional overrides for the throwaway cluster (stand-ins, smaller limits)
+  e2e/             optional, e2e only: fake Secrets, stand-ins (mock LLM, trace receiver)
+```
+
+## install.sh
+
+- `set -euo pipefail`. Inputs from env: `KUBE_CONTEXT` (always pass `--context` /
+  `--kube-context`), `LAB_ENV` (`e2e` | `vm`).
+- Charts: `helm upgrade --install <release> <chart> --version <pinned> -n <ns> -f values.yaml
+  [-f values-$LAB_ENV.yaml] --atomic --wait --timeout 5m`. Plain manifests:
+  `kubectl apply --server-side -k manifests/`, then `kubectl rollout status` for each workload.
+- If `LAB_ENV=e2e` and `e2e/` exists, apply it first. Never create real Secrets: on the VM they
+  exist already (the owner creates them, see README); fail with a clear message if missing.
+- Re-running with no changes must succeed and change nothing.
+
+## smoke.sh
+
+- `set -euo pipefail`; prints `ok AC<n> <what>` or `FAIL AC<n> <what>: <detail>`; exits non-zero
+  if any check failed. Runs all checks even after a failure.
+- Check from inside the cluster (`kubectl run --rm -i --restart=Never` with a pinned
+  curl/busybox image) so it works on k3d and on the VM; never depend on the laptop or tunnel.
+- Test-first: write the check for an AC before the config that satisfies it, and see it fail.
+- Checks that need real SaaS (providers, Atlassian, Grafana Cloud) run only when
+  `LAB_ENV=vm`; in e2e, assert against the stand-in instead (e.g. mock LLM returns 429 → failover).
+
+## Rules every component follows
+
+- **Namespaces**: `platform`, `identity`, `tools`, `agents`, `observability` only.
+- **Resources**: every container (init and sidecars too) has CPU/memory requests and limits.
+  Add or update its row in `docs/architecture.md` §7; size from `kubectl top` on the VM, not k3d.
+- **Pinning**: chart `--version` and image tags are exact (never `latest` or floating tags). Add
+  or update the row in `docs/architecture.md` §9 Versions. Before writing config, read the docs
+  for that exact version (agentgateway, agentregistry, kagent, OpenCode are 0.x and change fast);
+  link them in the README. If the product behaves differently from its docs → blocked protocol.
+- **Network**: namespaces are default-deny (`infra/k3s`). Each component ships the
+  NetworkPolicies for the traffic it needs (ingress from whom, egress to where, DNS) and a smoke
+  check that something *not* allowed is blocked. NetworkPolicy changes are guarded (`needs-human`).
+- **Security context**: `runAsNonRoot`, `allowPrivilegeEscalation: false`, drop all capabilities,
+  `readOnlyRootFilesystem` where the image allows it. ServiceAccounts with least-privilege RBAC.
+- **Secrets**: referenced by name only; the README lists each one (name, namespace, keys, who
+  creates it). Values never in Git, logs, PRs or chat. Fake e2e Secrets use obviously fake values.
+- **Data**: fake Contoso data only.
+- **Architecture doc**: the component appears in `docs/architecture.md` §3 and in the §2.1
+  diagram (in its namespace, with its real edges); flows it takes part in are drawn in §5.
+- **Cluster-scoped resources** (CRDs, ClusterRoles, namespaces) are allowed but flagged in the
+  PR; they make the PR `needs-human` when the deploy identity needs new rights.
