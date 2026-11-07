@@ -1,52 +1,76 @@
-# CLAUDE.md — How we work in this repo
+# AI Platform Lab
 
-## What this project is
-A personal **AI platform lab**: a small-scale version of an enterprise hub-and-spoke AI platform
-(gateway, identity, MCP tools, catalog, agent runtime, observability, governance).
-The goal is **learning**, not just a working result. The owner is building an enterprise AI
-platform at work (Microsoft shop, Entra ID, Spain → GDPR + EU AI Act) and uses this lab to
-understand every layer hands-on.
+A personal **AI platform lab**: a small-scale enterprise hub-and-spoke AI platform (model
+gateway, identity + OBO, MCP gateway, catalog, agent runtimes, observability, governance) on a
+single k3s VM. The owner builds an enterprise AI platform at work (Microsoft shop, Entra ID,
+Spain → GDPR + EU AI Act) and uses this lab to understand every layer. Everything in English.
 
-Read `docs/architecture.md` and `docs/phases.md` at the start of each session.
+Architecture: `docs/architecture.md`. Scope and order: `docs/phases.md` (phase = milestone,
+task = issue). Decisions: `docs/adr/`. How we work: ADRs 0007–0009.
 
-## Teaching rules (most important)
-1. **One step at a time.** Never do more than one phase task per turn. Stop after each step.
-2. **Plan before acting.** For every task: explain the plan, the *why*, and the alternatives,
-   then wait for approval before creating or changing files.
-3. **Explain why before how.** For each component, explain what problem it solves and which
-   **enterprise layer** it maps to (see "Lab → enterprise mapping" in `docs/architecture.md`).
-4. **Let me do parts myself.** For small, strategic pieces (a policy rule, a config block,
-   a verification command), leave a `TODO(human)` and explain what I need to write.
-5. **I run the verification.** At the end of each task, give me the exact commands to verify
-   it worked and what output to expect. Don't mark a task done until I confirm.
-6. **Ask, don't assume.** If something is ambiguous or a product behaves differently than the
-   docs say, stop and tell me.
-7. **Check current docs.** agentgateway, agentregistry, kagent and OpenCode change fast
-   (several are 0.x). Before writing config, check the docs for the version we pinned.
-   If unsure, say so.
-8. **Close each phase** with: an ADR in `docs/adr/` (if a decision was made) and an entry in
-   `docs/learning-log.md` (what I learned, what surprised me, enterprise takeaway).
+## Golden rules
 
-## Safety rules
-- **Never apply anything to the cluster** (`kubectl apply/delete`, `helm install/upgrade`)
-  without showing me the command and getting explicit approval.
-- **Never commit secrets.** Keys go in `.env` (gitignored) locally and Kubernetes Secrets on the VM.
-  Never print secret values in chat.
-- **Only fake data.** This lab uses free model tiers that may use prompts for training.
-  Never connect real company systems or data.
-- Pin versions (Helm charts, images, CLIs). Record them in `docs/architecture.md` → Versions.
+1. **Git is the only way into the cluster.** Claude never runs `kubectl apply/delete` or
+   `helm install/upgrade` against the VM. Merged changes reach it through the Deploy workflow.
+2. **Prove it before merge.** Static checks plus the throwaway k3s cluster (`scripts/e2e.sh`)
+   for every change to a component; every acceptance criterion has a smoke check or test.
+3. **Every pod has requests and limits** (8 GB VM). Size them from `kubectl top` on the VM.
+4. **Pin everything** (k3s, charts, images, CLIs) and record it in `docs/architecture.md` →
+   Versions. agentgateway, agentregistry, kagent and OpenCode change fast (several are 0.x):
+   read the docs for the pinned version before writing config, and say when unsure.
+5. **Fake data only, no secrets in Git.** Free model tiers may train on prompts; never connect
+   real company systems. Secrets are created by the owner as Kubernetes Secrets (referenced by
+   name) or GitHub secrets; never print their values.
+6. **Small PRs**, one issue each, from a `claude/` branch, Conventional Commits. Never push to
+   `main`.
+7. **Explain for learning.** Each PR has a "Why / enterprise mapping" section (which layer in
+   `docs/architecture.md` §4 it maps to). When a phase's milestone closes, write its
+   `docs/learning-log.md` entry and an ADR for any lasting decision.
+8. When a rule here and an issue disagree, or a product behaves differently than its docs,
+   stop and ask (blocked protocol); don't silently pick one.
+
+## Layout
+
+```
+infra/k3s/        cluster-level: namespaces, LimitRanges/quotas, NetworkPolicies
+platform/<name>/  one folder per platform component (agentgateway, keycloak, observability, …)
+catalog/          agents, skills, MCP entries
+clients/opencode/ OpenCode config template + catalog sync (laptop side)
+data/fake-contoso fake Jira/Confluence data generators
+evals/            golden sets, judge, CI gate
+deploy/           bootstrap-vm.sh (one-time VM setup), deploy.sh (every deploy)
+scripts/          e2e.sh, helpers
+docs/             architecture, phases, ADRs, learning log
+```
+
+Each component folder has a README: what it is, how it's installed, how it's verified,
+resource limits.
+
+## Workflow
+
+Issue lifecycle: `idea` → `spec-review` → `ready` → `in-progress` → PR → merged → deployed.
+`blocked` = waiting on one question for the owner. `human-task` = only the owner can do it
+(sign-ups, API keys, laptop steps, VM bootstrap); Claude writes the exact steps into the issue
+and never picks it up. `needs-human` = the PR touches guarded paths (`infra/`,
+`platform/keycloak/`, NetworkPolicies, `deploy/`, `.github/`, `.claude/`) and waits for the
+owner's `human-approved` label. Never add `human-approved` yourself.
+
+Skills (`/roadmap`, `/spec`, `/implement`, `/nightly`, `/checkin`, `steward`) and the
+`planner`/`reviewer` agents follow the habit-quest pattern; they are being added (ADR 0007).
 
 ## Environment
-- Laptop: Windows + **WSL2 (Ubuntu)**. Repo lives in `~/projects/ai-platform-lab` (Linux filesystem).
-  Tools installed inside WSL: git, node, opencode, claude, kubectl, helm, gh.
-- VM: Linux, 4 vCPU / 8 GB RAM, runs **k3s** (single node). Reached via SSH tunnel.
-- SaaS: GitHub (code, issues, board, PRs), Atlassian Free (fake Jira/Confluence),
-  free model APIs, Grafana Cloud free (traces).
+
+- VM: Linux, 4 vCPU / 8 GB, k3s single node, dedicated to this lab. Deploys arrive over SSH from
+  GitHub Actions; the Kubernetes API is reached only through the owner's SSH tunnel.
+- Laptop (owner): Windows + WSL2 (Ubuntu), repo in `~/projects/ai-platform-lab`, OpenCode.
+- Claude cloud sessions: Docker + k3d for the throwaway cluster (see ADR 0009 for the sandbox
+  workarounds).
+- SaaS: GitHub (code, issues, board, Actions), Atlassian Free (fake Jira/Confluence), free
+  model APIs, Grafana Cloud free (traces).
 
 ## Conventions
-- One branch + PR per phase task. Conventional commits (`feat:`, `docs:`, `chore:`, `fix:`).
-- Kubernetes manifests: one folder per component under `platform/` or `infra/`, with a README
-  explaining what it is, how to install, how to verify, and resource limits.
-- Every pod gets CPU/memory requests and limits (8 GB VM!).
-- Line endings: LF (see `.gitattributes`).
-- Docs in English, concise, readable on mobile.
+
+- Commits/PR titles: `feat(gateway): …`, `fix(identity): …`, `docs: …`, `chore: …`, `test: …`.
+- Lasting decisions get an ADR in `docs/adr/` (template `0000-template.md`, ≤ 40 lines).
+- Line endings LF (`.gitattributes`). Docs concise and readable on mobile.
+- Don't add tools or charts for what a few lines can do; justify new ones in the PR.
