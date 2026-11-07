@@ -286,6 +286,11 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 | kubectl | v1.36.6 |
 | helm | v4.3.1 |
 | k3d | v5.8.3 (runs `rancher/k3s:v1.36.5-k3s1`) |
+| kubeconform | v0.7.0 |
+| gitleaks | 8.28.0 |
+| shellcheck | v0.11.0 |
+| PyYAML (policy.py) | 6.0.3 |
+| mermaid-cli (diagram check) | 11.4.2 |
 
 ## 10. Open questions
 - Does the Atlassian Rovo MCP server work on the Free plan for our site? (Sources disagree — verify in Phase 4.)

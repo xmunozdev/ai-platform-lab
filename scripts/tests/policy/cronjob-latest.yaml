@@ -1,0 +1,14 @@
+# expect: image-pin
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: nightly, namespace: agents}
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: c
+              image: busybox:latest
+              resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 32Mi}}

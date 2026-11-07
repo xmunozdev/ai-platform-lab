@@ -1,0 +1,13 @@
+# expect: none
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ok, namespace: platform}
+spec:
+  template:
+    spec:
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: c
+          image: ghcr.io/example/app:1.2.3
+          securityContext: {allowPrivilegeEscalation: false}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 32Mi}}

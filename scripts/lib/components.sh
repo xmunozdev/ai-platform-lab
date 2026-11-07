@@ -1,0 +1,62 @@
+# shellcheck shell=bash
+# Component discovery and dependency resolution (see .claude/skills/k8s-component/SKILL.md).
+# A component is a directory with an install.sh under infra/, platform/ or the e2e test fixtures.
+
+LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# All component paths, relative to the repo root.
+list_components() {
+  (cd "$LAB_ROOT" && find infra platform scripts/tests/fixtures -name install.sh -not -path '*/e2e/*' \
+    -exec dirname {} \; 2>/dev/null | sort)
+}
+
+# Direct dependencies of one component (its deps file, comments and blanks ignored).
+deps_of() {
+  local f="$LAB_ROOT/$1/deps"
+  [[ -f "$f" ]] && sed -e 's/#.*//' -e 's/[[:space:]]//g' "$f" | grep -v '^$' || true
+}
+
+# Components plus all their transitive deps, dependencies first. Fails on unknown or cyclic deps.
+resolve_order() {
+  local -A state=() # 1 = visiting, 2 = done
+  local out=()
+  visit() {
+    local c="${1%/}"
+    [[ -f "$LAB_ROOT/$c/install.sh" ]] || { echo "unknown component: $c" >&2; return 1; }
+    [[ "${state[$c]:-}" == 2 ]] && return 0
+    [[ "${state[$c]:-}" == 1 ]] && { echo "dependency cycle at: $c" >&2; return 1; }
+    state[$c]=1
+    local d
+    for d in $(deps_of "$c"); do visit "$d" || return 1; done
+    state[$c]=2
+    out+=("$c")
+  }
+  local c
+  for c in "$@"; do visit "$c" || return 1; done
+  printf '%s\n' "${out[@]}"
+}
+
+# Components touched by the diff against <base>, plus every component that depends on them.
+# Changes to the e2e harness itself select the e2e test fixtures.
+changed_components() {
+  local base="$1" files all c d
+  files="$(cd "$LAB_ROOT" && git diff --name-only "$base"...HEAD; cd "$LAB_ROOT" && git ls-files --others --exclude-standard)"
+  all="$(list_components)"
+  local -A hit=()
+  for c in $all; do grep -q "^$c/" <<<"$files" && hit[$c]=1; done
+  if grep -qE '^scripts/(e2e\.sh|install-tools\.sh|lib/)' <<<"$files"; then
+    for c in $all; do [[ "$c" == scripts/tests/fixtures/* ]] && hit[$c]=1; done
+  fi
+  local grew=1
+  while ((grew)); do # add reverse dependencies until nothing changes
+    grew=0
+    for c in $all; do
+      [[ -n "${hit[$c]:-}" ]] && continue
+      for d in $(deps_of "$c"); do
+        if [[ -n "${hit[$d]:-}" ]]; then hit[$c]=1; grew=1; break; fi
+      done
+    done
+  done
+  for c in $all; do [[ -n "${hit[$c]:-}" ]] && echo "$c"; done
+  return 0
+}

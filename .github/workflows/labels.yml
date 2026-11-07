@@ -1,0 +1,24 @@
+name: Labels
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/labels.txt]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create or update labels from .github/labels.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          grep -v '^#' .github/labels.txt | while IFS='|' read -r name color desc; do
+            [[ -n "$name" ]] && gh label create "$name" --color "$color" --description "$desc" --force
+          done

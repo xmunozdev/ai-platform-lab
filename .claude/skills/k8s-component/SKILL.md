@@ -5,6 +5,10 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 
 # Component contract
 
+`scripts/check.sh` enforces the mechanical parts (files present, renders, `scripts/policy.py`:
+limits, pinned images, namespaces, no Secret values; kubeconform; listed in the architecture
+doc). `scripts/e2e.sh` proves install, idempotency and smoke checks on k3d.
+
 Every deployable unit is one folder: `infra/k3s/` or `platform/<name>/`. The same scripts run
 on the throwaway k3d cluster (`scripts/e2e.sh`, ADR 0009) and on the VM (`deploy/deploy.sh`,
 ADR 0008), so what passes e2e is exactly what deploys.
@@ -16,7 +20,11 @@ platform/<name>/
   install.sh       idempotent install/upgrade (contract below)
   smoke.sh         one check per acceptance criterion (contract below)
   deps             components that must be installed first, one path per line (e.g. infra/k3s)
-  values.yaml      Helm values (charts) and/or manifests/ with a kustomization.yaml
+  chart.env        Helm only: CHART_REPO, CHART, CHART_VERSION, RELEASE, NAMESPACE (install.sh
+                   sources it; scripts/render.sh and check.sh read it, so the pin lives once)
+  values.yaml      Helm values (charts) and/or manifests/ with a kustomization.yaml (sets namespace:)
+  policy-exemptions optional: `<rule> <Kind>/<name>  # reason` per line, for upstream charts that
+                   break a rule we can't fix via values (reason required; reviewer checks it)
   values-e2e.yaml  optional overrides for the throwaway cluster (stand-ins, smaller limits)
   e2e/             optional, e2e only: fake Secrets, stand-ins (mock LLM, trace receiver)
 ```
@@ -25,8 +33,9 @@ platform/<name>/
 
 - `set -euo pipefail`. Inputs from env: `KUBE_CONTEXT` (always pass `--context` /
   `--kube-context`), `LAB_ENV` (`e2e` | `vm`).
-- Charts: `helm upgrade --install <release> <chart> --version <pinned> -n <ns> -f values.yaml
-  [-f values-$LAB_ENV.yaml] --atomic --wait --timeout 5m`. Plain manifests:
+- Charts: `source chart.env`, then `helm upgrade --install "$RELEASE" "$CHART" --repo
+  "$CHART_REPO" --version "$CHART_VERSION" -n "$NAMESPACE" -f values.yaml [-f values-$LAB_ENV.yaml]
+  --atomic --wait --timeout 5m`. Plain manifests:
   `kubectl apply --server-side -k manifests/`, then `kubectl rollout status` for each workload.
 - If `LAB_ENV=e2e` and `e2e/` exists, apply it first. Never create real Secrets: on the VM they
   exist already (the owner creates them, see README); fail with a clear message if missing.
@@ -36,6 +45,7 @@ platform/<name>/
 
 - `set -euo pipefail`; prints `ok AC<n> <what>` or `FAIL AC<n> <what>: <detail>`; exits non-zero
   if any check failed. Runs all checks even after a failure.
+- Use `scripts/tests/fixtures/e2e-hello/smoke.sh` as the template (explicit `if` per AC).
 - Check from inside the cluster (`kubectl run --rm -i --restart=Never` with a pinned
   curl/busybox image) so it works on k3d and on the VM; never depend on the laptop or tunnel.
 - Test-first: write the check for an AC before the config that satisfies it, and see it fail.
