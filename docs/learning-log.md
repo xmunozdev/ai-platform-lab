@@ -52,3 +52,14 @@ One entry per phase (or per meaningful task). Keep it short.
   private repo with GitHub Free, branch protection/rulesets aren't enforced — "PR-only" is a
   convention, not a control. A gate you can bypass is a workflow, not infrastructure.
 - **Open questions:** do we upgrade/make public later to enforce the gate for Phase 9 evals?
+
+### Workflow change — autonomous build, SSH deploy, throwaway k3s (2026-11-07)
+- **What changed:** Claude now builds `ready` issues end to end, like habit-quest (ADRs 0007–0009).
+  I learn by reading each PR's "Why / enterprise mapping" and the phase entries here.
+- **What I learned:** a k3s cluster in Docker (k3d) starts in seconds, so every change can be
+  proven on a real cluster before merge. **cgroups** are the kernel feature that enforces pod
+  CPU/memory limits; Kubernetes ≥ 1.35 refuses the old cgroup v1 by default.
+- **What surprised me / broke:** Claude's cloud sandbox needed three workarounds (cgroup v1, its
+  HTTPS proxy CA, `oom_score_adj`); none apply to the VM or GitHub runners.
+- **Enterprise takeaway:** ephemeral environments per change + stand-ins for SaaS dependencies;
+  humans own intent and risky changes, automation owns the routine path.

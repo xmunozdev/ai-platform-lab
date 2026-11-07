@@ -8,9 +8,9 @@ model gateway, identity + OBO, MCP gateway, catalog, agent runtimes, observabili
 - Phase plan: [`docs/phases.md`](docs/phases.md)
 - Decisions: [`docs/adr/`](docs/adr/)
 - What I learned: [`docs/learning-log.md`](docs/learning-log.md)
-- How Claude Code works with me here: [`CLAUDE.md`](CLAUDE.md)
+- How Claude Code works here: [`CLAUDE.md`](CLAUDE.md)
 
-## Getting started (Phase 0)
+## Laptop setup (Phase 0, done)
 
 1. **WSL2** (PowerShell as admin): `wsl --install` → reboot → open Ubuntu.
    Cap memory in `C:\Users\<you>\.wslconfig`:
@@ -31,20 +31,25 @@ model gateway, identity + OBO, MCP gateway, catalog, agent runtimes, observabili
 4. **GitHub:** create an empty repo, push, then `gh auth login` and run
    `./scripts/create-github-issues.sh` to create milestones, labels and issues.
    Create a Projects board and add the issues.
-5. **Start Claude Code** in the repo: `claude`, set the output style to **Learning** (`/config`),
-   use **plan mode** (Shift+Tab), and paste the first prompt below.
 
-## First prompt for Claude Code
+## How work happens
 
-> We're building an AI platform lab to learn enterprise AI platform architecture. Read CLAUDE.md,
-> docs/architecture.md and docs/phases.md. We'll work phase by phase and I want to understand
-> every step. Start Phase 0: first quiz me briefly on the architecture so you know what I
-> understand, then propose the `.claude/settings.json` permissions. Don't create anything until I approve.
+Claude Code builds the lab from GitHub issues (ADR 0007):
+
+1. Ideas and phase tasks become issues with acceptance criteria (`/spec`), labelled `ready`.
+2. Claude implements one `ready` issue per session (`/implement <n>`, or `/nightly`), proves it
+   on a throwaway k3s cluster (ADR 0009) and opens a PR. Green PRs auto-merge, except guarded
+   paths (`needs-human`), which wait for the owner's `human-approved` label.
+3. Merges deploy to the VM over SSH (ADR 0008).
+4. Steps only the owner can do (sign-ups, API keys, laptop setup) are `human-task` issues.
+
+Each PR explains why the change exists and which enterprise layer it maps to; each finished
+phase gets a learning-log entry.
 
 ## Repo map
 
 ```
-CLAUDE.md               how Claude Code works with me (teaching + safety rules)
+CLAUDE.md               how Claude Code works here (rules, workflow)
 docs/                   architecture, phases, ADRs, learning log
 infra/k3s/              cluster install, namespaces, limits, network policies   (Phase 1)
 platform/agentgateway/  models, failover, MCP routes, authz, token exchange     (Phases 2, 5, 6)

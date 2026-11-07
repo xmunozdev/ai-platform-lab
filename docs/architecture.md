@@ -1,7 +1,7 @@
 # Architecture — AI Platform Lab
 
 > Living document. Update it whenever a phase changes the architecture.
-> Last updated: 2026-11-01 (Phase 0 toolchain pinned).
+> Last updated: 2026-11-07 (autonomous workflow, SSH deploy, throwaway-k3s testing: ADRs 0007–0009).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -17,7 +17,7 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
  │  - coder agent       │─────────▶│  - LLM routing + failover        │    │ (Gemini, Groq, …)  │
  │  - jira-scout agent  │          │  - MCP federation + CEL authz    │    └────────────────────┘
  │ Claude Code (builds  │          │  - JWT validation, token exchange│───▶┌────────────────────┐
- │  this lab with me)   │          │ Keycloak (identity, roles, STS)  │    │ Atlassian Free     │
+ │  this lab)           │          │ Keycloak (identity, roles, STS)  │    │ Atlassian Free     │
  │ Repo (~/projects)    │          │ agentregistry (catalog)          │    │ (fake Jira/Conf.)  │
  └──────────────────────┘          │ contoso-hr MCP server (ours)     │    └────────────────────┘
                                    │ OTel collector ──────────────────┼───▶ Grafana Cloud
@@ -30,8 +30,9 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 | Component | Role | Where | Phase |
 |---|---|---|---|
 | WSL2 (Ubuntu) | Same Linux toolchain as the VM | Laptop | 0 |
-| Claude Code | Pair programmer / teacher to build the lab | Laptop | 0 |
-| GitHub | Code, issues, Projects board, PRs, Actions | SaaS | 0 |
+| Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
+| GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
+| GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes | VM | 1 |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange | VM | 2, 5, 6 |
 | Free model APIs | Zero-cost inference (Gemini, Groq, Cerebras, OpenRouter…) | SaaS | 2 |
@@ -149,4 +150,4 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0006.
+See `docs/adr/`. Current: 0001–0009.
