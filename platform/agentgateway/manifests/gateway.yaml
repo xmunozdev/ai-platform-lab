@@ -1,5 +1,5 @@
 # The lab's one Gateway (#10, ADR 0012). The controller deploys its proxy (Deployment and Service
-# `lab-gateway`) from the AgentgatewayParameters below. Routes and models come in #50.
+# `lab-gateway`) from the AgentgatewayParameters below. Models attach to the listener (#50).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters
 metadata: {name: lab-gateway}
@@ -36,4 +36,9 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
-      allowedRoutes: {namespaces: {from: Same}}
+      # Models must be listed to attach (#50); HTTPRoute stays allowed for MCP/A2A later.
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+          - {group: gateway.networking.k8s.io, kind: HTTPRoute}

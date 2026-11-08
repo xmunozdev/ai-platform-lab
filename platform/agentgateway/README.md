@@ -1,27 +1,61 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway live (#10); models next (#50)
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10) and model aliases (#50) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
 **proxy** (data plane) it deploys for each `Gateway`.
 
-- #10 (this): controller and Gateway `lab-gateway` in `platform`, proxy ready for routes.
-- Phase 2 next: model aliases `coder`, `fast`, `judge` (#50), failover and health policy (#11),
-  loopback NodePort for the laptop (#51).
+- #10: controller and Gateway `lab-gateway` in `platform`.
+- #50: model aliases `coder`, `fast`, `judge` in front of free providers; gateway-only egress.
+- Phase 2 next: failover and health policy (#11), loopback NodePort for the laptop (#51).
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
 the controller is the management plane, the proxy is the gateway unit. ADRs 0002, 0012.
 
+## Model aliases (#50)
+
+Clients ask for a capability, not a vendor model: `POST /v1/chat/completions` on
+`http://lab-gateway.platform.svc` with `model` set to an alias. Each alias is a public virtual
+`AgentgatewayModel`; the concrete provider models are `Internal`, so a request naming one (or any
+unknown model) gets `404 model_not_found`. `GET /v1/models` lists only the aliases. Models attach
+to the Gateway listener directly (no HTTPRoute) and are defined in `manifests/models.yaml`.
+
+| Alias | Concrete model (resource) | Provider · model ID | Why |
+|---|---|---|---|
+| `coder` | `gemini-flash` | Gemini · `gemini-3.6-flash` | large context; Groq's free 8K tokens/min is too small for OpenCode |
+| `fast` | `groq-gpt-oss-20b` | Groq · `openai/gpt-oss-20b` | lowest latency |
+| `judge` | `groq-gpt-oss-120b` | Groq · `openai/gpt-oss-120b` | strongest free model for evals |
+| (none yet) | `openrouter-gemma` | OpenRouter · `google/gemma-4-31b-it:free` | 50 requests/day: last failover tier in #11 |
+
+Model IDs were picked from the free-tier lists on 2026-11-08 (Gemini 2.5 Flash is deprecated;
+OpenRouter has no free gpt-oss). Swapping a provider is a change to `models.yaml` only; clients
+keep their alias. Each alias has one target for now (`weighted`, one entry); #11 makes them
+failover chains.
+
+v1.7.0 behaviour worth knowing: the `Gemini` provider calls Google's native
+`…/v1beta/models/<id>:generateContent` and translates, rather than the OpenAI-compatible path;
+a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left at its default
+(`Authorization`), which also strips a `Bearer ` prefix.
+
+**Clients:** a pod in `platform` labelled `lab.ai/gateway-client: "true"` may call the proxy
+(policy `lab-gateway-clients` plus the proxy's ingress rule). No client auth until Phase 5 (#22).
+
+```bash
+kubectl -n platform get agentgatewaymodels   # 7 models; coder/fast/judge carry virtualModel
+```
+
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs).
 `install.sh`:
-1. Server-side apply `manifests/`: NetworkPolicies, `AgentgatewayParameters lab-gateway`,
-   `Gateway lab-gateway` (it waits for the controller).
-2. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
+1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
+2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
+3. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
+   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models.
+4. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
    v1.7.0 -f values.yaml --rollback-on-failure --wait`.
-3. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
+5. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads
@@ -40,7 +74,12 @@ Key settings:
 |---|---|---|
 | controller | API server (node IP: kube-router matches after DNAT, so 6443 to `0.0.0.0/0`, not 443) | 6443 |
 | proxy (`gateway-class-name=agentgateway`) | controller (xDS, TLS + SA token) | 9978 |
-| anyone | proxy | none yet (#51) |
+| proxy | public IPs: `0.0.0.0/0` except private, CGNAT, link-local, loopback (providers) | 443 |
+| `lab.ai/gateway-client: "true"` pods in `platform` | proxy (pod port; Service port 80) | 80 |
+| laptop | proxy | #51 |
+
+Gateway-only egress (ADR 0012): only the proxy leaves the cluster, and only to public 443.
+NetworkPolicies can't match hostnames, so a compromised proxy could reach any public HTTPS host.
 
 ## Verify
 `smoke.sh` (#10 AC2–AC8): GatewayClass Accepted; Gateway Programmed **and** proxy Deployment
@@ -53,6 +92,22 @@ a second `install.sh` changes no generation or pod UID (e2e only, so smoke stays
 the VM). The `tools` → proxy check would pass on default-deny alone; the "other platform pods
 reach neither" check is the one proving these policies are selective.
 
+`#50` checks: models' spec and status, `/v1/models`, the README table; each alias returns 200
+with content (e2e: the mock's reply names the concrete model; VM: the real providers, 3 small
+requests per deploy, retried on 429/5xx); concrete and unknown model names get 4xx; an unlabelled
+pod can't connect, and in e2e neither can a pod whose own egress allows the proxy (that one proves
+the ingress rule; the first passes on default-deny alone); a proxy-labelled probe reaches
+`1.1.1.1:443` and, in e2e, not a private pod IP on 443 (with a control pod that can); an
+unlabelled pod can't reach `1.1.1.1:443`; e2e models differ from the VM only in `baseURL`;
+`check-secrets.sh` fails for `tools` with a pointer to #9 and runs before any apply. The checks
+that need the e2e helper policies (selective ingress, private-IP egress) SKIP on the VM, which
+runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ubuntu images).
+
+**e2e stand-in** (`e2e/`): `llm-mock` (nginx with fixed OpenAI and Gemini replies, 401 unless the
+key contains `fake`), fake Secrets with the real names, and helper policies (proxy → mock, a
+private 443 target and its control). `e2e/overlay` patches only `baseURL` of the concrete models,
+so providers, Secrets and aliases are exactly what the VM runs.
+
 ```bash
 kubectl -n platform get gateway lab-gateway   # PROGRAMMED True
 kubectl -n platform get pods                  # agentgateway-…, lab-gateway-… Running
@@ -63,15 +118,24 @@ kubectl -n platform get pods                  # agentgateway-…, lab-gateway-�
 |---|---|---|---|
 | controller | 50m / 64Mi | 500m / 192Mi | ~31Mi |
 | proxy | 50m / 64Mi | 500m / 256Mi | ~9Mi |
+| llm-mock (e2e only) | 10m / 16Mi | 100m / 32Mi | ~3Mi |
 
-448Mi of the 1536Mi `platform` quota; a proxy rollout briefly adds 256Mi. Re-size from
-`kubectl top` on the VM once models carry traffic.
+448Mi of the 1536Mi `platform` quota on the VM; a proxy rollout briefly adds 256Mi. Re-size from
+`kubectl top` on the VM once models carry real traffic.
 
 ## Secrets
-None yet. Provider API keys arrive with #9 / #50.
+Created by the owner on the VM (#9), referenced by name from `manifests/models.yaml`. Values never
+go in Git; `check-secrets.sh` prints names only.
+
+| Secret (ns `platform`) | Key | Used by |
+|---|---|---|
+| `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b` |
+| `llm-gemini` | `Authorization` | `gemini-flash` |
+| `llm-openrouter` | `Authorization` | `openrouter-gemma` |
 
 ## Docs (pinned version)
 agentgateway 1.7.x: https://agentgateway.dev/docs/kubernetes/latest/ (install/helm,
-install/advanced, setup/gateway, setup/customize, reference/api-kubespec/parameters).
+install/advanced, setup/gateway, setup/customize, reference/api-kubespec/parameters,
+llm/models/about, llm/models/serve, llm/models/virtual).
 `AgentgatewayParameters` is `v1alpha1` with no kubeconform schema: e2e is the real check; read
 the docs before every upgrade.

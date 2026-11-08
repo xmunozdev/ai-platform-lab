@@ -1,5 +1,4 @@
-# agentgateway traffic on top of the platform default-deny (#8, #10). Clients reaching the proxy
-# come with #51; provider egress with #50.
+# agentgateway traffic on top of the platform default-deny (#8, #10, #50). Laptop access: #51.
 #
 # Controller: watches the API server and serves xDS (9978) to the proxies.
 # The API server is reached through the `kubernetes` Service (443), but kube-router matches
@@ -20,7 +19,12 @@ spec:
     - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
       ports: [{port: 6443, protocol: TCP}]
 ---
-# Proxy of Gateway lab-gateway: fetches its config from the controller over xDS. No ingress yet.
+# Proxy of Gateway lab-gateway (#10, #50, ADR 0012):
+# - ingress: pods labelled lab.ai/gateway-client=true in platform, on the listener's pod port 80
+#   (kube-router matches after DNAT, so the pod port, not the Service port);
+# - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
+#   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
+#   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: lab-gateway-proxy}
@@ -28,7 +32,30 @@ spec:
   podSelector:
     matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
   policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {lab.ai/gateway-client: "true"}}
+      ports: [{port: 80, protocol: TCP}]
   egress:
     - to:
         - podSelector: {matchLabels: {app.kubernetes.io/name: agentgateway, app.kubernetes.io/instance: agentgateway}}
       ports: [{port: 9978, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]
+---
+# Gateway clients (#50): pods in platform labelled lab.ai/gateway-client=true may call the proxy.
+# Other namespaces get their own client policy when they need one (kagent, Phase 8).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-clients}
+spec:
+  podSelector:
+    matchLabels: {lab.ai/gateway-client: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 80, protocol: TCP}]

@@ -1,0 +1,15 @@
+# e2e only (#50 AC6): manifests/ with each concrete model's baseURL pointed at the mock. Providers,
+# Secrets and aliases stay exactly as on the VM. The path names the model, so the mock's reply
+# shows which concrete model served an alias. install.sh applies this instead of manifests/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../manifests]
+patches:
+  - target: {kind: AgentgatewayModel, name: groq-gpt-oss-20b}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/groq-gpt-oss-20b"}]'
+  - target: {kind: AgentgatewayModel, name: groq-gpt-oss-120b}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/groq-gpt-oss-120b"}]'
+  - target: {kind: AgentgatewayModel, name: gemini-flash}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/gemini-flash"}]'
+  - target: {kind: AgentgatewayModel, name: openrouter-gemma}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/openrouter-gemma"}]'

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # #10 AC2-AC8: controller + Gateway lab-gateway in platform (AC1 is in platform/agentgateway-crds).
+# #50 AC1-AC7: model aliases coder/fast/judge, gateway clients, gateway-only egress, Secrets.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
+# With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
@@ -16,6 +18,7 @@ PROXY_SEL=gateway.networking.k8s.io/gateway-name=lab-gateway
 CTRL_IMAGE=cr.agentgateway.dev/controller:v1.7.0
 PROXY_IMAGE=cr.agentgateway.dev/agentgateway:v1.7.0
 IMAGE=busybox:1.37
+CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() { k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1; }
@@ -25,74 +28,85 @@ cond() { k "$@" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end
 
 # AC2
 got="$(cond get gatewayclass agentgateway)"
-if [[ " $got" == *" Accepted=True "* ]]; then ok "AC2 GatewayClass agentgateway is Accepted=True"
-else bad "AC2 GatewayClass agentgateway is Accepted=True: $got"; fi
+if [[ " $got" == *" Accepted=True "* ]]; then ok "#10 AC2 GatewayClass agentgateway is Accepted=True"
+else bad "#10 AC2 GatewayClass agentgateway is Accepted=True: $got"; fi
 
 # AC3: Programmed alone is not enough (it was seen True while the proxy crash-looped).
 got="$(cond -n $P get gateway lab-gateway)"
-if [[ " $got" == *" Programmed=True "* ]]; then ok "AC3 Gateway platform/lab-gateway is Programmed=True"
-else bad "AC3 Gateway platform/lab-gateway is Programmed=True: $got"; fi
+if [[ " $got" == *" Programmed=True "* ]]; then ok "#10 AC3 Gateway platform/lab-gateway is Programmed=True"
+else bad "#10 AC3 Gateway platform/lab-gateway is Programmed=True: $got"; fi
 got="$(cond -n $P get deployment lab-gateway)"
 ready="$(k -n $P get deployment lab-gateway -o jsonpath='{.status.readyReplicas}' 2>/dev/null)"
-if [[ " $got" == *" Available=True "* && "${ready:-0}" -ge 1 ]]; then ok "AC3 proxy Deployment lab-gateway is Available ($ready ready)"
-else bad "AC3 proxy Deployment lab-gateway is Available: $got, ready=${ready:-0}"; fi
+if [[ " $got" == *" Available=True "* && "${ready:-0}" -ge 1 ]]; then ok "#10 AC3 proxy Deployment lab-gateway is Available ($ready ready)"
+else bad "#10 AC3 proxy Deployment lab-gateway is Available: $got, ready=${ready:-0}"; fi
 
 # AC4
-if out="$(k get namespace agentgateway-system 2>&1)"; then bad "AC4 namespace agentgateway-system does not exist: $out"
-elif grep -q NotFound <<<"$out"; then ok "AC4 namespace agentgateway-system does not exist"
-else bad "AC4 namespace agentgateway-system does not exist: $out"; fi
+if out="$(k get namespace agentgateway-system 2>&1)"; then bad "#10 AC4 namespace agentgateway-system does not exist: $out"
+elif grep -q NotFound <<<"$out"; then ok "#10 AC4 namespace agentgateway-system does not exist"
+else bad "#10 AC4 namespace agentgateway-system does not exist: $out"; fi
 n_ctrl="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" --field-selector=status.phase=Running -o name 2>/dev/null | wc -l)"
 n_proxy="$(k -n $P get pods -l "$PROXY_SEL" --field-selector=status.phase=Running -o name 2>/dev/null | wc -l)"
 elsewhere="$(k get pods -A -l "$CTRL_SEL" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null; k get pods -A -l "$PROXY_SEL" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null)"
 if ((n_ctrl >= 1 && n_proxy >= 1)) && ! grep -qv "^$P\$" <<<"$elsewhere"; then
-  ok "AC4 controller and proxy pods run in $P only"
-else bad "AC4 controller and proxy pods run in $P only: controller=$n_ctrl proxy=$n_proxy, namespaces: $(sort -u <<<"$elsewhere" | tr '\n' ' ')"; fi
+  ok "#10 AC4 controller and proxy pods run in $P only"
+else bad "#10 AC4 controller and proxy pods run in $P only: controller=$n_ctrl proxy=$n_proxy, namespaces: $(sort -u <<<"$elsewhere" | tr '\n' ' ')"; fi
 SA=system:serviceaccount:$P:agentgateway
 mine="$(k auth can-i create deployments -n $P --as="$SA" 2>&1)"
 other="$(k auth can-i create deployments -n tools --as="$SA" 2>&1)"
-if [[ "$mine" != yes ]]; then bad "AC4 controller can't create Deployments outside $P: control failed, can't in $P either ($mine)"
-elif [[ "$other" == no ]]; then ok "AC4 controller can create Deployments in $P but not in tools"
-else bad "AC4 controller can't create Deployments outside $P: tools says '$other'"; fi
+if [[ "$mine" != yes ]]; then bad "#10 AC4 controller can't create Deployments outside $P: control failed, can't in $P either ($mine)"
+elif [[ "$other" == no ]]; then ok "#10 AC4 controller can create Deployments in $P but not in tools"
+else bad "#10 AC4 controller can't create Deployments outside $P: tools says '$other'"; fi
 
 # AC5: requests and limits on every container of both pods; proxy's equal AgentgatewayParameters;
 # the sum of memory limits leaves >= 1Gi of the 1536Mi quota for agentregistry and Postgres.
 RES='{range .items[*].spec.initContainers[*]}{.name} {.resources.requests.cpu} {.resources.requests.memory} {.resources.limits.cpu} {.resources.limits.memory}{"\n"}{end}{range .items[*].spec.containers[*]}{.name} {.resources.requests.cpu} {.resources.requests.memory} {.resources.limits.cpu} {.resources.limits.memory}{"\n"}{end}'
 rows="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath="$RES" 2>&1; k -n $P get pods -l "$PROXY_SEL" -o jsonpath="$RES" 2>&1)"
 missing="$(awk 'NF && NF < 5 {print $1}' <<<"$rows" | sort -u | tr '\n' ' ')"
-if [[ -n "$rows" && -z "$missing" ]]; then ok "AC5 every controller and proxy container has CPU/memory requests and limits"
-else bad "AC5 every controller and proxy container has CPU/memory requests and limits: missing on '${missing:-no pods}'"; fi
+if [[ -n "$rows" && -z "$missing" ]]; then ok "#10 AC5 every controller and proxy container has CPU/memory requests and limits"
+else bad "#10 AC5 every controller and proxy container has CPU/memory requests and limits: missing on '${missing:-no pods}'"; fi
 want="$(k -n $P get agentgatewayparameters lab-gateway -o jsonpath='{.spec.resources.requests.cpu} {.spec.resources.requests.memory} {.spec.resources.limits.cpu} {.spec.resources.limits.memory}' 2>&1)"
 got="$(k -n $P get deployment lab-gateway -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.cpu} {.spec.template.spec.containers[0].resources.limits.memory}' 2>&1)"
-if [[ -n "${want// /}" && "$want" == "$got" ]]; then ok "AC5 proxy resources come from AgentgatewayParameters ($got)"
-else bad "AC5 proxy resources come from AgentgatewayParameters: parameters '$want', proxy '$got'"; fi
+if [[ -n "${want// /}" && "$want" == "$got" ]]; then ok "#10 AC5 proxy resources come from AgentgatewayParameters ($got)"
+else bad "#10 AC5 proxy resources come from AgentgatewayParameters: parameters '$want', proxy '$got'"; fi
 # Memory limits of the running pods, in Mi (the values here use Mi; anything else fails the check).
 sum="$(awk 'NF == 5 {v=$5; if (v ~ /Mi$/) s += v+0; else bad=1} END {print bad ? "?" : s+0}' <<<"$rows")"
-if [[ "$sum" != "?" ]] && ((sum > 0 && sum <= 512)); then ok "AC5 memory limits total ${sum}Mi <= 512Mi (>= 1Gi of the 1536Mi quota left)"
-else bad "AC5 memory limits total <= 512Mi: got '${sum}' (Mi; ? = a unit other than Mi)"; fi
+if [[ "$sum" != "?" ]] && ((sum > 0 && sum <= 512)); then ok "#10 AC5 memory limits total ${sum}Mi <= 512Mi (>= 1Gi of the 1536Mi quota left)"
+else bad "#10 AC5 memory limits total <= 512Mi: got '${sum}' (Mi; ? = a unit other than Mi)"; fi
 
 # AC6: running images and the Helm release are exactly v1.7.0.
 imgs="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1) | $(k -n $P get pods -l "$PROXY_SEL" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
-if [[ "$imgs" == "$CTRL_IMAGE | $PROXY_IMAGE" ]]; then ok "AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE"
-else bad "AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE: got $imgs"; fi
+if [[ "$imgs" == "$CTRL_IMAGE | $PROXY_IMAGE" ]]; then ok "#10 AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE"
+else bad "#10 AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE: got $imgs"; fi
 got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
 if grep -q "\"chart\":\"agentgateway-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
-  ok "AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed"
-else bad "AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed: $got"; fi
+  ok "#10 AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed"
+else bad "#10 AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed: $got"; fi
 
 # AC7: NetworkPolicies. Probes run from pods that have been up for $SETTLE s: a fresh pod is open
 # until the policy controller programs it. Restricted-compliant, with the labels under test.
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
-start_probe() { # namespace name labels
-  k -n "$1" run "$2" --image="$IMAGE" --restart=Never --labels="smoke=agentgateway,$3" \
-    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
+start_probe() { # namespace name labels [image [command-json [pod-securityContext-json]]]
+  local img="${4:-$IMAGE}" cmd="${5:-[\"sleep\",\"600\"]}" psc="${6:-{\}}"
+  k -n "$1" run "$2" --image="$img" --restart=Never --labels="smoke=agentgateway,$3" \
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"securityContext":'"$psc"',"containers":[{"name":"c","image":"'"$img"'","command":'"$cmd"','"$spec"'}]}}' >/dev/null 2>&1
 }
 # Controller-labelled probe without `agentgateway=agentgateway`, so the controller Service and
-# ReplicaSet don't select it. Proxy-labelled probe with the class label the controller admits.
+# ReplicaSet don't select it. Proxy-labelled probe with the class label the controller admits
+# (the proxy Service also selects app.kubernetes.io/name, so it never routes to these probes).
 start_probe $P smoke-ctrl "$CTRL_SEL"
 start_probe $P smoke-proxy "$PROXY_SEL,gateway.networking.k8s.io/gateway-class-name=agentgateway"
 start_probe $P smoke-none "role=other"
 start_probe tools smoke-client "role=client"
-for p in $P/smoke-ctrl $P/smoke-proxy $P/smoke-none tools/smoke-client; do
+# #50: a gateway client (curl), and in e2e a private target listening on 443 plus its control.
+start_probe $P smoke-gw-client "lab.ai/gateway-client=true" "$CURL_IMAGE"
+probes=("$P/smoke-ctrl" "$P/smoke-proxy" "$P/smoke-none" tools/smoke-client "$P/smoke-gw-client")
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  start_probe $P smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
+    '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
+  start_probe $P smoke-egress-ctl "smoke-role=egress-control"
+  probes+=("$P/smoke-target" "$P/smoke-egress-ctl")
+fi
+for p in "${probes[@]}"; do
   k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1
 done
 sleep "$SETTLE"
@@ -100,40 +114,175 @@ sleep "$SETTLE"
 tcp() { k -n "$1" exec "$2" -- sh -c "nc -z -w 5 $3 $4 && echo OPEN || echo CLOSED" 2>&1 | tail -1; }
 api="$(tcp $P smoke-ctrl kubernetes.default.svc 443)"
 xds="$(tcp $P smoke-proxy agentgateway.$P.svc 9978)"
-if [[ "$api" == OPEN ]]; then ok "AC7 controller pods can reach the API server"
-else bad "AC7 controller pods can reach the API server: $api"; fi
-if [[ "$xds" == OPEN ]]; then ok "AC7 proxy pods can reach the controller's xDS port 9978"
-else bad "AC7 proxy pods can reach the controller's xDS port 9978: $xds"; fi
+if [[ "$api" == OPEN ]]; then ok "#10 AC7 controller pods can reach the API server"
+else bad "#10 AC7 controller pods can reach the API server: $api"; fi
+if [[ "$xds" == OPEN ]]; then ok "#10 AC7 proxy pods can reach the controller's xDS port 9978"
+else bad "#10 AC7 proxy pods can reach the controller's xDS port 9978: $xds"; fi
 if [[ "$api" != OPEN || "$xds" != OPEN ]]; then
-  echo "SKIP AC7 other platform pods reach neither (a control above failed, so blocking proves nothing)"
+  echo "SKIP #10 AC7 other platform pods reach neither (a control above failed, so blocking proves nothing)"
 elif [[ "$(tcp $P smoke-none kubernetes.default.svc 443)" == CLOSED && "$(tcp $P smoke-none agentgateway.$P.svc 9978)" == CLOSED ]]; then
-  ok "AC7 other platform pods reach neither the API server nor xDS"
-else bad "AC7 other platform pods reach neither the API server nor xDS: one is open"; fi
+  ok "#10 AC7 other platform pods reach neither the API server nor xDS"
+else bad "#10 AC7 other platform pods reach neither the API server nor xDS: one is open"; fi
 # Blocked check: tools -> proxy. Control: the API server's service proxy reaches the listener
 # from the node (not subject to pod NetworkPolicies) and gets agentgateway's answer.
 svc_type="$(k -n $P get service lab-gateway -o jsonpath='{.spec.type}' 2>&1)"
-if [[ "$svc_type" == ClusterIP ]]; then ok "AC7 proxy Service lab-gateway is ClusterIP (no host port)"
-else bad "AC7 proxy Service lab-gateway is ClusterIP: got $svc_type"; fi
+if [[ "$svc_type" == ClusterIP ]]; then ok "#10 AC7 proxy Service lab-gateway is ClusterIP (no host port)"
+else bad "#10 AC7 proxy Service lab-gateway is ClusterIP: got $svc_type"; fi
 control="$(k get --raw "/api/v1/namespaces/$P/services/http:lab-gateway:80/proxy/" -v=8 2>&1)"
 if ! grep -q "route not found" <<<"$control"; then
-  echo "SKIP AC7 a pod in tools can't reach the proxy (control: the listener didn't answer via the API server: $(grep -m1 -oE 'Response Status: .*' <<<"$control"))"
+  echo "SKIP #10 AC7 a pod in tools can't reach the proxy (control: the listener didn't answer via the API server: $(grep -m1 -oE 'Response Status: .*' <<<"$control"))"
 elif [[ "$(tcp tools smoke-client lab-gateway.$P.svc 80)" == CLOSED ]]; then
-  ok "AC7 a pod in tools can't reach the proxy (the listener answers via the API server)"
-else bad "AC7 a pod in tools can't reach the proxy: tools reached lab-gateway:80"; fi
+  ok "#10 AC7 a pod in tools can't reach the proxy (the listener answers via the API server)"
+else bad "#10 AC7 a pod in tools can't reach the proxy: tools reached lab-gateway:80"; fi
+
+# ---------------------------------------------------------------- #50 model aliases
+GW=http://lab-gateway.$P.svc
+TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
+# Where a failed control must not hide a check: the VM and CI runners have direct internet.
+strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
+# name provider secret match.model of each concrete (Internal) model, then alias -> target.
+CONCRETE="groq-gpt-oss-20b Groq llm-groq openai/gpt-oss-20b
+groq-gpt-oss-120b Groq llm-groq openai/gpt-oss-120b
+gemini-flash Gemini llm-gemini gemini-3.6-flash
+openrouter-gemma Openrouter llm-openrouter google/gemma-4-31b-it:free"
+ALIASES="coder gemini-flash
+fast groq-gpt-oss-20b
+judge groq-gpt-oss-120b"
+# chat <model>: POST /v1/chat/completions from the gateway client; prints the body, then the
+# HTTP status on the last line (000 = no connection). Retries 429/5xx twice (free tiers).
+chat() {
+  local body='{"model":"'"$1"'","max_tokens":1024,"messages":[{"role":"user","content":"Reply with one word: ok"}]}' out i
+  for i in 1 2 3; do
+    out="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
+      -H 'content-type: application/json' -d "$body" "$GW/v1/chat/completions" 2>&1)"
+    [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
+    ((i < 3)) && sleep 10
+  done
+  printf '%s\n' "$out"
+}
+code() { tail -1 <<<"$1"; }
+content() { sed '$d' <<<"$1" | python3 -c 'import json, sys
+try: print(" ".join((json.load(sys.stdin)["choices"][0]["message"]["content"] or "").split())[:80])
+except Exception: print("")'; }
+brief() { sed '$d' <<<"$1" | tr '\n' ' ' | cut -c1-160; }
+
+# AC1: concrete models Internal with provider + Secret; aliases public virtual models.
+while read -r name prov secret match; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.policies.auth.secretRef.name}|{.spec.policies.auth.secretRef.key}|{.spec.match.model}' 2>&1)"
+  if [[ "$got" == "Internal|$prov|$secret||$match" || "$got" == "Internal|$prov|$secret|Authorization|$match" ]]; then
+    ok "#50 AC1 $name is Internal, $prov $match, key Authorization of Secret $secret"
+  else bad "#50 AC1 $name is Internal, $prov $match, key Authorization of Secret $secret: got '$got'"; fi
+done <<<"$CONCRETE"
+while read -r alias target; do
+  got="$(k -n $P get agentgatewaymodel "$alias" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.virtualModel.*.targets[*].modelRef.name}' 2>&1)"
+  if [[ "$got" == "||$target" || "$got" == "Public||$target" ]]; then ok "#50 AC1 alias $alias is a public virtual model -> $target"
+  else bad "#50 AC1 alias $alias is a public virtual model -> $target: got '$got'"; fi
+done <<<"$ALIASES"
+got="$(k -n $P get agentgatewaymodel -o jsonpath='{range .items[*]}{.metadata.name}:{range .status.parents[*].conditions[*]}{.type}={.status},{end} {end}' 2>&1)"
+notready="$(tr ' ' '\n' <<<"$got" | awk -F: 'NF && !($2 ~ /Accepted=True/ && $2 ~ /ResolvedRefs=True/) {print $1}' | tr '\n' ' ')"
+if [[ $(wc -w <<<"$got") -eq 7 && -z "$notready" ]]; then ok "#50 AC1 all 7 models are Accepted and ResolvedRefs (Secrets resolved)"
+else bad "#50 AC1 all 7 models are Accepted and ResolvedRefs: '${notready:-$got}'"; fi
+ids="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" "$GW/v1/models" 2>&1 | python3 -c 'import json, sys
+try: print(" ".join(sorted(m["id"] for m in json.load(sys.stdin)["data"])))
+except Exception as e: print("unparseable:", e)')"
+if [[ "$ids" == "coder fast judge" ]]; then ok "#50 AC1 GET /v1/models lists only coder fast judge"
+else bad "#50 AC1 GET /v1/models lists only coder fast judge: got '$ids'"; fi
+missing=""; for a in coder fast judge; do grep -q "^| \`$a\` |" README.md || missing+="$a "; done
+if [[ -z "$missing" ]]; then ok "#50 AC1 README has the alias -> model table"
+else bad "#50 AC1 README has the alias -> model table: no row for $missing"; fi
+
+# AC2: each alias answers 200 with content. e2e: the mock names the concrete model that served it.
+fast_ok=0
+while read -r alias target; do
+  out="$(chat "$alias")"; c="$(content "$out")"
+  if [[ "$(code "$out")" != 200 || -z "$c" ]]; then bad "#50 AC2 model $alias returns 200 with content: $(code "$out") $(brief "$out")"
+  elif [[ "${LAB_ENV:-}" == e2e && "$c" != "mock $target" ]]; then bad "#50 AC2 model $alias is served by $target: got '$c'"
+  else ok "#50 AC2 model $alias returns 200 with content ('$c')"; [[ $alias == fast ]] && fast_ok=1; fi
+done <<<"$ALIASES"
+
+# AC3: concrete model IDs and unknown names are rejected. Control: alias fast works (AC2).
+for m in openai/gpt-oss-20b gemini-3.6-flash no-such-model; do
+  if ((fast_ok == 0)); then echo "SKIP #50 AC3 model $m is rejected (control: fast failed)"; continue; fi
+  out="$(chat "$m")"
+  if [[ "$(code "$out")" == 4?? ]]; then ok "#50 AC3 model $m is rejected with $(code "$out")"
+  else bad "#50 AC3 model $m is rejected: $(code "$out") $(brief "$out")"; fi
+done
+
+# AC4: only labelled clients reach the proxy. Control: the labelled client got 200 (AC2).
+# smoke-none has no egress at all (default-deny); in e2e, smoke-egress-ctl may send to the proxy
+# (e2e policy), so its CLOSED proves the proxy's own ingress rule is selective.
+if ((fast_ok == 0)); then echo "SKIP #50 AC4 an unlabelled platform pod can't connect to the proxy (control: labelled client failed)"
+elif [[ "$(tcp $P smoke-none lab-gateway.$P.svc 80)" == CLOSED ]]; then
+  ok "#50 AC4 an unlabelled platform pod can't connect to the proxy (a labelled one gets 200)"
+else bad "#50 AC4 an unlabelled platform pod can't connect to the proxy: it connected"; fi
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #50 AC4 proxy ingress rejects unlabelled pods whose egress allows it (e2e helper policy)"
+elif ((fast_ok == 0)); then echo "SKIP #50 AC4 proxy ingress rejects unlabelled pods whose egress allows it (control failed)"
+elif [[ "$(tcp $P smoke-egress-ctl lab-gateway.$P.svc 80)" == CLOSED ]]; then
+  ok "#50 AC4 proxy ingress rejects unlabelled pods whose egress allows it"
+else bad "#50 AC4 proxy ingress rejects unlabelled pods whose egress allows it: it connected"; fi
+
+# AC5: only the proxy reaches public 443, and never private IPs.
+pub="$(tcp $P smoke-proxy 1.1.1.1 443)"
+if [[ "$pub" == OPEN ]]; then ok "#50 AC5 a proxy-labelled pod reaches public 1.1.1.1:443"
+elif strict; then bad "#50 AC5 a proxy-labelled pod reaches public 1.1.1.1:443: $pub"
+else echo "SKIP #50 AC5 a proxy-labelled pod reaches public 1.1.1.1:443 (no direct internet here: $pub)"; fi
+if [[ "$pub" != OPEN ]]; then echo "SKIP #50 AC5 an unlabelled platform pod can't reach 1.1.1.1:443 (control above failed)"
+elif [[ "$(tcp $P smoke-none 1.1.1.1 443)" == CLOSED ]]; then ok "#50 AC5 an unlabelled platform pod can't reach 1.1.1.1:443"
+else bad "#50 AC5 an unlabelled platform pod can't reach 1.1.1.1:443: it connected"; fi
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #50 AC5 a proxy-labelled pod can't reach a private pod IP on 443 (e2e helper policies)"
+else
+  tip="$(k -n $P get pod smoke-target -o jsonpath='{.status.podIP}' 2>/dev/null)"
+  if [[ -z "$tip" || "$(tcp $P smoke-egress-ctl "$tip" 443)" != OPEN ]]; then
+    echo "SKIP #50 AC5 a proxy-labelled pod can't reach a private pod IP on 443 (control: target ${tip:-without IP} not reachable)"
+  elif [[ "$(tcp $P smoke-proxy "$tip" 443)" == CLOSED ]]; then
+    ok "#50 AC5 a proxy-labelled pod can't reach a private pod IP on 443 ($tip; the control pod can)"
+  else bad "#50 AC5 a proxy-labelled pod can't reach a private pod IP on 443: reached $tip"; fi
+fi
+
+# AC6: e2e models differ from the VM only in baseURL (the mock); the VM uses provider defaults.
+while read -r name prov _; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.provider} {.spec.baseURL}' 2>&1)"
+  want="$prov "; [[ "${LAB_ENV:-}" == e2e ]] && want="$prov http://llm-mock.$P.svc.cluster.local:8080/$name"
+  if [[ "$got" == "$want" ]]; then ok "#50 AC6 $name: provider $prov, baseURL '${got#* }'"
+  else bad "#50 AC6 $name: want '$want', got '$got'"; fi
+done <<<"$CONCRETE"
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  log="$(k -n $P logs deployment/llm-mock --tail=200 2>&1)"
+  if grep -q 'POST /gemini-flash/v1beta/models/gemini-3.6-flash:generateContent HTTP/1.1" 200' <<<"$log" &&
+    grep -q 'POST /groq-gpt-oss-20b/chat/completions HTTP/1.1" 200' <<<"$log"; then
+    ok "#50 AC6 the mock served Gemini (generateContent) and Groq (chat/completions) requests"
+  else bad "#50 AC6 the mock served Gemini and Groq requests: $(tail -3 <<<"$log" | tr '\n' ' ')"; fi
+fi
+
+# AC7: missing provider Secrets stop install.sh with a pointer to #9. Read-only: the check runs
+# against tools (which has none) with platform as the control, and install.sh runs it first.
+if ! ./check-secrets.sh $P >/dev/null 2>&1; then bad "#50 AC7 check-secrets.sh fails without the Secrets: control failed, it fails in $P too"
+elif out="$(./check-secrets.sh tools 2>&1)"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: passed in tools"
+elif ! grep -q '#9' <<<"$out"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: message doesn't point to #9: $out"
+else ok "#50 AC7 check-secrets.sh fails without the Secrets and points to #9 (passes in $P)"; fi
+first_check="$(grep -n '^\./check-secrets.sh' install.sh | head -1 | cut -d: -f1)"
+# shellcheck disable=SC2016 # the literal text $manifests in install.sh
+first_apply="$(grep -n '^apply "$manifests"' install.sh | head -1 | cut -d: -f1)"
+if [[ -n "$first_check" && -n "$first_apply" ]] && ((first_check < first_apply)); then
+  ok "#50 AC7 install.sh checks the Secrets before applying the models"
+else bad "#50 AC7 install.sh checks the Secrets before applying the models: check line '${first_check}', apply line '${first_apply}'"; fi
 
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
 snap() {
   k -n $P get deployment/agentgateway deployment/lab-gateway agentgatewayparameters/lab-gateway gateway/lab-gateway \
-    networkpolicy/agentgateway-controller networkpolicy/lab-gateway-proxy \
+    networkpolicy/agentgateway-controller networkpolicy/lab-gateway-proxy networkpolicy/lab-gateway-clients \
+    deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
+    agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
+    agentgatewaymodel/openrouter-gemma \
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
   k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1
   k -n $P get pods -l "$PROXY_SEL" -o jsonpath=' {.items[*].metadata.uid}' 2>&1
 }
 if [[ "${LAB_ENV:-}" != e2e ]]; then
-  echo "SKIP AC8 a second install.sh changes nothing (checked in e2e; smoke is read-only on the VM)"
-elif before="$(snap)"; ! out="$(./install.sh 2>&1)"; then bad "AC8 a second install.sh changes nothing: install failed: $(tail -3 <<<"$out")"
-elif after="$(snap)"; [[ "$before" == "$after" ]]; then ok "AC8 a second install.sh changes nothing"
-else bad "AC8 a second install.sh changes nothing: before '$before', after '$after'"; fi
+  echo "SKIP #10 AC8 a second install.sh changes nothing (checked in e2e; smoke is read-only on the VM)"
+elif before="$(snap)"; ! out="$(./install.sh 2>&1)"; then bad "#10 AC8 a second install.sh changes nothing: install failed: $(tail -3 <<<"$out")"
+elif after="$(snap)"; [[ "$before" == "$after" ]]; then ok "#10 AC8 a second install.sh changes nothing"
+else bad "#10 AC8 a second install.sh changes nothing: before '$before', after '$after'"; fi
 
 exit $fail
