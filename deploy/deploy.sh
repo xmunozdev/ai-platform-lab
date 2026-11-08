@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Runs ON THE VM as the deploy user, from an unpacked release (ADR 0008):
+#   <LAB_HOME>/releases/<sha>/deploy/deploy.sh <sha>
+# Installs every component in dependency order with its own install.sh (LAB_ENV=vm), runs every
+# smoke.sh, then points <LAB_HOME>/current at this release. On any failure it re-runs the previous
+# release's deploy.sh (Helm releases also roll back on their own with --atomic) and exits 1.
+# Plain manifests removed or renamed in the failed release are not pruned by the rollback.
+#
+# Env (tests override these): LAB_HOME, KUBECONFIG, KUBE_CONTEXT, LAB_ENV, DEPLOY_COMPONENTS.
+set -euo pipefail
+
+SHA="${1:?usage: deploy.sh <sha>}"
+REL="$(cd "$(dirname "$0")/.." && pwd)"
+LAB_HOME="${LAB_HOME:-/srv/ai-platform-lab}"
+export KUBECONFIG="${KUBECONFIG:-$LAB_HOME/.kube/deployer}"
+export KUBE_CONTEXT="${KUBE_CONTEXT:-lab}"
+export LAB_ENV="${LAB_ENV:-vm}"
+export PATH="$LAB_HOME/bin:$PATH"
+cd "$REL"
+
+t0=$SECONDS
+log() { printf '[deploy %s %3ss] %s\n' "${SHA:0:7}" "$((SECONDS - t0))" "$*"; }
+
+# Pinned kubectl + helm for the deploy user (no-op when already installed).
+INSTALL_ONLY="kubectl helm" BIN_DIR="$LAB_HOME/bin" scripts/install-tools.sh >/dev/null
+
+# shellcheck source=scripts/lib/components.sh
+source scripts/lib/components.sh
+if [[ -n "${DEPLOY_COMPONENTS:-}" ]]; then
+  read -ra wanted <<<"$DEPLOY_COMPONENTS"
+else
+  mapfile -t wanted < <(list_components | grep -v '^scripts/tests/')
+fi
+order=()
+((${#wanted[@]})) && mapfile -t order < <(resolve_order "${wanted[@]}")
+
+if ! version_json="$(kubectl --context "$KUBE_CONTEXT" version -o json 2>&1)"; then
+  log "cannot reach the cluster (context $KUBE_CONTEXT): $(tail -1 <<<"$version_json")"
+  exit 1
+fi
+want_k3s="$(sed -n 's/^K3S_IMAGE="rancher\/k3s:\(v[^"]*\)".*/\1/p' scripts/e2e.sh | tr - +)"
+have_k3s="$(sed -n 's/.*"gitVersion": *"\(v[^"]*\)".*/\1/p' <<<"$version_json" | tail -1)"
+[[ "$have_k3s" == "$want_k3s" ]] || log "WARNING: cluster runs k3s ${have_k3s:-unknown}, repo pins $want_k3s"
+
+rollback() {
+  local prev
+  prev="$(readlink -f "$LAB_HOME/current" 2>/dev/null || true)"
+  if [[ -n "${DEPLOY_IS_ROLLBACK:-}" ]]; then log "rollback deploy failed too: manual check needed"; exit 1; fi
+  if [[ -z "$prev" || "$prev" == "$REL" || ! -x "$prev/deploy/deploy.sh" ]]; then
+    log "no previous release to roll back to"; exit 1
+  fi
+  log "ROLLING BACK to $(basename "$prev")"
+  if DEPLOY_IS_ROLLBACK=1 "$prev/deploy/deploy.sh" "$(basename "$prev")"; then
+    log "rolled back to $(basename "$prev"); $SHA is NOT deployed"
+  else
+    log "rollback FAILED; cluster may be partially on $SHA"
+  fi
+  exit 1
+}
+
+log "components: ${order[*]:-(none yet)}"
+for c in "${order[@]}"; do
+  log "install $c"
+  "./$c/install.sh" || { log "install FAILED: $c"; rollback; }
+done
+failed=0
+for c in "${order[@]}"; do
+  log "smoke $c"
+  "./$c/smoke.sh" || failed=1
+done
+((failed == 0)) || { log "smoke checks FAILED"; rollback; }
+
+if [[ -z "${DEPLOY_IS_ROLLBACK:-}" ]]; then
+  ln -sfn "$REL" "$LAB_HOME/current"
+  # Keep the 5 newest releases, never the current one.
+  find "$LAB_HOME/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn |
+    tail -n +6 | cut -d' ' -f2- | { grep -vxF "$REL" || true; } | xargs -r rm -rf
+fi
+log "deployed $SHA"

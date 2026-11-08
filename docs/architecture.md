@@ -85,7 +85,7 @@ flowchart TD
   guarded -- "yes" --> owner["owner adds human-approved"]
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
-  merge --> deploy["Deploy workflow → SSH<br/>forced command: deploy.sh"]
+  merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
   deploy --> vmrun["install.sh + smoke.sh<br/>per changed component"]
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
@@ -213,6 +213,25 @@ sequenceDiagram
   Note over AG,GW: traces show the agent identity, not the owner's
 ```
 
+## 5b. VM access paths (ADRs 0008, 0010)
+
+```mermaid
+flowchart LR
+  subgraph internet["Internet"]
+    gha["GitHub Actions<br/>Deploy · Inspect"]
+    lap["Owner laptop"]
+  end
+  subgraph vm["VM (ufw: inbound SSH only)"]
+    sshd["sshd + fail2ban"]
+    entry["ssh-entry (root-owned)<br/>deploy · inspect · status"]
+    api["k3s API :6443<br/>(not public)"]
+  end
+  gha -- "deploy key (restrict, forced command)" --> sshd --> entry
+  entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
+  lap -- "SSH tunnel · admin kubeconfig" --> sshd
+  sshd -. "tunnel to 127.0.0.1:6443" .-> api
+```
+
 ## 6. Identity and access (target state)
 - IdP: **Keycloak** (Entra Free added later as a second IdP to learn Entra OBO specifics).
 - Fake users: **Ana** (hr), **Luis** (finance), **Marta** (employee).
@@ -256,7 +275,7 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 
 | Component | Version | Pinned in phase |
 |---|---|---|
-| k3s | v1.36.5+k3s1 (planned; kubectl matched) | 1 |
+| k3s | v1.36.5+k3s1 (installed by `deploy/bootstrap-vm.sh`; same image in e2e) | 1 |
 | agentgateway | TBD | 2 |
 | OpenCode | 1.19.5 | 0 |
 | OTel collector | TBD | 3 |
@@ -303,4 +322,4 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0009.
+See `docs/adr/`. Current: 0001–0010.

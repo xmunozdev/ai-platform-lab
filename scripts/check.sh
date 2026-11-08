@@ -62,7 +62,8 @@ else
   python3 - "$tmp" <<'EOF'
 import pathlib, re, subprocess, sys
 out = pathlib.Path(sys.argv[1])
-files = subprocess.run(["git", "ls-files", "*.md"], capture_output=True, text=True).stdout.split()
+files = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+                       capture_output=True, text=True).stdout.split()
 n = 0
 for f in files:
     for i, block in enumerate(re.findall(r"```mermaid\n(.*?)```", pathlib.Path(f).read_text(), re.S), 1):

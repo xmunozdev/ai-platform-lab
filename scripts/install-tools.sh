@@ -3,6 +3,7 @@
 # kubectl, helm, k3d, kubeconform, gitleaks, shellcheck (+ PyYAML for scripts/policy.py).
 # Idempotent; verifies SHA-256 against values pinned here. Linux amd64 only.
 # Versions must match docs/architecture.md -> Versions.
+# INSTALL_ONLY="kubectl helm" limits it to some tools (the VM deploy uses that).
 set -euo pipefail
 
 KUBECTL_VERSION=v1.36.6
@@ -27,42 +28,44 @@ fetch() { # url sha256 dest
   curl -fsSL --retry 3 -o "$3" "$1"
   echo "$2  $3" | sha256sum -c --quiet - || { echo "checksum mismatch: $1" >&2; exit 1; }
 }
+want_tool() { [[ -z "${INSTALL_ONLY:-}" || " $INSTALL_ONLY " == *" $1 "* ]]; }
 have() { # expected-version cmd args...
   local want="$1"; shift
   command -v "$1" >/dev/null && "$@" 2>/dev/null | grep -qF "$want"
 }
 
-if ! have "$KUBECTL_VERSION" kubectl version --client; then
+if want_tool kubectl && ! have "$KUBECTL_VERSION" kubectl version --client; then
   fetch "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" "$KUBECTL_SHA256" "$tmp/kubectl"
   install -m 755 "$tmp/kubectl" "$BIN_DIR/kubectl"
 fi
-if ! have "$HELM_VERSION" helm version --short; then
+if want_tool helm && ! have "$HELM_VERSION" helm version --short; then
   fetch "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz" "$HELM_SHA256" "$tmp/helm.tgz"
   tar -xzf "$tmp/helm.tgz" -C "$tmp" && install -m 755 "$tmp/linux-amd64/helm" "$BIN_DIR/helm"
 fi
-if ! have "$K3D_VERSION" k3d version; then
+if want_tool k3d && ! have "$K3D_VERSION" k3d version; then
   fetch "https://github.com/k3d-io/k3d/releases/download/$K3D_VERSION/k3d-linux-amd64" "$K3D_SHA256" "$tmp/k3d"
   install -m 755 "$tmp/k3d" "$BIN_DIR/k3d"
 fi
-if ! have "${KUBECONFORM_VERSION#v}" kubeconform -v; then
+if want_tool kubeconform && ! have "${KUBECONFORM_VERSION#v}" kubeconform -v; then
   fetch "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz" "$KUBECONFORM_SHA256" "$tmp/kc.tgz"
   tar -xzf "$tmp/kc.tgz" -C "$tmp" kubeconform && install -m 755 "$tmp/kubeconform" "$BIN_DIR/kubeconform"
 fi
-if ! have "$GITLEAKS_VERSION" gitleaks version; then
+if want_tool gitleaks && ! have "$GITLEAKS_VERSION" gitleaks version; then
   fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" "$tmp/gl.tgz"
   tar -xzf "$tmp/gl.tgz" -C "$tmp" gitleaks && install -m 755 "$tmp/gitleaks" "$BIN_DIR/gitleaks"
 fi
-if ! have "${SHELLCHECK_VERSION#v}" shellcheck --version; then
+if want_tool shellcheck && ! have "${SHELLCHECK_VERSION#v}" shellcheck --version; then
   fetch "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz" "$SHELLCHECK_SHA256" "$tmp/sc.txz"
   tar -xJf "$tmp/sc.txz" -C "$tmp" && install -m 755 "$tmp/shellcheck-$SHELLCHECK_VERSION/shellcheck" "$BIN_DIR/shellcheck"
 fi
-python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
+! want_tool pyyaml || python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
   python3 -m pip install -q --user --break-system-packages "PyYAML==$PYYAML_VERSION"
 
 # Cloud sessions ship the Docker CLI without a running daemon: start it.
-if command -v dockerd >/dev/null && ! docker info >/dev/null 2>&1 && [[ $(id -u) == 0 ]]; then
+if want_tool docker && command -v dockerd >/dev/null && ! docker info >/dev/null 2>&1 && [[ $(id -u) == 0 ]]; then
   nohup dockerd >/var/log/dockerd.log 2>&1 &
   for _ in $(seq 1 20); do docker info >/dev/null 2>&1 && break; sleep 1; done
 fi
 
+[[ -n "${INSTALL_ONLY:-}" ]] && { echo "tools: $INSTALL_ONLY in $BIN_DIR"; exit 0; }
 echo "tools: kubectl $KUBECTL_VERSION, helm $HELM_VERSION, k3d $K3D_VERSION, kubeconform $KUBECONFORM_VERSION, gitleaks $GITLEAKS_VERSION, shellcheck $SHELLCHECK_VERSION in $BIN_DIR"
