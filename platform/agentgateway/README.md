@@ -130,7 +130,7 @@ where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids
 It runs as non-root with no capabilities. The checks: Service `lab-gateway-nodeport` is
 NodePort 30080 → port 80, with the proxy Service's selector and the proxy pods as its only
 endpoints; the policy's shape; `127.0.0.1:30080` answers `model: fast` with 200; and, with that
-as control, the node's InternalIP:30080 refuses the connection (curl exit 7). AC1's config file
+as control, every InternalIP of the node (the VM has a public IPv4 and IPv6) refuses :30080 (curl exit 7). AC1's config file
 logic is tested in `scripts/tests/run.sh`.
 
 **e2e stand-in** (`e2e/`): `llm-mock` (nginx with fixed OpenAI and Gemini replies, 401 unless the
