@@ -5,10 +5,10 @@
 - **Phase:** 2
 
 ## Context
-Phase 2 puts agentgateway (v1.7.0, ADR 0002) in front of three free providers: Groq, Cerebras
-and Gemini. Four things weren't settled: how aliases are modelled, how the gateway reaches
-SaaS when NetworkPolicies can't match hostnames, how the laptop reaches the gateway now that
-there is no API tunnel (#7), and whether clients authenticate before Phase 5.
+Phase 2 puts agentgateway (v1.7.0, ADR 0002) in front of card-less free tiers: Groq and Gemini,
+OpenRouter `:free` last (Cerebras, Mistral, GitHub Models ended free APIs in 2026). Open: alias
+modelling, SaaS egress when NetworkPolicies can't match hostnames, laptop access without an API
+tunnel (#7), and whether clients authenticate before Phase 5.
 
 ## Options considered
 1. Aliases: `AgentgatewayModel` virtual models (on by default in 1.7, a failover list per
