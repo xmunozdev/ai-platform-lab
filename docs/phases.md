@@ -30,13 +30,15 @@ Goal: k3s on the VM, reachable safely (SSH only, no public API).
 **Lesson link:** "controls in infrastructure, not in workflows".
 
 ## Phase 2 — Model gateway (L1)
-Goal: one OpenAI-compatible endpoint with zero-cost failover.
-- [ ] Sign up for 2–3 free providers; store keys as Kubernetes Secrets
-- [ ] Install agentgateway (pinned); model aliases `coder`, `fast`, `judge`
-- [ ] Priority groups + health policy (`response.code >= 500 || response.code == 429`)
-- [ ] OpenCode on the laptop → gateway via tunnel (`clients/opencode/opencode.json`)
+Goal: one OpenAI-compatible endpoint with zero-cost failover (ADR 0012).
+- [ ] Sign up for Groq, Cerebras, Gemini; keys as Kubernetes Secrets in `platform` (#9, human-task)
+- [ ] Install agentgateway v1.7.0 in Kubernetes mode: controller + Gateway `lab-gateway` in `platform` (#10)
+- [ ] Model aliases `coder`, `fast`, `judge` as `AgentgatewayModel` virtual models; only the gateway gets egress (#50)
+- [ ] Failover across providers + health policy (`response.code >= 500 || response.code == 429`) (#11)
+- [ ] Loopback-only NodePort for the SSH tunnel; OpenCode config (#51), then re-run the VM bootstrap (#52, human-task)
+- [ ] OpenCode on the laptop → gateway via tunnel; watch a real 429 fail over (#12, human-task)
 
-**Verify:** OpenCode answers via the gateway; force a 429 (bad key or mock) and watch failover in logs.
+**Verify:** OpenCode answers via the gateway; force a 429 (burst of requests on the VM, mock in e2e) and watch failover in logs.
 
 ## Phase 3 — Observability (L4)
 Goal: every model call is traced.
