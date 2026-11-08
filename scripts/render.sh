@@ -15,7 +15,9 @@ if [[ -f chart.env ]]; then
   [[ -n "${CHART_REPO:-}" ]] && args+=(--repo "$CHART_REPO")
   [[ -f values.yaml ]] && args+=(-f values.yaml)
   [[ -f "values-$env.yaml" ]] && args+=(-f "values-$env.yaml")
-  helm "${args[@]}"
+  # OCI charts make helm print "Pulled: …" and "Digest: …" on stderr; check.sh merges stderr into
+  # the YAML it validates, so drop those two lines and keep real errors.
+  helm "${args[@]}" 2> >(grep -vE '^(Pulled|Digest): ' >&2 || true)
   echo "---"
 fi
 if [[ -f manifests/kustomization.yaml ]]; then

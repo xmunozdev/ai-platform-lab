@@ -15,7 +15,9 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 ### 2.1 Platform (target state)
 
-Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). The five
+Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
+live as controller + proxy (`lab-gateway`, #10); its routes, auth and MCP features arrive in the
+phases shown. Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -28,7 +30,8 @@ flowchart LR
 
   subgraph vm["VM · k3s · every lab namespace default-deny, DNS only"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
-      gw["agentgateway<br/>LLM routing · MCP federation<br/>JWT · CEL authz · token exchange [P2,5,6]"]
+      gwc["agentgateway controller<br/>Gateway API · xDS"]
+      gw["agentgateway proxy · lab-gateway<br/>LLM routing [P2] · MCP federation<br/>JWT · CEL authz · token exchange [P5,6]"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
     end
@@ -53,22 +56,23 @@ flowchart LR
     gh["GitHub<br/>repo · issues · Actions"]
   end
 
-  oc -- "SSH tunnel · JWT" --> gw
+  gwc -- "xDS :9978" --> gw
+  oc -. "SSH tunnel [P2] · JWT [P5]" .-> gw
   oc -. "OAuth, direct [P4]" .-> atl
-  gw --> llm
-  gw -- "exchanged token" --> hr
+  gw -. "aliases [P2]" .-> llm
+  gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange" .-> kc
   ka -- "service identity" --> gw
   ka -- "digest comment" --> gh
   reg --> pg
   kc --> pg
   oc -. "catalog sync [P7]" .-> reg
-  gw -- "OTLP" --> otel
+  gw -. "OTLP [P3]" .-> otel
   hr -- "OTLP" --> otel
   otel --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class gw,reg,pg,kc,hr,ka,otel,oc planned
+  class reg,pg,kc,hr,ka,otel,oc planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -104,7 +108,8 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10) | VM | 2, 5, 6 |
+| agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
 | OTel collector | Receives traces/metrics, fans out to backends | VM | 3 |
@@ -259,7 +264,7 @@ flowchart LR
 | Component | Approx. RAM |
 |---|---|
 | OS + k3s | 1–1.5 GB |
-| agentgateway | 0.1–0.3 GB |
+| agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 0.8–1.2 GB |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
 | OTel collector | 0.1–0.2 GB |
@@ -294,7 +299,9 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Component | Version | Pinned in phase |
 |---|---|---|
 | k3s | v1.36.5+k3s1 (installed by `deploy/bootstrap-vm.sh`; same image in e2e) | 1 |
-| agentgateway | TBD | 2 |
+| agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`) | 2 |
+| agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
+| Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | OpenCode | 1.19.5 | 0 |
 | OTel collector | TBD | 3 |
 | Keycloak | TBD (≥ 26.2 for standard token exchange) | 5 |
