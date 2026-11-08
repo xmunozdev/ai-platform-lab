@@ -3,10 +3,11 @@ name: Labels
 on:
   push:
     branches: [main]
-    paths: [.github/labels.txt]
+    paths: [.github/labels.txt, .github/workflows/labels.yml]
   workflow_dispatch:
 
 permissions:
+  contents: read # checkout of this private repo
   issues: write
 
 jobs:
