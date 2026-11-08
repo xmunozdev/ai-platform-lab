@@ -23,7 +23,7 @@ Goal: k3s on the VM, reachable safely from the laptop.
 - [x] Install k3s (pinned version), disable what we don't need, namespaces: `platform`, `identity`, `tools`, `agents`, `observability`
 - [x] Default LimitRange/ResourceQuota per namespace, Pod Security baseline (`infra/k3s`, ADR 0011)
 - [ ] SSH tunnel + kubeconfig on the laptop (no public ports)
-- [ ] NetworkPolicy baseline (default deny; allow only what's needed)
+- [x] NetworkPolicy baseline (default deny; allow only what's needed) (`infra/k3s`, #8)
 
 **Verify:** `kubectl get nodes` from WSL; a pod without limits gets defaults; a test pod can't reach the internet.
 **Lesson link:** "controls in infrastructure, not in workflows".
