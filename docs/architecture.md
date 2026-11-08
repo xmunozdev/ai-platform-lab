@@ -340,4 +340,4 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0011.
+See `docs/adr/`. Current: 0001–0012.
