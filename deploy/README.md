@@ -38,8 +38,11 @@ Then create the GitHub environment `vm` with the secrets the script prints (`DEP
 `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, and `DEPLOY_SSH_PORT` if not 22) and run
 Actions → Deploy. Until `DEPLOY_HOST` exists, Deploy skips with a notice.
 
-Re-running the script is safe (keeps the key; `--rotate-key` makes a new one). Upgrading k3s:
-bump the version here, in `scripts/e2e.sh` and in `docs/architecture.md` §9, then re-run.
+Re-running the script is safe (keeps the key; `--rotate-key` makes a new one). Downloads retry
+for up to ~5 minutes and are checked against checksums pinned in the script, so a flaky GitHub
+only slows it down. Upgrading k3s: bump `K3S_VERSION`, `K3S_INSTALL_SHA256` and `K3S_BIN_SHA256`
+(from the release's `sha256sum-amd64.txt`) here, the image in `scripts/e2e.sh` and
+`docs/architecture.md` §9, then re-run.
 
 ## Debugging a failed deploy
 
