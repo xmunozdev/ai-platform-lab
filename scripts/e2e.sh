@@ -29,7 +29,9 @@ log "components (install order): ${order[*]}"
 # --- cluster, with workarounds only where the host needs them (ADR 0009) ---
 work="$(mktemp -d)"
 args=(cluster create "$CLUSTER" --image "$K3S_IMAGE" --no-lb --wait --timeout 180s
-  --k3s-arg "--disable=traefik@server:0")
+  --k3s-arg "--disable=traefik@server:0"
+  # NodePorts on loopback only, as deploy/k3s-config.sh sets on the VM (#51, ADR 0012).
+  --k3s-arg "--kube-proxy-arg=nodeport-addresses=127.0.0.1/32@server:0")
 if [[ "$(stat -fc %T /sys/fs/cgroup)" != cgroup2fs ]]; then
   log "cgroup v1 host: kubelet fail-cgroupv1=false"
   args+=(--k3s-arg "--kubelet-arg=fail-cgroupv1=false@server:0")

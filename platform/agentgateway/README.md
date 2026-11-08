@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10) and model aliases (#50) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50) and laptop NodePort (#51) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -8,7 +8,8 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 
 - #10: controller and Gateway `lab-gateway` in `platform`.
 - #50: model aliases `coder`, `fast`, `judge` in front of free providers; gateway-only egress.
-- Phase 2 next: failover and health policy (#11), loopback NodePort for the laptop (#51).
+- #51: loopback-only NodePort 30080 for the laptop's SSH tunnel.
+- Phase 2 next: failover and health policy (#11).
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
@@ -46,16 +47,37 @@ a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left 
 kubectl -n platform get agentgatewaymodels   # 7 models; coder/fast/judge carry virtualModel
 ```
 
+## Laptop access (#51)
+
+Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
+port 80. k3s runs kube-proxy with `nodeport-addresses=127.0.0.1/32` (`deploy/k3s-config.sh`, run
+by `deploy/bootstrap-vm.sh`; `scripts/e2e.sh` passes the same arg to k3d), so every NodePort
+answers on the VM's loopback only. ufw can't do this job: kube-proxy rewrites NodePort traffic
+before ufw's INPUT chain sees it (ADR 0012). The laptop reaches the gateway with
+`ssh -N -L 8080:127.0.0.1:30080 <you>@<vm>`; `clients/opencode/README.md` has the full setup.
+
+k3s v1.36 runs kube-proxy in **iptables** mode (`--proxy-mode=iptables`), which supports
+localhost NodePorts (it sets `route_localnet=1`); nftables mode doesn't. Re-check on k3s upgrades.
+
+kube-proxy masquerades the tunnelled request, so the proxy sees the node's cni0 address
+`10.42.0.1`. Policy `lab-gateway-nodeport` allows exactly that to port 80. Kubernetes always
+admits traffic from a pod's own node, so on this single node the policy states the path rather
+than gating it. The real boundary is the loopback bind plus SSH, which is why `install.sh`
+refuses to create the NodePort on a node without the arg (`check-nodeports.sh`).
+
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs).
 `install.sh`:
 1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
 2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
-3. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
-   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models.
-4. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
+3. `check-nodeports.sh`: stop with a pointer to #52 unless every node's `k3s.io/node-args`
+   carries kube-proxy `nodeport-addresses=127.0.0.1/32`. Without that arg, the NodePort would
+   answer on the public IP.
+4. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
+   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models, the NodePort.
+5. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
    v1.7.0 -f values.yaml --rollback-on-failure --wait`.
-5. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
+6. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads
@@ -76,7 +98,7 @@ Key settings:
 | proxy (`gateway-class-name=agentgateway`) | controller (xDS, TLS + SA token) | 9978 |
 | proxy | public IPs: `0.0.0.0/0` except private, CGNAT, link-local, loopback (providers) | 443 |
 | `lab.ai/gateway-client: "true"` pods in `platform` | proxy (pod port; Service port 80) | 80 |
-| laptop | proxy | #51 |
+| the node (cni0 `10.42.0.1`: SSH tunnel → `127.0.0.1:30080`) | proxy | 80 |
 
 Gateway-only egress (ADR 0012): only the proxy leaves the cluster, and only to public 443.
 NetworkPolicies can't match hostnames, so a compromised proxy could reach any public HTTPS host.
@@ -102,6 +124,14 @@ unlabelled pod can't reach `1.1.1.1:443`; e2e models differ from the VM only in 
 `check-secrets.sh` fails for `tools` with a pointer to #9 and runs before any apply. The checks
 that need the e2e helper policies (selective ingress, private-IP egress) SKIP on the VM, which
 runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ubuntu images).
+
+`#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
+where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).
+It runs as non-root with no capabilities. The checks: Service `lab-gateway-nodeport` is
+NodePort 30080 → port 80, with the proxy Service's selector and the proxy pods as its only
+endpoints; the policy's shape; `127.0.0.1:30080` answers `model: fast` with 200; and, with that
+as control, the node's InternalIP:30080 refuses the connection (curl exit 7). AC1's config file
+logic is tested in `scripts/tests/run.sh`.
 
 **e2e stand-in** (`e2e/`): `llm-mock` (nginx with fixed OpenAI and Gemini replies, 401 unless the
 key contains `fake`), fake Secrets with the real names, and helper policies (proxy → mock, a

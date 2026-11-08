@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # #10 AC2-AC8: controller + Gateway lab-gateway in platform (AC1 is in platform/agentgateway-crds).
 # #50 AC1-AC7: model aliases coder/fast/judge, gateway clients, gateway-only egress, Secrets.
+# #51 AC2-AC4: loopback-only NodePort 30080 for the laptop's SSH tunnel, checked from the node.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -100,6 +101,11 @@ start_probe tools smoke-client "role=client"
 # #50: a gateway client (curl), and in e2e a private target listening on 443 plus its control.
 start_probe $P smoke-gw-client "lab.ai/gateway-client=true" "$CURL_IMAGE"
 probes=("$P/smoke-ctrl" "$P/smoke-proxy" "$P/smoke-none" tools/smoke-client "$P/smoke-gw-client")
+# #51: a curl pod in the node's network namespace, i.e. "on the VM" (where sshd lands the tunnel).
+# hostNetwork needs kube-system (unlabelled, privileged PSA; the lab namespaces enforce baseline).
+k -n kube-system run smoke-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=agentgateway" \
+  --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
+probes+=(kube-system/smoke-node)
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   start_probe $P smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
     '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
@@ -148,13 +154,15 @@ openrouter-gemma Openrouter llm-openrouter google/gemma-4-31b-it:free"
 ALIASES="coder gemini-flash
 fast groq-gpt-oss-20b
 judge groq-gpt-oss-120b"
-# chat <model>: POST /v1/chat/completions from the gateway client; prints the body, then the
-# HTTP status on the last line (000 = no connection). Retries 429/5xx twice (free tiers).
+# chat <model> [<ns>/<pod> <base URL>]: POST /v1/chat/completions, by default from the gateway
+# client; prints the body, then the HTTP status on the last line (000 = no connection). Retries
+# 429/5xx twice (free tiers).
 chat() {
   local body='{"model":"'"$1"'","max_tokens":1024,"messages":[{"role":"user","content":"Reply with one word: ok"}]}' out i
+  local from="${2:-$P/smoke-gw-client}" base="${3:-$GW}"
   for i in 1 2 3; do
-    out="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
-      -H 'content-type: application/json' -d "$body" "$GW/v1/chat/completions" 2>&1)"
+    out="$(k -n "${from%/*}" exec "${from#*/}" -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
+      -H 'content-type: application/json' -d "$body" "$base/v1/chat/completions" 2>&1)"
     [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
     ((i < 3)) && sleep 10
   done
@@ -267,11 +275,59 @@ if [[ -n "$first_check" && -n "$first_apply" ]] && ((first_check < first_apply))
   ok "#50 AC7 install.sh checks the Secrets before applying the models"
 else bad "#50 AC7 install.sh checks the Secrets before applying the models: check line '${first_check}', apply line '${first_apply}'"; fi
 
+# ---------------------------------------------------------------- #51 loopback NodePort
+# AC1 (kube-proxy nodeport-addresses=127.0.0.1/32 on k3d and the VM) is what AC3 + AC4 observe;
+# the config file logic is tested in scripts/tests/run.sh.
+NP=lab-gateway-nodeport
+# AC2: NodePort 30080 -> the proxy's port 80, selecting exactly what the proxy Service selects.
+got="$(k -n $P get service $NP -o jsonpath='{.spec.type} {.spec.ports[*].nodePort} {.spec.ports[*].targetPort}' 2>&1)"
+sel="$(k -n $P get service $NP -o jsonpath='{.spec.selector}' 2>&1)"
+want_sel="$(k -n $P get service lab-gateway -o jsonpath='{.spec.selector}' 2>&1)"
+if [[ "$got" == "NodePort 30080 80" && -n "$want_sel" && "$sel" == "$want_sel" ]]; then
+  ok "#51 AC2 Service $NP is NodePort 30080 -> proxy port 80 (selector of Service lab-gateway)"
+else bad "#51 AC2 Service $NP is NodePort 30080 -> proxy port 80: got '$got', selector '$sel' (want '$want_sel')"; fi
+eps="$(k -n $P get endpointslices -l kubernetes.io/service-name=$NP -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+proxy_ips="$(k -n $P get pods -l "$PROXY_SEL,app.kubernetes.io/name=lab-gateway" -o jsonpath='{.items[*].status.podIP}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+if [[ -n "$eps" && "$eps" == "$proxy_ips" ]]; then ok "#51 AC2 Service $NP routes to the proxy pods only ($eps)"
+else bad "#51 AC2 Service $NP routes to the proxy pods only: endpoints '$eps', proxy pods '$proxy_ips'"; fi
+got="$(k -n $P get networkpolicy $NP -o jsonpath='{.spec.podSelector.matchLabels}|{.spec.policyTypes}|{.spec.ingress[*].from[*].ipBlock.cidr}|{.spec.ingress[*].ports[*].port}' 2>&1)"
+if [[ "$got" == '{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}|["Ingress"]|10.42.0.1/32|80' ]]; then
+  ok "#51 AC2 NetworkPolicy $NP allows the node (10.42.0.1) to the proxy's port 80"
+else bad "#51 AC2 NetworkPolicy $NP allows the node (10.42.0.1) to the proxy's port 80: got '$got'"; fi
+
+# AC3: from the node, 127.0.0.1:30080 answers model fast with 200.
+lo_ok=0
+out="$(chat fast kube-system/smoke-node http://127.0.0.1:30080)"; c="$(content "$out")"
+if [[ "$(code "$out")" == 200 && -n "$c" ]]; then ok "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200 ('$c')"; lo_ok=1
+else bad "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200: $(code "$out") $(brief "$out")"; fi
+
+# AC4: the node's InternalIP:30080 refuses the connection (curl exit 7). Control: AC3.
+node_ip="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>&1)"
+if ((lo_ok == 0)); then echo "SKIP #51 AC4 the node's InternalIP:30080 is refused (control: 127.0.0.1:30080 failed)"
+elif [[ ! "$node_ip" =~ ^[0-9.]+$ || "$node_ip" == 127.* ]]; then bad "#51 AC4 the node's InternalIP:30080 is refused: no usable InternalIP ('$node_ip')"
+else
+  out="$(k -n kube-system exec smoke-node -- sh -c "curl -sS -m 5 -o /dev/null -w '%{http_code}' \
+    -H 'content-type: application/json' -d '{\"model\":\"fast\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}' \
+    http://$node_ip:30080/v1/chat/completions; echo \" rc=\$?\"" 2>&1)"
+  if [[ "$out" == *" rc=7" ]]; then ok "#51 AC4 the node's InternalIP $node_ip:30080 refuses the connection (127.0.0.1 answers)"
+  else bad "#51 AC4 the node's InternalIP $node_ip:30080 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
+fi
+
+# AC1/AC2 gate: install.sh refuses to apply anything unless every node binds NodePorts to loopback,
+# so the NodePort is never public (e.g. a deploy before #52's bootstrap). Unit-tested in
+# scripts/tests/run.sh; here: it passes on this cluster and runs before the first apply.
+if out="$(./check-nodeports.sh 2>&1)"; then ok "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32 (k3s.io/node-args)"
+else bad "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32: $out"; fi
+gate="$(grep -n '^\./check-nodeports.sh' install.sh | head -1 | cut -d: -f1)"
+if [[ -n "$gate" && -n "$first_apply" ]] && ((gate < first_apply)); then ok "#51 AC2 install.sh checks loopback NodePorts before applying the Service"
+else bad "#51 AC2 install.sh checks loopback NodePorts before applying the Service: check line '${gate}', apply line '${first_apply}'"; fi
+
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
 snap() {
   k -n $P get deployment/agentgateway deployment/lab-gateway agentgatewayparameters/lab-gateway gateway/lab-gateway \
     networkpolicy/agentgateway-controller networkpolicy/lab-gateway-proxy networkpolicy/lab-gateway-clients \
+    networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport \
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
     agentgatewaymodel/openrouter-gemma \

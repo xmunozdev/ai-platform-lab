@@ -5,6 +5,7 @@ How merged changes reach the VM (ADRs 0008, 0010).
 | File | Runs | What |
 |---|---|---|
 | `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labdeploy` user, deploy key |
+| `k3s-config.sh` | from `bootstrap-vm.sh` | writes `/etc/rancher/k3s/config.yaml` (kube-proxy `nodeport-addresses=127.0.0.1/32`), prints `changed`/`unchanged` |
 | `ssh-entry.sh` | on every SSH call with the deploy key | installed root-owned as `/usr/local/lib/ai-platform-lab/ssh-entry`; allows only `deploy <sha>`, `inspect <ns>`, `status` |
 | `deploy.sh` | on every deploy, as `labdeploy` | installs all components in dependency order, runs every `smoke.sh`, rolls back to the previous release on failure |
 
@@ -43,6 +44,22 @@ for up to ~5 minutes and are checked against checksums pinned in the script, so 
 only slows it down. Upgrading k3s: bump `K3S_VERSION`, `K3S_INSTALL_SHA256` and `K3S_BIN_SHA256`
 (from the release's `sha256sum-amd64.txt`) here, the image in `scripts/e2e.sh` and
 `docs/architecture.md` §9, then re-run.
+
+## Re-running the bootstrap (k3s config changes, e.g. #52)
+
+The VM has no Git checkout. Releases are `git archive` copies under
+`/srv/ai-platform-lab/releases/`, so copy `deploy/` again from an up-to-date laptop checkout:
+
+```bash
+git switch main && git pull
+scp -r deploy root@<VM_IP>:/root/lab-deploy
+ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'
+```
+
+`k3s-config.sh` rewrites `/etc/rancher/k3s/config.yaml` only if its content differs. It keeps a
+different old file as `config.yaml.bak.<timestamp>`. k3s restarts only when the file changed, and
+the output says so ("k3s config … changed", "Restarting k3s"). Running pods keep running across a
+k3s restart. The deploy key and the firewall stay as they are.
 
 ## Debugging a failed deploy
 

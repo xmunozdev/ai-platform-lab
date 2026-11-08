@@ -1,4 +1,4 @@
-# agentgateway traffic on top of the platform default-deny (#8, #10, #50). Laptop access: #51.
+# agentgateway traffic on top of the platform default-deny (#8, #10, #50, #51).
 #
 # Controller: watches the API server and serves xDS (9978) to the proxies.
 # The API server is reached through the `kubernetes` Service (443), but kube-router matches
@@ -58,4 +58,19 @@ spec:
   egress:
     - to:
         - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+---
+# Laptop access through the loopback NodePort lab-gateway-nodeport (#51). kube-proxy masquerades
+# a request to 127.0.0.1:30080, so the proxy sees the node's cni0 address (first IP of the node's
+# pod subnet 10.42.0.0/24, on k3d and the VM). Kubernetes always admits traffic from a pod's own
+# node, so on this single node the rule states the path rather than gating it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-nodeport}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 10.42.0.1/32}}]
       ports: [{port: 80, protocol: TCP}]

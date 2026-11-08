@@ -35,7 +35,7 @@ Goal: one OpenAI-compatible endpoint with zero-cost failover (ADR 0012).
 - [x] Install agentgateway v1.7.0 in Kubernetes mode: controller + Gateway `lab-gateway` in `platform` (#10)
 - [x] Model aliases `coder`, `fast`, `judge` as `AgentgatewayModel` virtual models; only the gateway gets egress (#50)
 - [ ] Failover across providers + health policy (`response.code >= 500 || response.code == 429`) (#11)
-- [ ] Loopback-only NodePort for the SSH tunnel; OpenCode config (#51), then re-run the VM bootstrap (#52, human-task)
+- [x] Loopback-only NodePort for the SSH tunnel; OpenCode config (#51), then re-run the VM bootstrap (#52, human-task)
 - [ ] OpenCode on the laptop → gateway via tunnel; watch a real 429 fail over (#12, human-task)
 
 **Verify:** OpenCode answers via the gateway; force a 429 (burst of requests on the VM, mock in e2e) and watch failover in logs.

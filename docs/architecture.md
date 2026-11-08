@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-07 (diagrams; autonomous workflow, SSH deploy, throwaway-k3s testing).
+> Last updated: 2026-11-08 (laptop → SSH tunnel → loopback NodePort → gateway, #51).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -17,8 +17,9 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
 live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
-`judge` (#50); only the proxy has egress (public 443). Its auth and MCP features arrive in the
-phases shown. Dashed edges are planned too. The five
+`judge` (#50); only the proxy has egress (public 443). The laptop reaches it through an SSH
+tunnel to a loopback-only NodePort (#51; live once the VM bootstrap re-runs, #52). Its auth and
+MCP features arrive in the phases shown. Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -58,7 +59,7 @@ flowchart LR
   end
 
   gwc -- "xDS :9978" --> gw
-  oc -. "SSH tunnel [P2] · JWT [P5]" .-> gw
+  oc -. "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" .-> gw
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → provider models<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
@@ -145,8 +146,8 @@ flowchart TD
 ### A. Interactive coding with failover (Phase 2–3)
 
 Live today (#50): the alias hop, `model=coder` → `gemini-flash` (Gemini), from pods labelled
-`lab.ai/gateway-client` in `platform`; unknown or concrete model names get 404. Failover is #11,
-the laptop tunnel #51, spans Phase 3.
+`lab.ai/gateway-client` in `platform`, and from the laptop through the SSH tunnel (#51, §5b);
+unknown or concrete model names get 404. Failover is #11, spans Phase 3.
 
 ```mermaid
 sequenceDiagram
@@ -226,23 +227,32 @@ sequenceDiagram
   Note over AG,GW: traces show the agent identity, not the owner's
 ```
 
-## 5b. VM access paths (ADRs 0008, 0010)
+## 5b. VM access paths (ADRs 0008, 0010, 0012)
+
+The only inbound port is SSH. The gateway's NodePort answers on the VM's loopback only (k3s
+kube-proxy `nodeport-addresses=127.0.0.1/32`, #51), so the laptop reaches it through an SSH
+tunnel on the owner's own login. The deploy key is `restrict`ed and can't forward ports. The
+API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
+k3s runs with that arg (#52 re-runs the bootstrap), so it is never public, even briefly.
 
 ```mermaid
 flowchart LR
   subgraph internet["Internet"]
     gha["GitHub Actions<br/>Deploy · Inspect"]
-    lap["Owner laptop"]
+    lap["Owner laptop<br/>OpenCode → localhost:8080"]
   end
   subgraph vm["VM (ufw: inbound SSH only)"]
     sshd["sshd + fail2ban"]
     entry["ssh-entry (root-owned)<br/>deploy · inspect · status"]
     api["k3s API :6443<br/>(not public)"]
+    np["NodePort lab-gateway-nodeport<br/>127.0.0.1:30080 only"]
+    gw["agentgateway proxy<br/>lab-gateway :80 (ns platform)"]
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
-  lap -- "SSH tunnel · admin kubeconfig" --> sshd
-  sshd -. "tunnel to 127.0.0.1:6443" .-> api
+  lap -- "ssh -N -L 8080:127.0.0.1:30080<br/>(owner's SSH login)" --> sshd
+  sshd -- "tunnel to loopback" --> np
+  np -- "kube-proxy DNAT · policy lab-gateway-nodeport" --> gw
 ```
 
 ## 6. Identity and access (target state)

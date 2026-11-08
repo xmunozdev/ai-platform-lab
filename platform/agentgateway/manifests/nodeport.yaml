@@ -1,0 +1,15 @@
+# Laptop access (#51, ADR 0012): NodePort 30080 on the proxy. k3s runs kube-proxy with
+# nodeport-addresses=127.0.0.1/32 (deploy/bootstrap-vm.sh, scripts/e2e.sh), so it answers on the
+# VM's loopback only and the laptop reaches it with `ssh -N -L 8080:127.0.0.1:30080 <vm>`.
+# Same selector as the controller's Service lab-gateway, so it never routes to smoke probes.
+apiVersion: v1
+kind: Service
+metadata: {name: lab-gateway-nodeport}
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/instance: lab-gateway
+    app.kubernetes.io/name: lab-gateway
+    gateway.networking.k8s.io/gateway-name: lab-gateway
+  ports:
+    - {name: http, port: 80, targetPort: 80, nodePort: 30080, protocol: TCP}
