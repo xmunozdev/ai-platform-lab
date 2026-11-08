@@ -1,0 +1,39 @@
+# The lab's one Gateway (#10, ADR 0012). The controller deploys its proxy (Deployment and Service
+# `lab-gateway`) from the AgentgatewayParameters below. Routes and models come in #50.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: {name: lab-gateway}
+spec:
+  # AC5: the proxy container's requests/limits. Idle ~9Mi on k3d; re-size from `kubectl top`.
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  # The chart default is LoadBalancer, and k3s ServiceLB would bind host :80 ahead of ufw.
+  # Laptop access is a loopback NodePort in #51.
+  service:
+    spec: {type: ClusterIP}
+  # k3s here is IPv4 single-stack; with IPv6 on, the proxy can't bind where the kernel lacks it.
+  # rawConfig is not validated: a wrong key crash-loops the proxy.
+  rawConfig:
+    config:
+      enableIpv6: false
+  deployment:
+    spec:
+      revisionHistoryLimit: 3
+      template:
+        spec:
+          securityContext:
+            seccompProfile: {type: RuntimeDefault}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: lab-gateway}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef: {group: agentgateway.dev, kind: AgentgatewayParameters, name: lab-gateway}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes: {namespaces: {from: Same}}

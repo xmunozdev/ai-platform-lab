@@ -12,6 +12,7 @@ CLUSTER_SCOPED = {
     "Namespace", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition",
     "PriorityClass", "StorageClass", "PersistentVolume", "IngressClass", "RuntimeClass",
     "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "APIService", "CSIDriver",
+    "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "GatewayClass",
 }
 WORKLOADS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
 

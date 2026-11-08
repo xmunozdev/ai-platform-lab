@@ -1,0 +1,16 @@
+# expect: none
+# Cluster-scoped kinds need no namespace (Gateway API bundle, agentgateway GatewayClass).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: safe-upgrades.gateway.networking.k8s.io}
+spec: {}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: safe-upgrades.gateway.networking.k8s.io}
+spec: {policyName: safe-upgrades.gateway.networking.k8s.io}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: {name: agentgateway}
+spec: {controllerName: agentgateway.dev/agentgateway}

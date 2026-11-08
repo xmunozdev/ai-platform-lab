@@ -1,0 +1,2 @@
+infra/k3s
+platform/agentgateway-crds # Gateway API + agentgateway CRDs

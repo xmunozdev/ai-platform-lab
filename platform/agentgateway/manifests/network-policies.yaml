@@ -1,0 +1,34 @@
+# agentgateway traffic on top of the platform default-deny (#8, #10). Clients reaching the proxy
+# come with #51; provider egress with #50.
+#
+# Controller: watches the API server and serves xDS (9978) to the proxies.
+# The API server is reached through the `kubernetes` Service (443), but kube-router matches
+# after DNAT, so the rule names the real port 6443. The node IP differs between k3d and the VM,
+# hence 0.0.0.0/0 on that port only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agentgateway-controller}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: agentgateway, app.kubernetes.io/instance: agentgateway}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-class-name: agentgateway}}
+      ports: [{port: 9978, protocol: TCP}]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 6443, protocol: TCP}]
+---
+# Proxy of Gateway lab-gateway: fetches its config from the controller over xDS. No ingress yet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-proxy}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: agentgateway, app.kubernetes.io/instance: agentgateway}}
+      ports: [{port: 9978, protocol: TCP}]
