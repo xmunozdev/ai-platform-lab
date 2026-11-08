@@ -6,7 +6,7 @@
 #   ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'      [--rotate-key] [--no-firewall]
 #
 # What it does:
-#   1. k3s (pinned, Traefik disabled, secrets encrypted at rest)
+#   1. k3s (pinned, Traefik disabled, secrets encrypted at rest, NodePorts on loopback only)
 #   2. firewall: only SSH from outside; the k3s API (6443) and kubelet are NOT reachable from
 #      the internet. Pods/services keep working. fail2ban for SSH.
 #   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys) and lab-inspector (read-only)
@@ -44,7 +44,9 @@ die() { printf '\033[31m✘ %s\033[0m\n' "$*" >&2; exit 1; }
 [[ "$(uname -m)" == x86_64 ]] || die "Pinned binaries are x86_64; this VM is $(uname -m)."
 command -v systemctl >/dev/null || die "systemd is required."
 command -v apt-get >/dev/null || die "This script supports Debian/Ubuntu (apt)."
-[[ -f "$HERE/ssh-entry.sh" ]] || die "Copy the whole deploy/ folder: $HERE/ssh-entry.sh is missing."
+for f in ssh-entry.sh k3s-config.sh; do
+  [[ -f "$HERE/$f" ]] || die "Copy the whole deploy/ folder: $HERE/$f is missing."
+done
 # shellcheck disable=SC1091
 . /etc/os-release
 c_info "OS: $PRETTY_NAME, $(nproc) vCPU, $(free -g | awk '/^Mem:/{print $2}') GB RAM"
@@ -58,10 +60,23 @@ if ((${#need[@]})); then
 fi
 
 # ---------------------------------------------------------------- 1. k3s
+# The config file is written first, so a fresh install starts with it (the installer (re)starts
+# k3s); an existing k3s at the pinned version is restarted only when the file changed.
+k3s_config=unchanged
+if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
+  k3s_config="$(bash "$HERE/k3s-config.sh" /etc/rancher/k3s/config.yaml)"
+  if [[ "$k3s_config" == changed ]]; then c_info "k3s config /etc/rancher/k3s/config.yaml changed (NodePorts on 127.0.0.1 only)"
+  else c_ok "k3s config /etc/rancher/k3s/config.yaml up to date"; fi
+fi
 if [[ -n "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   c_warn "BOOTSTRAP_SKIP_K3S set: skipping k3s and Kubernetes setup (tests only)"
 elif command -v k3s >/dev/null && k3s --version | grep -qF "$K3S_VERSION"; then
   c_ok "k3s $K3S_VERSION already installed"
+  if [[ "$k3s_config" == changed ]] && systemctl is-active --quiet k3s; then
+    c_info "Restarting k3s to apply the config (pods keep running; the API is back in ~30 s)"
+    systemctl restart k3s || die "k3s did not restart; check 'journalctl -u k3s -n 50'."
+    c_ok "k3s restarted"
+  fi
 else
   c_info "Installing k3s $K3S_VERSION"
   tmp="$(mktemp -d)"

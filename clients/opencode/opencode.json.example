@@ -1,17 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "lab/coder",
+  "small_model": "lab/fast",
   "provider": {
     "lab": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Lab gateway",
       "options": {
-        "baseURL": "http://localhost:8080/v1",
-        "apiKey": "{env:LAB_GATEWAY_KEY}"
+        "baseURL": "http://localhost:8080/v1"
       },
       "models": {
         "coder": {},
-        "fast": {}
+        "fast": {},
+        "judge": {}
       }
     }
   },

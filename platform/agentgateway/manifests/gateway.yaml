@@ -9,7 +9,7 @@ spec:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
   # The chart default is LoadBalancer, and k3s ServiceLB would bind host :80 ahead of ufw.
-  # Laptop access is a loopback NodePort in #51.
+  # Laptop access is the loopback NodePort lab-gateway-nodeport (nodeport.yaml, #51).
   service:
     spec: {type: ClusterIP}
   # k3s here is IPv4 single-stack; with IPv6 on, the proxy can't bind where the kernel lacks it.
