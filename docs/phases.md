@@ -20,8 +20,8 @@ Goal: a working dev environment and a shared understanding of the plan.
 
 ## Phase 1 — Cluster (infra)
 Goal: k3s on the VM, reachable safely from the laptop.
-- [ ] Install k3s (pinned version), disable what we don't need, namespaces: `platform`, `identity`, `tools`, `agents`, `observability`
-- [ ] Default LimitRange/ResourceQuota per namespace
+- [x] Install k3s (pinned version), disable what we don't need, namespaces: `platform`, `identity`, `tools`, `agents`, `observability`
+- [x] Default LimitRange/ResourceQuota per namespace, Pod Security baseline (`infra/k3s`, ADR 0011)
 - [ ] SSH tunnel + kubeconfig on the laptop (no public ports)
 - [ ] NetworkPolicy baseline (default deny; allow only what's needed)
 

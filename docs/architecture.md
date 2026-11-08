@@ -15,7 +15,9 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 ### 2.1 Platform (target state)
 
-Solid boxes are live on the VM; dashed boxes are planned (phase in brackets).
+Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). The five
+namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
+shown in each label.
 
 ```mermaid
 flowchart LR
@@ -23,22 +25,22 @@ flowchart LR
     oc["OpenCode<br/>coder · jira-scout"]
   end
 
-  subgraph vm["VM · k3s (default-deny network)"]
-    subgraph ns_platform["ns: platform"]
+  subgraph vm["VM · k3s (default-deny network [P1, #8])"]
+    subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gw["agentgateway<br/>LLM routing · MCP federation<br/>JWT · CEL authz · token exchange [P2,5,6]"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
     end
-    subgraph ns_identity["ns: identity"]
+    subgraph ns_identity["ns: identity · quota 1.5Gi"]
       kc["Keycloak<br/>users · roles · STS [P5]"]
     end
-    subgraph ns_tools["ns: tools"]
+    subgraph ns_tools["ns: tools · quota 512Mi"]
       hr["contoso-hr MCP<br/>row-level filtering [P6]"]
     end
-    subgraph ns_agents["ns: agents"]
+    subgraph ns_agents["ns: agents · quota 1.5Gi"]
       ka["kagent<br/>unattended agents [P8]"]
     end
-    subgraph ns_obs["ns: observability"]
+    subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector [P3]"]
     end
   end
@@ -100,7 +102,7 @@ flowchart TD
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
-| k3s | Single-node Kubernetes | VM | 1 |
+| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas and Pod Security (ADR 0011) | VM | 1 |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange | VM | 2, 5, 6 |
 | Free model APIs | Zero-cost inference (Gemini, Groq, Cerebras, OpenRouter…) | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -266,6 +268,21 @@ flowchart LR
 
 Rules: limits on every pod; one shared Postgres where possible; kagent only from Phase 8.
 
+**Namespace quotas** (`infra/k3s`, ADR 0011). `requests.memory` = `limits.memory`, 20 pods each:
+
+| Namespace | Memory quota | For |
+|---|---|---|
+| platform | 1.5Gi | agentgateway, agentregistry, shared Postgres |
+| identity | 1.5Gi | Keycloak |
+| agents | 1.5Gi | kagent |
+| tools | 512Mi | contoso-hr MCP |
+| observability | 512Mi | OTel collector |
+
+The quotas add up to 5.5Gi. That is a ceiling per namespace, not a reservation, so
+sizing each component is the real cap. A quota is raised in the PR that adds or grows a component, together
+with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requested,
+500m/256Mi limit, at most 2Gi memory.
+
 ## 8. Data policy
 - **Fake data only** ("Contoso Iberia": HR policies, IT runbooks, Finance space, VPN tickets,
   mixed Spanish/English). Free model tiers may use prompts to improve products.
@@ -322,4 +339,4 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0010.
+See `docs/adr/`. Current: 0001–0011.
