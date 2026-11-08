@@ -63,3 +63,28 @@ One entry per phase (or per meaningful task). Keep it short.
   HTTPS proxy CA, `oom_score_adj`); none apply to the VM or GitHub runners.
 - **Enterprise takeaway:** ephemeral environments per change + stand-ins for SaaS dependencies;
   humans own intent and risky changes, automation owns the routine path.
+
+## Phase 1 — Cluster (2026-11-08)
+- **What I built:** k3s on the VM (pinned, bootstrap script), push deploys over SSH with
+  rollback (#43), five lab namespaces with Pod Security `baseline`, default requests/limits and
+  memory quotas (#47, ADR 0011), and default-deny NetworkPolicies with DNS only (#48). Every
+  change is proven on a throwaway k3d cluster before merge, and the deploy runs the same smoke
+  checks on the VM. `kubectl` stays on the VM over SSH, read-only by default (#7 skipped).
+- **What I learned:**
+  - Quotas, LimitRanges, Pod Security and NetworkPolicies are all enforced by the API server or
+    the node, not by a pipeline: a workload can't opt out.
+  - NetworkPolicies are allow-lists that add up; once one selects a pod, everything else is
+    denied, including same-namespace traffic. Cross-namespace traffic needs egress on the client
+    and ingress on the server.
+  - Server-side apply tracks a field manager per writer; two writers sharing one can delete
+    each other's fields (the e2e fixture almost dropped the Pod Security labels).
+- **What surprised me / broke:** a brand-new pod is unfiltered for a moment: k3s's policy
+  controller programs it shortly after it starts, and a fresh pod reached the internet through
+  `default-deny`. Smoke checks now probe from pods that have run for a few seconds. GitHub
+  downloads were flaky enough to need retries in the bootstrap (#46).
+- **Enterprise takeaway (for the hub):** this is the landing zone a hub gives each spoke:
+  quotas, a security baseline and zero-trust networking that tenants inherit. A prompt-injected
+  agent can only reach what a reviewed policy allows, and policy controllers have a startup
+  window that defense in depth must cover.
+- **Open questions:** egress to SaaS (model APIs) needs `ipBlock`, since policies can't match
+  hostnames. Do we route all of it through agentgateway in Phase 2 and allow egress only there?

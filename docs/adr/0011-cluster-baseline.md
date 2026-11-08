@@ -23,8 +23,8 @@ Option 3, owned by `infra/k3s`:
   rejected; the warnings drive hardening without blocking upstream charts that run as root.
 - **Network:** default-deny in every lab namespace, DNS allowed. Each component ships its own
   allows (#8).
-- **Laptop access:** the default kubeconfig context is read-only. Admin is a separate break-glass
-  context that is used on purpose (#7).
+- **Human access:** `kubectl` over SSH on the VM; no laptop tunnel (#7, skipped). Read-only by
+  default with the `lab-inspector` kubeconfig; k3s's admin `k3s.yaml` is break-glass.
 
 ## Consequences
 - Every chart needs memory limits that fit its namespace quota.

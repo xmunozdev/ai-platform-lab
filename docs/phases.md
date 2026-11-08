@@ -19,13 +19,14 @@ Goal: a working dev environment and a shared understanding of the plan.
 **Verify:** `wsl -l -v` shows VERSION 2; repo is in `~/projects`; board shows all milestones.
 
 ## Phase 1 — Cluster (infra)
-Goal: k3s on the VM, reachable safely from the laptop.
+Goal: k3s on the VM, reachable safely (SSH only, no public API).
 - [x] Install k3s (pinned version), disable what we don't need, namespaces: `platform`, `identity`, `tools`, `agents`, `observability`
 - [x] Default LimitRange/ResourceQuota per namespace, Pod Security baseline (`infra/k3s`, ADR 0011)
-- [ ] SSH tunnel + kubeconfig on the laptop (no public ports)
+- [x] ~~SSH tunnel + kubeconfig on the laptop (no public ports)~~
+  Skipped: `kubectl` runs on the VM over SSH, read-only by default (`KUBECONFIG=/srv/ai-platform-lab/.kube/inspector`) (#7).
 - [x] NetworkPolicy baseline (default deny; allow only what's needed) (`infra/k3s`, #8)
 
-**Verify:** `kubectl get nodes` from WSL; a pod without limits gets defaults; a test pod can't reach the internet.
+**Verify:** `kubectl get nodes` on the VM; a pod without limits gets defaults; a test pod can't reach the internet.
 **Lesson link:** "controls in infrastructure, not in workflows".
 
 ## Phase 2 — Model gateway (L1)
