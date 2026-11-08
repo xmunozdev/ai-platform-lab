@@ -304,6 +304,7 @@ else bad "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200: $(code 
 # AC4: the node's InternalIP:30080 refuses the connection (curl exit 7). Control: AC3.
 node_ip="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>&1)"
 if ((lo_ok == 0)); then echo "SKIP #51 AC4 the node's InternalIP:30080 is refused (control: 127.0.0.1:30080 failed)"
+elif [[ ! "$node_ip" =~ ^[0-9.]+$ || "$node_ip" == 127.* ]]; then bad "#51 AC4 the node's InternalIP:30080 is refused: no usable InternalIP ('$node_ip')"
 else
   out="$(k -n kube-system exec smoke-node -- sh -c "curl -sS -m 5 -o /dev/null -w '%{http_code}' \
     -H 'content-type: application/json' -d '{\"model\":\"fast\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}' \
@@ -311,6 +312,15 @@ else
   if [[ "$out" == *" rc=7" ]]; then ok "#51 AC4 the node's InternalIP $node_ip:30080 refuses the connection (127.0.0.1 answers)"
   else bad "#51 AC4 the node's InternalIP $node_ip:30080 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
 fi
+
+# AC1/AC2 gate: install.sh refuses to apply anything unless every node binds NodePorts to loopback,
+# so the NodePort is never public (e.g. a deploy before #52's bootstrap). Unit-tested in
+# scripts/tests/run.sh; here: it passes on this cluster and runs before the first apply.
+if out="$(./check-nodeports.sh 2>&1)"; then ok "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32 (k3s.io/node-args)"
+else bad "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32: $out"; fi
+gate="$(grep -n '^\./check-nodeports.sh' install.sh | head -1 | cut -d: -f1)"
+if [[ -n "$gate" && -n "$first_apply" ]] && ((gate < first_apply)); then ok "#51 AC2 install.sh checks loopback NodePorts before applying the Service"
+else bad "#51 AC2 install.sh checks loopback NodePorts before applying the Service: check line '${gate}', apply line '${first_apply}'"; fi
 
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).

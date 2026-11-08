@@ -66,6 +66,28 @@ echo "write-kubeconfig-mode: 644" >"$cfg"
 [[ "$(stat -c %a "$cfg")" == 600 ]] && pass "k3s-config file is 0600" || fail "k3s-config file is 0600" "$(stat -c %a "$cfg")"
 grep -qF -- '--kube-proxy-arg=nodeport-addresses=127.0.0.1/32@server:0' scripts/e2e.sh &&
   pass "e2e passes the same kube-proxy arg to k3d" || fail "e2e passes the same kube-proxy arg to k3d"
+# --- platform/agentgateway/check-nodeports.sh (#51): the NodePort is applied only behind loopback binding ---
+cn=platform/agentgateway/check-nodeports.sh
+NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&
+  pass "check-nodeports accepts the config.yaml form" || fail "check-nodeports accepts the config.yaml form"
+NODE_ARGS='n1 ["server","--kube-proxy-arg=nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&
+  pass "check-nodeports accepts the --flag=value form" || fail "check-nodeports accepts the --flag=value form"
+two=$'n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]\nn2 ["server","--disable","traefik"]'
+if msg="$(NODE_ARGS="$two" $cn 2>&1)"; then fail "check-nodeports rejects a node without the arg"
+elif grep -q 'on n2 lacks' <<<"$msg" && grep -qF '#52' <<<"$msg"; then pass "check-nodeports rejects a node without the arg, points to #52"
+else fail "check-nodeports rejects a node without the arg, points to #52" "$msg"; fi
+NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=0.0.0.0/0"]' $cn >/dev/null 2>&1 &&
+  fail "check-nodeports rejects other addresses" || pass "check-nodeports rejects other addresses"
+# --- clients/opencode (#51 AC5): gateway URL, aliases, no client key, tunnel and 429 loop documented ---
+oc=clients/opencode
+python3 -c 'import json, sys
+c = json.load(open(sys.argv[1])); p = c["provider"]["lab"]
+assert p["options"]["baseURL"] == "http://localhost:8080/v1", p["options"]
+assert "apiKey" not in p["options"] and sorted(p["models"]) == ["coder", "fast", "judge"], p' "$oc/opencode.json.example" &&
+  ! grep -rq LAB_GATEWAY_KEY "$oc" && grep -qF 'ssh -N -L 8080:127.0.0.1:30080' "$oc/README.md" &&
+  grep -qF 'seq 1 40' "$oc/README.md" && grep -qF '"model":"fast"' "$oc/README.md" &&
+  pass "opencode example: localhost:8080/v1, coder/fast/judge, no key; README tunnel + 40x fast" ||
+  fail "opencode example and README (#51 AC5)"
 
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"

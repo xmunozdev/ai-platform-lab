@@ -62,18 +62,22 @@ localhost NodePorts (it sets `route_localnet=1`); nftables mode doesn't. Re-chec
 kube-proxy masquerades the tunnelled request, so the proxy sees the node's cni0 address
 `10.42.0.1`. Policy `lab-gateway-nodeport` allows exactly that to port 80. Kubernetes always
 admits traffic from a pod's own node, so on this single node the policy states the path rather
-than gating it. The real boundary is the loopback bind plus SSH.
+than gating it. The real boundary is the loopback bind plus SSH, which is why `install.sh`
+refuses to create the NodePort on a node without the arg (`check-nodeports.sh`).
 
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs).
 `install.sh`:
 1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
 2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
-3. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
-   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models.
-4. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
+3. `check-nodeports.sh`: stop with a pointer to #52 unless every node's `k3s.io/node-args`
+   carries kube-proxy `nodeport-addresses=127.0.0.1/32`. Without that arg, the NodePort would
+   answer on the public IP.
+4. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
+   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models, the NodePort.
+5. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
    v1.7.0 -f values.yaml --rollback-on-failure --wait`.
-5. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
+6. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# agentgateway controller + Gateway lab-gateway + model aliases in platform (#10, #50).
+# agentgateway controller + Gateway lab-gateway + model aliases + laptop NodePort in platform
+# (#10, #50, #51).
 # CRDs: platform/agentgateway-crds.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
@@ -18,6 +19,8 @@ if [[ "$LAB_ENV" == e2e ]]; then
 fi
 # The provider Secrets are the owner's (#9): stop before changing anything if one is missing.
 ./check-secrets.sh "$NAMESPACE"
+# The NodePort must never be public: stop unless k3s binds NodePorts to loopback (#51, #52).
+./check-nodeports.sh
 # NetworkPolicies first, so the pods start inside them; the Gateway waits for the controller.
 apply "$manifests"
 # OCI chart, so no --repo. --rollback-on-failure is Helm 4's --atomic.

@@ -18,7 +18,8 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
 live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
 `judge` (#50); only the proxy has egress (public 443). The laptop reaches it through an SSH
-tunnel to a loopback-only NodePort (#51). Its auth and MCP features arrive in the phases shown. Dashed edges are planned too. The five
+tunnel to a loopback-only NodePort (#51; live once the VM bootstrap re-runs, #52). Its auth and
+MCP features arrive in the phases shown. Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -231,7 +232,8 @@ sequenceDiagram
 The only inbound port is SSH. The gateway's NodePort answers on the VM's loopback only (k3s
 kube-proxy `nodeport-addresses=127.0.0.1/32`, #51), so the laptop reaches it through an SSH
 tunnel on the owner's own login. The deploy key is `restrict`ed and can't forward ports. The
-API-server tunnel stays skipped (#7, ADR 0011).
+API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
+k3s runs with that arg (#52 re-runs the bootstrap), so it is never public, even briefly.
 
 ```mermaid
 flowchart LR

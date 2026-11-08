@@ -67,6 +67,9 @@ if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   k3s_config="$(bash "$HERE/k3s-config.sh" /etc/rancher/k3s/config.yaml)"
   if [[ "$k3s_config" == changed ]]; then c_info "k3s config /etc/rancher/k3s/config.yaml changed (NodePorts on 127.0.0.1 only)"
   else c_ok "k3s config /etc/rancher/k3s/config.yaml up to date"; fi
+  if compgen -G "/etc/rancher/k3s/config.yaml.bak.*" >/dev/null; then
+    c_warn "An earlier k3s config is kept as /etc/rancher/k3s/config.yaml.bak.*; move keys you still need into deploy/k3s-config.sh"
+  fi
 fi
 if [[ -n "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   c_warn "BOOTSTRAP_SKIP_K3S set: skipping k3s and Kubernetes setup (tests only)"
@@ -76,6 +79,8 @@ elif command -v k3s >/dev/null && k3s --version | grep -qF "$K3S_VERSION"; then
     c_info "Restarting k3s to apply the config (pods keep running; the API is back in ~30 s)"
     systemctl restart k3s || die "k3s did not restart; check 'journalctl -u k3s -n 50'."
     c_ok "k3s restarted"
+  elif [[ "$k3s_config" == changed ]]; then
+    c_warn "k3s is not running; it picks up the new config when it starts"
   fi
 else
   c_info "Installing k3s $K3S_VERSION"
