@@ -14,11 +14,15 @@ probe() {
     2>/dev/null
 }
 
+ac1=0
 if probe smoke-client role=client | grep -q "Welcome to nginx"; then
-  ok "AC1 allowed client gets the page"
+  ok "AC1 allowed client gets the page"; ac1=1
 else bad "AC1 allowed client gets the page"; fi
 
-if probe smoke-other role=other | grep -q "Welcome to nginx"; then
+# A "blocked" result only means something if the allowed path works (AC1 is the control).
+if ((ac1 == 0)); then
+  echo "SKIP AC2 other pods are blocked by NetworkPolicy (AC1 failed, so blocking proves nothing)"
+elif probe smoke-other role=other | grep -q "Welcome to nginx"; then
   bad "AC2 other pods are blocked by NetworkPolicy"
 else ok "AC2 other pods are blocked by NetworkPolicy"; fi
 
