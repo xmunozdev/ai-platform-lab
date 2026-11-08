@@ -1,21 +1,25 @@
 # infra/k3s: cluster baseline
 
-**Phase:** 1 · **Status:** live (#6) · **Decision:** ADR 0011
+**Phase:** 1 · **Status:** live (#6, #8) · **Decision:** ADR 0011
 
 This component creates the five lab namespaces: `platform`, `identity`, `tools`, `agents` and
-`observability`. Each one gets three things:
+`observability`. Each one gets four things:
 
 - **Pod Security labels**: `baseline` is enforced; `restricted` only warns and audits.
 - **A LimitRange**: default requests and limits for any container that sets none, and at most
   2Gi of memory per container.
 - **A ResourceQuota**: a memory ceiling and at most 20 pods.
+- **A default-deny network**: no ingress, no egress, except DNS (see [Network baseline](#network-baseline)).
 
-The idea is that no workload can starve the 8 GB VM or run privileged. k3s itself is installed
+The idea is that no workload can starve the 8 GB VM, run privileged, or talk to anything nobody
+reviewed. k3s itself is installed
 by `deploy/bootstrap-vm.sh`; the pinned version is in `docs/architecture.md` §9.
 
 **Enterprise mapping:** platform infrastructure, "controls in infrastructure, not in workflows".
-These are the guardrails a landing zone gives each tenant: quotas, defaults and a security
-baseline that tenants inherit and can't opt out of.
+These are the guardrails a landing zone gives each tenant: quotas, defaults, a security
+baseline and network isolation that tenants inherit and can't opt out of. Zero-trust networking:
+an agent hijacked by prompt injection can't reach other namespaces or the internet unless a
+reviewed policy allows it.
 
 ## Install
 
@@ -30,9 +34,15 @@ The deploy identity is cluster-admin (ADR 0010), so namespaces need no new right
 
 ## Verify
 
-`smoke.sh` runs one check per acceptance criterion in each namespace. Its test pods are
+`smoke.sh` runs one check per acceptance criterion of #6 and #8. The #6 test pods are
 server-side dry runs: admission runs in full (LimitRanger, ResourceQuota, PodSecurity), but
-nothing is stored and no quota is used.
+nothing is stored and no quota is used. The #8 checks need real traffic. They start a busybox
+client in `tools`, nginx servers in `platform` and `tools`, and a control client in `default`,
+all labelled `smoke=k3s-net`, and delete them on exit (about 20 seconds in all).
+
+The internet check (#8 AC4) is only meaningful if the control pod in `default` reaches
+`https://example.com`. If it can't, the check prints `SKIP` locally, but `FAIL`s on GitHub
+runners and the VM, where it must run for real.
 
 ```bash
 kubectl get ns -L pod-security.kubernetes.io/enforce,pod-security.kubernetes.io/warn
@@ -40,6 +50,10 @@ kubectl get ns -L pod-security.kubernetes.io/enforce,pod-security.kubernetes.io/
 
 ```bash
 kubectl -n tools describe resourcequota memory
+```
+
+```bash
+kubectl get networkpolicy -A
 ```
 
 ## Defaults and quotas
@@ -104,9 +118,78 @@ The levels follow the `latest` policy of the cluster's version. A
 `pod-security.kubernetes.io/enforce-version` label could pin them. `kube-system` stays
 unlabelled (privileged) for k3s's own add-ons.
 
+## Network baseline
+
+Every lab namespace has two NetworkPolicies (`manifests/network-policies.yaml`):
+
+| Policy | Selects | Effect |
+|---|---|---|
+| `default-deny` | all pods | `Ingress` and `Egress` with no rules: nothing in, nothing out |
+| `allow-dns` | all pods | egress UDP/TCP 53 to `k8s-app=kube-dns` pods in `kube-system` |
+
+NetworkPolicies are allow-lists that add up. Once any policy selects a pod for a direction,
+only traffic that some policy allows gets through. Same-namespace traffic is denied too.
+`kube-system` and `default` have no policies, so k3s add-ons keep working. k3s enforces the
+policies with its embedded kube-router controller; no extra CNI is needed.
+
+### How a component opens traffic
+
+Each component ships its own policies in its folder, next to its manifests or chart. They open
+only what it needs, in both directions, and come with a smoke check that something else is
+still blocked (see the `k8s-component` skill). Traffic between two namespaces needs two
+policies: egress on the client side and ingress on the server side. For example, to let
+agentgateway call an MCP server in `tools`:
+
+```yaml
+# platform/agentgateway: egress from the gateway to the MCP server
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: gateway-to-tools, namespace: platform}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: agentgateway}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: contoso-hr}}
+      ports: [{port: 8080}]
+---
+# tools/contoso-hr: ingress from the gateway only
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hr-from-gateway, namespace: tools}
+spec:
+  podSelector: {matchLabels: {app: contoso-hr}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: agentgateway}}
+      ports: [{port: 8080}]
+```
+
+Put `namespaceSelector` and `podSelector` in the **same** `to`/`from` item, which means "these pods
+in that namespace". As two separate items they mean "any pod in that namespace, or these pods
+in mine". Egress to the internet (model APIs, SaaS) uses `ipBlock`, because NetworkPolicies
+can't match hostnames. It comes in Phase 2, with the gateway. NetworkPolicy changes are guarded,
+so those PRs are `needs-human`.
+
+### New pods are open for a moment
+
+The policy controller programs a pod's firewall rules shortly **after** the pod starts. Until
+then, the pod's own egress is not filtered. On k3d, a `kubectl run --rm` pod reached
+`https://example.com` through `default-deny`, and a long-lived pod in the same namespace was
+blocked. The Kubernetes docs warn about this ("Pod lifecycle"). So:
+
+- Smoke checks probe from pods that have been running for a few seconds (`SETTLE` in
+  `smoke.sh`), never from a fresh `kubectl run --rm` pod.
+- A component that must not leak even at startup shouldn't rely on that window being short.
+  For example, it can make its first call only after it's ready.
+
 ## Resources and secrets
 
-No pods of its own. Secrets: none.
+No pods of its own; the #8 smoke pods are tiny (10m/16Mi requests, 32–64Mi limits) and
+short-lived. Secrets: none.
 
 ## Docs (Kubernetes v1.36, the pinned k3s)
 
@@ -114,3 +197,5 @@ No pods of its own. Secrets: none.
   and [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 - [LimitRange](https://kubernetes.io/docs/concepts/policy/limit-range/)
 - [ResourceQuota](https://kubernetes.io/docs/concepts/policy/resource-quotas/)
+- [Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+  (see "Pod lifecycle")

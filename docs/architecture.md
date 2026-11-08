@@ -17,7 +17,8 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
-shown in each label.
+shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
+every edge below needs its own allow policy, shipped with its component.
 
 ```mermaid
 flowchart LR
@@ -25,7 +26,7 @@ flowchart LR
     oc["OpenCode<br/>coder · jira-scout"]
   end
 
-  subgraph vm["VM · k3s (default-deny network [P1, #8])"]
+  subgraph vm["VM · k3s · every lab namespace default-deny, DNS only"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gw["agentgateway<br/>LLM routing · MCP federation<br/>JWT · CEL authz · token exchange [P2,5,6]"]
       reg["agentregistry<br/>catalog [P7]"]
@@ -102,7 +103,7 @@ flowchart TD
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
-| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas and Pod Security (ADR 0011) | VM | 1 |
+| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange | VM | 2, 5, 6 |
 | Free model APIs | Zero-cost inference (Gemini, Groq, Cerebras, OpenRouter…) | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
