@@ -310,7 +310,7 @@ else
   for ip in $node_ips; do
     host="$ip"; [[ "$ip" == *:* ]] && host="[$ip]"
     if [[ "$ip" == 127.* || "$ip" == ::1 ]]; then bad "#51 AC4 the node's InternalIP $ip:30080 is refused: InternalIP is loopback"; continue; fi
-    out="$(k -n kube-system exec smoke-node -- sh -c "curl -sS -m 5 -o /dev/null -w '%{http_code}' \
+    out="$(k -n kube-system exec smoke-node -- sh -c "curl -gsS -m 5 -o /dev/null -w '%{http_code}' \
       -H 'content-type: application/json' -d '{\"model\":\"fast\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}' \
       'http://$host:30080/v1/chat/completions'; echo \" rc=\$?\"" 2>&1)"
     if [[ "$out" == *" rc=7" ]]; then ok "#51 AC4 the node's InternalIP $host:30080 refuses the connection (127.0.0.1 answers)"
