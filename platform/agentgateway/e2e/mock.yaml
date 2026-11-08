@@ -1,0 +1,37 @@
+# Mock model provider (e2e only, #50 AC6): nginx returning fixed OpenAI/Gemini replies.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: llm-mock, labels: {app: llm-mock}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: llm-mock}}
+  template:
+    metadata: {labels: {app: llm-mock}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, configMap: {name: llm-mock}}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: llm-mock}
+spec:
+  selector: {app: llm-mock}
+  ports: [{name: http, port: 8080, targetPort: http}]

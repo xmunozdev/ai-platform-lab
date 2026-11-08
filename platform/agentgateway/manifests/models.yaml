@@ -1,0 +1,69 @@
+# Model aliases (#50, ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy maps
+# it to a concrete provider model. Concrete models are Internal: requests naming them directly
+# get 404 model_not_found, like any unknown model. Attached to lab-gateway, they are served at
+# /v1/chat/completions and /v1/models (no HTTPRoute). match.model is the provider's model ID.
+# Keys: Secrets llm-<provider> (owner, #9), key Authorization (the default; "Bearer " stripped).
+# Free-tier model IDs checked 2026-11-08; the table is in ../README.md.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: groq-gpt-oss-20b}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: openai/gpt-oss-20b}
+  visibility: Internal
+  provider: Groq
+  policies: {auth: {secretRef: {name: llm-groq}}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: groq-gpt-oss-120b}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: openai/gpt-oss-120b}
+  visibility: Internal
+  provider: Groq
+  policies: {auth: {secretRef: {name: llm-groq}}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: gemini-flash}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: gemini-3.6-flash}
+  visibility: Internal
+  provider: Gemini
+  policies: {auth: {secretRef: {name: llm-gemini}}}
+---
+# OpenRouter: 50 requests/day. Defined here, used only as the last failover tier (#11).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: openrouter-gemma}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: "google/gemma-4-31b-it:free"}
+  visibility: Internal
+  provider: Openrouter
+  policies: {auth: {secretRef: {name: llm-openrouter}}}
+---
+# Aliases: public virtual models, one target each for now (#11 turns them into failover chains).
+# Gemini Flash for coder: Groq's free 8K tokens/min is too small for OpenCode's prompts.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: coder}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  virtualModel: {weighted: {targets: [{modelRef: {name: gemini-flash}}]}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: fast}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  virtualModel: {weighted: {targets: [{modelRef: {name: groq-gpt-oss-20b}}]}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: judge}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  virtualModel: {weighted: {targets: [{modelRef: {name: groq-gpt-oss-120b}}]}}

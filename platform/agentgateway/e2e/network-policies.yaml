@@ -1,0 +1,50 @@
+# e2e only (#50): the proxy reaches the mock instead of the public providers, and two smoke
+# helpers prove that the proxy's 443 egress excludes private IPs (AC5).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-proxy-e2e-mock}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: llm-mock}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: llm-mock}
+spec:
+  podSelector:
+    matchLabels: {app: llm-mock}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+# AC5 private target: a pod listening on 443 that accepts anyone, so only the caller's egress
+# decides. The control probe may reach it; the proxy-labelled probe must not.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-target}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: egress-target}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 443, protocol: TCP}]
+---
+# The control probe may also send to the proxy, so the proxy's ingress rule alone must stop it
+# (AC4: ingress is selective, not just the client's default-deny egress).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {smoke-role: egress-target}}}]
+      ports: [{port: 443, protocol: TCP}]
+    - to: [{podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}}]
+      ports: [{port: 80, protocol: TCP}]

@@ -16,7 +16,8 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 ### 2.1 Platform (target state)
 
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
-live as controller + proxy (`lab-gateway`, #10); its routes, auth and MCP features arrive in the
+live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
+`judge` (#50); only the proxy has egress (public 443). Its auth and MCP features arrive in the
 phases shown. Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
@@ -28,10 +29,10 @@ flowchart LR
     oc["OpenCode<br/>coder · jira-scout"]
   end
 
-  subgraph vm["VM · k3s · every lab namespace default-deny, DNS only"]
+  subgraph vm["VM · k3s · every lab namespace default-deny, DNS only, plus explicit allows"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gwc["agentgateway controller<br/>Gateway API · xDS"]
-      gw["agentgateway proxy · lab-gateway<br/>LLM routing [P2] · MCP federation<br/>JWT · CEL authz · token exchange [P5,6]"]
+      gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>MCP federation · JWT · CEL authz · token exchange [P5,6]"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
     end
@@ -59,7 +60,7 @@ flowchart LR
   gwc -- "xDS :9978" --> gw
   oc -. "SSH tunnel [P2] · JWT [P5]" .-> gw
   oc -. "OAuth, direct [P4]" .-> atl
-  gw -. "aliases [P2]" .-> llm
+  gw -- "aliases → provider models<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange" .-> kc
   ka -- "service identity" --> gw
@@ -108,7 +109,7 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -142,6 +143,10 @@ flowchart TD
 ## 5. Key flows
 
 ### A. Interactive coding with failover (Phase 2–3)
+
+Live today (#50): the alias hop, `model=coder` → `gemini-flash` (Gemini), from pods labelled
+`lab.ai/gateway-client` in `platform`; unknown or concrete model names get 404. Failover is #11,
+the laptop tunnel #51, spans Phase 3.
 
 ```mermaid
 sequenceDiagram
@@ -302,6 +307,8 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`) | 2 |
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
+| Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`; Gemini `gemini-3.6-flash`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
+| Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke) | 1, 2 |
 | OpenCode | 1.19.5 | 0 |
 | OTel collector | TBD | 3 |
 | Keycloak | TBD (≥ 26.2 for standard token exchange) | 5 |
