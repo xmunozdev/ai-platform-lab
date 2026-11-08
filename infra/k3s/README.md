@@ -76,7 +76,7 @@ Raise it in the PR that adds or grows the component, not separately:
 
 1. Edit `manifests/<namespace>.yaml`.
 2. Update the namespace quota table in `docs/architecture.md` §7 and this table.
-3. Update `QUOTA` in `smoke.sh` (AC3 checks the exact values).
+3. Update `QUOTA` (memory) and the `20` (pods) in `smoke.sh`: AC3 checks the exact values.
 4. Say in the PR which `kubectl top` numbers justify the change.
 
 `smoke.sh` dry-runs a default pod (64Mi/256Mi) in every namespace. If a namespace has less than
