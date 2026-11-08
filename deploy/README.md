@@ -5,6 +5,7 @@ How merged changes reach the VM (ADRs 0008, 0010).
 | File | Runs | What |
 |---|---|---|
 | `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labdeploy` user, deploy key |
+| `firewall.sh` | from `bootstrap-vm.sh` | ufw: inbound only SSH + pod/service networks; retries, exits non-zero unless active with default deny |
 | `k3s-config.sh` | from `bootstrap-vm.sh` | writes `/etc/rancher/k3s/config.yaml` (kube-proxy `nodeport-addresses=127.0.0.1/32`), prints `changed`/`unchanged` |
 | `ssh-entry.sh` | on every SSH call with the deploy key | installed root-owned as `/usr/local/lib/ai-platform-lab/ssh-entry`; allows only `deploy <sha>`, `inspect <ns>`, `status` |
 | `deploy.sh` | on every deploy, as `labdeploy` | installs all components in dependency order, runs every `smoke.sh`, rolls back to the previous release on failure |
@@ -59,7 +60,17 @@ ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'
 `k3s-config.sh` rewrites `/etc/rancher/k3s/config.yaml` only if its content differs. It keeps a
 different old file as `config.yaml.bak.<timestamp>`. k3s restarts only when the file changed, and
 the output says so ("k3s config … changed", "Restarting k3s"). Running pods keep running across a
-k3s restart. The deploy key and the firewall stay as they are.
+k3s restart. The deploy key stays as it is.
+
+Afterwards, check the firewall:
+
+```bash
+ufw status verbose   # Status: active, Default: deny (incoming); 22/tcp, 10.42.0.0/16, 10.43.0.0/16
+```
+
+`firewall.sh` retries each ufw call and stops the bootstrap with "firewall NOT active" if ufw
+doesn't end up active with default deny. Once (#59), ufw failed right after a k3s restart and the
+firewall stayed off. If you see that message, run `ufw --force enable` and re-run the bootstrap.
 
 ## Debugging a failed deploy
 
