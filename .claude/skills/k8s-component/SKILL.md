@@ -46,6 +46,8 @@ platform/<name>/
 - `set -euo pipefail`; prints `ok AC<n> <what>` or `FAIL AC<n> <what>: <detail>`; exits non-zero
   if any check failed. Runs all checks even after a failure.
 - Use `scripts/tests/fixtures/e2e-hello/smoke.sh` as the template (explicit `if` per AC).
+- A "blocked/denied" check needs a control that proves the allowed path works in the same run;
+  if the control fails, print `SKIP` for the blocked check, never `ok`.
 - Check from inside the cluster (`kubectl run --rm -i --restart=Never` with a pinned
   curl/busybox image) so it works on k3d and on the VM; never depend on the laptop or tunnel.
 - Test-first: write the check for an AC before the config that satisfies it, and see it fail.

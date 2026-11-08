@@ -15,7 +15,8 @@
 set -euo pipefail
 
 K3S_VERSION="v1.36.5+k3s1" # keep in sync with scripts/e2e.sh and docs/architecture.md §9
-K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad
+K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad # install.sh at that tag
+K3S_BIN_SHA256=d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313     # k3s (amd64) of that release
 LAB_HOME=/srv/ai-platform-lab
 LAB_USER=labdeploy
 ENTRY=/usr/local/lib/ai-platform-lab/ssh-entry
@@ -64,12 +65,23 @@ elif command -v k3s >/dev/null && k3s --version | grep -qF "$K3S_VERSION"; then
 else
   c_info "Installing k3s $K3S_VERSION"
   tmp="$(mktemp -d)"
-  curl -fsSL -o "$tmp/install.sh" "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION/+/%2B}/install.sh"
+  # We download and verify both files ourselves, with patient retries: GitHub release downloads
+  # can answer 504 for minutes, and pinned checksums don't depend on GitHub's checksum file.
+  retry=(--retry 10 --retry-delay 5 --retry-max-time 300 --retry-all-errors)
+  tag="${K3S_VERSION/+/%2B}"
+  curl -fsSL "${retry[@]}" -o "$tmp/install.sh" "https://raw.githubusercontent.com/k3s-io/k3s/$tag/install.sh" ||
+    die "Could not download k3s install.sh (GitHub down?). Re-run later; it's safe."
   echo "$K3S_INSTALL_SHA256  $tmp/install.sh" | sha256sum -c --quiet - || die "k3s install.sh checksum mismatch."
-  # The installer verifies the k3s binary against the release's sha256sum file.
-  INSTALL_K3S_VERSION="$K3S_VERSION" \
+  c_info "Downloading the k3s binary (retries for up to ~5 minutes if GitHub is flaky)"
+  curl -fL --progress-bar "${retry[@]}" -o "$tmp/k3s" "https://github.com/k3s-io/k3s/releases/download/$tag/k3s" ||
+    die "Could not download the k3s binary (GitHub down?). Re-run later; it's safe."
+  echo "$K3S_BIN_SHA256  $tmp/k3s" | sha256sum -c --quiet - || die "k3s binary checksum mismatch."
+  install -m 755 "$tmp/k3s" /usr/local/bin/k3s
+  c_ok "k3s binary verified (sha256 ${K3S_BIN_SHA256:0:12}…)"
+  INSTALL_K3S_SKIP_DOWNLOAD=true INSTALL_K3S_VERSION="$K3S_VERSION" \
     INSTALL_K3S_EXEC="server --disable=traefik --write-kubeconfig-mode=600 --secrets-encryption" \
-    sh "$tmp/install.sh" >/dev/null
+    sh "$tmp/install.sh" 2>&1 | sed 's/^/    /'
+  [[ "${PIPESTATUS[0]}" == 0 ]] || die "k3s installer failed (output above)."
   rm -rf "$tmp"
   c_ok "k3s $(k3s --version | head -1 | awk '{print $3}') installed"
 fi

@@ -39,7 +39,8 @@ if [[ -f "$ca" ]]; then
   log "egress proxy CA found: mounting it into the node"
   args+=(-v "$ca:/etc/ssl/certs/ca-certificates.crt@server:0")
 fi
-if ! (echo -1 >/proc/self/oom_score_adj) 2>/dev/null; then
+# Only a root that still can't lower it is a restricted sandbox; non-root CI runners just lack the right.
+if [[ $(id -u) == 0 ]] && ! (echo -1 >/proc/self/oom_score_adj) 2>/dev/null; then
   log "host can't lower oom_score_adj: containerd restrict_oom_score_adj"
   printf "[plugins.'io.containerd.cri.v1.runtime']\n  restrict_oom_score_adj = true\n" >"$work/oom.toml"
   args+=(-v "$work/oom.toml:/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/oom.toml@server:0")
@@ -77,7 +78,11 @@ k3d kubeconfig merge "$CLUSTER" --kubeconfig-merge-default >/dev/null
 kubectl --context "$CTX" wait --for=condition=Ready node --all --timeout=120s >/dev/null
 # k3s creates its add-ons (CoreDNS, …) a few seconds after the node is Ready.
 for _ in $(seq 1 60); do kubectl --context "$CTX" -n kube-system get deployment coredns >/dev/null 2>&1 && break; sleep 2; done
-kubectl --context "$CTX" -n kube-system wait --for=condition=Available deployment --all --timeout=180s >/dev/null
+# Not `wait --for=condition=Available`: CoreDNS has 1 replica with maxUnavailable 1, so it counts
+# as Available with zero pods. rollout status waits until every replica is really available.
+for d in $(kubectl --context "$CTX" -n kube-system get deployment -o name); do
+  kubectl --context "$CTX" -n kube-system rollout status "$d" --timeout=180s >/dev/null
+done
 log "cluster ready"
 
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e

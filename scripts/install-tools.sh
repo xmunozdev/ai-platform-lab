@@ -24,8 +24,10 @@ BIN_DIR="${BIN_DIR:-$([[ $(id -u) == 0 ]] && echo /usr/local/bin || echo "$HOME/
 mkdir -p "$BIN_DIR"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
+# GitHub release downloads sometimes answer 504 for minutes: retry patiently (up to ~5 min).
+CURL_RETRY=(--retry 10 --retry-delay 5 --retry-max-time 300 --retry-all-errors)
 fetch() { # url sha256 dest
-  curl -fsSL --retry 3 -o "$3" "$1"
+  curl -fsSL "${CURL_RETRY[@]}" -o "$3" "$1"
   echo "$2  $3" | sha256sum -c --quiet - || { echo "checksum mismatch: $1" >&2; exit 1; }
 }
 want_tool() { [[ -z "${INSTALL_ONLY:-}" || " $INSTALL_ONLY " == *" $1 "* ]]; }
