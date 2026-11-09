@@ -29,14 +29,17 @@ Goal: k3s on the VM, reachable safely (SSH only, no public API).
 **Verify:** `kubectl get nodes` on the VM; a pod without limits gets defaults; a test pod can't reach the internet.
 **Lesson link:** "controls in infrastructure, not in workflows".
 
-## Phase 2 — Model gateway (L1)
-Goal: one OpenAI-compatible endpoint with zero-cost failover (ADR 0012).
-- [ ] Sign up for Groq, Gemini, OpenRouter (no card); keys as Kubernetes Secrets in `platform` (#9, human-task)
+## Phase 2 — Model gateway (L1) — closed 2026-11-09
+Goal: one OpenAI-compatible endpoint with zero-cost failover (ADRs 0012, 0013).
+- [x] Sign up for Groq, Gemini, OpenRouter (no card); keys as Kubernetes Secrets in `platform` (#9, human-task)
 - [x] Install agentgateway v1.7.0 in Kubernetes mode: controller + Gateway `lab-gateway` in `platform` (#10)
 - [x] Model aliases `coder`, `fast`, `judge` as `AgentgatewayModel` virtual models; only the gateway gets egress (#50)
 - [x] Failover across providers + health policy (`response.code >= 500 || response.code == 429`) (#11)
 - [x] Loopback-only NodePort for the SSH tunnel; OpenCode config (#51), then re-run the VM bootstrap (#52, human-task)
-- [ ] OpenCode on the laptop → gateway via tunnel; watch a real 429 fail over (#12, human-task)
+- [x] OpenCode on the laptop → gateway via tunnel (#12, human-task). Real traffic surfaced two
+  provider quirks, both fixed at the gateway: Gemini tool schemas (#65), Groq `reasoning_content` (#67).
+  `coder` is the OpenCode model; Groq's free 8K tokens/min is too small for OpenCode's prompt.
+- [x] Bootstrap fails closed when ufw can't be enabled (#59, found re-running #52)
 
 **Verify:** OpenCode answers via the gateway; force a 429 (burst of requests on the VM, mock in e2e) and watch failover in logs.
 

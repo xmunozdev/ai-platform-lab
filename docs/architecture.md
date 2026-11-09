@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-09 (failover #11; Gemini and Groq request workarounds #65, #67).
+> Last updated: 2026-11-09 (Phase 2 closed: OpenCode → gateway live, #12; ADR 0013).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -27,7 +27,7 @@ every edge below needs its own allow policy, shipped with its component.
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop · WSL2"]
-    oc["OpenCode<br/>coder · jira-scout"]
+    oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout [P4]"]
   end
 
   subgraph vm["VM · k3s · every lab namespace default-deny, DNS only, plus explicit allows"]
@@ -59,7 +59,7 @@ flowchart LR
   end
 
   gwc -- "xDS :9978" --> gw
-  oc -. "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" .-> gw
+  oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
@@ -74,7 +74,7 @@ flowchart LR
   otel --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka,otel,oc planned
+  class reg,pg,kc,hr,ka,otel planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -381,4 +381,4 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0012.
+See `docs/adr/`. Current: 0001–0013.

@@ -33,9 +33,14 @@ the SSH tunnel and the gateway's ingress policy are the boundary.
 
 | Alias | Use | Served by (`platform/agentgateway/README.md`) |
 |---|---|---|
-| `coder` | default model | Gemini Flash |
+| `coder` | default model; **use this one for OpenCode work** | Gemini Flash |
 | `fast` | `small_model` (titles, summaries) | Groq gpt-oss-20b |
 | `judge` | evals (Phase 9) | Groq gpt-oss-120b |
+
+Groq's free tier allows about 8K tokens per minute per model. OpenCode's system prompt plus its
+tools are about that size, so `fast` and `judge` usually fail in an OpenCode session ("request
+too large"). They are meant for small requests: `opencode run -m lab/fast "…"`, titles, evals.
+They work in multi-turn chats only while the conversation stays small (#67).
 
 ## Force a rate limit (for #12)
 
