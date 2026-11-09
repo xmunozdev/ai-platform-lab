@@ -155,8 +155,7 @@ strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
 # priority-0 target (what serves it while every provider is healthy).
 CONCRETE="groq-gpt-oss-20b Groq llm-groq openai/gpt-oss-20b
 groq-gpt-oss-120b Groq llm-groq openai/gpt-oss-120b
-groq-llama-8b Groq llm-groq llama-3.1-8b-instant
-groq-llama-70b Groq llm-groq llama-3.3-70b-versatile
+groq-qwen-27b Groq llm-groq qwen/qwen3.8-27b
 gemini-flash Gemini llm-gemini gemini-3.6-flash
 gemini-flash-lite Gemini llm-gemini gemini-3.5-flash-lite
 openrouter-gemma Openrouter llm-openrouter google/gemma-4-31b-it:free"
@@ -421,8 +420,9 @@ else
     elif [[ -z "$back" ]]; then bad "#11 AC3 coder returns to gemini-flash after the eviction: still not after 80 s"
     else ok "#11 AC3 coder is back on gemini-flash ${back}s after the first 429"; fi
     if ((d429 < 1)); then :
-    elif [[ -n "$back" ]] && ((back >= 25)); then ok "#11 AC6 the mock's Retry-After: 1 didn't shorten the 30 s eviction (back after ${back}s)"
-    else bad "#11 AC6 eviction lasts ~30 s despite Retry-After: 1: back after '${back:-never}' s"; fi
+    # A shortened eviction would re-probe gemini-flash during the 10 requests: exactly one 429.
+    elif [[ -n "$back" ]] && ((back >= 25 && d429 == 1)); then ok "#11 AC6 the mock's Retry-After: 1 didn't shorten the 30 s eviction (one 429 in 10 requests, back after ${back}s)"
+    else bad "#11 AC6 eviction lasts ~30 s despite Retry-After: 1: $d429 x 429 in 10 requests, back after '${back:-never}' s"; fi
     # Known v1.7.0 limit (README, owner decision on #11): bodies over 64 KiB aren't buffered for
     # retry, so that first request returns the 429. Fails if a future version lifts the limit.
     mock 'touch /tmp/429-gemini-flash'
@@ -458,7 +458,7 @@ snap() {
     networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport \
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
-    agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-llama-8b agentgatewaymodel/groq-llama-70b \
+    agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-qwen-27b \
     agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry \
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
   k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1

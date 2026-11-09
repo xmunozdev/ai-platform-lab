@@ -32,25 +32,15 @@ spec:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
-# Groq limits are per model, so a second Groq model is a real middle tier (#11).
+# Groq limits are per model, so a second Groq model is a real middle tier (#11). Groq shut down
+# its Llama models on 2026-08-16; qwen3.8-27b is its only other free chat model. fast and judge
+# both fall back to it, so they share its quota.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
-metadata: {name: groq-llama-8b}
+metadata: {name: groq-qwen-27b}
 spec:
   parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
-  match: {model: llama-3.1-8b-instant}
-  visibility: Internal
-  provider: Groq
-  policies:
-    auth: {secretRef: {name: llm-groq}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
----
-apiVersion: agentgateway.dev/v1alpha1
-kind: AgentgatewayModel
-metadata: {name: groq-llama-70b}
-spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
-  match: {model: llama-3.3-70b-versatile}
+  match: {model: qwen/qwen3.8-27b}
   visibility: Internal
   provider: Groq
   policies:
@@ -119,7 +109,7 @@ spec:
     failover:
       targets:
         - {modelRef: {name: groq-gpt-oss-20b}, priority: 0}
-        - {modelRef: {name: groq-llama-8b}, priority: 1}
+        - {modelRef: {name: groq-qwen-27b}, priority: 1}
         - {modelRef: {name: gemini-flash-lite}, priority: 2}
         - {modelRef: {name: openrouter-gemma}, priority: 3}
 ---
@@ -132,6 +122,6 @@ spec:
     failover:
       targets:
         - {modelRef: {name: groq-gpt-oss-120b}, priority: 0}
-        - {modelRef: {name: groq-llama-70b}, priority: 1}
+        - {modelRef: {name: groq-qwen-27b}, priority: 1}
         - {modelRef: {name: gemini-flash}, priority: 2}
         - {modelRef: {name: openrouter-gemma}, priority: 3}

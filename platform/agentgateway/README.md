@@ -26,23 +26,27 @@ to the Gateway listener directly (no HTTPRoute) and are defined in `manifests/mo
 | Alias | Failover chain, priority 0 → last (#11) | Why |
 |---|---|---|
 | `coder` | `gemini-flash` → `gemini-flash-lite` → `openrouter-gemma` | large context; no Groq tier, because Groq's free 8K tokens/min is too small for OpenCode |
-| `fast` | `groq-gpt-oss-20b` → `groq-llama-8b` → `gemini-flash-lite` → `openrouter-gemma` | lowest latency first |
-| `judge` | `groq-gpt-oss-120b` → `groq-llama-70b` → `gemini-flash` → `openrouter-gemma` | strongest free models first, for evals |
+| `fast` | `groq-gpt-oss-20b` → `groq-qwen-27b` → `gemini-flash-lite` → `openrouter-gemma` | lowest latency first |
+| `judge` | `groq-gpt-oss-120b` → `groq-qwen-27b` → `gemini-flash` → `openrouter-gemma` | strongest free models first, for evals |
 
 | Concrete model (resource) | Provider · model ID |
 |---|---|
 | `groq-gpt-oss-20b` | Groq · `openai/gpt-oss-20b` |
 | `groq-gpt-oss-120b` | Groq · `openai/gpt-oss-120b` |
-| `groq-llama-8b` | Groq · `llama-3.1-8b-instant` |
-| `groq-llama-70b` | Groq · `llama-3.3-70b-versatile` |
+| `groq-qwen-27b` | Groq · `qwen/qwen3.8-27b` |
 | `gemini-flash` | Gemini · `gemini-3.6-flash` |
 | `gemini-flash-lite` | Gemini · `gemini-3.5-flash-lite` |
 | `openrouter-gemma` | OpenRouter · `google/gemma-4-31b-it:free` (50 requests/day, so only ever last) |
 
 Model IDs were picked from the free-tier lists on 2026-11-08 and 2026-11-09 (Gemini 2.5 Flash
 is deprecated; OpenRouter has no free gpt-oss). Groq and Gemini limits are per model, so a second
-model on the same provider is a real middle tier. Swapping a provider is a change to
-`models.yaml` only; clients keep their alias.
+model on the same provider is a real middle tier. Groq shut down its Llama models on 2026-08-16
+(console.groq.com/docs/deprecations); `qwen/qwen3.8-27b` is its only other free chat model.
+
+Aliases share models, and so share quotas. `fast` and `judge` both fall back to `groq-qwen-27b`.
+`gemini-flash-lite` is `coder`'s second tier and `fast`'s third. `gemini-flash` is `coder`'s
+first tier and `judge`'s third. Failover traffic from one alias spends another's per-model quota.
+Swapping a provider is a change to `models.yaml` only; clients keep their alias.
 
 ## Failover (#11)
 
@@ -81,7 +85,7 @@ a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left 
 (policy `lab-gateway-clients` plus the proxy's ingress rule). No client auth until Phase 5 (#22).
 
 ```bash
-kubectl -n platform get agentgatewaymodels   # 10 models; coder/fast/judge carry virtualModel.failover
+kubectl -n platform get agentgatewaymodels   # 9 models; coder/fast/judge carry virtualModel.failover
 ```
 
 ## Laptop access (#51)
@@ -207,7 +211,7 @@ go in Git; `check-secrets.sh` prints names only.
 
 | Secret (ns `platform`) | Key | Used by |
 |---|---|---|
-| `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b`, `groq-llama-8b`, `groq-llama-70b` |
+| `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b`, `groq-qwen-27b` |
 | `llm-gemini` | `Authorization` | `gemini-flash`, `gemini-flash-lite` |
 | `llm-openrouter` | `Authorization` | `openrouter-gemma` |
 
