@@ -31,6 +31,8 @@ sequenceDiagram
 
 ## First-time setup (owner)
 
+The VM has nothing from the repo yet, so copy `deploy/` from a laptop checkout:
+
 ```bash
 scp -r deploy root@<VM_IP>:/root/lab-deploy
 ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'
@@ -46,16 +48,22 @@ only slows it down. Upgrading k3s: bump `K3S_VERSION`, `K3S_INSTALL_SHA256` and 
 (from the release's `sha256sum-amd64.txt`) here, the image in `scripts/e2e.sh` and
 `docs/architecture.md` §9, then re-run.
 
-## Re-running the bootstrap (k3s config changes, e.g. #52)
+## Re-running the bootstrap (k3s config or firewall changes, e.g. #52, #59)
 
-The VM has no Git checkout. Releases are `git archive` copies under
-`/srv/ai-platform-lab/releases/`, so copy `deploy/` again from an up-to-date laptop checkout:
+After the first deploy, no copying is needed. Every deploy unpacks the merged commit into
+`/srv/ai-platform-lab/releases/<sha>/` and, once it is green, points
+`/srv/ai-platform-lab/current` at it. So `current/deploy/` always holds the scripts of the last
+good deploy. As root on the VM:
 
 ```bash
-git switch main && git pull
-scp -r deploy root@<VM_IP>:/root/lab-deploy
-ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'
+readlink /srv/ai-platform-lab/current     # the release you expect (merge commit)
+bash /srv/ai-platform-lab/current/deploy/bootstrap-vm.sh
 ```
+
+Merge and deploy the change first, then re-run. If a deploy can't go green until the bootstrap has
+run (e.g. #51's NodePort gate), use that release's folder instead:
+`/srv/ai-platform-lab/releases/<sha>/deploy/bootstrap-vm.sh`. The copy in `/root/lab-deploy/`
+from the first setup goes stale, so don't use it.
 
 `k3s-config.sh` rewrites `/etc/rancher/k3s/config.yaml` only if its content differs. It keeps a
 different old file as `config.yaml.bak.<timestamp>`. k3s restarts only when the file changed, and

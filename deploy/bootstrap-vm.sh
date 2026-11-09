@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # One-time (idempotent) VM setup for the AI Platform Lab (ADRs 0008, 0010). Run as root on the
-# VM from a copy of the repo's deploy/ folder:
+# VM. First time, from a copy of the repo's deploy/ folder:
 #
 #   scp -r deploy root@<VM_IP>:/root/lab-deploy
 #   ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'      [--rotate-key] [--no-firewall]
 #
+# Re-runs, from the last good deploy (deploy/README.md):
+#   bash /srv/ai-platform-lab/current/deploy/bootstrap-vm.sh
 # What it does:
 #   1. k3s (pinned, Traefik disabled, secrets encrypted at rest, NodePorts on loopback only)
 #   2. firewall (firewall.sh, fails closed): only SSH from outside; the k3s API (6443) and kubelet
