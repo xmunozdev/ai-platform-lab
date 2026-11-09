@@ -91,6 +91,41 @@ a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left 
 kubectl -n platform get agentgatewaymodels   # 9 models; coder/fast/judge carry virtualModel.failover
 ```
 
+## Gemini tool schemas (#65)
+
+OpenCode's built-in tools declare parameters such as `{"type":"integer","exclusiveMinimum":0}`
+(zod's `.positive()`). agentgateway v1.7.0 converts OpenAI tools to Gemini
+`functionDeclarations`. Its schema allowlist (`crates/llm/src/conversion/vertex_gemini.rs`,
+`ALLOWED_SCHEMA_FIELDS`) keeps `exclusiveMinimum` and `exclusiveMaximum`, but the Gemini API
+rejects both: `400 Invalid JSON payload received. Unknown name "exclusiveMinimum" … Cannot find
+field`. Without a workaround, every OpenCode request to `coder` fails. `main` has the same list
+as of 2026-11-09.
+
+**Workaround:** `gemini-flash` and `gemini-flash-lite` carry `policies.transformations` on
+`tools`. The expression rewrites the tools as compact JSON and drops both keys when their value
+is a number, `true`, `false` or `null`. It runs before the OpenAI→Gemini conversion and again
+for whichever Gemini model a failover attempt picks.
+- Message text, Groq and OpenRouter requests are untouched.
+- A tool property *named* `exclusiveMinimum` (an object) survives.
+- If the expression ever errors, the gateway drops `tools` silently. `#65 AC1` would catch that.
+- `response_format.json_schema` takes the same path and isn't covered. OpenCode doesn't send it.
+- Only the native Gemini models are covered. `coder`'s last tier (`openrouter-gemma`) gets the
+  raw schema, and it's untested whether OpenRouter's Gemma accepts `exclusiveMinimum`.
+- A string value (`"exclusiveMinimum":"5"`) isn't matched. JSON Schema uses numbers there.
+
+**Thought signatures:** Gemini 3 needs each tool call's `thoughtSignature` back on the next
+turn. The native `Gemini` provider keeps it inside the tool-call `id` (`…__thought__<sig>`),
+which every OpenAI client echoes back. That's why we keep the native provider rather than
+Google's OpenAI-compatible endpoint. There the signature travels in `extra_content`, and a turn
+without it gets `400 … missing a thought_signature` (checked by the owner on 2026-11-09).
+
+**Size:** the gateway buffers LLM requests up to **2 MiB** (`DEFAULT_BUFFER_LIMIT`) and rejects
+bigger ones. The transformation adds no limit of its own. #11's retry replay is still 64 KiB.
+
+**Remove it** when a pinned agentgateway release stops forwarding the two keys to Gemini.
+Delete the two `transformations` blocks, run e2e, and `#65 AC1` must stay green, since the mock
+rejects the keys like Gemini does. No upstream issue was filed (owner decision on #65).
+
 ## Laptop access (#51)
 
 Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
@@ -179,6 +214,20 @@ runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ub
   - A 70 KB request that hits the 429 returns it: the known limit.
 - **AC5:** the access log names alias, provider and model for each alias. On the VM it runs after the #50 calls.
 - On the VM, AC3/AC4/AC6 SKIP: smoke never calls OpenRouter directly.
+
+`#65` checks:
+- **Control (e2e):** the mock (`e2e/mock.js`, njs in the same nginx image) rejects `exclusiveMinimum` with Gemini's 400 and accepts the same tool without it.
+- **AC1:**
+  - only the Gemini models carry the transformation;
+  - `coder` with a `get_page` tool (`exclusiveMinimum: 0`, `exclusiveMaximum: 100`) returns a tool call, and the mock logs no 400;
+  - with `gemini-flash` at 429, the call is served by `gemini-flash-lite`.
+- **AC2:**
+  - the second turn, echoing the id, returns 200;
+  - control: the id without its `__thought__` part gets 400 `thought_signature`.
+- **AC3 (e2e):** `fast` still receives `exclusiveMinimum`; message text containing it reaches Gemini unchanged.
+- **AC4 (e2e):** a 150 KB tool request works.
+- **AC5:** this section exists.
+- **VM:** 2 real Gemini calls (AC1, AC2).
 
 `#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
 where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).

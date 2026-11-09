@@ -3,6 +3,8 @@
 # #50 AC1-AC7: model aliases coder/fast/judge, gateway clients, gateway-only egress, Secrets.
 # #51 AC2-AC4: loopback-only NodePort 30080 for the laptop's SSH tunnel, checked from the node.
 # #11 AC1-AC6: failover chains, health/eviction, retry. e2e flips the mock to 429 per model.
+# #65 AC1-AC5: OpenCode-style tools with exclusiveMinimum work on the Gemini models (2 real
+# Gemini calls on the VM). The e2e mock rejects those fields the way the Gemini API does.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -336,6 +338,126 @@ gate="$(grep -n '^\./check-nodeports.sh' install.sh | head -1 | cut -d: -f1)"
 if [[ -n "$gate" && -n "$first_apply" ]] && ((gate < first_apply)); then ok "#51 AC2 install.sh checks loopback NodePorts before applying the Service"
 else bad "#51 AC2 install.sh checks loopback NodePorts before applying the Service: check line '${gate}', apply line '${first_apply}'"; fi
 
+# ---------------------------------------------------------------- #65 Gemini tool schemas
+# post: POST the JSON on stdin as the gateway client (stdin, not argv: bodies over 128 KB);
+# prints the body, then the HTTP status. Retries 429/5xx once (free tiers; e2e never sees them).
+post() {
+  local body out i; body="$(cat)"
+  for i in 1 2; do
+    out="$(k -n $P exec -i smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
+      -H 'content-type: application/json' --data-binary @- "$GW/v1/chat/completions" <<<"$body" 2>&1)"
+    [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
+    ((i < 2)) && sleep 10
+  done
+  printf '%s\n' "$out"
+}
+# toolreq <model> [<pad bytes> [<tool_call_id> [<tool result>]]]: an OpenCode-style request
+# whose tool schema uses exclusiveMinimum/exclusiveMaximum (zod .positive() emits these).
+# With an id, it is the second turn: the assistant's tool call plus the tool's result.
+toolreq() {
+  python3 -c '
+import json, sys
+model, pad = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 0
+tool = {"type": "function", "function": {"name": "get_page", "description": "Get page n of the Contoso handbook",
+        "parameters": {"type": "object", "required": ["n"], "properties": {"n": {
+            "type": "integer", "exclusiveMinimum": 0, "exclusiveMaximum": 100, "description": "page number"}}}}}
+msgs = [{"role": "user", "content": "Call get_page for page 2." + (" " + "a" * pad if pad else "")}]
+req = {"model": model, "max_tokens": 256, "tools": [tool], "messages": msgs}
+if len(sys.argv) > 3:
+    msgs += [{"role": "assistant", "content": None, "tool_calls": [{"id": sys.argv[3], "type": "function",
+              "function": {"name": "get_page", "arguments": "{\"n\":2}"}}]},
+             {"role": "tool", "tool_call_id": sys.argv[3], "content": sys.argv[4]}]
+else:
+    req["tool_choice"] = "required"
+print(json.dumps(req))' "$@"
+}
+# toolcall <response>: "<id> <function name>" of the first tool call, or empty.
+toolcall() { sed '$d' <<<"$1" | python3 -c 'import json, sys
+try:
+    c = json.load(sys.stdin)["choices"][0]["message"]["tool_calls"][0]; print(c["id"], c["function"]["name"])
+except Exception: print("")'; }
+GEMINI_400='POST /gemini-flash/v1beta/models/gemini-3.6-flash:generateContent HTTP/1.1" 400'
+m400() { k -n $P logs deployment/llm-mock --tail=-1 2>/dev/null | grep -c "$GEMINI_400"; }
+
+# AC1 control (e2e): the mock rejects exclusiveMinimum like the Gemini API, and accepts the rest.
+mock_ok=1
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  # shellcheck disable=SC2016 # $1 expands in the mock pod's sh
+  gem='wget -q -O /dev/null --header "x-goog-api-key: fake" --header "content-type: application/json" --post-data "$1" http://127.0.0.1:8080/gemini-flash/v1beta/models/gemini-3.6-flash:generateContent 2>&1; echo rc=$?'
+  decl='{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"get_page","parameters":{"type":"object","properties":{"n":{"type":"integer"MIN}}}}]}]}'
+  with="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "${decl/MIN/,\"exclusiveMinimum\":0}" 2>&1 | tail -1)"
+  without="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "${decl/MIN/}" 2>&1 | tail -1)"
+  if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "#65 AC1 control: the e2e Gemini mock rejects exclusiveMinimum (400) and accepts the same tool without it"
+  else bad "#65 AC1 control: the mock rejects exclusiveMinimum: with '$with', without '$without'"; mock_ok=0; fi
+fi
+# AC1 config: the workaround sits on the Gemini models only.
+for name in gemini-flash gemini-flash-lite groq-gpt-oss-20b groq-gpt-oss-120b groq-qwen-27b openrouter-gemma; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.transformations[*].field}' 2>&1)"
+  want=""; [[ "$name" == gemini-* ]] && want=tools
+  if [[ "$got" == "$want" ]]; then ok "#65 AC1 $name: transformations on '${want:-nothing}'"
+  else bad "#65 AC1 $name: transformations on '${want:-nothing}', got '$got'"; fi
+done
+# AC1: coder (Gemini first) answers a tool request with a tool call.
+before400=$(m400)
+out1="$(toolreq coder | post)"; tc="$(toolcall "$out1")"; id1="${tc% *}"
+if [[ "$(code "$out1")" == 200 && "${tc#* }" == get_page ]]; then
+  if [[ "${LAB_ENV:-}" == e2e && "$id1" != *__thought__mock-sig-gemini-flash ]]; then
+    bad "#65 AC1 coder tool call carries gemini-flash's thought signature in its id: got id '$id1'"
+  else ok "#65 AC1 coder with an exclusiveMinimum/exclusiveMaximum tool returns 200 and a get_page tool call"; fi
+else bad "#65 AC1 coder with an exclusiveMinimum/exclusiveMaximum tool returns a tool call: $(code "$out1") $(brief "$out1")"; fi
+# Only the native Gemini provider puts __thought__ into the id: without it, a fallback (OpenRouter)
+# served the call and the workaround wasn't exercised in this run.
+if [[ "${LAB_ENV:-}" != e2e && -n "$id1" ]]; then
+  if [[ "$id1" == *__thought__* ]]; then ok "#65 AC1 the tool call came from Gemini (thought signature in the id)"
+  else echo "SKIP #65 AC1 served by Gemini: a fallback tier answered (no __thought__ in the id), workaround not exercised"; fi
+fi
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  if ((mock_ok == 0)); then echo "SKIP #65 AC1 the fields never reached Gemini (control failed)"
+  elif (($(m400) == before400)); then ok "#65 AC1 the fields never reached the Gemini mock (no new 400)"
+  else bad "#65 AC1 the fields never reached the Gemini mock: it answered 400"; fi
+fi
+# AC2: the second turn echoes the tool call id (the gateway keeps the thought signature in it).
+if [[ -z "$id1" ]]; then echo "SKIP #65 AC2 second tool turn returns 200 (AC1 returned no tool call)"
+else
+  out2="$(toolreq coder 0 "$id1" 'Page 2: holidays are in August.' | post)"; c2="$(content "$out2")"
+  # A real model may answer the second turn with another tool call instead of text: also fine.
+  [[ -z "$c2" && "${LAB_ENV:-}" != e2e ]] && c2="$(toolcall "$out2" | sed 's/^.* /tool call /')"
+  if [[ "$(code "$out2")" != 200 || -z "$c2" ]]; then bad "#65 AC2 second tool turn returns 200: $(code "$out2") $(brief "$out2")"
+  elif [[ "${LAB_ENV:-}" == e2e && "$c2" != "mock gemini-flash tool result ok" ]]; then bad "#65 AC2 second tool turn reached gemini-flash with the signature: got '$c2'"
+  else ok "#65 AC2 second tool turn (id echoed back) returns 200 ('$c2')"; fi
+  if [[ "${LAB_ENV:-}" == e2e ]]; then # control: without the signature in the id, Gemini says 400
+    outc="$(toolreq coder 0 "${id1%%__thought__*}" 'Page 2: holidays are in August.' | post)"
+    if [[ "$(code "$outc")" == 400 ]] && grep -q thought_signature <<<"$outc"; then
+      ok "#65 AC2 control: the same turn with the signature cut from the id gets 400 thought_signature"
+    else bad "#65 AC2 control: the turn without the signature gets 400: $(code "$outc") $(brief "$outc")"; fi
+  fi
+fi
+# AC3 (e2e): other providers get the tools unchanged; message text is never touched.
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #65 AC3 Groq gets tools unchanged, message text untouched (e2e; #50 AC2 is the VM control)"
+else
+  c="$(content "$(toolreq fast | post)")"
+  if [[ "$c" == "mock groq-gpt-oss-20b saw exclusiveMinimum" ]]; then ok "#65 AC3 fast (Groq) still receives exclusiveMinimum"
+  else bad "#65 AC3 fast (Groq) still receives exclusiveMinimum: got '$c'"; fi
+  c="$(content "$(post <<<'{"model":"coder","messages":[{"role":"user","content":"What does \"exclusiveMinimum\":0 mean in JSON Schema?"}]}')")"
+  if [[ "$c" == "mock gemini-flash saw literal" ]]; then ok "#65 AC3 coder message text containing \"exclusiveMinimum\":0 reaches Gemini unchanged"
+  else bad "#65 AC3 coder message text reaches Gemini unchanged: got '$c'"; fi
+fi
+# AC4 (e2e): a 150 KB request (a large OpenCode prompt) with the tool still works.
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #65 AC4 a 150 KB tool request works (e2e; VM call budget)"
+else
+  outb="$(toolreq coder 150000 | post)"
+  if [[ "$(code "$outb")" == 200 && "$(toolcall "$outb")" == *get_page ]]; then ok "#65 AC4 a 150 KB coder tool request returns a tool call (limit 2 MiB, README)"
+  else bad "#65 AC4 a 150 KB coder tool request returns a tool call: $(code "$outb") $(brief "$outb")"; fi
+fi
+if grep -q '2 MiB' README.md; then ok "#65 AC4 README states the 2 MiB request limit"
+else bad "#65 AC4 README states the 2 MiB request limit"; fi
+# AC5 (owner decision on #65: no upstream issue): the docs name the upstream code and when to
+# remove the workaround, so an upgrade can drop it.
+if grep -q 'ALLOWED_SCHEMA_FIELDS' README.md && grep -q '#65' README.md && grep -qi 'remove' README.md &&
+  grep -q 'ALLOWED_SCHEMA_FIELDS' ../../docs/architecture.md; then
+  ok "#65 AC5 README and docs/architecture.md describe the workaround, the upstream code and when to remove it"
+else bad "#65 AC5 README and docs/architecture.md name ALLOWED_SCHEMA_FIELDS, #65 and when to remove the workaround"; fi
+
 # ---------------------------------------------------------------- #11 failover
 UNHEALTHY='response.code >= 500 || response.code == 429'
 # AC1: each alias is a failover chain: >= 3 priorities, another provider than priority 0's,
@@ -434,6 +556,14 @@ else
     if ((d429 < 1)); then echo "SKIP #11 AC4 known limit over 64 KiB (control: the mock never returned 429)"
     elif [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
     else bad "#11 AC4 known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'; update the README if the limit is gone"; fi
+    # #65 on the failover tier: with gemini-flash out, the tool request lands on gemini-flash-lite,
+    # whose own transformation strips the fields too.
+    mock 'touch /tmp/429-gemini-flash'
+    outf="$(toolreq coder | post)"; tcf="$(toolcall "$outf")"
+    mock 'rm -f /tmp/429-gemini-flash'
+    if [[ "$(code "$outf")" == 200 && "$tcf" == *__thought__mock-sig-gemini-flash-lite\ get_page ]]; then
+      ok "#65 AC1 with gemini-flash at 429, the tool request is served by gemini-flash-lite (fields stripped there too)"
+    else bad "#65 AC1 tool request on the failover tier gemini-flash-lite: $(code "$outf") '$tcf' $(brief "$outf")"; fi
   fi
 fi
 

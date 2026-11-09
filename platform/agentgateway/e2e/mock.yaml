@@ -1,4 +1,4 @@
-# Mock model provider (e2e only, #50 AC6): nginx returning fixed OpenAI/Gemini replies.
+# Mock model provider (e2e only, #50 AC6, #65): nginx + njs (mock.js) with OpenAI/Gemini replies.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: llm-mock, labels: {app: llm-mock}}
@@ -24,6 +24,7 @@ spec:
           readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
           volumeMounts:
             - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: conf, mountPath: /etc/nginx/mock.js, subPath: mock.js}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: conf, configMap: {name: llm-mock}}
