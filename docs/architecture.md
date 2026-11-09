@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-09 (failover #11; Gemini tool-schema workaround #65).
+> Last updated: 2026-11-09 (failover #11; Gemini and Groq request workarounds #65, #67).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -159,6 +159,8 @@ What v1.7.0 actually does:
 - OpenCode's tools carry `exclusiveMinimum`, which v1.7.0 forwards to Gemini
   (`vertex_gemini.rs` `ALLOWED_SCHEMA_FIELDS`) and Gemini rejects. A per-model transformation on
   the two Gemini models strips it (#65). Remove it once a release fixes the allowlist.
+- On the Groq models, the `reasoning_content` that OpenCode sends back on later turns is dropped
+  per model (#67), because Groq rejects it.
 
 Traces are Phase 3.
 

@@ -126,6 +126,31 @@ bigger ones. The transformation adds no limit of its own. #11's retry replay is 
 Delete the two `transformations` blocks, run e2e, and `#65 AC1` must stay green, since the mock
 rejects the keys like Gemini does. No upstream issue was filed (owner decision on #65).
 
+## Groq reasoning_content (#67)
+
+Groq's gpt-oss models are reasoning models. The gateway hands their reasoning to the client as
+`reasoning_content`, which agentgateway v1.7.0 adds to the OpenAI message type
+(`crates/llm/src/types/completions.rs`). OpenCode keeps it on the assistant message and sends it
+back on the next turn. Groq's API then rejects the request: `'messages.2' : for 'role:assistant'
+… property 'reasoning_content' is unsupported`. The first turn always worked, so only multi-turn
+OpenCode chats on `fast`/`judge` broke.
+
+**Workaround:** the three Groq models carry `policies.transformations` on `messages`:
+`llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))`. It drops that one key
+from every message and keeps content, tool calls and everything else. It's structural, using
+`filterKeys` from v1.7.0's CEL, so there's no regex. Groq doesn't need the old reasoning back.
+- Gemini models are unaffected: their conversion rebuilds the messages from scratch
+  (`crates/llm/src/conversion/vertex_gemini.rs`), and the #65 checks stay green.
+- If the expression ever errors, the gateway drops `messages` entirely, so Groq answers 400. It
+  fails loudly and never leaks the field. OpenAI-format messages are always objects, so this
+  shouldn't happen.
+- The OpenRouter tier (last in every chain) gets the field unchanged. Whether it accepts it is
+  untested.
+
+**Remove it** if agentgateway stops forwarding `reasoning_content` to OpenAI-style providers, or
+Groq starts accepting it. Delete the three blocks and run e2e. `#67 AC1` must stay green, because
+the mock rejects the field like Groq does.
+
 ## Laptop access (#51)
 
 Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
@@ -228,6 +253,12 @@ runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ub
 - **AC4 (e2e):** a 150 KB tool request works.
 - **AC5:** this section exists.
 - **VM:** 2 real Gemini calls (AC1, AC2).
+
+`#67` checks:
+- **Control (e2e):** the mock rejects `reasoning_content` on Groq paths with Groq's 400.
+- **AC1:** a second turn with `reasoning_content` on `fast` and `judge` returns 200 (VM: `fast` only, 1 call).
+- **AC2:** only the Groq models carry the `messages` transformation; content and tool calls reach Groq intact (e2e).
+- **AC4:** the README section exists.
 
 `#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
 where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).
