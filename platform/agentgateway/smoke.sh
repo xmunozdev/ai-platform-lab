@@ -5,6 +5,8 @@
 # #11 AC1-AC6: failover chains, health/eviction, retry. e2e flips the mock to 429 per model.
 # #65 AC1-AC5: OpenCode-style tools with exclusiveMinimum work on the Gemini models (2 real
 # Gemini calls on the VM). The e2e mock rejects those fields the way the Gemini API does.
+# #67 AC1-AC4: a second turn carrying reasoning_content works on the Groq models (1 real call on
+# the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -391,11 +393,13 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   else bad "#65 AC1 control: the mock rejects exclusiveMinimum: with '$with', without '$without'"; mock_ok=0; fi
 fi
 # AC1 config: the workaround sits on the Gemini models only.
+# (#65: tools on Gemini; #67: messages on Groq; OpenRouter: none.)
 for name in gemini-flash gemini-flash-lite groq-gpt-oss-20b groq-gpt-oss-120b groq-qwen-27b openrouter-gemma; do
   got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.transformations[*].field}' 2>&1)"
-  want=""; [[ "$name" == gemini-* ]] && want=tools
-  if [[ "$got" == "$want" ]]; then ok "#65 AC1 $name: transformations on '${want:-nothing}'"
-  else bad "#65 AC1 $name: transformations on '${want:-nothing}', got '$got'"; fi
+  want=""; tag="#65 AC1"
+  case "$name" in gemini-*) want=tools ;; groq-*) want=messages tag="#67 AC2" ;; esac
+  if [[ "$got" == "$want" ]]; then ok "$tag $name: transformations on '${want:-nothing}'"
+  else bad "$tag $name: transformations on '${want:-nothing}', got '$got'"; fi
 done
 # AC1: coder (Gemini first) answers a tool request with a tool call.
 before400=$(m400)
@@ -457,6 +461,48 @@ if grep -q 'ALLOWED_SCHEMA_FIELDS' README.md && grep -q '#65' README.md && grep 
   grep -q 'ALLOWED_SCHEMA_FIELDS' ../../docs/architecture.md; then
   ok "#65 AC5 README and docs/architecture.md describe the workaround, the upstream code and when to remove it"
 else bad "#65 AC5 README and docs/architecture.md name ALLOWED_SCHEMA_FIELDS, #65 and when to remove the workaround"; fi
+
+# ---------------------------------------------------------------- #67 Groq reasoning_content
+# turn2 <model> [tool]: a second turn whose assistant message carries the reasoning_content the
+# gateway handed OpenCode on the first turn (with "tool": a tool call plus its result too).
+turn2() {
+  python3 -c '
+import json, sys
+a = {"role": "assistant", "content": "Hello there", "reasoning_content": "The user greets me; reply briefly."}
+msgs = [{"role": "user", "content": "hi"}, a]
+if len(sys.argv) > 2:
+    a["content"] = ""
+    a["tool_calls"] = [{"id": "call_1", "type": "function", "function": {"name": "get_page", "arguments": "{\"n\":2}"}}]
+    msgs.append({"role": "tool", "tool_call_id": "call_1", "content": "Page 2: holidays are in August."})
+msgs.append({"role": "user", "content": "Reply with one word: ok"})
+print(json.dumps({"model": sys.argv[1], "max_tokens": 1024, "messages": msgs}))' "$@"
+}
+# AC1 control (e2e): the mock rejects reasoning_content on a Groq path like Groq, accepts it without.
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  # shellcheck disable=SC2016 # $1 expands in the mock pod's sh
+  grq='wget -q -O /dev/null --header "authorization: Bearer fake" --header "content-type: application/json" --post-data "$1" http://127.0.0.1:8080/groq-gpt-oss-20b/chat/completions 2>&1; echo rc=$?'
+  hist='{"model":"x","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"Hello"RC},{"role":"user","content":"ok"}]}'
+  with="$(k -n $P exec deploy/llm-mock -- sh -c "$grq" _ "${hist/RC/,\"reasoning_content\":\"r\"}" 2>&1 | tail -1)"
+  without="$(k -n $P exec deploy/llm-mock -- sh -c "$grq" _ "${hist/RC/}" 2>&1 | tail -1)"
+  if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "#67 AC1 control: the e2e Groq mock rejects reasoning_content (400) and accepts the same turn without it"
+  else bad "#67 AC1 control: the Groq mock rejects reasoning_content: with '$with', without '$without'"; fi
+fi
+# AC1: second turns on fast (and judge in e2e) return 200. AC2: content and tool calls survive.
+for alias in fast judge; do
+  if [[ "${LAB_ENV:-}" != e2e && "$alias" == judge ]]; then echo "SKIP #67 AC1 judge second turn (VM call budget: fast covers the Groq path)"; continue; fi
+  out="$(turn2 "$alias" | post)"; c="$(content "$out")"
+  if [[ "$(code "$out")" != 200 || -z "$c" ]]; then bad "#67 AC1 $alias second turn with reasoning_content returns 200: $(code "$out") $(brief "$out")"
+  elif [[ "${LAB_ENV:-}" == e2e && "$c" != *"(assistant said: Hello there, tool_calls: 0)" ]]; then bad "#67 AC2 $alias history reaches Groq intact: got '$c'"
+  else ok "#67 AC1 $alias second turn with reasoning_content returns 200 ('$c')"; fi
+done
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  c="$(content "$(turn2 fast tool | post)")"
+  if [[ "$c" == "mock groq-gpt-oss-20b (assistant said: , tool_calls: 1)" ]]; then ok "#67 AC2 a tool-call turn with reasoning_content keeps its tool call (only reasoning_content dropped)"
+  else bad "#67 AC2 a tool-call turn with reasoning_content keeps its tool call: got '$c'"; fi
+fi
+# AC4: documented, so it gets removed once agentgateway or Groq changes.
+if grep -q 'reasoning_content' README.md && grep -q '#67' README.md; then ok "#67 AC4 README describes the reasoning_content workaround"
+else bad "#67 AC4 README describes the reasoning_content workaround (#67)"; fi
 
 # ---------------------------------------------------------------- #11 failover
 UNHEALTHY='response.code >= 500 || response.code == 429'

@@ -8,7 +8,9 @@
 //  - with a functionResponse: 400 unless that signature came back on the functionCall;
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum".
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus
-//  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged).
+//  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
+//  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
+//  Groq paths (#67): 400 like Groq if any message carries reasoning_content.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
 }
@@ -43,7 +45,18 @@ function gemini(r) {
 function openai(r) {
   var m = r.variables.m, req = body(r);
   if (!req) return err(r, 400, 'mock: body is not JSON');
+  var msgs = req.messages || [], i;
+  if (m.indexOf('groq-') === 0) {
+    for (i = 0; i < msgs.length; i++) {
+      if (msgs[i] && msgs[i].reasoning_content !== undefined) {
+        return err(r, 400, "'messages." + i + "' : for 'role:" + msgs[i].role + "' the following must be satisfied[('messages." +
+          i + "' : property 'reasoning_content' is unsupported)]");
+      }
+    }
+  }
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
+  var prev = msgs.filter(function (x) { return x && x.role === 'assistant'; }).pop();
+  if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
   r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
     choices: [{index: 0, message: {role: 'assistant', content: 'mock ' + m + saw}, finish_reason: 'stop'}],
     usage: {prompt_tokens: 3, completion_tokens: 2, total_tokens: 5}}));
