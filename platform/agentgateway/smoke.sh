@@ -405,6 +405,12 @@ if [[ "$(code "$out1")" == 200 && "${tc#* }" == get_page ]]; then
     bad "#65 AC1 coder tool call carries gemini-flash's thought signature in its id: got id '$id1'"
   else ok "#65 AC1 coder with an exclusiveMinimum/exclusiveMaximum tool returns 200 and a get_page tool call"; fi
 else bad "#65 AC1 coder with an exclusiveMinimum/exclusiveMaximum tool returns a tool call: $(code "$out1") $(brief "$out1")"; fi
+# Only the native Gemini provider puts __thought__ into the id: without it, a fallback (OpenRouter)
+# served the call and the workaround wasn't exercised in this run.
+if [[ "${LAB_ENV:-}" != e2e && -n "$id1" ]]; then
+  if [[ "$id1" == *__thought__* ]]; then ok "#65 AC1 the tool call came from Gemini (thought signature in the id)"
+  else echo "SKIP #65 AC1 served by Gemini: a fallback tier answered (no __thought__ in the id), workaround not exercised"; fi
+fi
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   if ((mock_ok == 0)); then echo "SKIP #65 AC1 the fields never reached Gemini (control failed)"
   elif (($(m400) == before400)); then ok "#65 AC1 the fields never reached the Gemini mock (no new 400)"
@@ -414,6 +420,8 @@ fi
 if [[ -z "$id1" ]]; then echo "SKIP #65 AC2 second tool turn returns 200 (AC1 returned no tool call)"
 else
   out2="$(toolreq coder 0 "$id1" 'Page 2: holidays are in August.' | post)"; c2="$(content "$out2")"
+  # A real model may answer the second turn with another tool call instead of text: also fine.
+  [[ -z "$c2" && "${LAB_ENV:-}" != e2e ]] && c2="$(toolcall "$out2" | sed 's/^.* /tool call /')"
   if [[ "$(code "$out2")" != 200 || -z "$c2" ]]; then bad "#65 AC2 second tool turn returns 200: $(code "$out2") $(brief "$out2")"
   elif [[ "${LAB_ENV:-}" == e2e && "$c2" != "mock gemini-flash tool result ok" ]]; then bad "#65 AC2 second tool turn reached gemini-flash with the signature: got '$c2'"
   else ok "#65 AC2 second tool turn (id echoed back) returns 200 ('$c2')"; fi

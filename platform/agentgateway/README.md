@@ -109,6 +109,9 @@ for whichever Gemini model a failover attempt picks.
 - A tool property *named* `exclusiveMinimum` (an object) survives.
 - If the expression ever errors, the gateway drops `tools` silently. `#65 AC1` would catch that.
 - `response_format.json_schema` takes the same path and isn't covered. OpenCode doesn't send it.
+- Only the native Gemini models are covered. `coder`'s last tier (`openrouter-gemma`) gets the
+  raw schema, and it's untested whether OpenRouter's Gemma accepts `exclusiveMinimum`.
+- A string value (`"exclusiveMinimum":"5"`) isn't matched. JSON Schema uses numbers there.
 
 **Thought signatures:** Gemini 3 needs each tool call's `thoughtSignature` back on the next
 turn. The native `Gemini` provider keeps it inside the tool-call `id` (`…__thought__<sig>`),
