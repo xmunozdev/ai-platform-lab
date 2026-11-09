@@ -13,3 +13,7 @@ patches:
     patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/gemini-flash"}]'
   - target: {kind: AgentgatewayModel, name: openrouter-gemma}
     patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/openrouter-gemma"}]'
+  - target: {kind: AgentgatewayModel, name: groq-qwen-27b}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/groq-qwen-27b"}]'
+  - target: {kind: AgentgatewayModel, name: gemini-flash-lite}
+    patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/gemini-flash-lite"}]'

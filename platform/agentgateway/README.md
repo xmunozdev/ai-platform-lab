@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50) and laptop NodePort (#51) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51) and failover (#11) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -9,7 +9,7 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #10: controller and Gateway `lab-gateway` in `platform`.
 - #50: model aliases `coder`, `fast`, `judge` in front of free providers; gateway-only egress.
 - #51: loopback-only NodePort 30080 for the laptop's SSH tunnel.
-- Phase 2 next: failover and health policy (#11).
+- #11: failover chains per alias, health-based eviction, retry on the listener.
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
@@ -23,17 +23,61 @@ Clients ask for a capability, not a vendor model: `POST /v1/chat/completions` on
 unknown model) gets `404 model_not_found`. `GET /v1/models` lists only the aliases. Models attach
 to the Gateway listener directly (no HTTPRoute) and are defined in `manifests/models.yaml`.
 
-| Alias | Concrete model (resource) | Provider · model ID | Why |
-|---|---|---|---|
-| `coder` | `gemini-flash` | Gemini · `gemini-3.6-flash` | large context; Groq's free 8K tokens/min is too small for OpenCode |
-| `fast` | `groq-gpt-oss-20b` | Groq · `openai/gpt-oss-20b` | lowest latency |
-| `judge` | `groq-gpt-oss-120b` | Groq · `openai/gpt-oss-120b` | strongest free model for evals |
-| (none yet) | `openrouter-gemma` | OpenRouter · `google/gemma-4-31b-it:free` | 50 requests/day: last failover tier in #11 |
+| Alias | Failover chain, priority 0 → last (#11) | Why |
+|---|---|---|
+| `coder` | `gemini-flash` → `gemini-flash-lite` → `openrouter-gemma` | large context; no Groq tier, because Groq's free 8K tokens/min is too small for OpenCode |
+| `fast` | `groq-gpt-oss-20b` → `groq-qwen-27b` → `gemini-flash-lite` → `openrouter-gemma` | lowest latency first |
+| `judge` | `groq-gpt-oss-120b` → `groq-qwen-27b` → `gemini-flash` → `openrouter-gemma` | strongest free models first, for evals |
 
-Model IDs were picked from the free-tier lists on 2026-11-08 (Gemini 2.5 Flash is deprecated;
-OpenRouter has no free gpt-oss). Swapping a provider is a change to `models.yaml` only; clients
-keep their alias. Each alias has one target for now (`weighted`, one entry); #11 makes them
-failover chains.
+| Concrete model (resource) | Provider · model ID |
+|---|---|
+| `groq-gpt-oss-20b` | Groq · `openai/gpt-oss-20b` |
+| `groq-gpt-oss-120b` | Groq · `openai/gpt-oss-120b` |
+| `groq-qwen-27b` | Groq · `qwen/qwen3.8-27b` |
+| `gemini-flash` | Gemini · `gemini-3.6-flash` |
+| `gemini-flash-lite` | Gemini · `gemini-3.5-flash-lite` |
+| `openrouter-gemma` | OpenRouter · `google/gemma-4-31b-it:free` (50 requests/day, so only ever last) |
+
+Model IDs were picked from the free-tier lists on 2026-11-08 and 2026-11-09 (Gemini 2.5 Flash
+is deprecated; OpenRouter has no free gpt-oss). Groq and Gemini limits are per model, so a second
+model on the same provider is a real middle tier. Groq shut down its Llama models on 2026-08-16
+(console.groq.com/docs/deprecations); `qwen/qwen3.8-27b` is its only other free chat model, and
+it is a **Preview** model. If a middle tier is withdrawn, it answers 4xx, which neither retries
+nor evicts, so `fast`/`judge` fail for 30 s after a 429. Recheck the Groq deprecations page when a
+priority-0 model rate-limits.
+
+Aliases share models, and so share quotas. `fast` and `judge` both fall back to `groq-qwen-27b`.
+`gemini-flash-lite` is `coder`'s second tier and `fast`'s third. `gemini-flash` is `coder`'s
+first tier and `judge`'s third. Failover traffic from one alias spends another's per-model quota.
+Swapping a provider is a change to `models.yaml` only; clients keep their alias.
+
+## Failover (#11)
+
+- **Chain:** each alias is `virtualModel.failover`. The lowest priority serves while healthy.
+  The next priority takes over only when every target of the current one is evicted.
+- **Health:** every concrete model has `policies.health.unhealthyCondition: 'response.code >= 500
+  || response.code == 429'` and `eviction: {duration: 30s, consecutiveFailures: 1}`. One 429 or
+  5xx evicts the model for 30 s. Each repeat eviction in a row lasts 30 s longer (60 s, 90 s, …),
+  and a success resets that.
+- **Retry:** `AgentgatewayPolicy lab-gateway-retry` (`manifests/retry.yaml`) on the `http`
+  listener: `attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]`. The request that
+  hit the 429 is re-sent and lands on the next priority, so the client still gets 200. The backoff
+  gives the eviction time to land first. Policies can't target a model, so the whole listener
+  (MCP/A2A later too) has this retry.
+- **64 KiB limit:** v1.7.0 buffers a request body for replay only up to 64 KiB (`MAX_BUFFERED_BYTES`,
+  hard-coded). A bigger request (a long OpenCode `coder` prompt) that hits the 429 gets it once.
+  The provider is still evicted, so the next request fails over. The owner accepted this on #11;
+  e2e records it.
+- **Retry-After:** the failover docs say a provider's `Retry-After` overrides the eviction
+  duration. The v1.7.0 code does the opposite: `Retry-After` (or `retry-after-ms`,
+  `x-ratelimit-reset*`) is used only when `duration` is unset. With `duration: 30s` it is
+  ignored. e2e shows the mock's `Retry-After: 1` doesn't shorten the 30 s.
+- **All tiers evicted:** the gateway still sends to an evicted target, so the client gets that
+  provider's 429.
+- **Logs:** the proxy's access log names the alias and who served it:
+  `agw.ai.original_model=coder gen_ai.provider.name=gcp.gemini gen_ai.request.model=gemini-3.6-flash`,
+  plus `retry.attempt` on a retry. Watch failover with
+  `kubectl -n platform logs deploy/lab-gateway -f | grep -E 'original_model|retry'`.
 
 v1.7.0 behaviour worth knowing: the `Gemini` provider calls Google's native
 `…/v1beta/models/<id>:generateContent` and translates, rather than the OpenAI-compatible path;
@@ -44,7 +88,7 @@ a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left 
 (policy `lab-gateway-clients` plus the proxy's ingress rule). No client auth until Phase 5 (#22).
 
 ```bash
-kubectl -n platform get agentgatewaymodels   # 7 models; coder/fast/judge carry virtualModel
+kubectl -n platform get agentgatewaymodels   # 9 models; coder/fast/judge carry virtualModel.failover
 ```
 
 ## Laptop access (#51)
@@ -125,6 +169,17 @@ unlabelled pod can't reach `1.1.1.1:443`; e2e models differ from the VM only in 
 that need the e2e helper policies (selective ingress, private-IP egress) SKIP on the VM, which
 runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ubuntu images).
 
+`#11` checks:
+- **AC1:** each alias's chain shape: ≥ 3 priorities, a provider other than priority 0's, OpenRouter `:free` alone at the end. The README row matches.
+- **AC2:** every model's health condition and an eviction of ≥ 30 s.
+- **AC3/AC4/AC6 (e2e):**
+  - `touch /tmp/429-gemini-flash` in the mock (nginx returns 429 with `Retry-After: 1`).
+  - 10× `coder` must all return 200 from `gemini-flash-lite`, the first one included (the retry). The mock's log proves the 429 happened.
+  - After `rm`, `coder` is back on `gemini-flash` no sooner than 25 s, so the eviction wasn't shortened by `Retry-After`.
+  - A 70 KB request that hits the 429 returns it: the known limit.
+- **AC5:** the access log names alias, provider and model for each alias. On the VM it runs after the #50 calls.
+- On the VM, AC3/AC4/AC6 SKIP: smoke never calls OpenRouter directly.
+
 `#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
 where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).
 It runs as non-root with no capabilities. The checks: Service `lab-gateway-nodeport` is
@@ -159,8 +214,8 @@ go in Git; `check-secrets.sh` prints names only.
 
 | Secret (ns `platform`) | Key | Used by |
 |---|---|---|
-| `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b` |
-| `llm-gemini` | `Authorization` | `gemini-flash` |
+| `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b`, `groq-qwen-27b` |
+| `llm-gemini` | `Authorization` | `gemini-flash`, `gemini-flash-lite` |
 | `llm-openrouter` | `Authorization` | `openrouter-gemma` |
 
 ## Docs (pinned version)
