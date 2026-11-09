@@ -66,6 +66,31 @@ echo "write-kubeconfig-mode: 644" >"$cfg"
 [[ "$(stat -c %a "$cfg")" == 600 ]] && pass "k3s-config file is 0600" || fail "k3s-config file is 0600" "$(stat -c %a "$cfg")"
 grep -qF -- '--kube-proxy-arg=nodeport-addresses=127.0.0.1/32@server:0' scripts/e2e.sh &&
   pass "e2e passes the same kube-proxy arg to k3d" || fail "e2e passes the same kube-proxy arg to k3d"
+# --- deploy/firewall.sh (#59): retries ufw, never ends with the firewall off ---
+fw() { # <fail_left> [no_enable | match:<text>]: run firewall.sh against the ufw stub; prints its output, returns its exit code
+  local d="$tmp/ufw.$1${2:+-${2//[^a-z0-9]/_}}"; mkdir -p "$d"; echo "$1" >"$d/fail_left"
+  case "${2:-}" in no_enable) touch "$d/no_enable" ;; match:*) echo "${2#match:}" >"$d/fail_match" ;; esac
+  UFW_STUB_DIR="$d" UFW_RETRY_DELAY=0 PATH="$PWD/scripts/tests/fixtures/ufw-stub:$PATH" deploy/firewall.sh 22 10.42.0.0/16 10.43.0.0/16 2>&1
+}
+fwout="$(fw 0)" && grep -q 'active, default deny incoming' <<<"$fwout" &&
+  pass "firewall: clean run ends active" || fail "firewall: clean run ends active" "$fwout"
+fwout="$(fw 1)" && grep -q 'active, default deny incoming' <<<"$fwout" &&
+  pass "firewall: one ufw failure is retried, ends active" || fail "firewall: one ufw failure is retried, ends active" "$fwout"
+if fwout="$(fw 99)"; then fail "firewall: ufw keeps failing -> non-zero" "$fwout"
+elif grep -q 'firewall NOT active' <<<"$fwout" && grep -qF 'ufw --force enable' <<<"$fwout"; then pass "firewall: ufw keeps failing -> non-zero, says NOT active"
+else fail "firewall: ufw keeps failing -> non-zero, says NOT active" "$fwout"; fi
+fwlast="$tmp/ufw.99"
+grep -q -- '--force enable' "$fwlast/calls" && fail "firewall: no SSH rule -> ufw is never enabled (no lockout)" ||
+  pass "firewall: no SSH rule -> ufw is never enabled (no lockout)"
+if fwout="$(fw 0 no_enable)"; then fail "firewall: enable 'succeeds' but status inactive -> non-zero" "$fwout"
+elif grep -q 'firewall NOT active' <<<"$fwout"; then pass "firewall: enable 'succeeds' but status inactive -> non-zero"
+else fail "firewall: enable 'succeeds' but status inactive -> non-zero" "$fwout"; fi
+if fwout="$(fw 0 match:10.43.0.0/16)"; then fail "firewall: active but a rule failed -> non-zero" "$fwout"
+elif grep -q 'active, but these steps failed: allow services' <<<"$fwout"; then pass "firewall: active but a rule failed -> non-zero, names the step"
+else fail "firewall: active but a rule failed -> non-zero, names the step" "$fwout"; fi
+# shellcheck disable=SC2016 # literal $HERE in bootstrap-vm.sh
+grep -q '"$HERE/firewall.sh"' deploy/bootstrap-vm.sh && ! grep -qE '^\s+ufw (default|allow|--force)' deploy/bootstrap-vm.sh &&
+  pass "bootstrap configures ufw only through firewall.sh" || fail "bootstrap configures ufw only through firewall.sh"
 # --- platform/agentgateway/check-nodeports.sh (#51): the NodePort is applied only behind loopback binding ---
 cn=platform/agentgateway/check-nodeports.sh
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&

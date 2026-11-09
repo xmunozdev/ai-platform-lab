@@ -7,8 +7,8 @@
 #
 # What it does:
 #   1. k3s (pinned, Traefik disabled, secrets encrypted at rest, NodePorts on loopback only)
-#   2. firewall: only SSH from outside; the k3s API (6443) and kubelet are NOT reachable from
-#      the internet. Pods/services keep working. fail2ban for SSH.
+#   2. firewall (firewall.sh, fails closed): only SSH from outside; the k3s API (6443) and kubelet
+#      are NOT reachable from the internet. Pods/services keep working. fail2ban for SSH.
 #   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys) and lab-inspector (read-only)
 #   4. user `labdeploy` whose SSH key can only run the root-owned ssh-entry (deploy/inspect/status)
 #   5. prints the GitHub secrets to paste
@@ -39,12 +39,21 @@ c_ok() { printf '\033[32m✔\033[0m %s\n' "$*"; }
 c_info() { printf '\033[36m•\033[0m %s\n' "$*"; }
 c_warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\033[31m✘ %s\033[0m\n' "$*" >&2; exit 1; }
+# After k3s (re)starts, wait until the API answers, the node is Ready and kube-proxy has written
+# its iptables chains, so ufw doesn't reload in the middle of k3s rewriting iptables (#59).
+k3s_settle() {
+  for _ in $(seq 1 60); do k3s kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
+  k3s kubectl wait --for=condition=Ready node --all --timeout=120s >/dev/null ||
+    die "k3s started but the node is not Ready; check 'journalctl -u k3s -n 50'."
+  for _ in $(seq 1 30); do iptables-save -t nat 2>/dev/null | grep -q '^:KUBE-SERVICES' && break; sleep 2; done
+  sleep 5
+}
 
 [[ $EUID -eq 0 ]] || die "Run as root."
 [[ "$(uname -m)" == x86_64 ]] || die "Pinned binaries are x86_64; this VM is $(uname -m)."
 command -v systemctl >/dev/null || die "systemd is required."
 command -v apt-get >/dev/null || die "This script supports Debian/Ubuntu (apt)."
-for f in ssh-entry.sh k3s-config.sh; do
+for f in ssh-entry.sh k3s-config.sh firewall.sh; do
   [[ -f "$HERE/$f" ]] || die "Copy the whole deploy/ folder: $HERE/$f is missing."
 done
 # shellcheck disable=SC1091
@@ -78,6 +87,7 @@ elif command -v k3s >/dev/null && k3s --version | grep -qF "$K3S_VERSION"; then
   if [[ "$k3s_config" == changed ]] && systemctl is-active --quiet k3s; then
     c_info "Restarting k3s to apply the config (pods keep running; the API is back in ~30 s)"
     systemctl restart k3s || die "k3s did not restart; check 'journalctl -u k3s -n 50'."
+    k3s_settle
     c_ok "k3s restarted"
   elif [[ "$k3s_config" == changed ]]; then
     c_warn "k3s is not running; it picks up the new config when it starts"
@@ -103,6 +113,7 @@ else
     sh "$tmp/install.sh" 2>&1 | sed 's/^/    /'
   [[ "${PIPESTATUS[0]}" == 0 ]] || die "k3s installer failed (output above)."
   rm -rf "$tmp"
+  k3s_settle
   c_ok "k3s $(k3s --version | head -1 | awk '{print $3}') installed"
 fi
 
@@ -110,15 +121,10 @@ fi
 SSH_PORT="$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}' || true)"
 SSH_PORT="${SSH_PORT:-22}"
 if $FIREWALL; then
-  ufw default deny incoming >/dev/null
-  ufw default allow outgoing >/dev/null
-  ufw allow "$SSH_PORT/tcp" comment ssh >/dev/null
-  # k3s docs: with ufw, pods and services must be allowed in, or DNS and the API break inside.
-  ufw allow from "$POD_CIDR" comment k3s-pods >/dev/null
-  ufw allow from "$SVC_CIDR" comment k3s-services >/dev/null
-  ufw --force enable >/dev/null
+  bash "$HERE/firewall.sh" "$SSH_PORT" "$POD_CIDR" "$SVC_CIDR" >/dev/null ||
+    die "Firewall step failed (message above). Fix it and re-run; the script stops here on purpose."
   systemctl enable --now fail2ban >/dev/null 2>&1 || c_warn "fail2ban did not start; check 'systemctl status fail2ban'"
-  c_ok "Firewall: inbound only SSH ($SSH_PORT/tcp) + pod/service networks; fail2ban on"
+  c_ok "Firewall: active, inbound only SSH ($SSH_PORT/tcp) + pod/service networks; fail2ban on"
 else
   c_warn "--no-firewall: make sure 6443 (k3s API) and 10250 (kubelet) are NOT reachable from the internet"
 fi
