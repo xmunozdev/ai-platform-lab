@@ -19,6 +19,11 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
+    transformations:
+      - field: messages
+        expression: 'llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))'
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -31,6 +36,11 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
+    transformations:
+      - field: messages
+        expression: 'llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))'
 ---
 # Groq limits are per model, so a second Groq model is a real middle tier (#11). Groq shut down
 # its Llama models on 2026-08-16; qwen3.8-27b is its only other free chat model. fast and judge
@@ -46,6 +56,11 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
+    transformations:
+      - field: messages
+        expression: 'llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))'
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
