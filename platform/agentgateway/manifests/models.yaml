@@ -1,9 +1,13 @@
-# Model aliases (#50, ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy maps
-# it to a concrete provider model. Concrete models are Internal: requests naming them directly
-# get 404 model_not_found, like any unknown model. Attached to lab-gateway, they are served at
-# /v1/chat/completions and /v1/models (no HTTPRoute). match.model is the provider's model ID.
-# Keys: Secrets llm-<provider> (owner, #9), key Authorization (the default; "Bearer " stripped).
-# Free-tier model IDs checked 2026-11-08; the table is in ../README.md.
+# Model aliases (#50, #11, ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy
+# maps it to a failover chain of concrete provider models. Concrete models are Internal: requests
+# naming them directly get 404 model_not_found, like any unknown model. Attached to lab-gateway,
+# they are served at /v1/chat/completions and /v1/models (no HTTPRoute). match.model is the
+# provider's model ID. Keys: Secrets llm-<provider> (owner, #9), key Authorization (the default;
+# "Bearer " stripped). Free-tier model IDs checked 2026-11-09; the chains are in ../README.md.
+#
+# Health (#11): a 5xx or 429 evicts the model for 30 s (each repeat eviction in a row lasts 30 s
+# longer; a success resets it). With `duration` set, v1.7.0 ignores the provider's Retry-After.
+# The same block is repeated per model: AgentgatewayModel has no shared health default.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: groq-gpt-oss-20b}
@@ -12,7 +16,9 @@ spec:
   match: {model: openai/gpt-oss-20b}
   visibility: Internal
   provider: Groq
-  policies: {auth: {secretRef: {name: llm-groq}}}
+  policies:
+    auth: {secretRef: {name: llm-groq}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -22,7 +28,34 @@ spec:
   match: {model: openai/gpt-oss-120b}
   visibility: Internal
   provider: Groq
-  policies: {auth: {secretRef: {name: llm-groq}}}
+  policies:
+    auth: {secretRef: {name: llm-groq}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+---
+# Groq limits are per model, so a second Groq model is a real middle tier (#11).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: groq-llama-8b}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: llama-3.1-8b-instant}
+  visibility: Internal
+  provider: Groq
+  policies:
+    auth: {secretRef: {name: llm-groq}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: groq-llama-70b}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: llama-3.3-70b-versatile}
+  visibility: Internal
+  provider: Groq
+  policies:
+    auth: {secretRef: {name: llm-groq}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -32,9 +65,23 @@ spec:
   match: {model: gemini-3.6-flash}
   visibility: Internal
   provider: Gemini
-  policies: {auth: {secretRef: {name: llm-gemini}}}
+  policies:
+    auth: {secretRef: {name: llm-gemini}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
-# OpenRouter: 50 requests/day. Defined here, used only as the last failover tier (#11).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: gemini-flash-lite}
+spec:
+  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  match: {model: gemini-3.5-flash-lite}
+  visibility: Internal
+  provider: Gemini
+  policies:
+    auth: {secretRef: {name: llm-gemini}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+---
+# OpenRouter: 50 requests/day, so only ever the last failover tier (#11).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: openrouter-gemma}
@@ -43,27 +90,48 @@ spec:
   match: {model: "google/gemma-4-31b-it:free"}
   visibility: Internal
   provider: Openrouter
-  policies: {auth: {secretRef: {name: llm-openrouter}}}
+  policies:
+    auth: {secretRef: {name: llm-openrouter}}
+    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
-# Aliases: public virtual models, one target each for now (#11 turns them into failover chains).
-# Gemini Flash for coder: Groq's free 8K tokens/min is too small for OpenCode's prompts.
+# Aliases: public virtual models, each a failover chain (#11). The lowest priority serves while
+# it is healthy; the next one takes over only when every target of the current one is evicted.
+# The retry policy (retry.yaml) re-sends the request that hit the 429, so the client gets 200.
+# No Groq tier for coder: Groq's free 8K tokens/min is too small for OpenCode's prompts.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: coder}
 spec:
   parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
-  virtualModel: {weighted: {targets: [{modelRef: {name: gemini-flash}}]}}
+  virtualModel:
+    failover:
+      targets:
+        - {modelRef: {name: gemini-flash}, priority: 0}
+        - {modelRef: {name: gemini-flash-lite}, priority: 1}
+        - {modelRef: {name: openrouter-gemma}, priority: 2}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: fast}
 spec:
   parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
-  virtualModel: {weighted: {targets: [{modelRef: {name: groq-gpt-oss-20b}}]}}
+  virtualModel:
+    failover:
+      targets:
+        - {modelRef: {name: groq-gpt-oss-20b}, priority: 0}
+        - {modelRef: {name: groq-llama-8b}, priority: 1}
+        - {modelRef: {name: gemini-flash-lite}, priority: 2}
+        - {modelRef: {name: openrouter-gemma}, priority: 3}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: judge}
 spec:
   parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
-  virtualModel: {weighted: {targets: [{modelRef: {name: groq-gpt-oss-120b}}]}}
+  virtualModel:
+    failover:
+      targets:
+        - {modelRef: {name: groq-gpt-oss-120b}, priority: 0}
+        - {modelRef: {name: groq-llama-70b}, priority: 1}
+        - {modelRef: {name: gemini-flash}, priority: 2}
+        - {modelRef: {name: openrouter-gemma}, priority: 3}

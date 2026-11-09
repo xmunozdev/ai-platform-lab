@@ -371,11 +371,12 @@ done <<<"$chains"
 
 # AC2: every concrete model evicts itself on 5xx/429 for >= 30 s.
 while read -r name _; do
-  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.health.unhealthyCondition}|{.spec.policies.health.eviction.duration}' 2>&1)"
+  # "@@" separates the fields: the condition itself contains "||".
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.health.unhealthyCondition}@@{.spec.policies.health.eviction.duration}' 2>&1)"
   secs="$(python3 -c 'import re, sys
 m = re.fullmatch(r"((\d+)h)?((\d+)m(?!s))?((\d+)s)?((\d+)ms)?", sys.argv[1] or "x")
-print(-1 if not m else int(m[2] or 0) * 3600 + int(m[4] or 0) * 60 + int(m[6] or 0))' "${got#*|}")"
-  if [[ "${got%%|*}" == "$UNHEALTHY" ]] && ((secs >= 30)); then ok "#11 AC2 $name: unhealthy on '$UNHEALTHY', evicted ${got#*|}"
+print(-1 if not m else int(m[2] or 0) * 3600 + int(m[4] or 0) * 60 + int(m[6] or 0))' "${got#*@@}")"
+  if [[ "${got%%@@*}" == "$UNHEALTHY" ]] && ((secs >= 30)); then ok "#11 AC2 $name: unhealthy on '$UNHEALTHY', evicted ${got#*@@}"
   else bad "#11 AC2 $name: want '$UNHEALTHY' and eviction >= 30s, got '$got'"; fi
 done <<<"$CONCRETE"
 
@@ -414,9 +415,13 @@ else
       [[ "$(content "$out")" == "mock gemini-flash" ]] && { back=$((SECONDS - t0)); break; }
       sleep 3
     done
-    if [[ -z "$back" ]]; then bad "#11 AC3 coder returns to gemini-flash after the eviction: still not after 80 s"
+    if ((d429 < 1)); then
+      echo "SKIP #11 AC3 coder returns to gemini-flash after the eviction (control: the mock never returned 429)"
+      echo "SKIP #11 AC6 Retry-After doesn't shorten the eviction (control: no eviction happened)"
+    elif [[ -z "$back" ]]; then bad "#11 AC3 coder returns to gemini-flash after the eviction: still not after 80 s"
     else ok "#11 AC3 coder is back on gemini-flash ${back}s after the first 429"; fi
-    if [[ -n "$back" ]] && ((back >= 25)); then ok "#11 AC6 the mock's Retry-After: 1 didn't shorten the 30 s eviction (back after ${back}s)"
+    if ((d429 < 1)); then :
+    elif [[ -n "$back" ]] && ((back >= 25)); then ok "#11 AC6 the mock's Retry-After: 1 didn't shorten the 30 s eviction (back after ${back}s)"
     else bad "#11 AC6 eviction lasts ~30 s despite Retry-After: 1: back after '${back:-never}' s"; fi
     # Known v1.7.0 limit (README, owner decision on #11): bodies over 64 KiB aren't buffered for
     # retry, so that first request returns the 429. Fails if a future version lifts the limit.
@@ -426,7 +431,8 @@ else
       printf "{\"model\":\"coder\",\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}" "$pad" |
       curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' 2>&1)"
     mock 'rm -f /tmp/429-gemini-flash'
-    if [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
+    if ((d429 < 1)); then echo "SKIP #11 AC4 known limit over 64 KiB (control: the mock never returned 429)"
+    elif [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
     else bad "#11 AC4 known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'; update the README if the limit is gone"; fi
   fi
 fi

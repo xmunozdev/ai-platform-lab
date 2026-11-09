@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-08 (laptop → SSH tunnel → loopback NodePort → gateway, #51).
+> Last updated: 2026-11-09 (failover chains, eviction and retry, #11).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -17,8 +17,8 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
 live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
-`judge` (#50); only the proxy has egress (public 443). The laptop reaches it through an SSH
-tunnel to a loopback-only NodePort (#51; live once the VM bootstrap re-runs, #52). Its auth and
+`judge` (#50), each a failover chain across providers (#11); only the proxy has egress (public
+443). The laptop reaches it through an SSH tunnel to a loopback-only NodePort (#51, #52). Its auth and
 MCP features arrive in the phases shown. Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
@@ -61,7 +61,7 @@ flowchart LR
   gwc -- "xDS :9978" --> gw
   oc -. "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" .-> gw
   oc -. "OAuth, direct [P4]" .-> atl
-  gw -- "aliases → provider models<br/>egress: public :443 only" --> llm
+  gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange" .-> kc
   ka -- "service identity" --> gw
@@ -110,7 +110,7 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -145,25 +145,37 @@ flowchart TD
 
 ### A. Interactive coding with failover (Phase 2–3)
 
-Live today (#50): the alias hop, `model=coder` → `gemini-flash` (Gemini), from pods labelled
-`lab.ai/gateway-client` in `platform`, and from the laptop through the SSH tunnel (#51, §5b);
-unknown or concrete model names get 404. Failover is #11, spans Phase 3.
+Live (#50, #51, #11): the laptop reaches the gateway through the SSH tunnel (§5b). `model=coder`
+is a failover chain `gemini-flash` → `gemini-flash-lite` → `openrouter-gemma`; unknown or
+concrete model names get 404.
+
+What v1.7.0 actually does:
+- A 429 or 5xx evicts that model for 30 s, longer on repeats.
+- The listener's retry policy re-sends the request to the next priority.
+- With a fixed `duration` the provider's `Retry-After` is **ignored**, although the docs say
+  otherwise.
+- A request body over 64 KiB isn't buffered for retry, so that one request gets the 429; later
+  ones fail over.
+
+Traces are Phase 3.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant OC as OpenCode (laptop)
   participant GW as agentgateway
-  participant P1 as Provider 1 (priority 1)
-  participant P2 as Provider 2 (priority 2)
-  participant OT as OTel → Grafana
+  participant P1 as gemini-flash (priority 0)
+  participant P2 as gemini-flash-lite (priority 1)
+  participant OT as OTel → Grafana [P3]
   OC->>GW: POST /v1/chat/completions model=coder (via SSH tunnel)
   GW->>P1: forward
-  P1-->>GW: 429 Too Many Requests (Retry-After)
-  Note over GW: health policy evicts P1 for Retry-After
-  GW->>P2: retry on next priority group
+  P1-->>GW: 429 Too Many Requests (Retry-After ignored)
+  Note over GW: health policy evicts P1 for 30 s
+  Note over GW: retry policy: 500 ms backoff, then retry (body ≤ 64 KiB)
+  GW->>P2: retry on next priority
   P2-->>GW: 200
   GW-->>OC: 200 (alias hides the provider)
+  Note over GW: next requests go to P2 until P1's eviction ends
   GW-)OT: span: model, tokens, latency, provider
 ```
 
@@ -317,7 +329,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`) | 2 |
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
-| Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`; Gemini `gemini-3.6-flash`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
+| Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
 | Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke) | 1, 2 |
 | OpenCode | 1.19.5 | 0 |
 | OTel collector | TBD | 3 |
