@@ -2,6 +2,7 @@
 # #10 AC2-AC8: controller + Gateway lab-gateway in platform (AC1 is in platform/agentgateway-crds).
 # #50 AC1-AC7: model aliases coder/fast/judge, gateway clients, gateway-only egress, Secrets.
 # #51 AC2-AC4: loopback-only NodePort 30080 for the laptop's SSH tunnel, checked from the node.
+# #11 AC1-AC6: failover chains, health/eviction, retry. e2e flips the mock to 429 per model.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -22,7 +23,11 @@ IMAGE=busybox:1.37
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
-cleanup() { k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1; }
+cleanup() {
+  k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
+  [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-*' >/dev/null 2>&1
+  return 0
+}
 trap cleanup EXIT
 cleanup # leftovers of an interrupted run
 cond() { k "$@" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1; }
@@ -146,25 +151,30 @@ GW=http://lab-gateway.$P.svc
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
 # Where a failed control must not hide a check: the VM and CI runners have direct internet.
 strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
-# name provider secret match.model of each concrete (Internal) model, then alias -> target.
+# name provider secret match.model of each concrete (Internal) model, then alias -> its
+# priority-0 target (what serves it while every provider is healthy).
 CONCRETE="groq-gpt-oss-20b Groq llm-groq openai/gpt-oss-20b
 groq-gpt-oss-120b Groq llm-groq openai/gpt-oss-120b
+groq-llama-8b Groq llm-groq llama-3.1-8b-instant
+groq-llama-70b Groq llm-groq llama-3.3-70b-versatile
 gemini-flash Gemini llm-gemini gemini-3.6-flash
+gemini-flash-lite Gemini llm-gemini gemini-3.5-flash-lite
 openrouter-gemma Openrouter llm-openrouter google/gemma-4-31b-it:free"
+NMODELS=$(($(wc -l <<<"$CONCRETE") + 3))
 ALIASES="coder gemini-flash
 fast groq-gpt-oss-20b
 judge groq-gpt-oss-120b"
 # chat <model> [<ns>/<pod> <base URL>]: POST /v1/chat/completions, by default from the gateway
 # client; prints the body, then the HTTP status on the last line (000 = no connection). Retries
-# 429/5xx twice (free tiers).
+# 429/5xx twice (free tiers); CHAT_TRIES=1 sends exactly one request.
 chat() {
   local body='{"model":"'"$1"'","max_tokens":1024,"messages":[{"role":"user","content":"Reply with one word: ok"}]}' out i
-  local from="${2:-$P/smoke-gw-client}" base="${3:-$GW}"
-  for i in 1 2 3; do
+  local from="${2:-$P/smoke-gw-client}" base="${3:-$GW}" tries="${CHAT_TRIES:-3}"
+  for ((i = 1; i <= tries; i++)); do
     out="$(k -n "${from%/*}" exec "${from#*/}" -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
       -H 'content-type: application/json' -d "$body" "$base/v1/chat/completions" 2>&1)"
     [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
-    ((i < 3)) && sleep 10
+    ((i < tries)) && sleep 10
   done
   printf '%s\n' "$out"
 }
@@ -182,14 +192,14 @@ while read -r name prov secret match; do
   else bad "#50 AC1 $name is Internal, $prov $match, key Authorization of Secret $secret: got '$got'"; fi
 done <<<"$CONCRETE"
 while read -r alias target; do
-  got="$(k -n $P get agentgatewaymodel "$alias" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.virtualModel.*.targets[*].modelRef.name}' 2>&1)"
-  if [[ "$got" == "||$target" || "$got" == "Public||$target" ]]; then ok "#50 AC1 alias $alias is a public virtual model -> $target"
-  else bad "#50 AC1 alias $alias is a public virtual model -> $target: got '$got'"; fi
+  got="$(k -n $P get agentgatewaymodel "$alias" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.virtualModel.failover.targets[?(@.priority==0)].modelRef.name}' 2>&1)"
+  if [[ "$got" == "||$target" || "$got" == "Public||$target" ]]; then ok "#50 AC1 alias $alias is a public virtual model -> $target (priority 0)"
+  else bad "#50 AC1 alias $alias is a public virtual model -> $target (priority 0): got '$got'"; fi
 done <<<"$ALIASES"
 got="$(k -n $P get agentgatewaymodel -o jsonpath='{range .items[*]}{.metadata.name}:{range .status.parents[*].conditions[*]}{.type}={.status},{end} {end}' 2>&1)"
 notready="$(tr ' ' '\n' <<<"$got" | awk -F: 'NF && !($2 ~ /Accepted=True/ && $2 ~ /ResolvedRefs=True/) {print $1}' | tr '\n' ' ')"
-if [[ $(wc -w <<<"$got") -eq 7 && -z "$notready" ]]; then ok "#50 AC1 all 7 models are Accepted and ResolvedRefs (Secrets resolved)"
-else bad "#50 AC1 all 7 models are Accepted and ResolvedRefs: '${notready:-$got}'"; fi
+if [[ $(wc -w <<<"$got") -eq $NMODELS && -z "$notready" ]]; then ok "#50 AC1 all $NMODELS models are Accepted and ResolvedRefs (Secrets resolved)"
+else bad "#50 AC1 all $NMODELS models are Accepted and ResolvedRefs: '${notready:-$got}'"; fi
 ids="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" "$GW/v1/models" 2>&1 | python3 -c 'import json, sys
 try: print(" ".join(sorted(m["id"] for m in json.load(sys.stdin)["data"])))
 except Exception as e: print("unparseable:", e)')"
@@ -327,6 +337,113 @@ gate="$(grep -n '^\./check-nodeports.sh' install.sh | head -1 | cut -d: -f1)"
 if [[ -n "$gate" && -n "$first_apply" ]] && ((gate < first_apply)); then ok "#51 AC2 install.sh checks loopback NodePorts before applying the Service"
 else bad "#51 AC2 install.sh checks loopback NodePorts before applying the Service: check line '${gate}', apply line '${first_apply}'"; fi
 
+# ---------------------------------------------------------------- #11 failover
+UNHEALTHY='response.code >= 500 || response.code == 429'
+# AC1: each alias is a failover chain: >= 3 priorities, another provider than priority 0's,
+# OpenRouter (:free, 50 requests/day) only alone in the last priority; README lists the chain.
+chains="$(k -n $P get agentgatewaymodel -o json 2>&1 | python3 -c '
+import json, sys
+try: by = {i["metadata"]["name"]: i["spec"] for i in json.load(sys.stdin)["items"]}
+except Exception as e: print("all BAD unreadable:", e); sys.exit()
+for a in ("coder", "fast", "judge"):
+    fo = (by.get(a, {}).get("virtualModel") or {}).get("failover")
+    if not fo: print(a, "BAD no virtualModel.failover"); continue
+    t = sorted(fo["targets"], key=lambda x: x.get("priority", 0))
+    pr = [x.get("priority", 0) for x in t]
+    names = [x["modelRef"]["name"] for x in t]
+    prov = [by.get(n, {}).get("provider") for n in names]
+    errs = []
+    if len(set(pr)) < 3: errs.append("fewer than 3 priorities")
+    first = {p for p, q in zip(prov, pr) if q == pr[0]}
+    if not any(p not in first for p in prov): errs.append("no provider other than priority 0s")
+    for n, p, q in zip(names, prov, pr):
+        if p == "Openrouter" and (q != pr[-1] or pr.count(q) != 1): errs.append(n + " not alone in the last priority")
+        if p == "Openrouter" and not by[n]["match"]["model"].endswith(":free"): errs.append(n + " not :free")
+    print(a, ("BAD " + "; ".join(errs)) if errs else "OK " + " ".join(names))
+')"
+while read -r alias verdict rest; do
+  if [[ "$verdict" != OK ]]; then bad "#11 AC1 alias $alias is a failover chain: $rest"; continue; fi
+  # shellcheck disable=SC2016 # sed wraps each model name in literal backticks
+  row="| \`$alias\` | $(sed 's/[^ ][^ ]*/`&`/g; s/ / → /g' <<<"$rest") |"
+  if grep -qF "$row" README.md; then ok "#11 AC1 alias $alias fails over ${rest// / → } (README row matches)"
+  else bad "#11 AC1 alias $alias: README has no row starting '$row'"; fi
+done <<<"$chains"
+
+# AC2: every concrete model evicts itself on 5xx/429 for >= 30 s.
+while read -r name _; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.health.unhealthyCondition}|{.spec.policies.health.eviction.duration}' 2>&1)"
+  secs="$(python3 -c 'import re, sys
+m = re.fullmatch(r"((\d+)h)?((\d+)m(?!s))?((\d+)s)?((\d+)ms)?", sys.argv[1] or "x")
+print(-1 if not m else int(m[2] or 0) * 3600 + int(m[4] or 0) * 60 + int(m[6] or 0))' "${got#*|}")"
+  if [[ "${got%%|*}" == "$UNHEALTHY" ]] && ((secs >= 30)); then ok "#11 AC2 $name: unhealthy on '$UNHEALTHY', evicted ${got#*|}"
+  else bad "#11 AC2 $name: want '$UNHEALTHY' and eviction >= 30s, got '$got'"; fi
+done <<<"$CONCRETE"
+
+# AC3/AC4/AC6 (e2e): flip coder's priority-0 mock to "always 429" (with Retry-After: 1).
+mock() { k -n $P exec deploy/llm-mock -- sh -c "$1" >/dev/null 2>&1; }
+mocklog() { k -n $P logs deployment/llm-mock --tail=-1 2>/dev/null | grep -c "$1"; }
+P0='POST /gemini-flash/v1beta/models/gemini-3.6-flash:generateContent HTTP/1.1"'
+P1='POST /gemini-flash-lite/v1beta/models/gemini-3.5-flash-lite:generateContent HTTP/1.1"'
+if [[ "${LAB_ENV:-}" != e2e ]]; then
+  echo "SKIP #11 AC3 coder fails over to gemini-flash-lite and back (e2e: needs the switchable mock)"
+  echo "SKIP #11 AC4 the first request that hits a 429 still returns 200 (e2e)"
+  echo "SKIP #11 AC6 Retry-After doesn't shorten the 30 s eviction (e2e)"
+else
+  out="$(CHAT_TRIES=1 chat coder)"
+  if [[ "$(code "$out")" != 200 || "$(content "$out")" != "mock gemini-flash" ]]; then
+    for a in AC3 AC4 AC6; do echo "SKIP #11 $a failover checks (control: coder isn't served by gemini-flash before the 429: $(code "$out") $(content "$out"))"; done
+  else
+    p0_429=$(mocklog "$P0 429"); p1_200=$(mocklog "$P1 200")
+    mock 'touch /tmp/429-gemini-flash'; t0=$SECONDS
+    first="" n200=0
+    for i in $(seq 1 10); do
+      out="$(CHAT_TRIES=1 chat coder)"; [[ -z "$first" ]] && first="$(code "$out") $(content "$out")"
+      [[ "$(code "$out")" == 200 && "$(content "$out")" == "mock gemini-flash-lite" ]] && n200=$((n200 + 1))
+    done
+    d429=$(($(mocklog "$P0 429") - p0_429)); d200=$(($(mocklog "$P1 200") - p1_200))
+    if ((n200 == 10 && d429 >= 1 && d200 >= 10)); then
+      ok "#11 AC3 with gemini-flash at 429, 10/10 coder requests return 200 from gemini-flash-lite (mock: $d429 x 429 on p0, $d200 x 200 on p1)"
+    else bad "#11 AC3 10 coder requests fail over: $n200/10 from gemini-flash-lite, mock $d429 x 429 on p0, $d200 x 200 on p1"; fi
+    if ((d429 < 1)); then echo "SKIP #11 AC4 first request after the 429 returns 200 (control: the mock never returned 429)"
+    elif [[ "$first" == "200 mock gemini-flash-lite" ]]; then ok "#11 AC4 the first request that hit the 429 still returned 200 (retried on the next priority)"
+    else bad "#11 AC4 the first request that hit the 429 returns 200: got '$first'"; fi
+    # Back to priority 0 once the eviction (30 s) ends; Retry-After: 1 must not end it early.
+    mock 'rm -f /tmp/429-gemini-flash'; back=""
+    while ((SECONDS - t0 < 80)); do
+      out="$(CHAT_TRIES=1 chat coder)"
+      [[ "$(content "$out")" == "mock gemini-flash" ]] && { back=$((SECONDS - t0)); break; }
+      sleep 3
+    done
+    if [[ -z "$back" ]]; then bad "#11 AC3 coder returns to gemini-flash after the eviction: still not after 80 s"
+    else ok "#11 AC3 coder is back on gemini-flash ${back}s after the first 429"; fi
+    if [[ -n "$back" ]] && ((back >= 25)); then ok "#11 AC6 the mock's Retry-After: 1 didn't shorten the 30 s eviction (back after ${back}s)"
+    else bad "#11 AC6 eviction lasts ~30 s despite Retry-After: 1: back after '${back:-never}' s"; fi
+    # Known v1.7.0 limit (README, owner decision on #11): bodies over 64 KiB aren't buffered for
+    # retry, so that first request returns the 429. Fails if a future version lifts the limit.
+    mock 'touch /tmp/429-gemini-flash'
+    # shellcheck disable=SC2016 # $pad and $(...) expand inside the client pod
+    big="$(k -n $P exec smoke-gw-client -- sh -c 'pad=$(head -c 70000 /dev/zero | tr "\0" a)
+      printf "{\"model\":\"coder\",\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}" "$pad" |
+      curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' 2>&1)"
+    mock 'rm -f /tmp/429-gemini-flash'
+    if [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
+    else bad "#11 AC4 known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'; update the README if the limit is gone"; fi
+  fi
+fi
+
+# AC5: the proxy's access log names the alias, the provider and the provider model per request
+# (fields agw.ai.original_model, gen_ai.provider.name, gen_ai.request.model).
+plog="$(k -n $P logs deployment/lab-gateway --since=15m 2>&1)"
+for a in coder fast judge; do
+  line="$(grep -F "$a" <<<"$plog" | grep 'gen_ai.provider.name' | grep 'gen_ai.request.model' | grep -E "original_model[\"=: ]+\"?$a\b" | tail -1)"
+  if [[ -n "$line" ]]; then
+    ok "#11 AC5 access log for $a: $(grep -oE 'gen_ai\.(provider\.name|request\.model)[=:" ]+[^ ,"]+' <<<"$line" | tr '\n' ' ')"
+  else bad "#11 AC5 access log names alias $a, its provider and model: no matching line in the last 15 min"; fi
+done
+if grep -q 'Retry-After' README.md && grep -q '64 KiB' README.md && grep -q 'Retry-After' ../../docs/architecture.md; then
+  ok "#11 AC6 README and docs/architecture.md describe eviction, retry, Retry-After and the 64 KiB limit"
+else bad "#11 AC6 README and docs/architecture.md describe Retry-After and the 64 KiB limit"; fi
+
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
 snap() {
@@ -335,7 +452,8 @@ snap() {
     networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport \
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
-    agentgatewaymodel/openrouter-gemma \
+    agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-llama-8b agentgatewaymodel/groq-llama-70b \
+    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry \
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
   k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1
   k -n $P get pods -l "$PROXY_SEL" -o jsonpath=' {.items[*].metadata.uid}' 2>&1
