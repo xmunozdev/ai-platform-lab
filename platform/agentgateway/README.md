@@ -139,7 +139,11 @@ OpenCode chats on `fast`/`judge` broke.
 `llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))`. It drops that one key
 from every message and keeps content, tool calls and everything else. It's structural, using
 `filterKeys` from v1.7.0's CEL, so there's no regex. Groq doesn't need the old reasoning back.
-- Gemini models are unaffected: their conversion rebuilds the messages.
+- Gemini models are unaffected: their conversion rebuilds the messages from scratch
+  (`crates/llm/src/conversion/vertex_gemini.rs`), and the #65 checks stay green.
+- If the expression ever errors, the gateway drops `messages` entirely, so Groq answers 400. It
+  fails loudly and never leaks the field. OpenAI-format messages are always objects, so this
+  shouldn't happen.
 - The OpenRouter tier (last in every chain) gets the field unchanged. Whether it accepts it is
   untested.
 
