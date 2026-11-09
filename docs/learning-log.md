@@ -88,3 +88,48 @@ One entry per phase (or per meaningful task). Keep it short.
   window that defense in depth must cover.
 - **Open questions:** egress to SaaS (model APIs) needs `ipBlock`, since policies can't match
   hostnames. Do we route all of it through agentgateway in Phase 2 and allow egress only there?
+
+## Phase 2 — Model gateway (2026-11-09)
+> Draft by Claude from the PRs and our chats. Edit it into your own words.
+
+- **What I built:** agentgateway v1.7.0 in Kubernetes mode (controller + `lab-gateway`, #10).
+  - **Aliases:** `coder`, `fast` and `judge` as public virtual models over `Internal` provider
+    models (#50). Only the gateway has egress, to public :443.
+  - **Failover:** each alias is a failover chain across Groq, Gemini and OpenRouter `:free`, with
+    a 30 s eviction on 429/5xx and a retry on the listener, so a rate limit is invisible (#11).
+  - **Laptop access:** a loopback-only NodePort reached through an SSH tunnel (#51, #52).
+    OpenCode on my laptop now talks to one endpoint and holds no provider keys (#12).
+  - **Two provider quirks fixed at the gateway:** Gemini tool schemas (#65) and Groq
+    `reasoning_content` (#67), ADR 0013. Plus a firewall bootstrap that fails closed (#59).
+- **What I learned:**
+  - The gateway is a control point, not just a router. Aliases decouple clients from vendors,
+    keys live only there, and one place absorbs every vendor's API differences.
+  - Failover needs three parts: eviction, so the next requests skip a bad provider; retry, so the
+    request that failed still succeeds; and a strict test double that returns 429 on demand.
+  - NodePorts bypass ufw: kube-proxy rewrites the traffic before the firewall sees it. Binding
+    them to loopback (`nodeport-addresses`) is the real control. A NetworkPolicy can't stop a
+    node talking to its own pods.
+  - "Curl works" isn't "the client works". OpenCode's real requests (tools, multi-turn
+    reasoning, big prompts) found two bugs that no smoke check had.
+- **What surprised me / broke:**
+  - **agentgateway's code and docs disagree:** `Retry-After` is ignored when an eviction
+    duration is set, retry replays only bodies ≤ 64 KiB, Gemini tool schemas keep fields Gemini
+    rejects, and Groq gets `reasoning_content` back. Reading the pinned source answered what the
+    docs couldn't.
+  - **Provider churn:** Groq shut down both Llama models in August. The reviewer caught them as
+    middle tiers before they reached the VM. Free tiers are a moving target.
+  - **Firewall:** re-running the bootstrap restarted k3s, ufw failed mid-reload, and the
+    firewall stayed off for about 10 minutes. The script now fails closed (#59).
+  - **IPv6:** the VM has a public IPv6 too. A smoke check that assumed one IP failed the first
+    deploy, so both are now tested.
+  - **Tokens:** Groq's free 8K tokens per minute can't fit OpenCode's prompt, so `coder`
+    (Gemini) is the one to use in OpenCode.
+- **Enterprise takeaway (for the hub):** this is the APIM AI Gateway layer. Publish aliases, not
+  vendor models. Pool capacity with failover and circuit breakers. Keep credentials and egress at
+  the gateway only. Normalize vendor quirks in per-backend policies, so every spoke gets the fix
+  once. Every workaround carries its removal condition, and every upgrade re-tests them.
+- **Open questions:**
+  - Should a request that's too large for Groq's per-minute token limit (413) fail over too, or
+    is "use `coder` for OpenCode" enough?
+  - Narrow the listener-wide retry before MCP tools share it in Phase 6 (#63).
+  - Re-check the workarounds (#65, #67) on the next agentgateway release.
