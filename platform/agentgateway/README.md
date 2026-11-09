@@ -41,7 +41,10 @@ to the Gateway listener directly (no HTTPRoute) and are defined in `manifests/mo
 Model IDs were picked from the free-tier lists on 2026-11-08 and 2026-11-09 (Gemini 2.5 Flash
 is deprecated; OpenRouter has no free gpt-oss). Groq and Gemini limits are per model, so a second
 model on the same provider is a real middle tier. Groq shut down its Llama models on 2026-08-16
-(console.groq.com/docs/deprecations); `qwen/qwen3.8-27b` is its only other free chat model.
+(console.groq.com/docs/deprecations); `qwen/qwen3.8-27b` is its only other free chat model, and
+it is a **Preview** model. If a middle tier is withdrawn, it answers 4xx, which neither retries
+nor evicts, so `fast`/`judge` fail for 30 s after a 429. Recheck the Groq deprecations page when a
+priority-0 model rate-limits.
 
 Aliases share models, and so share quotas. `fast` and `judge` both fall back to `groq-qwen-27b`.
 `gemini-flash-lite` is `coder`'s second tier and `fast`'s third. `gemini-flash` is `coder`'s
