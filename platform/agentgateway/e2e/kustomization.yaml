@@ -7,4 +7,4 @@ namespace: platform
 resources: [secrets.yaml, mock.yaml, network-policies.yaml]
 configMapGenerator:
   - name: llm-mock
-    files: [nginx.conf]
+    files: [nginx.conf, mock.js]

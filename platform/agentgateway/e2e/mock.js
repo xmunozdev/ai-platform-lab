@@ -1,0 +1,51 @@
+// Model provider stand-ins for e2e (njs, #50, #65). Each concrete model's baseURL ends in
+// /<model resource name>, so replies name the model that served an alias.
+//
+// gemini(r): the native generateContent API, strict where the real one is (#65):
+//  - 400 "Unknown name exclusiveMinimum ... Cannot find field" if a tool schema carries
+//    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
+//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>";
+//  - with a functionResponse: 400 unless that signature came back on the functionCall;
+//  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum".
+// openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus
+//  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged).
+function err(r, code, msg) {
+  r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
+}
+function body(r) {
+  try { return JSON.parse(r.requestText || '{}'); } catch (e) { return null; }
+}
+function gemini(r) {
+  var m = r.variables.m, req = body(r), reply;
+  if (!req) return err(r, 400, 'mock: body is not JSON');
+  var bad = JSON.stringify(req.tools || []).match(/"(exclusiveM(?:in|ax)imum)"/);
+  if (bad) {
+    return err(r, 400, 'Invalid JSON payload received. Unknown name "' + bad[1] +
+      '" at \'tools[0].function_declarations[0].parameters.properties[0].value\': Cannot find field.');
+  }
+  var parts = [].concat.apply([], (req.contents || []).map(function (c) { return c.parts || []; }));
+  var call = parts.filter(function (p) { return p.functionCall; }).pop();
+  if (parts.some(function (p) { return p.functionResponse; })) {
+    if (!call || call.thoughtSignature !== 'mock-sig-' + m) {
+      return err(r, 400, 'Function call is missing a thought_signature in functionCall parts. (mock: got ' +
+        JSON.stringify(call && call.thoughtSignature) + ')');
+    }
+    reply = [{text: 'mock ' + m + ' tool result ok'}];
+  } else if (req.tools) {
+    var fd = (req.tools[0].functionDeclarations || [])[0] || {name: 'none'};
+    reply = [{functionCall: {name: fd.name, args: {n: 2}}, thoughtSignature: 'mock-sig-' + m}];
+  } else {
+    reply = [{text: 'mock ' + m + (JSON.stringify(req.contents || []).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '')}];
+  }
+  r.return(200, JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
+    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m}));
+}
+function openai(r) {
+  var m = r.variables.m, req = body(r);
+  if (!req) return err(r, 400, 'mock: body is not JSON');
+  var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
+  r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
+    choices: [{index: 0, message: {role: 'assistant', content: 'mock ' + m + saw}, finish_reason: 'stop'}],
+    usage: {prompt_tokens: 3, completion_tokens: 2, total_tokens: 5}}));
+}
+export default {gemini, openai};

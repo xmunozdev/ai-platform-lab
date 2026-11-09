@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-09 (failover chains, eviction and retry, #11).
+> Last updated: 2026-11-09 (failover #11; Gemini tool-schema workaround #65).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -156,6 +156,9 @@ What v1.7.0 actually does:
   otherwise.
 - A request body over 64 KiB isn't buffered for retry, so that one request gets the 429; later
   ones fail over.
+- OpenCode's tools carry `exclusiveMinimum`, which v1.7.0 forwards to Gemini
+  (`vertex_gemini.rs` `ALLOWED_SCHEMA_FIELDS`) and Gemini rejects. A per-model transformation on
+  the two Gemini models strips it (#65). Remove it once a release fixes the allowlist.
 
 Traces are Phase 3.
 
@@ -326,7 +329,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Component | Version | Pinned in phase |
 |---|---|---|
 | k3s | v1.36.5+k3s1 (installed by `deploy/bootstrap-vm.sh`; same image in e2e) | 1 |
-| agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`) | 2 |
+| agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`); carries the #65 Gemini tool-schema workaround (drop on upgrade if `ALLOWED_SCHEMA_FIELDS` is fixed) | 2 |
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
