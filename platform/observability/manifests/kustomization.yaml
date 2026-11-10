@@ -1,0 +1,5 @@
+# No `namespace:` here: network-policies.yaml also writes the client policy into the other lab
+# namespaces, so each object names its own.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [network-policies.yaml]

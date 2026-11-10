@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-09 (Phase 2 closed: OpenCode → gateway live, #12; ADR 0013).
+> Last updated: 2026-11-10 (OTel collector live in `observability`, exporting to Grafana Cloud, #13).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -19,7 +19,9 @@ Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). ag
 live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
 `judge` (#50), each a failover chain across providers (#11); only the proxy has egress (public
 443). The laptop reaches it through an SSH tunnel to a loopback-only NodePort (#51, #52). Its auth and
-MCP features arrive in the phases shown. Dashed edges are planned too. The five
+MCP features arrive in the phases shown. The OTel collector is live in `observability` (#13): it
+takes OTLP only from pods labelled `lab.ai/otel-client=true` and is the only pod there with
+egress (public 443, to Grafana Cloud). Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -47,7 +49,7 @@ flowchart LR
       ka["kagent<br/>unattended agents [P8]"]
     end
     subgraph ns_obs["ns: observability · quota 512Mi"]
-      otel["OTel collector [P3]"]
+      otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
     end
   end
 
@@ -71,10 +73,10 @@ flowchart LR
   oc -. "catalog sync [P7]" .-> reg
   gw -. "OTLP [P3]" .-> otel
   hr -- "OTLP" --> otel
-  otel --> graf
+  otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka,otel planned
+  class reg,pg,kc,hr,ka planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -114,7 +116,7 @@ flowchart TD
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
-| OTel collector | Receives traces/metrics, fans out to backends | VM | 3 |
+| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
 | Keycloak | Identity provider: users, roles, RFC 8693 token exchange | VM | 5 |
@@ -299,7 +301,7 @@ flowchart LR
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 0.8–1.2 GB |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
-| OTel collector | 0.1–0.2 GB |
+| OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
 | kagent (Phase 8) | 0.5–1 GB |
 | Headroom | ≥ 1.5 GB |
@@ -335,9 +337,9 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
-| Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke) | 1, 2 |
+| Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
 | OpenCode | 1.19.5 | 0 |
-| OTel collector | TBD | 3 |
+| OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | TBD (≥ 26.2 for standard token exchange) | 5 |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |

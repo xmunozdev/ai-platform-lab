@@ -1,0 +1,87 @@
+# OpenTelemetry collector (#13), chart opentelemetry-collector 0.178.2.
+# Keys checked against `helm show values` for 0.178.2. `config` is deep-merged with the chart's
+# defaults, so the defaults we don't want (Jaeger/Zipkin/Prometheus receivers, the debug
+# exporter, the logs pipeline) are removed with null.
+mode: deployment
+replicaCount: 1
+revisionHistoryLimit: 3
+fullnameOverride: otel-collector
+image:
+  repository: otel/opentelemetry-collector-k8s
+  tag: 0.163.2
+command:
+  name: otelcol-k8s
+# No presets and no ClusterRole: the collector needs no Kubernetes API access (AC1).
+clusterRole:
+  create: false
+serviceAccount:
+  automountServiceAccountToken: false
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+# Idle ~22Mi on k3d. The chart sets GOMEMLIMIT to 80% of the limit; memory_limiter below
+# refuses data before that. Re-size from `kubectl top` on the VM.
+resources:
+  requests: {cpu: 25m, memory: 64Mi}
+  limits: {cpu: 250m, memory: 128Mi}
+# Selected by the NetworkPolicies in manifests/ (not by the Service, so probes can carry it).
+podLabels:
+  lab.ai/otel-collector: "true"
+# OTLP only. Self-metrics on 8888 stay pod-internal: smoke reads them through the API server.
+ports:
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+# AC6: Secret grafana-cloud-otlp is created by the owner (#70); only its name is here.
+extraEnvs:
+  - name: GRAFANA_OTLP_ENDPOINT
+    valueFrom: {secretKeyRef: {name: grafana-cloud-otlp, key: endpoint}}
+  - name: GRAFANA_OTLP_USERNAME
+    valueFrom: {secretKeyRef: {name: grafana-cloud-otlp, key: username}}
+  - name: GRAFANA_OTLP_PASSWORD
+    valueFrom: {secretKeyRef: {name: grafana-cloud-otlp, key: password}}
+config:
+  extensions:
+    basicauth/grafana:
+      client_auth:
+        username: ${env:GRAFANA_OTLP_USERNAME}
+        password: ${env:GRAFANA_OTLP_PASSWORD}
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+  processors:
+    # Explicit MiB, not percentages: those depend on cgroup detection (k3d in cloud sessions is
+    # cgroup v1). 100 of the 128Mi limit; above limit - spike the collector starts refusing data.
+    memory_limiter:
+      check_interval: 1s
+      limit_mib: 100
+      spike_limit_mib: 20
+      limit_percentage: null
+      spike_limit_percentage: null
+  exporters:
+    debug: null
+    # Appends /v1/traces and /v1/metrics to the endpoint from the Secret.
+    otlp_http/grafana:
+      endpoint: ${env:GRAFANA_OTLP_ENDPOINT}
+      auth:
+        authenticator: basicauth/grafana
+  service:
+    extensions: [health_check, basicauth/grafana]
+    pipelines:
+      logs: null # metadata-only traces and metrics, no logs (ADR 0014)
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_http/grafana]
+      metrics:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_http/grafana]
