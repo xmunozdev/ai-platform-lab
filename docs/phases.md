@@ -49,7 +49,7 @@ Goal: every model call is traced.
 - [x] Grafana Cloud free stack (EU) + write-only OTLP token as Secret `grafana-cloud-otlp` (#70, human-task)
 - [x] OTel collector in `observability` (upstream chart, pinned), export to Grafana Cloud (#13)
 - [x] agentgateway traces to the collector, 100% sampled, metadata only (#14)
-- [ ] agentgateway Prometheus metrics scraped by the collector, ≤ 1000 series (#71)
+- [x] agentgateway Prometheus metrics scraped by the collector, ≤ 1000 series (#71)
 - [ ] See one OpenCode request's trace and token metrics in Grafana (#72, human-task)
 
 **Verify:** see the trace of one OpenCode request in Grafana with model, tokens, latency.

@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-10 (gateway traces to the OTel collector, metadata only, #14).
+> Last updated: 2026-11-10 (collector scrapes the gateway's Prometheus metrics, #71).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -22,7 +22,8 @@ live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder
 MCP features arrive in the phases shown. The OTel collector is live in `observability` (#13): it
 takes OTLP only from pods labelled `lab.ai/otel-client=true` and from the gateway proxy (4317), and is the only pod there with
 egress (public 443, to Grafana Cloud). The proxy traces every request to it over OTLP gRPC
-4317 (#14, metadata only, ADR 0014). Dashed edges are planned too. The five
+4317 (#14, metadata only, ADR 0014), and the collector scrapes the proxy's Prometheus metrics on
+15020 every 30 s, ≤ 1000 series (#71). Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -73,6 +74,7 @@ flowchart LR
   kc --> pg
   oc -. "catalog sync [P7]" .-> reg
   gw -- "OTLP gRPC :4317 · traces<br/>metadata only" --> otel
+  otel -- "scrape :15020 /metrics · 30 s<br/>≤ 1000 series" --> gw
   hr -- "OTLP" --> otel
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
@@ -113,11 +115,11 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
-| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
+| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
 | Keycloak | Identity provider: users, roles, RFC 8693 token exchange | VM | 5 |
@@ -187,6 +189,7 @@ sequenceDiagram
   GW-->>OC: 200 (alias hides the provider)
   Note over GW: next requests go to P2 until P1's eviction ends
   GW-)OT: span (OTLP gRPC): alias, provider model, tokens, latency, attempts
+  OT->>GW: scrape /metrics :15020 every 30 s: requests per alias, tokens and latency per model
 ```
 
 ### B. Info agent over fake Atlassian (Phase 4)
@@ -304,7 +307,7 @@ flowchart LR
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 0.8–1.2 GB |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
-| OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d). e2e adds a Jaeger stand-in, 32/96Mi |
+| OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
 | kagent (Phase 8) | 0.5–1 GB |
 | Headroom | ≥ 1.5 GB |

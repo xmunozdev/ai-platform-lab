@@ -1,0 +1,15 @@
+# Prometheus metrics of the proxy (#71). The controller's Service lab-gateway exposes only the
+# listener (80), so this one names the pod's `metrics` port 15020 (/metrics). It is the OTel
+# collector's static scrape target (platform/observability/values.yaml); only the collector may
+# connect (network-policies.yaml). Same selector as lab-gateway, so it never routes to probes.
+apiVersion: v1
+kind: Service
+metadata: {name: lab-gateway-metrics}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: lab-gateway
+    app.kubernetes.io/name: lab-gateway
+    gateway.networking.k8s.io/gateway-name: lab-gateway
+  ports:
+    - {name: metrics, port: 15020, targetPort: 15020, protocol: TCP}

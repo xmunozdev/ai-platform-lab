@@ -26,7 +26,9 @@ spec:
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
 # - egress: OTLP gRPC 4317 to the OTel collector in observability, for traces (#14). The
-#   collector's own ingress policy admits the proxy on 4317 only (platform/observability).
+#   collector's own ingress policy admits the proxy on 4317 only (platform/observability);
+# - ingress: the metrics port 15020 from the OTel collector only, which scrapes it through
+#   Service lab-gateway-metrics (#71).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: lab-gateway-proxy}
@@ -38,6 +40,10 @@ spec:
     - from:
         - podSelector: {matchLabels: {lab.ai/gateway-client: "true"}}
       ports: [{port: 80, protocol: TCP}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
+      ports: [{port: 15020, protocol: TCP}]
   egress:
     - to:
         - podSelector: {matchLabels: {app.kubernetes.io/name: agentgateway, app.kubernetes.io/instance: agentgateway}}

@@ -1,7 +1,7 @@
 # OpenTelemetry collector (#13), chart opentelemetry-collector 0.178.2.
 # Keys checked against `helm show values` for 0.178.2. `config` is deep-merged with the chart's
-# defaults, so the defaults we don't want (Jaeger/Zipkin/Prometheus receivers, the debug
-# exporter, the logs pipeline) are removed with null.
+# defaults, so the defaults we don't want (Jaeger/Zipkin receivers, the debug exporter, the logs
+# pipeline) are removed with null. Lists replace the defaults (the self-scrape job included).
 mode: deployment
 replicaCount: 1
 revisionHistoryLimit: 3
@@ -56,7 +56,36 @@ config:
   receivers:
     jaeger: null
     zipkin: null
-    prometheus: null
+    # #71: scrape the agentgateway proxy every 30 s through one static target (no Kubernetes
+    # service discovery, so no RBAC). `$` in this block must be written `$$` (collector env syntax).
+    prometheus:
+      config:
+        scrape_configs:
+          - job_name: agentgateway
+            scrape_interval: 30s
+            scrape_timeout: 10s
+            static_configs:
+              - targets: [lab-gateway-metrics.platform.svc.cluster.local:15020]
+            # AC4: stay far below 1000 series from the gateway (Grafana Cloud free: 10k in total).
+            # Only whole metric names are dropped; _sum and _count stay, so averages and rates
+            # still work. smoke.sh applies these rules to the proxy's /metrics to count series.
+            metric_relabel_configs:
+              # HTTP latency buckets per backend × status × 15 buckets: the largest set, and it
+              # grows with every status code. Per-model latency percentiles come from
+              # agentgateway_gen_ai_server_request_duration_bucket instead.
+              - source_labels: [__name__]
+                regex: agentgateway_request_duration_seconds_bucket
+                action: drop
+              # The proxy's own processing and upstream connect/call histograms: internal
+              # overhead, not usage or SLO numbers. Averages remain from _sum/_count.
+              - source_labels: [__name__]
+                regex: agentgateway_((request|response)_processing_seconds|upstream_(connect|call)_duration_seconds)_bucket
+                action: drop
+              # Process memory and tokio runtime internals (~30 series): resource use is read
+              # with `kubectl top`, and node/runtime metrics are out of scope (#71).
+              - source_labels: [__name__]
+                regex: agentgateway_(process|tokio)_.*
+                action: drop
   processors:
     # Explicit MiB, not percentages: those depend on cgroup detection (k3d in cloud sessions is
     # cgroup v1). 100 of the 128Mi limit; above limit - spike the collector starts refusing data.
@@ -82,6 +111,6 @@ config:
         processors: [memory_limiter, batch]
         exporters: [otlp_http/grafana]
       metrics:
-        receivers: [otlp]
+        receivers: [otlp, prometheus]
         processors: [memory_limiter, batch]
         exporters: [otlp_http/grafana]

@@ -6,7 +6,9 @@
 #   OTLP gRPC 4317 only from the agentgateway proxy lab-gateway in platform (traces, #14);
 # - egress: TCP 443 to public IPs only (Grafana Cloud), with the same except-list as the gateway
 #   proxy (platform/agentgateway): no cluster, node, CGNAT or cloud metadata endpoint.
-#   NetworkPolicies can't match hostnames (ADR 0012).
+#   NetworkPolicies can't match hostnames (ADR 0012);
+# - egress: the agentgateway proxy's metrics port 15020 in platform, for the Prometheus scrape
+#   (#71). The proxy's own ingress admits the collector on 15020 only (platform/agentgateway).
 # Self-metrics (8888) get no rule: smoke reads them through the API server, i.e. from the node.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -32,6 +34,10 @@ spec:
             cidr: 0.0.0.0/0
             except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
       ports: [{port: 443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 15020, protocol: TCP}]
 ---
 # OTel clients in platform: pods labelled lab.ai/otel-client=true may send OTLP to the collector.
 apiVersion: networking.k8s.io/v1

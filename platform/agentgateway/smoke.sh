@@ -8,6 +8,7 @@
 # #14 AC1-AC6: traces to the OTel collector, metadata only; e2e reads them from the Jaeger stand-in.
 # #67 AC1-AC4: a second turn carrying reasoning_content works on the Groq models (1 real call on
 # the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
+# #71 AC1-AC5: the collector scrapes the proxy's metrics (Service lab-gateway-metrics:15020).
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -803,12 +804,130 @@ else
   fi
 fi
 
+# ---------------------------------------------------------------- #71 metrics
+# The collector scrapes the proxy's /metrics through Service lab-gateway-metrics:15020 every 30 s
+# and exports the points in its metrics pipeline: to Grafana Cloud on the VM, to a debug exporter
+# in e2e (values-e2e.yaml; the Jaeger stand-in stores traces only).
+MEXP=otlp_http/grafana; [[ "${LAB_ENV:-}" == e2e ]] && MEXP=debug
+MSVC=lab-gateway-metrics
+TARGET=$MSVC.$P.svc.cluster.local:15020
+gwpod="$(k -n $P get pods -l "$PROXY_SEL,app.kubernetes.io/name=lab-gateway" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
+# The proxy's /metrics and the collector's self-metrics, through the API server's pod proxy.
+pmetrics() { k get --raw "/api/v1/namespaces/$P/pods/http:$gwpod:15020/proxy/metrics" 2>/dev/null; }
+# selfm <metric> <label text>: sum of the collector's <metric> series whose labels contain the text.
+selfm() {
+  k get --raw "/api/v1/namespaces/$O/pods/http:$otelpod:8888/proxy/metrics" 2>/dev/null |
+    awk -v m="$1" -v f="$2" 'index($0, m "{") == 1 && index($0, f) {s += $NF} END {print s + 0}'
+}
+# psum <metrics text> <metric> <label text>: sum of the proxy's <metric> series containing the text.
+psum() { awk -v m="$2" -v f="$3" 'index($0, m "{") == 1 && index($0, f) {s += $NF} END {print s + 0}' <<<"$1"; }
+# tokens_by_model <metrics text>: "<gen_ai_request_model> <token usage count>" per provider model.
+tokens_by_model() {
+  grep '^agentgateway_gen_ai_client_token_usage_count{' <<<"$1" |
+    sed -E 's/.*gen_ai_request_model="([^"]*)".* ([0-9.e+]+)$/\1 \2/' | awk '{s[$1] += $2} END {for (m in s) print m, s[m]}' | LC_ALL=C sort
+}
+cvals="$(helm --kube-context "$KUBE_CONTEXT" -n $O get values otel-collector --all -o json 2>&1)"
+
+# AC1: one static scrape job every 30 s (no service discovery, so no RBAC), in the metrics
+# pipeline; Service lab-gateway-metrics exposes the proxy's metrics port 15020.
+got="$(python3 -c '
+import json, sys
+c = json.loads(sys.argv[1])["config"]
+jobs = c["receivers"]["prometheus"]["config"]["scrape_configs"]
+sd = sorted(k for j in jobs for k in j if k.endswith("_sd_configs"))
+print(len(jobs), *(jobs[0].get(k) for k in ("job_name", "scrape_interval")),
+      ",".join(t for s in jobs[0].get("static_configs", []) for t in s["targets"]), "sd=" + ",".join(sd),
+      "pipeline=" + ",".join(c["service"]["pipelines"]["metrics"]["receivers"]))' "$cvals" 2>&1 | tail -1)"
+if [[ "$got" == "1 agentgateway 30s $TARGET sd= pipeline=otlp,prometheus" ]]; then
+  ok "#71 AC1 the collector scrapes $TARGET every 30 s (static, no service discovery), metrics pipeline"
+else bad "#71 AC1 one static scrape job every 30s to $TARGET in the metrics pipeline: got '$got'"; fi
+got="$(k -n $P get service $MSVC -o jsonpath='{.spec.type} {.spec.ports[*].port}->{.spec.ports[*].targetPort}' 2>&1)"
+eps="$(k -n $P get endpointslices -l kubernetes.io/service-name=$MSVC -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+if [[ "$got" == "ClusterIP 15020->15020" && -n "$eps" && "$eps" == "$proxy_ips" ]]; then
+  ok "#71 AC1 Service $MSVC is ClusterIP 15020 -> the proxy pods' metrics port ($eps)"
+else bad "#71 AC1 Service $MSVC is ClusterIP 15020 -> proxy pods: got '$got', endpoints '$eps' (proxy pods '$proxy_ips')"; fi
+
+# AC2: one coder request raises the proxy's request series for backend platform/coder and the
+# token-usage series of the provider model that served it; then the collector's next scrape
+# raises otelcol_receiver_accepted_metric_points{receiver="prometheus"}.
+# AC3: then the metrics exporter's sent counter rises; on the VM its failed counter doesn't.
+before="$(pmetrics)"
+acc0="$(selfm otelcol_receiver_accepted_metric_points 'receiver="prometheus"')"
+sent0="$(selfm otelcol_exporter_sent_metric_points "exporter=\"$MEXP\"")"
+failed0="$(selfm otelcol_exporter_send_failed_metric_points "exporter=\"$MEXP\"")"
+out="$(chat coder)"
+after="$(pmetrics)"
+req0="$(psum "$before" agentgateway_requests_total 'backend="platform/coder"')"
+req1="$(psum "$after" agentgateway_requests_total 'backend="platform/coder"')"
+rose="$(LC_ALL=C join -a2 -e 0 -o 0,1.2,2.2 <(tokens_by_model "$before") <(tokens_by_model "$after") | awk '$3 > $2 {print $1}' | xargs)"
+want_model=""; [[ "${LAB_ENV:-}" == e2e ]] && want_model="$(provider_model "$(content "$out")")"
+if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #71 AC2 a coder request shows up in the proxy's metrics (request failed: $(code "$out"))"
+elif [[ "$(code "$out")" == 200 ]] && ((req1 > req0)) && [[ -n "$rose" && (-z "$want_model" || " $rose " == *" $want_model "*) ]]; then
+  ok "#71 AC2 after one coder request: agentgateway_requests_total{backend=\"platform/coder\"} $req0 -> $req1, token usage rose for gen_ai_request_model=$rose"
+else bad "#71 AC2 a coder request ($(code "$out")) raises requests_total{backend=platform/coder} ($req0 -> $req1) and the token usage of '${want_model:-its model}' (rose: '$rose')"; fi
+acc="$acc0"
+for _ in $(seq 1 16); do # up to 80 s: the next 30 s scrape, plus the receiver's start-up jitter
+  acc="$(selfm otelcol_receiver_accepted_metric_points 'receiver="prometheus"')"
+  [[ "$acc" -gt "$acc0" ]] && break
+  sleep 5
+done
+scraped=0
+if [[ "$acc" -gt "$acc0" ]]; then ok "#71 AC2 the collector's scrape accepted points: otelcol_receiver_accepted_metric_points{receiver=\"prometheus\"} $acc0 -> $acc"; scraped=1
+else bad "#71 AC2 otelcol_receiver_accepted_metric_points{receiver=\"prometheus\"} rises within 80 s: stays $acc"; fi
+sent="$sent0" failed="$failed0"
+for _ in $(seq 1 10); do
+  sent="$(selfm otelcol_exporter_sent_metric_points "exporter=\"$MEXP\"")"
+  failed="$(selfm otelcol_exporter_send_failed_metric_points "exporter=\"$MEXP\"")"
+  [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
+  sleep 3
+done
+if ((scraped == 0)); then echo "SKIP #71 AC3 $MEXP exports the scraped points (control: no scrape accepted)"
+elif [[ "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
+  ok "#71 AC3 $MEXP sent metric points $sent0 -> $sent, send_failed stays $failed"
+else bad "#71 AC3 $MEXP sent metric points rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
+
+# AC4: at most 1000 series from the gateway: the samples on /metrics minus the metric names the
+# live drop rules (helm get values) remove. Only `__name__` drop rules are allowed, so this count
+# is exactly what the scrape keeps.
+got="$(python3 -c '
+import json, re, sys
+job = json.loads(sys.argv[1])["config"]["receivers"]["prometheus"]["config"]["scrape_configs"][0]
+rules = job.get("metric_relabel_configs", [])
+other = [r for r in rules if r.get("action") != "drop" or r.get("source_labels") != ["__name__"]]
+if other: print("unsupported rule:", other[0]); sys.exit()
+drop = [re.compile(r["regex"]) for r in rules]
+names = [re.split(r"[{ ]", l, maxsplit=1)[0] for l in sys.stdin.read().splitlines() if l and not l.startswith("#")]
+kept = [n for n in names if not any(d.fullmatch(n) for d in drop)]
+print(len(kept), len(names), len(rules))' "$cvals" <<<"$after" 2>&1 | tail -1)"
+read -r kept raw nrules <<<"$got"
+if [[ "$kept" =~ ^[0-9]+$ ]] && ((raw > 0 && kept <= 1000)); then
+  ok "#71 AC4 $kept series kept from the gateway (<= 1000; $raw on /metrics, $nrules drop rules)"
+else bad "#71 AC4 at most 1000 series kept from the gateway: got '$got'"; fi
+
+# AC5: only the collector reaches the metrics port. The proxy admits 15020 from the collector
+# only; the collector's egress allows it. Control: the collector's scrape worked above.
+got="$(k -n $P get networkpolicy lab-gateway-proxy -o jsonpath='{range .spec.ingress[*]}{.from[*].namespaceSelector.matchLabels}{.from[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep 15020)"
+eg="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.egress[*]}{.to[*].namespaceSelector.matchLabels}{.to[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep 15020)"
+if [[ "$got" == '{"kubernetes.io/metadata.name":"observability"}{"lab.ai/otel-collector":"true"}15020' &&
+  "$eg" == '{"kubernetes.io/metadata.name":"platform"}{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}15020' ]]; then
+  ok "#71 AC5 the proxy admits 15020 from the collector only, and the collector may send there"
+else bad "#71 AC5 proxy ingress on 15020 from the collector only, collector egress to it: got '$got' / '$eg'"; fi
+if ((scraped == 0)); then echo "SKIP #71 AC5 an unlabelled platform pod can't reach the metrics port (control: the scrape failed)"
+elif [[ "$(tcp $P smoke-none $MSVC.$P.svc 15020)" == CLOSED ]]; then
+  ok "#71 AC5 an unlabelled platform pod can't reach the metrics port (the collector's scrape works)"
+else bad "#71 AC5 an unlabelled platform pod can't reach the metrics port: it connected"; fi
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #71 AC5 proxy ingress rejects unlabelled pods on 15020 whose egress allows it (e2e helper policy)"
+elif ((scraped == 0)); then echo "SKIP #71 AC5 proxy ingress rejects unlabelled pods on 15020 whose egress allows it (control: the scrape failed)"
+elif [[ "$(tcp $P smoke-egress-ctl $MSVC.$P.svc 15020)" == CLOSED ]]; then
+  ok "#71 AC5 proxy ingress rejects an unlabelled pod on 15020 whose egress allows it"
+else bad "#71 AC5 proxy ingress rejects an unlabelled pod on 15020 whose egress allows it: it connected"; fi
+
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
 snap() {
   k -n $P get deployment/agentgateway deployment/lab-gateway agentgatewayparameters/lab-gateway gateway/lab-gateway \
     networkpolicy/agentgateway-controller networkpolicy/lab-gateway-proxy networkpolicy/lab-gateway-clients \
-    networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport \
+    networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport service/lab-gateway-metrics \
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
     agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-qwen-27b \

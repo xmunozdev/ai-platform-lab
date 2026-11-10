@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11) and traces (#14) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11), traces (#14) and metrics (#71) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -11,6 +11,7 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #51: loopback-only NodePort 30080 for the laptop's SSH tunnel.
 - #11: failover chains per alias, health-based eviction, retry on the listener.
 - #14: every request traced to the OTel collector, metadata only (ADR 0014).
+- #71: the proxy's Prometheus metrics, scraped by the OTel collector every 30 s.
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
@@ -194,6 +195,44 @@ To find a request in Grafana: search Tempo for `service.name = lab-gateway`, the
 `agw.ai.original_model` or `gen_ai.request.model`. If the collector is down, the proxy drops the
 spans and requests are not affected.
 
+## Metrics (#71)
+
+The proxy serves Prometheus metrics on its pod port `metrics` 15020 (`/metrics`). The
+controller's Service `lab-gateway` exposes only the listener (80), so `manifests/metrics.yaml`
+adds ClusterIP Service `lab-gateway-metrics` on 15020 with the proxy's selector. The OTel
+collector scrapes it every 30 s as a static target (`platform/observability/values.yaml`) and
+exports the points to Grafana Cloud. The proxy admits 15020 only from the collector
+(`lab.ai/otel-collector=true` in `observability`).
+
+**What v1.7.0 emits** (seen in e2e). A series appears only after its first request:
+
+| Metric | Labels that matter | Use |
+|---|---|---|
+| `agentgateway_requests_total` | `backend="platform/coder"` (the **alias**), `status`, `reason` | requests and error rate per alias |
+| `agentgateway_gen_ai_client_token_usage` (histogram) | `gen_ai_request_model` (the **provider model**, after failover), `gen_ai_token_type` (`input`/`output`), `gen_ai_system` | tokens per model |
+| `agentgateway_gen_ai_server_request_duration` (histogram, s) | `gen_ai_request_model`, `gen_ai_system`, `error_type="_OTHER"` on failures | latency per model |
+| `agentgateway_gen_ai_client_cost_usd_total` | `gen_ai_request_model` | estimated cost from the model catalog |
+| `agentgateway_request_duration_seconds` (`_sum`, `_count`) | `backend`, `status` | average latency per alias |
+
+Like on spans, the alias and the provider model sit on different series: `backend` on the HTTP
+metrics, `gen_ai_request_model` on the `gen_ai` ones. Tokens per alias need a user or alias
+label, which waits for Phase 5 (custom labels are out of scope for #71).
+
+**Cardinality (AC4).** The collector drops whole metric names in `metric_relabel_configs`: the HTTP
+latency buckets (backend × status × 15 buckets, the largest set), the proxy-internal processing and
+upstream buckets, and `process_*`/`tokio_*`. `_sum` and `_count` stay. After a full e2e smoke run:
+582 samples on `/metrics`, 347 kept. Smoke fails above 1000. Grafana Cloud free allows 10k series
+in total.
+
+Grafana query (Explore → `grafanacloud-<stack>-prom`), tokens per model over the last hour:
+
+```promql
+sum by (gen_ai_request_model, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1h]))
+```
+
+Not yet checked against Grafana Cloud (#72): its OTLP ingestion may add a unit suffix to some
+names. If the query is empty, search the metrics browser for `agentgateway_gen_ai`.
+
 ## Laptop access (#51)
 
 Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
@@ -314,6 +353,13 @@ runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ub
 - **AC4 (e2e):** the prompt's random canary, the reply text and the fake Gemini key appear nowhere in that trace's JSON (tags, events, process). If AC3 found no trace, this SKIPs.
 - **AC5 (e2e):** with the mock at 429 on `groq-gpt-oss-20b`, `fast` returns 200 from `groq-qwen-27b`. The span says `gen_ai.request.model=qwen/qwen3.8-27b`, and its attempts are 429, then 200. The control is `fast` served by `groq-gpt-oss-20b` beforehand.
 - **AC6 (VM and e2e):** one `fast` request without `traceparent` (so `randomSampling` applies). The collector's `otelcol_exporter_sent_spans{exporter="otlp_http/grafana"}` rises and `send_failed_spans` doesn't. On the VM that is one real Groq call per run.
+
+`#71` checks:
+- **AC1:** the collector's live config (`helm get values`): one scrape job `agentgateway`, 30 s, static target `lab-gateway-metrics.platform.svc.cluster.local:15020`, no `*_sd_configs`, in the `metrics` pipeline. The Service is ClusterIP 15020, and the proxy pods are its endpoints.
+- **AC2:** one `coder` request raises `agentgateway_requests_total{backend="platform/coder"}` and the token-usage count of a `gen_ai_request_model` (in e2e, the one named in the mock's reply). Smoke reads the proxy's `/metrics` through the API server's pod proxy. Then, within 80 s, `otelcol_receiver_accepted_metric_points{receiver="prometheus"}` rises.
+- **AC3:** `otelcol_exporter_sent_metric_points` of `debug` (e2e) or `otlp_http/grafana` (VM) rises, and `send_failed_metric_points` doesn't.
+- **AC4:** the samples on `/metrics` minus the names the live drop rules remove must be ≤ 1000. Only `__name__` drop rules are allowed, so the count is exact. It's a snapshot after one run's traffic: new `status`/`reason` values add series later, so watch the count in Grafana too.
+- **AC5:** the proxy's 15020 ingress names the collector only, and the collector's egress names the proxy. An unlabelled pod gets CLOSED; in e2e so does a pod whose own egress allows 15020. The control is the scrape in AC2. On the VM only the unlabelled-pod probe runs, and default-deny egress alone already blocks it; the e2e probe is the one that proves the proxy's ingress rule.
 
 `#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
 where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).
