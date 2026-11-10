@@ -159,15 +159,17 @@ for port in 4317 4318; do
   else bad "#13 AC4 collector ingress rejects unlabelled pods whose egress allows it on $port: it connected"; fi
 done
 
-# AC5: collector egress is TCP 443 to public IPs only, with the gateway proxy's except-list.
-pol="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.egress[*]}{.ports[*].port}:{.to[*].ipBlock.cidr}:{.to[*].ipBlock.except}{"\n"}{end}' 2>&1)"
+# AC5: collector egress is TCP 443 to public IPs only, with the gateway proxy's except-list. The
+# one other rule is #71's scrape of the gateway proxy (15020, pod selector, checked there).
+all="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.egress[*]}{.ports[*].port}:{.to[*].ipBlock.cidr}:{.to[*].ipBlock.except}{"\n"}{end}' 2>&1)"
+pol="$(grep -vx '15020::' <<<"$all")"
 gw="$(k -n platform get networkpolicy lab-gateway-proxy -o jsonpath='{.spec.egress[*].to[*].ipBlock.except}' 2>/dev/null | tr -d '[]"' | tr ',' ' ')"
 # Not deployed in this run (e2e): compare with the gateway proxy policy in Git instead.
 [[ -z "$gw" ]] && gw="$(grep -m1 -oE 'except: \[[^]]*\]' ../agentgateway/manifests/network-policies.yaml 2>/dev/null | sed 's/except: //' | tr -d '[]' | tr ',' ' ' | xargs)"
 mine="$(awk -F: '{print $3}' <<<"$pol" | tr -d '[]"' | tr ',' ' ' | xargs)"
 if [[ "$(wc -l <<<"$pol")" == 1 && "$pol" == 443:0.0.0.0/0:* && "$mine" == "$EXCEPT" && "$gw" == "$EXCEPT" ]]; then
   ok "#13 AC5 collector egress is only TCP 443 to 0.0.0.0/0 except private ranges, same list as lab-gateway-proxy"
-else bad "#13 AC5 collector egress is only TCP 443 to public IPs with the gateway proxy except-list: '$pol', gateway '$gw'"; fi
+else bad "#13 AC5 collector egress is only TCP 443 to public IPs with the gateway proxy except-list (plus #71's 15020): '$all', gateway '$gw'"; fi
 pub="$(tcp $O smoke-otel-egress 1.1.1.1 443)"
 if [[ "$pub" == OPEN ]]; then ok "#13 AC5 a collector-labelled pod reaches public 1.1.1.1:443"
 elif strict; then bad "#13 AC5 a collector-labelled pod reaches public 1.1.1.1:443: $pub"

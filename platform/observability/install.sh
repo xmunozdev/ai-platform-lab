@@ -17,5 +17,7 @@ fi
 ./check-secret.sh "$NAMESPACE"
 # NetworkPolicies first, so the collector starts inside them.
 apply manifests
+# values-e2e.yaml: metrics to a debug exporter (the Jaeger stand-in stores traces only, #71).
+values=(-f values.yaml); [[ -f "values-$LAB_ENV.yaml" ]] && values+=(-f "values-$LAB_ENV.yaml")
 helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE" "$CHART" --repo "$CHART_REPO" \
-  --version "$CHART_VERSION" -n "$NAMESPACE" -f values.yaml --rollback-on-failure --wait --timeout 5m
+  --version "$CHART_VERSION" -n "$NAMESPACE" "${values[@]}" --rollback-on-failure --wait --timeout 5m
