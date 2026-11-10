@@ -54,6 +54,19 @@ Goal: every model call is traced.
 
 **Verify:** see the trace of one OpenCode request in Grafana with model, tokens, latency.
 
+## Phase 3b — Remote access
+Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016, 0017).
+- [ ] DNS records on `xmunoz.dev` and the phase's Secrets (#78, human-task)
+- [ ] Keycloak in `identity`: realm `lab-admin`, owner only, no self-registration, TOTP, admin through the tunnel (#79)
+- [ ] `public-gateway` on :80/:443, Let's Encrypt via cert-manager, `auth.lab.xmunoz.dev` serves the realm's login only (#80)
+- [ ] OpenCode web in `agents`: chat + web search, no shell, no edits (#81)
+- [ ] oauth2-proxy login (Keycloak, MFA) in front of it at `code.lab.xmunoz.dev` (#82)
+- [ ] Harness v0: `lab setup`, `lab tunnel`, `lab doctor` (`clients/lab/`, #83)
+- [ ] Owner verify on 5G (#84, human-task)
+
+**Verify:** on 5G, log in with MFA at `code.lab.xmunoz.dev`, a question that needs a web search
+gets an answer with sources, "run `ls`" is refused, and the model call shows in Grafana.
+
 ## Phase 4 — Tools and fake knowledge (L2)
 Goal: an info agent over fake Jira/Confluence.
 - [ ] Create Atlassian Free site; generate "Contoso Iberia" fake data (scripts in `data/fake-contoso/`)
@@ -65,8 +78,8 @@ Goal: an info agent over fake Jira/Confluence.
 
 ## Phase 5 — Identity (Lesson 5 / Phase 2 security)
 Goal: identity comes from the token.
-- [ ] Keycloak (≥ 26.2) in `identity` namespace; realm `contoso`; users Ana/Luis/Marta; roles hr/finance/employee
-- [ ] OpenCode/clients obtain a Keycloak token
+- [ ] Realm `contoso` in the Keycloak from Phase 3b (#20); users Ana/Luis/Marta; roles hr/finance/employee
+- [ ] OpenCode/clients obtain a Keycloak token (`lab login` + local token proxy, ADR 0017)
 - [ ] agentgateway validates JWTs (issuer, audience, JWKS)
 
 **Verify:** request without token → 401; with Marta's token → 200; expired token → 401.
@@ -85,7 +98,7 @@ Goal: the three authorization levels and OBO, end to end.
 Goal: one catalog for MCP servers, skills, prompts.
 - [ ] Install agentregistry (pinned; shared Postgres)
 - [ ] Publish `contoso-hr` MCP + 2 skills; metadata: owner, tier, data classification
-- [ ] Script to sync catalog → OpenCode config (`clients/opencode/sync.sh`)
+- [ ] Sync catalog → OpenCode config (`lab sync`, ADR 0017)
 
 **Verify:** add a skill to the registry → it appears in OpenCode after sync, no manual edits.
 

@@ -230,8 +230,8 @@ Grafana query (Explore → `grafanacloud-<stack>-prom`), tokens per model over t
 sum by (gen_ai_request_model, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1h]))
 ```
 
-Not yet checked against Grafana Cloud (#72): its OTLP ingestion may add a unit suffix to some
-names. If the query is empty, search the metrics browser for `agentgateway_gen_ai`.
+Checked in Grafana Cloud (#72): the query returns tokens per model as written. If a later
+version renames a metric, search the metrics browser for `agentgateway_gen_ai`.
 
 ## Laptop access (#51)
 
