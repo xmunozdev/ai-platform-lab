@@ -133,3 +133,42 @@ One entry per phase (or per meaningful task). Keep it short.
     is "use `coder` for OpenCode" enough?
   - Narrow the listener-wide retry before MCP tools share it in Phase 6 (#63).
   - Re-check the workarounds (#65, #67) on the next agentgateway release.
+
+## Phase 3 — Observability (2026-11-10)
+> Draft by Claude from the PRs and our chats. Edit it into your own words.
+
+- **What I built:** an OTel collector in `observability` exporting traces and metrics to
+  Grafana Cloud free (EU), with a write-only token (#70, #13).
+  - **Policy first:** metadata only, no prompt or response text (ADR 0014, #15).
+  - **Traces:** every gateway request, 100% sampled, as a span with alias, provider model,
+    tokens, cost and duration (#14). A failover shows up as a 429 child, then a 200 child.
+  - **Metrics:** the collector scrapes the gateway's Prometheus endpoint every 30 s, with drop
+    rules that keep it at ~350 of 582 series (#71).
+  - **Verified end to end:** one real OpenCode request is visible as a trace in Grafana (#72).
+- **What I learned:**
+  - One collector in front of the vendor: producers speak OTLP to one in-cluster endpoint, and
+    only the collector holds the Grafana token and has egress. Changing backends is one change.
+  - "No prompt text" has to be tested, not assumed: the smoke check puts a random canary in the
+    prompt and the reply and proves it appears in no attribute of a trace it did find.
+  - The alias and the provider model live on different fields: `agw.ai.original_model` (alias)
+    vs `gen_ai.request.model` (provider model after failover); `backend` on HTTP metrics vs
+    `gen_ai_request_model` on token metrics. Tokens per alias need a label (Phase 5).
+  - Cardinality is a budget from day one: drop whole histograms you won't use, keep `_sum` and
+    `_count`, and let smoke fail above 1000 series.
+- **What surprised me / broke:**
+  - **Silent failure:** without a ReferenceGrant the gateway sends no spans while its policy
+    still says `Accepted=True`. And v1.7.0 only enforces grants for policies in a non-default
+    mode, although the CRD says they're required (ADR 0015). Check the effect, not the status.
+  - **Spec drift again:** `gen_ai.request.model` holds the provider model, not the alias the OTel
+    GenAI convention suggests. Reading the pinned source settled it.
+  - **Key leak risk in spans:** upstream `http.path` is recorded; safe here because keys travel
+    in headers, but a `?key=` provider would leak it. Smoke now checks the fake key never shows.
+- **Enterprise takeaway (for the hub):** this is the App Insights / Azure Monitor layer of the AI
+  gateway. Trace every model call at the hub, whatever the client, with GenAI attributes and no
+  content by default (GDPR, EU AI Act logging). Put a collector between producers and the
+  vendor, budget cardinality, and make cross-team wiring opt-in by the target's owner.
+- **Open questions:**
+  - Does OpenCode emit useful traces itself, or are gateway spans enough (`architecture.md` §10)?
+  - Who sent the request: user identity on spans and metrics waits for Phase 5 (ADR 0014).
+  - Dashboards and alerts (token budget, error rate per alias) were out of scope; worth a task?
+**Lesson link:** "measure at the control point, store metadata, not content".
