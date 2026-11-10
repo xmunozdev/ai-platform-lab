@@ -27,28 +27,38 @@ egress (public 443, to Grafana Cloud). The proxy traces every request to it over
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
+Phase 3b (ADR 0016) adds the only public entry: a second Gateway `public-gateway` on :80/:443
+for `auth.lab.xmunoz.dev` (Keycloak login pages) and `code.lab.xmunoz.dev` (oauth2-proxy →
+hosted OpenCode web chat). `lab-gateway` and the model API stay private.
 
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop · WSL2"]
     oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout [P4]"]
+    lab["lab harness<br/>setup · tunnel · doctor [P3b]<br/>login [P5] · sync [P7]"]
+  end
+  subgraph phone["Phone · 5G"]
+    ph["Browser"]
   end
 
   subgraph vm["VM · k3s · every lab namespace default-deny, DNS only, plus explicit allows"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gwc["agentgateway controller<br/>Gateway API · xDS"]
       gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>MCP federation · JWT · CEL authz · token exchange [P5,6]"]
+      pgw["agentgateway proxy · public-gateway<br/>:443 TLS Let's Encrypt · :80 ACME + redirect [P3b]"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
     end
     subgraph ns_identity["ns: identity · quota 1.5Gi"]
-      kc["Keycloak<br/>users · roles · STS [P5]"]
+      kc["Keycloak · issuer auth.lab.xmunoz.dev<br/>realm lab-admin [P3b] · contoso, STS [P5]"]
     end
     subgraph ns_tools["ns: tools · quota 512Mi"]
       hr["contoso-hr MCP<br/>row-level filtering [P6]"]
     end
     subgraph ns_agents["ns: agents · quota 1.5Gi"]
       ka["kagent<br/>unattended agents [P8]"]
+      o2p["oauth2-proxy<br/>OIDC login · MFA [P3b]"]
+      ocw["OpenCode web<br/>chat + web search · no shell, no edits [P3b]"]
     end
     subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
@@ -60,9 +70,20 @@ flowchart LR
     atl["Atlassian Free<br/>fake Jira/Confluence · Rovo MCP"]
     graf["Grafana Cloud<br/>traces · metrics"]
     gh["GitHub<br/>repo · issues · Actions"]
+    exa["Exa search<br/>mcp.exa.ai"]
   end
 
   gwc -- "xDS :9978" --> gw
+  gwc -. "xDS :9978" .-> pgw
+  ph -. "HTTPS code.lab · auth.lab [P3b]" .-> pgw
+  pgw -. "auth.lab: /realms/lab-admin only" .-> kc
+  pgw -. "code.lab" .-> o2p
+  o2p -. "OIDC code flow" .-> kc
+  o2p -. "logged-in only" .-> ocw
+  ocw -. "aliases" .-> gw
+  ocw -. "search · fetch :443" .-> exa
+  oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
+  lab -. "config · SSH tunnel" .-> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
@@ -79,7 +100,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka planned
+  class reg,pg,kc,hr,ka,pgw,o2p,ocw,lab planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -119,10 +140,15 @@ flowchart TD
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
+| lab harness | `clients/lab/lab.py`: sets up OpenCode, opens the tunnel, checks the path (`doctor`); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
+| public-gateway | Second agentgateway Gateway, the lab's only public entry: :443 TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME and redirect (ADR 0016) | VM | 3b |
+| cert-manager | Let's Encrypt certificates for `public-gateway` (HTTP-01; Squarespace DNS has no API) | VM | 3b |
+| oauth2-proxy | OIDC login (Keycloak `lab-admin`, MFA) in front of OpenCode web; agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
+| OpenCode web | Hosted OpenCode (`opencode web`) for the phone: chat + web search, no shell, no edits; egress lab-gateway + public 443 (ADR 0016) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
-| Keycloak | Identity provider: users, roles, RFC 8693 token exchange | VM | 5 |
+| Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`: realm `lab-admin` (owner, MFA) in 3b; realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
 | kagent | Runtime for unattended agents with own identity | VM | 8 |
@@ -137,6 +163,9 @@ flowchart TD
 | Atlassian MCP / RAG later | Data & knowledge layer | L2 |
 | OpenCode | Interactive agent runtime (user-delegated) | L3 |
 | kagent | Hosted runtime for autonomous agents (e.g., Foundry hosted agents) | L3 |
+| public-gateway + oauth2-proxy | Identity-aware public edge (Front Door / App Gateway + Entra login) | Phase 2 security |
+| OpenCode web | Hosted, locked-down agent runtime for any device | L3 |
+| lab harness | Developer "golden path" CLI (`az login` + managed settings + internal CLI) | L3 / L5 |
 | OTel collector + Grafana | LLMOps observability (OTel GenAI conventions) | L4 |
 | Evals + judge + CI gate | Release gates, continuous evaluation | L4 |
 | Keycloak | Entra ID (OBO, app registrations, roles) | Phase 2 security |
@@ -260,6 +289,10 @@ tunnel on the owner's own login. The deploy key is `restrict`ed and can't forwar
 API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
 k3s runs with that arg (#52 re-runs the bootstrap), so it is never public, even briefly.
 
+Planned (Phase 3b, ADR 0016): `public-gateway` becomes a LoadBalancer on :80/:443. k3s ServiceLB
+binds host ports before ufw sees the traffic, so the control is which Service is a
+LoadBalancer, and the Deploy workflow checks from the internet that only 22, 80 and 443 answer.
+
 ```mermaid
 flowchart LR
   subgraph internet["Internet"]
@@ -305,7 +338,11 @@ flowchart LR
 |---|---|
 | OS + k3s | 1–1.5 GB |
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
-| Keycloak (+ Postgres) | 0.8–1.2 GB |
+| Keycloak (+ Postgres) | 0.8–1.2 GB (from 3b) |
+| public-gateway proxy | ~0.25 GB limits (like `lab-gateway`) (3b) |
+| cert-manager | ~0.15 GB (3 small pods) (3b) |
+| oauth2-proxy | ~0.05 GB (3b) |
+| OpenCode web | 0.3–0.5 GB, measure (3b) |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
@@ -346,7 +383,9 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
 | OpenCode | 1.19.5 | 0 |
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
-| Keycloak | TBD (≥ 26.2 for standard token exchange) | 5 |
+| Keycloak | TBD (≥ 26.2 for standard token exchange) | 3b |
+| cert-manager | TBD | 3b |
+| oauth2-proxy | TBD | 3b |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 
@@ -382,11 +421,14 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 - Does the Atlassian Rovo MCP server work on the Free plan for our site? (Sources disagree — verify in Phase 4.)
 - Do Atlassian Free plans support space-level restrictions for permission tests?
 - Which agentgateway features used here are open source vs Enterprise (e.g., gateway-issued OBO with `act` claim)?
-- Does OpenCode emit useful OTel traces itself, or do we rely on gateway traces?
+- Does OpenCode emit useful OTel traces itself, or do we rely on gateway traces? Its web
+  searches go straight to Exa and are not traced at the gateway (until search is an MCP tool, P6).
+- How does laptop OpenCode send a Keycloak token on model calls? 1.19.5 sends a static key to
+  custom providers; likely a local token proxy in the harness (#21, ADR 0017).
 - Best way to sync catalog → OpenCode config (`arctl configure` doesn't list OpenCode).
 - Keycloak RAM footprint on the VM: acceptable, or run it in dev mode with an embedded DB?
 - **Control-plane API + UI** (after Phase 9): self-service API/UI to create and manage hub
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0015.
+See `docs/adr/`. Current: 0001–0017.
