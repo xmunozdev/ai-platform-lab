@@ -2,7 +2,8 @@
 #
 # Collector (label lab.ai/otel-collector=true, set via podLabels in values.yaml):
 # - ingress: OTLP gRPC 4317 and HTTP 4318, only from pods labelled lab.ai/otel-client=true in a
-#   lab namespace (kube-router matches the pod port; pod and Service ports are equal here);
+#   lab namespace (kube-router matches the pod port; pod and Service ports are equal here), and
+#   OTLP gRPC 4317 only from the agentgateway proxy lab-gateway in platform (traces, #14);
 # - egress: TCP 443 to public IPs only (Grafana Cloud), with the same except-list as the gateway
 #   proxy (platform/agentgateway): no cluster, node, CGNAT or cloud metadata endpoint.
 #   NetworkPolicies can't match hostnames (ADR 0012).
@@ -21,6 +22,10 @@ spec:
               - {key: kubernetes.io/metadata.name, operator: In, values: [platform, identity, tools, agents, observability]}
           podSelector: {matchLabels: {lab.ai/otel-client: "true"}}
       ports: [{port: 4317, protocol: TCP}, {port: 4318, protocol: TCP}]
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 4317, protocol: TCP}]
   egress:
     - to:
         - ipBlock:
