@@ -1,1 +1,2 @@
 infra/k3s
+platform/agentgateway-crds # ReferenceGrant (Gateway API) for the gateway's tracing backendRef (#14)

@@ -1,6 +1,6 @@
 # Observability (OTel collector)
 
-**Phase:** 3 · **Status:** collector live (#13); gateway traces (#14) and metrics (#71) next
+**Phase:** 3 · **Status:** collector live (#13), gateway traces (#14); metrics (#71) next
 
 An OpenTelemetry collector in `observability`. Lab components send it OTLP (gRPC 4317, HTTP
 4318) at `otel-collector.observability.svc`; it batches and exports **traces and metrics** to
@@ -25,6 +25,12 @@ the backend is a collector change, not a change to every component.
 - **Clients:** label a pod `lab.ai/otel-client=true` in any lab namespace. The `otel-clients`
   policy in each namespace lets it reach the collector on 4317/4318, and the collector admits
   nothing else.
+- **Gateway traces (#14):** the agentgateway proxy `lab-gateway` in `platform` is not labelled
+  `otel-client`. The collector's ingress has its own rule for it, on 4317 (gRPC) only.
+  `manifests/reference-grants.yaml` lets AgentgatewayPolicies in `platform` name Service
+  `otel-collector`, and nothing else. The controller enforces it (ADR 0015). Without the grant,
+  the gateway silently sends no spans. The span attributes are listed in
+  `platform/agentgateway/README.md` → Tracing.
 - **Egress:** TCP 443 to public IPs only, with the same except-list as the gateway proxy (no
   private, CGNAT, link-local or loopback ranges).
 - Self-metrics (`otelcol_*`) are served on the pod IP at 8888, with no Service port and no
@@ -46,17 +52,20 @@ Secret in `e2e/` that points at the Jaeger stand-in.
 
 ## Install
 
+Deps: `infra/k3s`, `platform/agentgateway-crds` (the Gateway API CRDs provide ReferenceGrant).
 `install.sh` (same on k3d and the VM, `KUBE_CONTEXT` and `LAB_ENV` required):
 
 1. e2e only: apply `e2e/` (fake Secret, Jaeger v2 in-memory stand-in, helper policies).
 2. `check-secret.sh observability`: stop with a pointer to #70 if the Secret is missing.
-3. Apply `manifests/` (NetworkPolicies first, so the pod starts inside them).
+3. Apply `manifests/`: NetworkPolicies first, so the pod starts inside them, and the ReferenceGrant.
 4. `helm upgrade --install otel-collector` with `values.yaml`, `--rollback-on-failure --wait`.
 
 Re-running changes nothing: objects keep their generation and resourceVersion, and the pod keeps
 its UID. Helm 4 still records a revision.
 
 ## Verify
+
+The gateway's traces (#14) are checked in `platform/agentgateway/smoke.sh`.
 
 `smoke.sh` (one check per AC of #13):
 

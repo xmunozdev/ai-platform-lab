@@ -19,3 +19,9 @@ resources:
   limits: {cpu: 500m, memory: 192Mi}
 controller:
   revisionHistoryLimit: 3
+  # #14 (owner decision): a policy's backendRef to another namespace (tracing → observability)
+  # needs a ReferenceGrant there. v1.7.0's default `route` ignores grants for policies, although
+  # the CRD says they are required; a missing grant still shows Accepted=True, it just drops the
+  # traffic (README → Tracing).
+  extraEnv:
+    AGW_BACKEND_REF_GRANT_MODE: route-and-policy

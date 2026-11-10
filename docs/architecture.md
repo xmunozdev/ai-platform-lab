@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-10 (OTel collector live in `observability`, exporting to Grafana Cloud, #13).
+> Last updated: 2026-11-10 (gateway traces to the OTel collector, metadata only, #14).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -17,11 +17,12 @@ Constraints: **€0 cost**, **fake data only**, a **4 vCPU / 8 GB** VM, a modest
 
 Solid boxes are live on the VM; dashed boxes are planned (phase in brackets). agentgateway is
 live as controller + proxy (`lab-gateway`, #10) serving the model aliases `coder`, `fast` and
-`judge` (#50), each a failover chain across providers (#11); only the proxy has egress (public
+`judge` (#50), each a failover chain across providers (#11); only the proxy leaves the cluster (public
 443). The laptop reaches it through an SSH tunnel to a loopback-only NodePort (#51, #52). Its auth and
 MCP features arrive in the phases shown. The OTel collector is live in `observability` (#13): it
-takes OTLP only from pods labelled `lab.ai/otel-client=true` and is the only pod there with
-egress (public 443, to Grafana Cloud). Dashed edges are planned too. The five
+takes OTLP only from pods labelled `lab.ai/otel-client=true` and from the gateway proxy (4317), and is the only pod there with
+egress (public 443, to Grafana Cloud). The proxy traces every request to it over OTLP gRPC
+4317 (#14, metadata only, ADR 0014). Dashed edges are planned too. The five
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -71,7 +72,7 @@ flowchart LR
   reg --> pg
   kc --> pg
   oc -. "catalog sync [P7]" .-> reg
-  gw -. "OTLP [P3]" .-> otel
+  gw -- "OTLP gRPC :4317 · traces<br/>metadata only" --> otel
   hr -- "OTLP" --> otel
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
@@ -112,11 +113,11 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
-| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
+| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
 | Keycloak | Identity provider: users, roles, RFC 8693 token exchange | VM | 5 |
@@ -164,7 +165,9 @@ What v1.7.0 actually does:
 - On the Groq models, the `reasoning_content` that OpenCode sends back on later turns is dropped
   per model (#67), because Groq rejects it.
 
-Traces are Phase 3.
+Traces (#14): one server span per request, with one client span per upstream attempt (the 429
+and the retry below). The span carries the alias (`agw.ai.original_model`), the provider model
+that served it (`gen_ai.request.model`), tokens and latency, never prompt or reply text (ADR 0014).
 
 ```mermaid
 sequenceDiagram
@@ -173,7 +176,7 @@ sequenceDiagram
   participant GW as agentgateway
   participant P1 as gemini-flash (priority 0)
   participant P2 as gemini-flash-lite (priority 1)
-  participant OT as OTel → Grafana [P3]
+  participant OT as OTel collector → Grafana
   OC->>GW: POST /v1/chat/completions model=coder (via SSH tunnel)
   GW->>P1: forward
   P1-->>GW: 429 Too Many Requests (Retry-After ignored)
@@ -183,7 +186,7 @@ sequenceDiagram
   P2-->>GW: 200
   GW-->>OC: 200 (alias hides the provider)
   Note over GW: next requests go to P2 until P1's eviction ends
-  GW-)OT: span: model, tokens, latency, provider
+  GW-)OT: span (OTLP gRPC): alias, provider model, tokens, latency, attempts
 ```
 
 ### B. Info agent over fake Atlassian (Phase 4)
@@ -383,4 +386,4 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0014.
+See `docs/adr/`. Current: 0001–0015.
