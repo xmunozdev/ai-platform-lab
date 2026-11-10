@@ -1,0 +1,6 @@
+# e2e only (#13): a fake grafana-cloud-otlp Secret pointing at a Jaeger v2 stand-in (in-memory
+# trace store), and the policies the smoke checks need. Applied before manifests/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources: [secrets.yaml, jaeger.yaml, network-policies.yaml]

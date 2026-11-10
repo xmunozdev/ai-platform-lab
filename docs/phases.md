@@ -46,8 +46,8 @@ Goal: one OpenAI-compatible endpoint with zero-cost failover (ADRs 0012, 0013).
 ## Phase 3 — Observability (L4)
 Goal: every model call is traced.
 - [x] Content-capture policy: metadata only, no prompt/response text, pseudonymous `sub` from Phase 5 (ADR 0014, #15)
-- [ ] Grafana Cloud free stack (EU) + write-only OTLP token as Secret `grafana-cloud-otlp` (#70, human-task)
-- [ ] OTel collector in `observability` (upstream chart, pinned), export to Grafana Cloud (#13)
+- [x] Grafana Cloud free stack (EU) + write-only OTLP token as Secret `grafana-cloud-otlp` (#70, human-task)
+- [x] OTel collector in `observability` (upstream chart, pinned), export to Grafana Cloud (#13)
 - [ ] agentgateway traces to the collector, 100% sampled, metadata only (#14)
 - [ ] agentgateway Prometheus metrics scraped by the collector, ≤ 1000 series (#71)
 - [ ] See one OpenCode request's trace and token metrics in Grafana (#72, human-task)
