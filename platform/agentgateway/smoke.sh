@@ -5,6 +5,7 @@
 # #11 AC1-AC6: failover chains, health/eviction, retry. e2e flips the mock to 429 per model.
 # #65 AC1-AC5: OpenCode-style tools with exclusiveMinimum work on the Gemini models (2 real
 # Gemini calls on the VM). The e2e mock rejects those fields the way the Gemini API does.
+# #14 AC1-AC6: traces to the OTel collector, metadata only; e2e reads them from the Jaeger stand-in.
 # #67 AC1-AC4: a second turn carrying reasoning_content works on the Groq models (1 real call on
 # the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
@@ -24,12 +25,15 @@ PROXY_SEL=gateway.networking.k8s.io/gateway-name=lab-gateway
 CTRL_IMAGE=cr.agentgateway.dev/controller:v1.7.0
 PROXY_IMAGE=cr.agentgateway.dev/agentgateway:v1.7.0
 IMAGE=busybox:1.37
+grant=../observability/manifests/reference-grants.yaml # #14
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
   [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-*' >/dev/null 2>&1
+  # #14 AC1 deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
+  [[ "${LAB_ENV:-}" == e2e ]] && k apply --server-side --field-manager=lab-observability -f "$grant" >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -626,6 +630,179 @@ if grep -q 'Retry-After' README.md && grep -q '64 KiB' README.md && grep -q 'Ret
   ok "#11 AC6 README and docs/architecture.md describe eviction, retry, Retry-After and the 64 KiB limit"
 else bad "#11 AC6 README and docs/architecture.md describe Retry-After and the 64 KiB limit"; fi
 
+# ---------------------------------------------------------------- #14 traces
+# Every request on lab-gateway is traced to the OTel collector (platform/observability), metadata
+# only (ADR 0014). e2e reads each trace back from the Jaeger stand-in by its trace ID; the VM
+# checks the collector's exporter counters after one real `fast` request (AC6).
+O=observability
+OTEL_SEL=app.kubernetes.io/name=opentelemetry-collector,app.kubernetes.io/instance=otel-collector
+EXPORTER=otlp_http/grafana
+hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+# tchat <alias> <trace id> <span id> <prompt>: one request as the gateway client with a sampled
+# traceparent; prints the body, then the HTTP status. An empty trace ID sends no traceparent.
+tchat() {
+  local body tp=(); body="$(python3 -c 'import json, sys; print(json.dumps({"model": sys.argv[1], "max_tokens": 64,
+    "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$1" "$4")"
+  [[ -n "$2" ]] && tp=(-H "traceparent: 00-$2-$3-01")
+  k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' -H 'content-type: application/json' \
+    "${tp[@]}" -d "$body" "$GW/v1/chat/completions" 2>&1
+}
+# jtrace <trace id> [<tries>]: the trace from the Jaeger stand-in once it holds the LLM span (the
+# proxy batches spans for ~5 s), else the last answer.
+jtrace() {
+  local out="" i
+  for ((i = 0; i < ${2:-20}; i++)); do
+    out="$(k get --raw "/api/v1/namespaces/$O/services/http:jaeger:16686/proxy/api/traces/$1" 2>/dev/null)"
+    grep -q '"gen_ai.request.model"' <<<"$out" && break
+    sleep 3
+  done
+  printf '%s' "$out"
+}
+# llmspan <trace JSON> <parent span id>: the server span that carries gen_ai.request.model, as
+# "<service> <parent ok> <alias> <provider> <provider model> <in> <out> <µs>", then the statuses of
+# its client (upstream attempt) spans; or "none: <reason>".
+llmspan() { python3 -c '
+import json, sys
+try: t = json.loads(sys.argv[1])["data"][0]
+except Exception as e: print("none: no trace:", str(e)[:80]); sys.exit()
+tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+llm = [s for s in t["spans"] if "gen_ai.request.model" in tags(s)]
+if len(llm) != 1: print("none:", len(llm), "spans with gen_ai.request.model in", len(t["spans"])); sys.exit()
+s = llm[0]; g = tags(s)
+parent = any(r.get("refType") == "CHILD_OF" and r.get("spanID") == sys.argv[2] for r in s.get("references", []))
+print(t["processes"][s["processID"]]["serviceName"], "parent=" + str(parent).lower(), *(g.get(k, "-") for k in (
+    "agw.ai.original_model", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens")), s.get("duration", 0))
+kids = [tags(c).get("http.status", "?") for c in t["spans"]
+        if any(r.get("spanID") == s["spanID"] for r in c.get("references", []))]
+print("attempts", *kids)' "$1" "$2"; }
+# The provider model of the concrete model named in the mock's reply ("mock <name>").
+provider_model() { awk -v n="${1#mock }" '$1 == n {print $4}' <<<"$CONCRETE"; }
+
+# AC1: the policy on the Gateway, Accepted; the only ReferenceGrant in observability; the
+# controller enforces grants for policy backendRefs (owner decision; v1.7.0's default ignores them).
+T='{.spec.frontend.tracing'
+got="$(k -n $P get agentgatewaypolicy lab-gateway-tracing -o jsonpath="{.spec.targetRefs[*].kind}/{.spec.targetRefs[*].name}/{.spec.targetRefs[*].sectionName} $T.backendRef.namespace}/$T.backendRef.name}:$T.backendRef.port} $T.protocol} $T.randomSampling}" 2>&1)"
+want="Gateway/lab-gateway/ observability/otel-collector:4317 GRPC true"
+acc="$(k -n $P get agentgatewaypolicy lab-gateway-tracing -o jsonpath='{range .status.ancestors[*].conditions[*]}{.type}={.status} {end}' 2>&1)"
+if [[ "$got" == "$want" && " $acc" == *" Accepted=True "* ]]; then
+  ok "#14 AC1 AgentgatewayPolicy lab-gateway-tracing: Gateway lab-gateway -> otel-collector.$O:4317 gRPC, randomSampling true, Accepted"
+else bad "#14 AC1 AgentgatewayPolicy lab-gateway-tracing: want '$want' and Accepted=True, got '$got' / '$acc'"; fi
+got="$(k -n $O get referencegrants -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.from[*]}{.group}/{.kind}/{.namespace} {end}-> {range .spec.to[*]}{.group}/{.kind}/{.name} {end}{"\n"}{end}' 2>&1)"
+if [[ "$got" == "agentgateway-tracing: agentgateway.dev/AgentgatewayPolicy/platform -> /Service/otel-collector " ]]; then
+  ok "#14 AC1 the only ReferenceGrant in $O lets AgentgatewayPolicies in $P name Service otel-collector"
+else bad "#14 AC1 one ReferenceGrant in $O, AgentgatewayPolicy in $P -> Service otel-collector only: got '$got'"; fi
+got="$(k -n $P get deployment agentgateway -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="AGW_BACKEND_REF_GRANT_MODE")].value}' 2>&1)"
+if [[ "$got" == route-and-policy ]]; then ok "#14 AC1 the controller enforces ReferenceGrants for policy backendRefs (route-and-policy)"
+else bad "#14 AC1 controller AGW_BACKEND_REF_GRANT_MODE=route-and-policy: got '$got'"; fi
+
+# AC2: the proxy reaches the collector on 4317 and nothing new: its egress rules are xDS, public
+# 443 and 4317; the collector admits it on 4317 only (4318 is for lab.ai/otel-client pods).
+got="$(k -n $P get networkpolicy lab-gateway-proxy -o jsonpath='{range .spec.egress[*]}{.ports[*].port}{" "}{end}' 2>&1)"
+otel4317="$(tcp $P smoke-proxy otel-collector.$O.svc 4317)"
+if [[ "$got" == "9978 443 4317 " && "$otel4317" == OPEN ]]; then ok "#14 AC2 proxy egress is xDS, public 443 and the collector's 4317 (a proxy-labelled pod connects)"
+else bad "#14 AC2 proxy egress ports '9978 443 4317' and 4317 reachable: got '$got', 4317 $otel4317"; fi
+if [[ "$otel4317" != OPEN ]]; then echo "SKIP #14 AC2 the proxy can't reach the collector on 4318 (control: 4317 failed)"
+elif [[ "$(tcp $P smoke-proxy otel-collector.$O.svc 4318)" == CLOSED ]]; then ok "#14 AC2 the proxy can't reach the collector on 4318 (4317 only)"
+else bad "#14 AC2 the proxy can't reach the collector on 4318: it connected"; fi
+got="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.ingress[*]}{.from[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep gateway-name)"
+if [[ "$got" == '{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}4317' ]]; then ok "#14 AC2 the collector admits the proxy on 4317 only"
+else bad "#14 AC2 the collector's ingress rule for the proxy is 4317 only: got '$got'"; fi
+
+# AC6 (VM and e2e): one `fast` request without traceparent (randomSampling) -> the collector's
+# exporter sends spans and fails none. Self-metrics through the API server's pod proxy (#13).
+otelpod="$(k -n $O get pods -l "$OTEL_SEL" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
+metric() {
+  k get --raw "/api/v1/namespaces/$O/pods/http:$otelpod:8888/proxy/metrics" 2>/dev/null |
+    awk -v m="$1" -v e="exporter=\"$EXPORTER\"" 'index($0, m "{") == 1 && index($0, e) {s += $NF} END {print s + 0}'
+}
+# Baseline once the counter is steady: spans of earlier smoke requests sit in the proxy's ~5 s batch.
+sent0="$(metric otelcol_exporter_sent_spans)"
+for _ in $(seq 1 10); do
+  sleep 4; cur="$(metric otelcol_exporter_sent_spans)"; [[ "$cur" == "$sent0" ]] && break; sent0="$cur"
+done
+failed0="$(metric otelcol_exporter_send_failed_spans)"
+out="$(tchat fast "" "" "Reply with one word: ok")"
+sent="$sent0" failed="$failed0"
+if [[ "$(code "$out")" == 200 ]]; then
+  for _ in $(seq 1 20); do
+    sent="$(metric otelcol_exporter_sent_spans)" failed="$(metric otelcol_exporter_send_failed_spans)"
+    [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
+    sleep 3
+  done
+fi
+if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (request failed: $(code "$out"))"
+elif [[ "$(code "$out")" == 200 && "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
+  ok "#14 AC6 after one fast request, $EXPORTER sent spans $sent0 -> $sent, send_failed stays $failed"
+else bad "#14 AC6 after one fast request ($(code "$out")), $EXPORTER sent spans rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
+
+if [[ "${LAB_ENV:-}" != e2e ]]; then
+  for a in "AC1 a missing ReferenceGrant stops the traces" "AC3 the trace has the LLM span" "AC4 no prompt or reply text in the trace" "AC5 a failed-over request's span names the model that served it"; do
+    echo "SKIP #14 ${a%% *} ${a#* } (e2e: reads the Jaeger stand-in; the VM checks AC6)"
+  done
+else
+  # AC3: coder with our traceparent; the trace has one LLM span with alias, provider model,
+  # tokens (the mock's usage: 3 in, 2 out) and a duration. #11 may have evicted gemini-flash, so
+  # the expected provider model comes from the reply.
+  TID="$(hex 16)" SID="$(hex 8)" CANARY="canary-$(hex 16)"
+  out="$(tchat coder "$TID" "$SID" "Contoso smoke $CANARY: reply with one word")"
+  reply="$(content "$out")"; pm="$(provider_model "$reply")"
+  trace="$(jtrace "$TID")"; span="$(llmspan "$trace" "$SID")"
+  read -r svc parent alias prov model tin tout dur <<<"$(head -1 <<<"$span")"
+  ac3=0
+  if [[ "$(code "$out")" != 200 || -z "$pm" ]]; then bad "#14 AC3 coder request with a traceparent: $(code "$out") '$reply'"
+  elif [[ "$svc $parent $alias $prov $model $tin $tout" == "lab-gateway parent=true coder gcp.gemini $pm 3 2" ]] && ((dur > 0)); then
+    ok "#14 AC3 trace $TID: service lab-gateway, agw.ai.original_model=coder, gen_ai.request.model=$pm, tokens in 3 / out 2, ${dur} µs"; ac3=1
+  else bad "#14 AC3 trace $TID has the LLM span (want lab-gateway parent=true coder gcp.gemini $pm 3 2 >0): '$(head -1 <<<"$span")'"; fi
+
+  # AC4: neither the canary, nor the reply text, nor the fake provider key is anywhere in that
+  # trace (span tags, events, process). Control: AC3 found the trace in this run.
+  if ((ac3 == 0)); then echo "SKIP #14 AC4 no prompt or reply text in the trace (control: AC3 found no trace)"
+  else
+    leaks=""
+    for s in "$CANARY" "$reply" AIza-fake-e2e; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
+    if [[ -z "$leaks" ]]; then ok "#14 AC4 the trace holds neither the prompt's canary, the reply text '$reply' nor the provider key"
+    else bad "#14 AC4 the trace contains:$leaks"; fi
+  fi
+
+  # AC5: fast with groq-gpt-oss-20b at 429 fails over to groq-qwen-27b; the LLM span names the
+  # model that served it, and its upstream attempts are 429 then 200. (fast, not coder: #11
+  # already took gemini-flash out of service for 30 s.)
+  out="$(CHAT_TRIES=1 chat fast)"
+  if [[ "$(content "$out")" != "mock groq-gpt-oss-20b" ]]; then
+    echo "SKIP #14 AC5 a failed-over request's span names the model that served it (control: fast isn't on groq-gpt-oss-20b: $(code "$out") '$(content "$out")')"
+  else
+    mock 'touch /tmp/429-groq-gpt-oss-20b'
+    TID="$(hex 16)" SID="$(hex 8)"
+    out="$(tchat fast "$TID" "$SID" "Reply with one word: ok")"
+    mock 'rm -f /tmp/429-groq-gpt-oss-20b'
+    span="$(llmspan "$(jtrace "$TID")" "$SID")"
+    if [[ "$(code "$out") $(content "$out")" == "200 mock groq-qwen-27b" && "$(head -1 <<<"$span")" == "lab-gateway parent=true fast groq qwen/qwen3.8-27b "* \
+      && "$(tail -1 <<<"$span")" == "attempts 429 200" ]]; then
+      ok "#14 AC5 trace $TID: fast failed over, gen_ai.request.model=qwen/qwen3.8-27b, upstream attempts 429 then 200"
+    else bad "#14 AC5 failed-over fast request: $(code "$out") '$(content "$out")', span '$(tr '\n' ' ' <<<"$span")'"; fi
+  fi
+
+  # AC1 (e2e): the grant is enforced. Without it a traced request leaves no trace; with it back,
+  # one does (the control). The policy reports Accepted=True either way (README → Tracing).
+  if ((ac3 == 0)); then echo "SKIP #14 AC1 a missing ReferenceGrant stops the traces (control: AC3 found no trace)"
+  else
+    k -n $O delete referencegrant agentgateway-tracing --wait >/dev/null 2>&1; sleep 15
+    TID="$(hex 16)"; neg="$(code "$(tchat judge "$TID" "$(hex 8)" "Reply with one word: ok")")"
+    gone="$(llmspan "$(jtrace "$TID" 5)" x)"
+    k apply --server-side --field-manager=lab-observability -f "$grant" >/dev/null 2>&1
+    back=""
+    for _ in $(seq 1 6); do
+      TID="$(hex 16)"; tchat judge "$TID" "$(hex 8)" "Reply with one word: ok" >/dev/null
+      [[ "$(llmspan "$(jtrace "$TID" 4)" x)" != none:* ]] && { back=1; break; }
+    done
+    if [[ -z "$back" ]]; then bad "#14 AC1 with the ReferenceGrant restored, traces arrive again: none after 6 requests"
+    elif [[ "$neg" != 200 ]]; then bad "#14 AC1 without the ReferenceGrant a traced request leaves no trace: the request itself failed ($neg)"
+    elif [[ "$gone" == none:* ]]; then ok "#14 AC1 without the ReferenceGrant a traced request leaves no trace; with it back, traces arrive"
+    else bad "#14 AC1 without the ReferenceGrant a traced request leaves no trace: got '$gone'"; fi
+  fi
+fi
+
 # AC8: a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
 # e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
 snap() {
@@ -635,7 +812,7 @@ snap() {
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
     agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-qwen-27b \
-    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry \
+    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry agentgatewaypolicy/lab-gateway-tracing \
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
   k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1
   k -n $P get pods -l "$PROXY_SEL" -o jsonpath=' {.items[*].metadata.uid}' 2>&1

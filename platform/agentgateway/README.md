@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51) and failover (#11) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11) and traces (#14) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -10,6 +10,7 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #50: model aliases `coder`, `fast`, `judge` in front of free providers; gateway-only egress.
 - #51: loopback-only NodePort 30080 for the laptop's SSH tunnel.
 - #11: failover chains per alias, health-based eviction, retry on the listener.
+- #14: every request traced to the OTel collector, metadata only (ADR 0014).
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
@@ -151,6 +152,48 @@ from every message and keeps content, tool calls and everything else. It's struc
 Groq starts accepting it. Delete the three blocks and run e2e. `#67 AC1` must stay green, because
 the mock rejects the field like Groq does.
 
+## Tracing (#14)
+
+`manifests/tracing.yaml`: AgentgatewayPolicy `lab-gateway-tracing` on Gateway `lab-gateway` sets
+`frontend.tracing` → `otel-collector.observability:4317` (OTLP gRPC), `randomSampling: "true"`
+(100%, owner decision). A request whose `traceparent` is sampled (`-01`) is traced through
+`clientSampling` (default 100%); `randomSampling` covers requests without one, such as OpenCode's.
+There's no `attributes.add`: v1.7.0 puts prompt or reply text into spans only through such CEL
+attributes (`llm.prompt`, `llm.completion`), so the spans are metadata only (ADR 0014).
+
+**ReferenceGrant (ADR 0015).** The policy names a Service in another namespace, so
+`observability` holds ReferenceGrant `agentgateway-tracing` (AgentgatewayPolicy in `platform` →
+Service `otel-collector`, nothing else). v1.7.0 ignores grants for policies in its default mode
+`route`, although the CRD says they're required. The controller therefore runs with
+`AGW_BACKEND_REF_GRANT_MODE=route-and-policy` (`values.yaml`). Without the grant, the proxy
+**silently** sends no spans: the policy still shows `Accepted=True`. Check for a trace, not the
+status. Every later cross-namespace policy ref (Phase 5 JWKS in `identity`) needs its own grant.
+
+**What v1.7.0 emits** (seen in e2e, matches `crates/agentgateway/src/telemetry/log.rs`):
+- Resource: `service.name=lab-gateway`, `service.namespace=platform`, `service.version=1.7.0`, pod name and IP.
+- One server span per request, `POST /v1/chat/completions`, with:
+
+| Attribute | Example | Note |
+|---|---|---|
+| `agw.ai.original_model` | `coder` | the **alias** the client asked for |
+| `gen_ai.request.model` | `gemini-3.6-flash` | the **provider model** that served it, after failover; not the alias, as the OTel GenAI convention would suggest |
+| `gen_ai.response.model` | `gemini-3.6-flash` | what the provider reports (the e2e mock reports the concrete model name) |
+| `gen_ai.provider.name` | `gcp.gemini`, `groq` | |
+| `gen_ai.operation.name` | `chat` | |
+| `gen_ai.usage.input_tokens` / `output_tokens` | `3` / `2` | |
+| `gen_ai.request.max_tokens` | `64` | when the client sets it |
+| `agw.ai.usage.cost.*` | `0.00000975` | estimated cost from the model catalog |
+| `http.status_code`, `duration`, `client.address`, `route`, `gateway` | `200`, `2ms`, pod IP | `client.address` is a pod IP or the node (laptop); user identity on spans waits for Phase 5 |
+
+- One client span per upstream attempt (`agentgateway.outbound.subtype=Llm`, `http.path`,
+  `http.status`). A failover shows up as a 429 child, then a 200 child. `http.path` is recorded,
+  which is safe because the keys travel in headers (Gemini `x-goog-api-key`). A provider with
+  `?key=` in the URL would leak it into spans, and smoke AC4 checks that the fake key never shows up.
+
+To find a request in Grafana: search Tempo for `service.name = lab-gateway`, then filter on
+`agw.ai.original_model` or `gen_ai.request.model`. If the collector is down, the proxy drops the
+spans and requests are not affected.
+
 ## Laptop access (#51)
 
 Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
@@ -170,7 +213,8 @@ than gating it. The real boundary is the loopback bind plus SSH, which is why `i
 refuses to create the NodePort on a node without the arg (`check-nodeports.sh`).
 
 ## Install
-Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs).
+Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs),
+`platform/observability` (the collector the traces go to, #14).
 `install.sh`:
 1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
 2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
@@ -191,6 +235,8 @@ Key settings:
   LoadBalancer, and k3s ServiceLB would open host :80 ahead of ufw) and `enableIpv6: false` (k3s
   is IPv4-only; with IPv6 on, the proxy crashes where the kernel has none). `rawConfig` isn't
   validated: a wrong key crash-loops the proxy.
+- `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE: route-and-policy`: cross-namespace policy
+  refs need a ReferenceGrant in the target namespace (#14, ADR 0015).
 - Objects the controller creates in `platform`: Deployment/Service/ServiceAccount `lab-gateway`,
   Secrets `kgateway-xds-cert`, `lab-gateway-xds-ca`, `lab-gateway-session-key`.
 
@@ -201,6 +247,7 @@ Key settings:
 | controller | API server (node IP: kube-router matches after DNAT, so 6443 to `0.0.0.0/0`, not 443) | 6443 |
 | proxy (`gateway-class-name=agentgateway`) | controller (xDS, TLS + SA token) | 9978 |
 | proxy | public IPs: `0.0.0.0/0` except private, CGNAT, link-local, loopback (providers) | 443 |
+| proxy | OTel collector in `observability` (traces; the collector admits the proxy on 4317 only, #14) | 4317 |
 | `lab.ai/gateway-client: "true"` pods in `platform` | proxy (pod port; Service port 80) | 80 |
 | the node (cni0 `10.42.0.1`: SSH tunnel → `127.0.0.1:30080`) | proxy | 80 |
 
@@ -260,6 +307,14 @@ runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ub
 - **AC2:** only the Groq models carry the `messages` transformation; content and tool calls reach Groq intact (e2e).
 - **AC4:** the README section exists.
 
+`#14` checks:
+- **AC1:** the policy's target, backend, protocol and sampling; Accepted. The only ReferenceGrant in `observability` has exactly that `from`/`to`. The controller env is `route-and-policy`. In e2e: delete the grant, send a traced request, and no trace appears. Restore the grant, and traces arrive again (that's the control).
+- **AC2:** `lab-gateway-proxy` egress ports are exactly 9978, 443, 4317. A proxy-labelled probe opens 4317 but not 4318. The collector's rule for the proxy is 4317 only.
+- **AC3 (e2e):** `coder` with our own `traceparent`. The trace's one LLM span has service `lab-gateway`, our span as parent, `agw.ai.original_model=coder`, `gen_ai.provider.name=gcp.gemini`, `gen_ai.request.model` = the provider model of the concrete model named in the reply (#11 may have evicted `gemini-flash`), tokens 3/2 from the mock, and a duration.
+- **AC4 (e2e):** the prompt's random canary, the reply text and the fake Gemini key appear nowhere in that trace's JSON (tags, events, process). If AC3 found no trace, this SKIPs.
+- **AC5 (e2e):** with the mock at 429 on `groq-gpt-oss-20b`, `fast` returns 200 from `groq-qwen-27b`. The span says `gen_ai.request.model=qwen/qwen3.8-27b`, and its attempts are 429, then 200. The control is `fast` served by `groq-gpt-oss-20b` beforehand.
+- **AC6 (VM and e2e):** one `fast` request without `traceparent` (so `randomSampling` applies). The collector's `otelcol_exporter_sent_spans{exporter="otlp_http/grafana"}` rises and `send_failed_spans` doesn't. On the VM that is one real Groq call per run.
+
 `#51` checks run from a `hostNetwork` curl pod in `kube-system` (the node's network namespace,
 where sshd lands the tunnel; the lab namespaces' `baseline` Pod Security forbids hostNetwork).
 It runs as non-root with no capabilities. The checks: Service `lab-gateway-nodeport` is
@@ -301,6 +356,9 @@ go in Git; `check-secrets.sh` prints names only.
 ## Docs (pinned version)
 agentgateway 1.7.x: https://agentgateway.dev/docs/kubernetes/latest/ (install/helm,
 install/advanced, setup/gateway, setup/customize, reference/api-kubespec/parameters,
-llm/models/about, llm/models/serve, llm/models/virtual).
+llm/models/about, llm/models/serve, llm/models/virtual,
+observability/traces/setup, observability/traces/attribute-reference). Source for #14:
+`crates/agentgateway/src/telemetry/{log,trc}.rs`, `controller/api/settings/settings.go`
+(`BackendRefGrantMode`) at tag v1.7.0.
 `AgentgatewayParameters` is `v1alpha1` with no kubeconform schema: e2e is the real check; read
 the docs before every upgrade.
