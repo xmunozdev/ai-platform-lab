@@ -21,9 +21,10 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         # Keycloak exits when the database isn't there yet; wait for it instead of crash-looping.
+        # Same pinned image as Keycloak (bash /dev/tcp), so no extra image to pin.
         - name: wait-for-postgres
-          image: busybox:1.37
-          command: [sh, -c, 'until nc -z -w 2 keycloak-postgres 5432; do sleep 2; done']
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41
+          command: [bash, -c, 'until timeout 2 bash -c "</dev/tcp/keycloak-postgres/5432" 2>/dev/null; do sleep 2; done']
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 50m, memory: 32Mi}
@@ -62,6 +63,8 @@ spec:
             # In-cluster clients get token/JWKS URLs on the host they called (the Service).
             - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
+            # Pod CIDR, which includes the node (10.42.0.1, the tunnel path): only the owner uses
+            # that. Narrow it to the public-gateway proxy once #80 exists.
             - {name: KC_PROXY_TRUSTED_ADDRESSES, value: 10.42.0.0/16}
             # Bootstrap admin of the master realm, from the owner's Secret (#78).
             - name: KC_BOOTSTRAP_ADMIN_USERNAME

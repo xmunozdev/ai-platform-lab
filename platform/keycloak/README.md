@@ -2,7 +2,9 @@
 
 **Phase:** 3b (realm `lab-admin`), 5 (realm `contoso`, token exchange) · **Status:** built (#79)
 
-The lab's identity provider, in `identity` with its own Postgres (ADR 0016). One issuer for
+The lab's identity provider, in `identity` with its own Postgres (ADR 0016, #79). Its own database
+rather than the planned shared one in `platform`: the IdP's data stays inside the `identity`
+namespace, its quota and its NetworkPolicies, and it is live before anything else needs Postgres. One issuer for
 every client (phone, laptop, pods): `https://auth.lab.xmunoz.dev`. Realm `lab-admin` is for the
 owner only and is imported from Git (no users, no secrets in the file): no self-registration,
 TOTP required, brute-force lockout, and one client `opencode-web` for oauth2-proxy (#82). The
@@ -72,6 +74,9 @@ skips). The smoke checks for AC3/AC4 then go red, so drift is visible. Until a r
 exists (follow-up), apply the change in the admin console too, or delete the realm and restart
 Keycloak (loses the owner's user and TOTP).
 
+**Upgrades are one-way.** Keycloak migrates its database schema on a version bump. Reverting the
+image pin afterwards is not a safe rollback: restore the PVC, or wipe it and redo the owner's user.
+
 ## Install
 
 `install.sh` (run by `deploy/deploy.sh` on the VM and by `scripts/e2e.sh`):
@@ -134,7 +139,7 @@ namespaces ship their own egress rule. Postgres has no egress.
 | Container | Requests | Limits | Measured (k3d, after start) |
 |---|---|---|---|
 | keycloak | 500m / 512Mi | 1500m / 1Gi | 251m / 556Mi |
-| wait-for-postgres (init) | 10m / 16Mi | 50m / 32Mi | — |
+| wait-for-postgres (init, Keycloak image) | 10m / 16Mi | 50m / 32Mi | — |
 | postgres | 50m / 64Mi | 500m / 256Mi | 16m / 26Mi |
 
 1280Mi of the 1536Mi identity quota; the rest fits the smoke probes. Measure on the VM with

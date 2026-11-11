@@ -101,7 +101,7 @@ flowchart LR
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
-  gw -. "JWKS · token exchange" .-> kc
+  gw -. "JWKS · token exchange [P5]" .-> kc
   ka -- "service identity" --> gw
   ka -- "digest comment" --> gh
   reg --> pg
@@ -369,7 +369,8 @@ flowchart LR
 | kagent (Phase 8) | 0.5–1 GB |
 | Headroom | ≥ 1.5 GB |
 
-Rules: limits on every pod; one shared Postgres where possible; kagent only from Phase 8.
+Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps its own in
+`identity`, #79); kagent only from Phase 8.
 
 **Namespace quotas** (`infra/k3s`, ADR 0011). `requests.memory` = `limits.memory`, 20 pods each:
 

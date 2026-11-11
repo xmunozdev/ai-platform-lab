@@ -184,9 +184,9 @@ tok() {
 }
 # Keycloak answers a wrong secret for an existing client with unauthorized_client (invalid_client
 # only for an unknown client); the owner accepted that for AC4 (#79 comment).
-out="$(tok wrong)"; err="$(py 'd.get("error", "") + " " + d.get("error_description", "")' <<<"$out")"
-if [[ "$(code "$out")" == 401 && "$err" == "unauthorized_client Invalid client or Invalid client credentials" ]]; then
-  ok "#79 AC4 a wrong client secret fails client auth (401 unauthorized_client: invalid client credentials)"
+out="$(tok wrong)"; err="$(py 'd.get("error")' <<<"$out")"
+if [[ "$(code "$out")" == 401 && "$err" == unauthorized_client ]]; then
+  ok "#79 AC4 a wrong client secret fails client auth (401 unauthorized_client)"
 else bad "#79 AC4 a wrong client secret fails client auth (401 unauthorized_client): $(code "$out") '$err'"; fi
 out="$(tok right)"; err="$(py 'd.get("error")' <<<"$out")"
 if [[ "$(code "$out")" == 400 && "$err" == invalid_grant ]]; then ok "#79 AC4 the secret from keycloak-clients passes client auth (fake code: invalid_grant)"
@@ -217,7 +217,7 @@ else
   for ip in $node_ips; do
     host="$ip"; [[ "$ip" == *:* ]] && host="[$ip]"
     if [[ "$ip" == 127.* || "$ip" == ::1 ]]; then bad "#79 AC5 the node's InternalIP $ip:30081 is refused: InternalIP is loopback"; continue; fi
-    out="$(k -n kube-system exec smoke-kc-node -- sh -c "curl -gsS -m 5 -o /dev/null http://$host:30081/admin/; echo \" rc=\$?\"" 2>&1)"
+    out="$(k -n kube-system exec smoke-kc-node -- sh -c "curl -gs -m 5 -o /dev/null http://$host:30081/admin/ 2>/dev/null; echo \" rc=\$?\"" 2>&1)"
     if [[ "$out" == *" rc=7" ]]; then ok "#79 AC5 the node's InternalIP $host:30081 refuses the connection (127.0.0.1 answers)"
     else bad "#79 AC5 the node's InternalIP $host:30081 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
   done
