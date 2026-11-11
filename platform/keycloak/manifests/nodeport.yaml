@@ -1,0 +1,12 @@
+# Admin console through the owner's SSH tunnel (#79 AC5, ADR 0016), like #51's lab-gateway-nodeport.
+# k3s runs kube-proxy with nodeport-addresses=127.0.0.1/32 (install.sh checks it first), so this
+# answers on the VM's loopback only: `ssh -N -L 8081:127.0.0.1:30081 <vm>`, then
+# http://localhost:8081/admin/ (Keycloak's admin hostname).
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak-nodeport}
+spec:
+  type: NodePort
+  selector: {app: keycloak}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080, nodePort: 30081, protocol: TCP}

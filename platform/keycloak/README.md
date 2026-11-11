@@ -1,16 +1,154 @@
 # Keycloak
 
-**Phase:** 5 · **Status:** not started
+**Phase:** 3b (realm `lab-admin`), 5 (realm `contoso`, token exchange) · **Status:** built (#79)
 
-Identity provider for the lab. Realm `contoso`; users Ana (hr), Luis (finance), Marta (employee); clients for OpenCode, agentgateway and `contoso-hr`; standard token exchange enabled (Keycloak ≥ 26.2).
+The lab's identity provider, in `identity` with its own Postgres (ADR 0016). One issuer for
+every client (phone, laptop, pods): `https://auth.lab.xmunoz.dev`. Realm `lab-admin` is for the
+owner only and is imported from Git (no users, no secrets in the file): no self-registration,
+TOTP required, brute-force lockout, and one client `opencode-web` for oauth2-proxy (#82). The
+admin console is reachable only through the SSH tunnel.
 
-**Enterprise mapping:** Entra ID (app registrations, roles, OBO). See ADR 0004.
+**Enterprise mapping:** Phase 2 security, the identity provider (`docs/architecture.md` §4): Entra
+ID at work. The realm file is like app registrations as code; people come from HR (here: the
+owner, by hand). Realm `contoso`, its fake users and RFC 8693 token exchange come in Phase 5 (#20).
+
+## How it works
+
+- **Image** `quay.io/keycloak/keycloak:26.8.2` (digest-pinned), production mode: `start
+  --import-realm`. Server guides (they track the latest 26.x; checked against 26.8.2):
+  [hostname](https://www.keycloak.org/server/hostname),
+  [import](https://www.keycloak.org/server/importExport),
+  [database](https://www.keycloak.org/server/db), [all options](https://www.keycloak.org/server/all-config).
+- **Build options at boot.** `db`, `health-enabled` and `cache` are build options. The stock image
+  isn't built with them, so `start` re-augments itself at each boot (~7 s on k3d, writes into
+  `/opt/keycloak/lib`): that is why the root filesystem stays writable. A custom optimized image
+  would fix that but means building and pinning our own image; not worth it here.
+- **Postgres** `postgres:18.6-alpine3.24` (digest-pinned), Keycloak only, data on PVC
+  `keycloak-postgres` (1Gi, `local-path`, RWO). From 18 the image keeps data under
+  `/var/lib/postgresql/18/`, so the volume mounts at `/var/lib/postgresql`. Fake data only, no backup.
+- **Both Deployments are `Recreate`**: a rolling update would run two Keycloaks (2Gi of limits) and
+  break the 1.5Gi identity quota. A deploy that changes Keycloak means ~1 min of login downtime.
+
+### Options
+
+| Group | Env | Value / why |
+|---|---|---|
+| Database | `KC_DB`, `KC_DB_URL_HOST`, `KC_DB_URL_DATABASE`, `KC_DB_USERNAME` | `postgres`, `keycloak-postgres`, `keycloak`, `keycloak` |
+| | `KC_DB_PASSWORD` | Secret `keycloak-db` key `password` |
+| | `KC_DB_POOL_MAX_SIZE` | `10` (Postgres allows 30) |
+| Node | `KC_CACHE` | `local`: one node, no cluster discovery |
+| | `KC_HEALTH_ENABLED` | `true`: probes on the management port 9000 |
+| HTTP | `KC_HTTP_ENABLED` | `true`: plain HTTP in the cluster; TLS ends at `public-gateway` (#80) or the SSH tunnel |
+| Hostname | `KC_HOSTNAME` | `https://auth.lab.xmunoz.dev`: every token and discovery doc carries this issuer, whatever URL the client used |
+| | `KC_HOSTNAME_ADMIN` | `http://localhost:8081`: the admin console's URLs point at the tunnel |
+| | `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` | `true`: in-cluster clients get token/JWKS URLs on the host they called (the Service) |
+| Proxy | `KC_PROXY_HEADERS`, `KC_PROXY_TRUSTED_ADDRESSES` | `xforwarded`, `10.42.0.0/16` (pods). #80's proxy must overwrite `X-Forwarded-*`, never pass a client's through |
+| Admin | `KC_BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` | Secret `keycloak-admin` keys `username` / `password` |
+| Realm | `OPENCODE_WEB_CLIENT_SECRET` | Secret `keycloak-clients` key `opencode-web-client-secret`; fills `${OPENCODE_WEB_CLIENT_SECRET}` in the realm file at import |
+| JVM | `JAVA_OPTS_KC_HEAP` | `-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25`: the default 70% leaves too little non-heap room in 1Gi |
+
+### Realm `lab-admin` (`manifests/realms/lab-admin.json`)
+
+- `registrationAllowed=false`, `resetPasswordAllowed=false` (no mail server), `rememberMe=false`,
+  `sslRequired=external`.
+- Brute force: on, 5 failures, then waits from 60 s up to 15 min (temporary lockout, so you can't
+  lock yourself out for good).
+- OTP: TOTP, SHA-1, 6 digits, 30 s (what authenticator apps support). `CONFIGURE_TOTP` is a
+  **default required action**: every new user must enrol TOTP at the first login.
+- Required actions: the file lists only `CONFIGURE_TOTP`, `UPDATE_PASSWORD`, `UPDATE_PROFILE`,
+  `VERIFY_PROFILE` (when the array is present, only those are registered). No passkeys, email
+  verification or account deletion: one owner, TOTP.
+- Client `opencode-web` (oauth2-proxy, #82): confidential (`client-secret`), standard flow only
+  (implicit, direct grants, service accounts, device and CIBA grants, token exchange off), redirect
+  URI exactly `https://code.lab.xmunoz.dev/oauth2/callback`, no web origins.
+- No users: the owner creates their own user in the console (Verify issue #84).
+
+### Realm drift (known limit)
+
+`--import-realm` **skips a realm that already exists**. On the VM the realm is imported once, on
+the first boot. After that, a change to `lab-admin.json` or a rotated `keycloak-clients` secret
+does **not** reach Keycloak (the pod restarts, because the ConfigMap name changes, but import
+skips). The smoke checks for AC3/AC4 then go red, so drift is visible. Until a reconcile step
+exists (follow-up), apply the change in the admin console too, or delete the realm and restart
+Keycloak (loses the owner's user and TOTP).
 
 ## Install
-TODO (filled in during Phase 5, with pinned versions)
+
+`install.sh` (run by `deploy/deploy.sh` on the VM and by `scripts/e2e.sh`):
+
+1. e2e only: applies `e2e/` (fake Secrets, smoke helper policies).
+2. `check-secrets.sh identity`: stops with a pointer to #78 if a Secret or key is missing.
+3. `../agentgateway/check-nodeports.sh`: stops unless kube-proxy binds NodePorts to 127.0.0.1
+   only (#51), so NodePort 30081 is never public.
+4. Applies `manifests/` (policies, Postgres, Keycloak, NodePort, realm ConfigMap) and waits for
+   both rollouts.
+
+## Admin console (through the tunnel)
+
+Service `keycloak-nodeport` is NodePort `30081` → Keycloak 8080. The node binds NodePorts to
+loopback only, so from the laptop:
+
+```bash
+ssh -N -L 8081:127.0.0.1:30081 <you>@<vm>
+```
+
+then open `http://localhost:8081/admin/` and sign in with the `keycloak-admin` credentials
+(`lab tunnel` opens 8080 and 8081 together, #83). The console traffic reaches Keycloak from the
+node (`10.42.0.1`), the source the `keycloak` NetworkPolicy admits.
+
+`KC_HOSTNAME_ADMIN` does not stop Keycloak serving the console on `auth.lab.xmunoz.dev`: #80's
+public route must forward `/realms/lab-admin/` (and the theme resources) only, never `/admin`.
+
+Keycloak 26 calls the bootstrap admin *temporary*. If you replace it with a permanent admin, keep
+Secret `keycloak-admin` pointing at a working master admin: the VM smoke checks sign in with it.
 
 ## Verify
-TODO: exact commands + expected output
+
+`smoke.sh` (one block per AC; `LAB_ENV=e2e` adds the helper probes):
+
+| AC | Check |
+|---|---|
+| 1 | pinned images running, args `start --import-realm`, requests+limits on every container, PVC Bound; e2e: a client created via the admin API survives a Postgres and a Keycloak pod restart |
+| 2 | `http://keycloak:8080/realms/lab-admin/.well-known/openid-configuration` → issuer `https://auth.lab.xmunoz.dev/realms/lab-admin` |
+| 3 | admin API: `registrationAllowed=false`, `bruteForceProtected=true`, `otpPolicyType=totp`, `CONFIGURE_TOTP` enabled + default; the realm ConfigMap has no users/credentials and only `${...}` secrets; e2e: 0 users |
+| 4 | client flags and redirect URI; token request with a fake code: wrong secret → 401, right secret → 400 `invalid_grant` |
+| 5 | NodePort 30081 → 8080; admin hostname and bootstrap Secret refs; from the node `127.0.0.1:30081/admin/master/console/` → 200 with `http://localhost:8081`; every node InternalIP refuses :30081 |
+| 6 | controls: labelled probe → Keycloak, Keycloak → Postgres; e2e: an unlabelled probe whose egress allows them can't reach Keycloak or Postgres, Keycloak can't reach an open in-cluster target; always: an unlabelled probe can't reach either |
+
+On the VM, read-only: Actions → Inspect (namespace `identity`).
+
+## NetworkPolicies (`manifests/network-policies.yaml`)
+
+| From | To | Port |
+|---|---|---|
+| Keycloak (`app=keycloak`) | Postgres | 5432 |
+| the node (`10.42.0.1`: SSH tunnel → NodePort 30081) | Keycloak | 8080 |
+| pods labelled `lab.ai/keycloak-client=true` in `identity`, `platform`, `agents` (#80 proxy, #82 oauth2-proxy) | Keycloak | 8080 |
+| Keycloak | Postgres only (plus DNS from `infra/k3s`) | 5432 |
+
+`keycloak-clients` gives labelled pods in `identity` egress to Keycloak; clients in other
+namespaces ship their own egress rule. Postgres has no egress.
 
 ## Resources
-Requests/limits: TODO
+
+| Container | Requests | Limits | Measured (k3d, after start) |
+|---|---|---|---|
+| keycloak | 500m / 512Mi | 1500m / 1Gi | 251m / 556Mi |
+| wait-for-postgres (init) | 10m / 16Mi | 50m / 32Mi | — |
+| postgres | 50m / 64Mi | 500m / 256Mi | 16m / 26Mi |
+
+1280Mi of the 1536Mi identity quota; the rest fits the smoke probes. Measure on the VM with
+`kubectl top` (Actions → Inspect) and update `docs/architecture.md` §7.
+
+## Secrets (created by the owner on the VM, #78)
+
+| Secret (ns `identity`) | Keys | Used by |
+|---|---|---|
+| `keycloak-admin` | `username`, `password` | bootstrap admin of the master realm |
+| `keycloak-db` | `password` | Postgres (initdb) and Keycloak |
+| `keycloak-clients` | `opencode-web-client-secret` | client `opencode-web` (same value as `agents/oauth2-proxy` `client-secret`) |
+
+Rotation: `keycloak-db` is read by initdb on an empty volume only. To rotate it, run
+`ALTER USER keycloak PASSWORD '…'` in the Postgres pod, then update the Secret and restart
+Keycloak. `keycloak-clients`: see Realm drift; regenerate the secret in the console and set the
+same value in both Secrets.
