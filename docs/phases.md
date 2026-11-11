@@ -55,17 +55,18 @@ Goal: every model call is traced.
 **Verify:** see the trace of one OpenCode request in Grafana with model, tokens, latency.
 
 ## Phase 3b — Remote access
-Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016, 0017).
+Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016–0018).
 - [ ] DNS records on `xmunoz.dev` and the phase's Secrets (#78, human-task)
 - [ ] Keycloak in `identity`: realm `lab-admin`, owner only, no self-registration, TOTP, admin through the tunnel (#79)
 - [ ] `public-gateway` on :80/:443, Let's Encrypt via cert-manager, `auth.lab.xmunoz.dev` serves the realm's login only (#80)
-- [ ] OpenCode web in `agents`: chat + web search, no shell, no edits (#81)
+- [ ] Secret `open-webui` (#87, human-task)
+- [ ] Open WebUI in `agents`: chat over the aliases + web search, no code execution (#88; replaces #81, ADR 0018)
 - [ ] oauth2-proxy login (Keycloak, MFA) in front of it at `code.lab.xmunoz.dev` (#82)
 - [x] Harness v0: `lab setup`, `lab tunnel`, `lab doctor` (`clients/lab/`, #83)
 - [ ] Owner verify on 5G (#84, human-task)
 
 **Verify:** on 5G, log in with MFA at `code.lab.xmunoz.dev`, a question that needs a web search
-gets an answer with sources, "run `ls`" is refused, and the model call shows in Grafana.
+gets an answer with sources in Open WebUI, "run `ls`" runs nothing, and the model call shows in Grafana.
 
 ## Phase 4 — Tools and fake knowledge (L2)
 Goal: an info agent over fake Jira/Confluence.

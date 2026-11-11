@@ -1,6 +1,7 @@
 # ADR 0016: Public HTTPS entry with Keycloak login for a hosted OpenCode chat
 
-- **Status:** Accepted (amends ADR 0010: inbound is SSH plus 80/443 to `public-gateway`)
+- **Status:** Accepted (amends ADR 0010: inbound is SSH plus 80/443 to `public-gateway`);
+  the hosted OpenCode is superseded by ADR 0018 (Open WebUI)
 - **Date:** 2026-11-10
 - **Phase:** 3b
 
