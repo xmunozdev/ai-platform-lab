@@ -177,7 +177,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
-| public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, solver pods and xDS only (ADR 0016) | VM | 3b |
+| public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
@@ -382,6 +382,7 @@ flowchart LR
     kc["Keycloak :8080 (ns identity)<br/>admin hostname localhost:8081"]
     slb["ServiceLB<br/>host :80 · :443"]
     pgw["agentgateway proxy<br/>public-gateway (ns platform)"]
+    o2p["oauth2-proxy :4180<br/>(ns agents)"]
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
@@ -395,7 +396,7 @@ flowchart LR
   le -- "HTTP :80 /.well-known/acme-challenge" --> slb
   slb -- "policy public-gateway-proxy" --> pgw
   pgw -- "/realms/lab-admin · /resources only<br/>(keycloak-client label)" --> kc
-  pgw -- "code.lab · policy oauth2-proxy" --> o2p["oauth2-proxy :4180<br/>(ns agents)"]
+  pgw -- "code.lab · policy oauth2-proxy" --> o2p
 ```
 
 ## 6. Identity and access (target state)

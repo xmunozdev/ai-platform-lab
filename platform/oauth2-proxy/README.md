@@ -35,7 +35,9 @@ behind it trusts a header that only the proxy can set, and the network decides w
   `Secure`, `HttpOnly`, `SameSite=Lax`, `Domain=code.lab.xmunoz.dev`, `--cookie-expire=12h`.
   - A session ends when its access token expires (Keycloak: 5 min) unless refreshed, so
     `--cookie-refresh=4m` refreshes it in the background.
-  - Keycloak's SSO idle (30 min) and max (10 h) limits still end it.
+  - Each refresh re-saves the cookie, so its 12 h `Expires` moves forward. The hard cap is
+    Keycloak's SSO limits: idle 30 min, max 10 h. Those are Keycloak defaults, not pinned in the
+    realm file yet (follow-up).
   - Logout from Keycloak is out of scope.
 - **Headers (AC2):** `--pass-user-headers` sets `X-Forwarded-User`, `-Email`,
   `-Preferred-Username` and `-Groups` from the session. `--skip-auth-strip-headers` deletes a
@@ -86,7 +88,12 @@ Deps: `platform/public-gateway` (and through it Keycloak) and `platform/open-web
 3. Apply `manifests/` (NetworkPolicies first, Deployment, Service, route, ReferenceGrant). Wait
    for the rollout and for the route's refs to resolve.
 
-Re-running changes nothing. Rollback: reverting removes the route, and `code.lab` answers 404.
+Re-running changes nothing.
+
+**Rollback caveat:** `deploy.sh` doesn't prune. A revert or a rolled-back release leaves the
+route, Deployment, ReferenceGrant and NetworkPolicies in place (still behind the login). To take
+`code.lab` off: `kubectl -n platform delete httproute public-gateway-code` on the VM (then
+`code.lab` answers 404).
 
 ## Verify
 

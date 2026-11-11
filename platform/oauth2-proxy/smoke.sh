@@ -60,6 +60,7 @@ cleanup() {
 }
 trap cleanup EXIT
 cleanup # leftovers of an interrupted run
+if e2e; then kc delete >/dev/null 2>&1; fi # a user left by a killed run
 
 # ---------------------------------------------------------------- probes
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
@@ -256,6 +257,8 @@ else bad "#82 AC5 in-cluster token/JWKS URLs, public issuer: missing$missing"; f
 # No hairpin: oauth2-proxy's policy can't reach the public entry. Control: the node reaches it.
 nodelb="$(k -n kube-system exec $NODE -- sh -c "nc -z -w 5 $LB 443 && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
 if [[ -z "$LB" || "$nodelb" != OPEN ]]; then echo "SKIP #82 AC5 oauth2-proxy can't take the public path (control: the node got '$nodelb' from ${LB:-no LB IP}:443)"
+elif ! k -n $A exec smoke-o2p -- nslookup "$AUTH" >/dev/null 2>&1; then
+  bad "#82 AC5 a pod with oauth2-proxy's policy can't reach the public entry: $AUTH doesn't resolve in the probe, so the check can't run"
 elif [[ "$(tcp $A/smoke-o2p "$LB 443")" == CLOSED && "$(tcp $A/smoke-o2p "$AUTH 443")" == CLOSED ]]; then
   ok "#82 AC5 a pod with oauth2-proxy's policy can't reach the public entry ($LB:443, $AUTH:443); the node can"
 else bad "#82 AC5 a pod with oauth2-proxy's policy can't reach the public entry: one of $LB:443, $AUTH:443 is open"; fi

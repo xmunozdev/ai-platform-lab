@@ -71,6 +71,7 @@ so :80/:443, in place.
 | proxy | egress | agentgateway controller (xDS) | 9978 |
 | proxy | egress | Keycloak in `identity` (admits it by `lab.ai/keycloak-client`) | 8080 |
 | proxy | egress | HTTP-01 solver pods | 8089 |
+| proxy | egress | oauth2-proxy in `agents` (policy `public-gateway-to-oauth2-proxy`, ships with [`platform/oauth2-proxy`](../oauth2-proxy/README.md)) | 4180 |
 | solver pods | ingress | proxy only; no egress | 8089 |
 
 No internet egress, and no path to `lab-gateway`, the OTel collector or Postgres.
