@@ -143,7 +143,7 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -365,7 +365,7 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 |---|---|---|
 | platform | 1.5Gi | agentgateway, agentregistry, shared Postgres |
 | identity | 1.5Gi | Keycloak |
-| agents | 1.5Gi | Open WebUI, oauth2-proxy (3b), kagent (8) |
+| agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (3b), kagent (8) |
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
 

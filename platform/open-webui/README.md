@@ -28,7 +28,8 @@ ADR 0018 records why the hosted OpenCode was dropped: its server API runs comman
   is loaded or downloaded. In the chat, turn on *Web Search* in the message box.
 - **SearXNG** (`searxng/searxng:2026.11.9-57ff753ad`, rolling release): the image's default
   engines plus `settings.yml` from the ConfigMap `searxng-settings` (JSON output on, limiter and
-  image proxy off, not public). It is the only pod here with internet egress. Its `secret_key`
+  image proxy off, not public; [settings docs](https://docs.searxng.org/admin/settings/index.html),
+  rolling release, so the docs match the pinned date closely). It is the only pod here with internet egress. Its `secret_key`
   is random per start: it signs only the image proxy and the limiter, both off. The image listens
   on `::`, so `GRANIAN_HOST=0.0.0.0` (k3s is IPv4 single-stack).
 - **History:** SQLite in `/app/backend/data` on PVC `open-webui-data` (1Gi, `local-path`, RWO),
@@ -136,7 +137,7 @@ test chat it creates is deleted at the end.
 
 | Container | Requests | Limits | Measured |
 |---|---|---|---|
-| open-webui | 100m / 384Mi | 1 / 640Mi | ~300Mi after 6 chats (Docker, slim). Measure on the VM. |
-| searxng | 50m / 160Mi | 500m / 256Mi | ~112Mi idle (Docker). Measure on the VM. |
+| open-webui | 100m / 384Mi | 1 / 640Mi | ~300Mi after 6 chats (Docker, slim), 299Mi on k3d. Measure on the VM. |
+| searxng | 50m / 160Mi | 500m / 256Mi | ~112Mi idle (Docker), 120Mi on k3d. Measure on the VM. |
 
 Both fit the `agents` quota (1.5Gi) next to oauth2-proxy (#82).

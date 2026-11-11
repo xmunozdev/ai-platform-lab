@@ -4,7 +4,7 @@
 # call it, and sign in with X-Forwarded-Email as the admin owner@lab.xmunoz.dev (created at start;
 # on the VM that is the owner's own account, so the smoke deletes the chat it creates).
 # e2e only: a second user (pending), the Jaeger trace, private-IP and ingress helper probes.
-# VM only: one real web search (AC8).
+# VM only: one real web search (AC8); e2e checks Open WebUI reaches SearXNG instead.
 # The probes carry label smoke=open-webui and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -125,6 +125,9 @@ else bad "#88 AC4 without the header: sign-in 400, /api/models 401, chats 401: g
 read -r role TOKEN rest <<<"$(signin "$ADMIN")"
 if [[ "$role" == admin ]]; then ok "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin"
 else bad "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin: got '$role' $rest"; TOKEN=""; fi
+got="$(envof open-webui DEFAULT_USER_ROLE) $(envof open-webui WEBUI_ADMIN_EMAIL) [$(envof open-webui WEBUI_AUTH_TRUSTED_ROLE_HEADER)]"
+if [[ "$got" == "pending $ADMIN []" ]]; then ok "#88 AC4 new users default to pending; the admin is $ADMIN; no role header"
+else bad "#88 AC4 DEFAULT_USER_ROLE=pending, WEBUI_ADMIN_EMAIL=$ADMIN, no role header: got '$got'"; fi
 if ! e2e; then echo "SKIP #88 AC4 a second user is pending (e2e only: no extra users on the VM)"
 else
   read -r role2 tok2 rest <<<"$(signin "smoke-user@contoso.example")"
@@ -249,6 +252,11 @@ mnt="$(k -n $A get deployment searxng -o jsonpath='{.spec.template.spec.containe
 if [[ "$got" =~ ^true\ 977\ RuntimeDefault\ false\ false\ true\ ALL\ [0-9]+m?/[0-9]+Mi/[0-9]+m?/[0-9]+Mi$ && "$mnt" == "/etc/searxng true searxng-settings-"* && "$(refs searxng)" == " " ]]; then
   ok "#88 AC9 searxng: hardened like AC6 (uid 977), settings from read-only ConfigMap ${mnt##* }, no Secrets"
 else bad "#88 AC9 searxng hardening, read-only settings ConfigMap, no Secrets: got '$got' / '$mnt' / secrets '$(refs searxng)'"; fi
+sxset="$(k -n $A exec deploy/searxng -- cat /etc/searxng/settings.yml 2>&1)"
+miss=""
+for want in "limiter: false" "image_proxy: false" "public_instance: false" "formats: [html, json]"; do grep -qF "$want" <<<"$sxset" || miss+=" '$want'"; done
+if [[ -z "$miss" ]]; then ok "#88 AC9 SearXNG's mounted settings.yml: limiter, image proxy and public instance off, JSON format on"
+else bad "#88 AC9 SearXNG's mounted settings.yml lacks:$miss"; fi
 sx="$(k -n $A exec deploy/open-webui -- python3 -c 'import json, urllib.request
 r = urllib.request.urlopen("http://searxng:8080/search?q=kubernetes&format=json", timeout=30)
 d = json.load(r); print("json", type(d.get("results")).__name__, len(d["results"]))' 2>&1 | tail -1)"
@@ -293,21 +301,29 @@ else
   elif [[ "$(ptcp searxng "$tip" 443)" == CLOSED ]]; then ok "#88 AC7 SearXNG can't reach a private pod IP on 443 ($tip; the control pod can)"
   else bad "#88 AC7 SearXNG can't reach a private pod IP on 443: reached $tip"; fi
 fi
-# Ingress. Control: the labelled chat client connects. smoke-none has no egress at all; in e2e,
-# smoke-egress-ctl may send to both, so its CLOSED proves their own ingress rules are selective.
+# Ingress. Control: the labelled chat client connects. These two are egress-side facts (smoke-none
+# has no egress in agents; a chat client may send to Open WebUI only). The ingress rules themselves
+# are proven in e2e: smoke-egress-ctl may send to both apps, so its CLOSED is their ingress.
 cc="$(tcp smoke-chat open-webui 8080)"
-if [[ "$cc" != OPEN ]]; then echo "SKIP #88 AC7 an unlabelled pod can't reach Open WebUI (control: the chat client got $cc)"
+if [[ "$cc" != OPEN ]]; then echo "SKIP #88 AC7 an unlabelled pod has no path to Open WebUI (control: the chat client got $cc)"
 elif [[ "$(tcp smoke-none open-webui 8080)" == CLOSED && "$(tcp smoke-chat searxng 8080)" == CLOSED ]]; then
-  ok "#88 AC7 an unlabelled pod can't reach Open WebUI; the chat client can, but not SearXNG"
-else bad "#88 AC7 an unlabelled pod can't reach Open WebUI, the chat client not SearXNG: one is open"; fi
+  ok "#88 AC7 an unlabelled pod has no path to Open WebUI (agents default-deny); a chat client reaches it, but not SearXNG"
+else bad "#88 AC7 an unlabelled pod has no path to Open WebUI, a chat client none to SearXNG: one is open"; fi
+ctl=""; e2e && ctl="$(tcp smoke-egress-ctl "$(k -n $A get pod smoke-target -o jsonpath='{.status.podIP}' 2>/dev/null)" 443)"
 if ! e2e; then echo "SKIP #88 AC7 Open WebUI and SearXNG ingress reject unlabelled pods whose egress allows it (e2e helper policy)"
-elif [[ "$cc" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI and SearXNG ingress reject unlabelled pods (control failed)"
+elif [[ "$cc" != OPEN || "$ctl" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI and SearXNG ingress reject unlabelled pods (control: chat client $cc, control pod's egress $ctl)"
 elif [[ "$(tcp smoke-egress-ctl open-webui 8080)" == CLOSED && "$(tcp smoke-egress-ctl searxng 8080)" == CLOSED ]]; then
   ok "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it (no header spoofing)"
 else bad "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it: one is open"; fi
 
 # ---------------------------------------------------------------- AC8 one real web search (VM)
-if e2e; then echo "SKIP #88 AC8 a real web search returns result URLs (VM only: needs the internet)"
+if e2e; then
+  # No internet here: SearXNG answers with no results, and Open WebUI says so. That proves the
+  # Open WebUI -> SearXNG wiring; the real search runs on the VM.
+  out="$(api POST /api/v1/retrieval/process/web/search "$TOKEN" '{"queries":["kubernetes"]}')"
+  if [[ "$(code "$out")" == 404 ]] && grep -q "No results found from web search" <<<"$out"; then
+    ok "#88 AC8 Open WebUI's web search reaches SearXNG (e2e: no internet, so 'No results found'; real search on the VM)"
+  else bad "#88 AC8 Open WebUI's web search reaches SearXNG: $(code "$out") $(brief "$out")"; fi
 else
   urls=""
   for _ in 1 2; do

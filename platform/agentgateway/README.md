@@ -292,7 +292,9 @@ Key settings:
 | `lab.ai/gateway-client: "true"` pods in `platform` and `agents` (#88) | proxy (pod port; Service port 80) | 80 |
 | the node (cni0 `10.42.0.1`: SSH tunnel → `127.0.0.1:30080`) | proxy | 80 |
 
-Gateway-only egress (ADR 0012): only the proxy leaves the cluster, and only to public 443.
+Gateway-only egress (ADR 0012): for model traffic only the proxy leaves the cluster, and only to
+public 443. Two other pods have public-443 egress for their own job: the OTel collector (Grafana
+Cloud, #13) and SearXNG (web search, ADR 0018).
 NetworkPolicies can't match hostnames, so a compromised proxy could reach any public HTTPS host.
 
 ## Verify
