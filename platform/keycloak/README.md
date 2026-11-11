@@ -87,6 +87,8 @@ image pin afterwards is not a safe rollback: restore the PVC, or wipe it and red
    only (#51), so NodePort 30081 is never public.
 4. Applies `manifests/` (policies, Postgres, Keycloak, NodePort, realm ConfigMap) and waits for
    both rollouts.
+5. Sets realm `master`'s frontend URL to `http://localhost:8081` (kcadm in the pod, as the
+   bootstrap admin; idempotent). See Admin console.
 
 ## Admin console (through the tunnel)
 
@@ -101,11 +103,20 @@ then open `http://localhost:8081/admin/` and sign in with the `keycloak-admin` c
 (`lab tunnel` opens 8080 and 8081 together, #83). The console traffic reaches Keycloak from the
 node (`10.42.0.1`), the source the `keycloak` NetworkPolicy admits.
 
+The console signs in through realm `master`. `KC_HOSTNAME_ADMIN` moves only the console page and
+the admin API; master's own login endpoints would still use `KC_HOSTNAME`. keycloak-js loads its
+third-party-cookie iframe from there, so the console showed "Timeout when waiting for 3rd party
+check iframe message" (#96). `install.sh` therefore gives master the frontend URL
+`http://localhost:8081`: the whole admin plane (login, tokens, console) lives on the tunnel, and
+master's issuer is `http://localhost:8081/realms/master`. `lab-admin` keeps
+`https://auth.lab.xmunoz.dev`.
+
 `KC_HOSTNAME_ADMIN` does not stop Keycloak serving the console on `auth.lab.xmunoz.dev`: #80's
 public route must forward `/realms/lab-admin/` (and the theme resources) only, never `/admin`.
 
 Keycloak 26 calls the bootstrap admin *temporary*. If you replace it with a permanent admin, keep
-Secret `keycloak-admin` pointing at a working master admin: the VM smoke checks sign in with it.
+Secret `keycloak-admin` pointing at a working master admin: `install.sh` (master's frontend URL)
+and the VM smoke checks sign in with it, so a stale Secret fails every deploy.
 
 ## Verify
 
