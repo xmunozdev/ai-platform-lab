@@ -61,7 +61,7 @@ Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016, 0017).
 - [ ] `public-gateway` on :80/:443, Let's Encrypt via cert-manager, `auth.lab.xmunoz.dev` serves the realm's login only (#80)
 - [ ] OpenCode web in `agents`: chat + web search, no shell, no edits (#81)
 - [ ] oauth2-proxy login (Keycloak, MFA) in front of it at `code.lab.xmunoz.dev` (#82)
-- [ ] Harness v0: `lab setup`, `lab tunnel`, `lab doctor` (`clients/lab/`, #83)
+- [x] Harness v0: `lab setup`, `lab tunnel`, `lab doctor` (`clients/lab/`, #83)
 - [ ] Owner verify on 5G (#84, human-task)
 
 **Verify:** on 5G, log in with MFA at `code.lab.xmunoz.dev`, a question that needs a web search

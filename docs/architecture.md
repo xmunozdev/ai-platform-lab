@@ -29,13 +29,14 @@ shown in each label. Each is default-deny (#8): no ingress, no egress except DNS
 every edge below needs its own allow policy, shipped with its component.
 Phase 3b (ADR 0016) adds the only public entry: a second Gateway `public-gateway` on :80/:443
 for `auth.lab.xmunoz.dev` (Keycloak login pages) and `code.lab.xmunoz.dev` (oauth2-proxy →
-hosted OpenCode web chat). `lab-gateway` and the model API stay private.
+hosted OpenCode web chat). `lab-gateway` and the model API stay private. On the laptop, the `lab`
+harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
 
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop · WSL2"]
     oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout [P4]"]
-    lab["lab harness<br/>setup · tunnel · doctor [P3b]<br/>login [P5] · sync [P7]"]
+    lab["lab harness<br/>setup · tunnel · doctor<br/>login [P5] · sync [P7]"]
   end
   subgraph phone["Phone · 5G"]
     ph["Browser"]
@@ -83,7 +84,7 @@ flowchart LR
   ocw -. "aliases" .-> gw
   ocw -. "search · fetch :443" .-> exa
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
-  lab -. "config · SSH tunnel" .-> oc
+  lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
@@ -100,7 +101,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka,pgw,o2p,ocw,lab planned
+  class reg,pg,kc,hr,ka,pgw,o2p,ocw planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -140,7 +141,7 @@ flowchart TD
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
-| lab harness | `clients/lab/lab.py`: sets up OpenCode, opens the tunnel, checks the path (`doctor`); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
+| lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway, the lab's only public entry: :443 TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME and redirect (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (HTTP-01; Squarespace DNS has no API) | VM | 3b |
 | oauth2-proxy | OIDC login (Keycloak `lab-admin`, MFA) in front of OpenCode web; agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
@@ -381,7 +382,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
 | Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
-| OpenCode | 1.19.5 | 0 |
+| OpenCode | 1.19.5 (`clients/opencode/VERSION`, read by `lab setup` and `lab doctor`) | 0 |
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | TBD (≥ 26.2 for standard token exchange) | 3b |
 | cert-manager | TBD | 3b |
@@ -398,7 +399,8 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | git | 2.53.0 | Ubuntu apt (security patches) |
 | nvm | v0.40.8 | install script, tag-pinned |
 | Node | v26.13.0 (LTS) | `nvm alias default` |
-| opencode | 1.19.5 | `npm i -g opencode-ai@1.19.5` |
+| opencode | 1.19.5 | `npm i -g opencode-ai@1.19.5` (`lab setup` checks it) |
+| python3 | ≥ 3.10 (Ubuntu apt) | runs `lab`; standard library only |
 | gh | 2.103.3 | Ubuntu apt (client, not pinned) |
 | kubectl | v1.36.6 | pkgs.k8s.io `v1.36` repo + `apt-mark hold` |
 | helm | v4.3.1 | binary, sha256 verified |

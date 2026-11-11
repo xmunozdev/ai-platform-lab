@@ -108,11 +108,22 @@ oc=clients/opencode
 python3 -c 'import json, sys
 c = json.load(open(sys.argv[1])); p = c["provider"]["lab"]
 assert p["options"]["baseURL"] == "http://localhost:8080/v1", p["options"]
-assert "apiKey" not in p["options"] and sorted(p["models"]) == ["coder", "fast", "judge"], p' "$oc/opencode.json.example" &&
+assert "apiKey" not in p["options"] and sorted(p["models"]) == ["coder", "fast", "judge"], p
+assert c["share"] == "disabled" and c["autoupdate"] is False, c' "$oc/opencode.json.example" &&
   ! grep -rq LAB_GATEWAY_KEY "$oc" && grep -qF 'ssh -N -L 8080:127.0.0.1:30080' "$oc/README.md" &&
   grep -qF 'seq 1 40' "$oc/README.md" && grep -qF '"model":"fast"' "$oc/README.md" &&
-  pass "opencode example: localhost:8080/v1, coder/fast/judge, no key; README tunnel + 40x fast" ||
+  pass "opencode example: localhost:8080/v1, coder/fast/judge, no key, no sharing/auto-update; README tunnel + 40x fast" ||
   fail "opencode example and README (#51 AC5)"
+# one OpenCode pin (#83 AC2): clients/opencode/VERSION, quoted in the docs
+ocv="$(cat "$oc/VERSION")"
+[[ "$ocv" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && grep -qF "npm i -g opencode-ai@$ocv" docs/architecture.md &&
+  grep -qE "^\| OpenCode \| $ocv " docs/architecture.md &&
+  pass "OpenCode pin $ocv (clients/opencode/VERSION) matches docs/architecture.md" ||
+  fail "OpenCode pin clients/opencode/VERSION ($ocv) differs from docs/architecture.md §9"
+# --- clients/lab (#83): lab setup / tunnel / doctor against a fake HOME, stub opencode + ssh + HTTP ---
+if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; then
+  pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"
+else fail "clients/lab unit tests" "$labout"; fi
 
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"

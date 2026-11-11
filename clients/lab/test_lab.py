@@ -1,0 +1,308 @@
+"""Tests for clients/lab/lab.py (#83). Stdlib only; no network, no cluster.
+
+Each test runs lab.py as a subprocess with a fake HOME, stub `opencode` and `ssh` on PATH and,
+where needed, a local stub HTTP server standing in for the gateway and the public endpoint.
+Run: python3 -m unittest discover -s clients/lab -p 'test_*.py'
+"""
+import ast
+import http.server
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+LAB = HERE / "lab.py"
+REPO = HERE.parent.parent
+TEMPLATE = REPO / "clients/opencode/opencode.json.example"
+PINNED = (REPO / "clients/opencode/VERSION").read_text().strip()
+
+OPENCODE_STUB = '#!/bin/sh\necho "${STUB_OC_VERSION}"\n'
+# Logs every call; -M opens the "tunnel", -O check/exit query or close it.
+SSH_STUB = """#!/bin/sh
+echo "$*" >>"$HOME/ssh.calls"
+op=""; prev=""
+for a in "$@"; do [ "$prev" = "-O" ] && op="$a"; prev="$a"; done
+case "$op" in
+  check) [ -f "$HOME/tunnel.up" ] && exit 0; echo "Control socket connect: No such file" >&2; exit 255 ;;
+  exit) rm -f "$HOME/tunnel.up"; exit 0 ;;
+esac
+case " $* " in *" -M "*) touch "$HOME/tunnel.up" ;; esac
+exit 0
+"""
+
+
+class Stub(http.server.BaseHTTPRequestHandler):
+    models = ["coder", "fast", "judge"]
+
+    def do_GET(self):  # noqa: N802 (stdlib name)
+        if self.path == "/v1/models":
+            body = json.dumps({"object": "list", "data": [{"id": m, "object": "model"} for m in self.models]})
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(body.encode())
+        elif self.path == "/":  # like oauth2-proxy: first a same-host hop, then the IdP
+            self.send_response(302)
+            self.send_header("location", "/oauth2/start?rd=%2F")
+            self.end_headers()
+        elif self.path.startswith("/oauth2/start"):
+            self.send_response(302)
+            self.send_header("location", "https://auth.test/realms/lab-admin/protocol/openid-connect/auth?x=1")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+class LabTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home = root / "home"
+        self.home.mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        for name, body in (("opencode", OPENCODE_STUB), ("ssh", SSH_STUB)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "STUB_OC_VERSION": PINNED}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def lab(self, *args, **env):
+        return subprocess.run([sys.executable, str(LAB), *args], env={**self.env, **env},
+                              capture_output=True, text=True, timeout=30)
+
+    def config(self, **kv):
+        p = self.home / ".config/lab/config"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# lab harness config\n" + "".join(f"{k}={v}\n" for k, v in kv.items()))
+
+    def serve(self, models=("coder", "fast", "judge")):
+        handler = type("H", (Stub,), {"models": list(models)})
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def closed_port(self):
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Stub)
+        port = srv.server_address[1]
+        srv.server_close()
+        return f"http://127.0.0.1:{port}/"
+
+
+class TestAC1Cli(LabTest):
+    def test_help_lists_commands(self):
+        r = self.lab("--help")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for cmd in ("setup", "tunnel", "doctor"):
+            self.assertIn(cmd, r.stdout)
+
+    def test_stdlib_only(self):
+        tree = ast.parse(LAB.read_text())
+        mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+        self.assertEqual(mods - set(sys.stdlib_module_names), set())
+
+    def test_executable_with_shebang(self):
+        self.assertTrue(LAB.stat().st_mode & stat.S_IXUSR)
+        self.assertTrue(LAB.read_text().startswith("#!/usr/bin/env python3\n"))
+
+    def test_works_through_symlink(self):
+        link = self.bin / "lab"
+        link.symlink_to(LAB)
+        r = subprocess.run([str(link), "--help"], env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class TestAC2Setup(LabTest):
+    def oc_json(self):
+        return self.home / ".config/opencode/opencode.json"
+
+    def test_version_mismatch(self):
+        r = self.lab("setup", STUB_OC_VERSION="1.0.0")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"npm i -g opencode-ai@{PINNED}", r.stdout + r.stderr)
+        self.assertFalse((self.home / ".config").exists(), "nothing is written on a mismatch")
+
+    def test_opencode_missing(self):
+        (self.bin / "opencode").unlink()
+        r = self.lab("setup")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"npm i -g opencode-ai@{PINNED}", r.stdout + r.stderr)
+
+    def test_first_run_then_unchanged(self):
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.oc_json().read_bytes(), TEMPLATE.read_bytes())
+        oc = json.loads(self.oc_json().read_text())
+        self.assertEqual((oc["share"], oc["autoupdate"]), ("disabled", False))
+        env = (self.home / ".config/lab/env").read_text()
+        self.assertIn("export OPENCODE_ENABLE_EXA=1", env)
+        bashrc = self.home / ".bashrc"
+        self.assertEqual(sum("/.config/lab/env" in line for line in bashrc.read_text().splitlines()), 1)
+        files = [self.oc_json(), self.home / ".config/lab/env", bashrc]
+        before = [(f.stat().st_mtime_ns, f.read_bytes()) for f in files]
+
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("lab setup: unchanged", r.stdout)
+        self.assertNotIn("written", r.stdout)
+        self.assertEqual([(f.stat().st_mtime_ns, f.read_bytes()) for f in files], before)
+        self.assertEqual(list(self.oc_json().parent.glob("*.bak.*")), [])
+
+    def test_existing_bashrc_kept(self):
+        (self.home / ".bashrc").write_text("alias ll='ls -l'\n")
+        self.lab("setup")
+        self.lab("setup")
+        lines = (self.home / ".bashrc").read_text().splitlines()
+        self.assertEqual(lines[0], "alias ll='ls -l'")
+        self.assertEqual(sum("/.config/lab/env" in line for line in lines), 1)
+
+    def test_backup_of_different_file(self):
+        self.oc_json().parent.mkdir(parents=True)
+        self.oc_json().write_text('{"model": "other/model"}\n')
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        baks = list(self.oc_json().parent.glob("opencode.json.bak.*"))
+        self.assertEqual(len(baks), 1)
+        self.assertRegex(baks[0].name, r"^opencode\.json\.bak\.\d{8}T\d{6}Z$")
+        self.assertEqual(baks[0].read_text(), '{"model": "other/model"}\n')
+        self.assertEqual(self.oc_json().read_bytes(), TEMPLATE.read_bytes())
+        self.lab("setup")
+        self.assertEqual(len(list(self.oc_json().parent.glob("opencode.json.bak.*"))), 1)
+
+
+class TestAC3Tunnel(LabTest):
+    def test_up_status_down(self):
+        self.config(ssh_target="me@vm.test")
+        r = self.lab("tunnel", "status")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        r = self.lab("tunnel", "up")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        up = [c for c in (self.home / "ssh.calls").read_text().splitlines() if " -M " in f" {c} "]
+        self.assertEqual(len(up), 1)
+        for part in ("-N", "-f", "-S", "-L 8080:127.0.0.1:30080", "-L 8081:127.0.0.1:30081",
+                     "ExitOnForwardFailure=yes"):
+            self.assertIn(part, up[0])
+        self.assertTrue(up[0].endswith(" me@vm.test"), up[0])
+        self.assertEqual(self.lab("tunnel", "status").returncode, 0)
+        r = self.lab("tunnel", "up")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("already up", r.stdout)
+        self.assertEqual(self.lab("tunnel", "down").returncode, 0)
+        self.assertEqual(self.lab("tunnel", "status").returncode, 1)
+        self.assertEqual(self.lab("tunnel", "down").returncode, 0, "down is idempotent")
+
+    def test_missing_target(self):
+        for cfg in (None, {}, {"ssh_target": "-oProxyCommand=x"}):
+            if cfg is not None:
+                self.config(**cfg)
+            r = self.lab("tunnel", "up")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("ssh_target=", r.stdout + r.stderr)
+        self.assertFalse((self.home / "ssh.calls").exists(), "ssh is never called without a target")
+
+
+class TestAC4Doctor(LabTest):
+    def ready(self, models=("coder", "fast", "judge")):
+        """A laptop where everything works: setup done, tunnel up, gateway + public endpoint stubbed."""
+        url = self.serve(models)
+        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=f"{url}/", auth_host="auth.test")
+        self.assertEqual(self.lab("setup").returncode, 0)
+        self.assertEqual(self.lab("tunnel", "up").returncode, 0)
+        return url
+
+    def doctor(self, **env):
+        r = self.lab("doctor", **{"OPENCODE_ENABLE_EXA": "1", **env})
+        lines = [line for line in r.stdout.splitlines() if line.split(" ", 1)[0] in ("PASS", "WARN", "FAIL")]
+        return r, lines
+
+    def assert_fail(self, r, lines, check, fix):
+        self.assertEqual(r.returncode, 1, r.stdout)
+        failed = [line for line in lines if line.startswith("FAIL")]
+        self.assertEqual(len(failed), 1, r.stdout)
+        self.assertIn(check, failed[0])
+        out = r.stdout.splitlines()
+        nxt = out[out.index(failed[0]) + 1]
+        self.assertTrue(nxt.strip().startswith("fix:"), r.stdout)
+        self.assertIn(fix, nxt)
+
+    def test_all_pass(self):
+        self.ready()
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(len(lines), 6, r.stdout)
+        self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
+
+    def test_model_missing(self):
+        self.ready(models=("coder", "fast"))
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "judge", "")
+
+    def test_tunnel_down(self):
+        self.ready()
+        self.lab("tunnel", "down")
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "tunnel", "lab tunnel up")
+
+    def test_version_mismatch(self):
+        self.ready()
+        r, lines = self.doctor(STUB_OC_VERSION="1.0.0")
+        self.assert_fail(r, lines, "opencode", f"npm i -g opencode-ai@{PINNED}")
+
+    def test_config_drift(self):
+        self.ready()
+        (self.home / ".config/opencode/opencode.json").write_text("{}\n")
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "config", "lab setup")
+
+    def test_exa_missing(self):
+        self.ready()
+        (self.home / ".config/lab/env").unlink()
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "OPENCODE_ENABLE_EXA", "lab setup")
+
+    def test_exa_not_in_shell_warns(self):
+        self.ready()
+        r = self.lab("doctor")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("WARN", r.stdout)
+
+    def test_gateway_unreachable(self):
+        self.ready()
+        self.config(ssh_target="me@vm.test", gateway_url=self.closed_port().rstrip("/"),
+                    code_url=self.closed_port(), auth_host="auth.test")
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "/v1/models", "")
+
+    def test_public_endpoint_not_deployed_warns(self):
+        url = self.ready()
+        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=self.closed_port(), auth_host="auth.test")
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual([line.split()[0] for line in lines].count("WARN"), 1, r.stdout)
+        self.assertTrue(lines[-1].startswith("WARN"), r.stdout)
+
+    def test_public_endpoint_wrong_redirect_warns(self):
+        url = self.ready()
+        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=f"{url}/", auth_host="other.test")
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(lines[-1].startswith("WARN"), r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

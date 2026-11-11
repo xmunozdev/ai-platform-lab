@@ -2,6 +2,8 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "lab/coder",
   "small_model": "lab/fast",
+  "share": "disabled",
+  "autoupdate": false,
   "provider": {
     "lab": {
       "npm": "@ai-sdk/openai-compatible",

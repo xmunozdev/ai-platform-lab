@@ -22,7 +22,8 @@ both the laptop config and the hosted OpenCode ConfigMap; only permissions diffe
 
 ## Consequences
 - The harness is **convenience, not control** (ADR 0003): every rule stays server-side.
-- Host names and the SSH target live in `~/.config/lab/`, never in Git.
+- The SSH target lives in `~/.config/lab/config`, never in Git. The public host names (already
+  in `docs/architecture.md`) are `lab.py` defaults that the same file can override (#83).
 - It's tested like everything else: unit tests in `scripts/tests/run.sh`, no cluster needed.
 
 ## Enterprise takeaway
