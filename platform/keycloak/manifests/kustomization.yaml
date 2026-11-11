@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: identity
+resources: [network-policies.yaml, postgres.yaml, keycloak.yaml, nodeport.yaml]
+# Realm files for --import-realm. The hash suffix restarts Keycloak when a realm file changes, but
+# import skips a realm that already exists (README, Realm drift).
+configMapGenerator:
+  - name: keycloak-realms
+    files: [lab-admin.json=realms/lab-admin.json]

@@ -32,7 +32,11 @@ for `auth.lab.xmunoz.dev` (Keycloak login pages) and `code.lab.xmunoz.dev` (oaut
 Open WebUI, the hosted chat, ADR 0018). `lab-gateway` and the model API stay private.
 Open WebUI and SearXNG are live in `agents` (#88): Open WebUI calls only the gateway and SearXNG,
 admits only `lab.ai/chat-client=true` pods (oauth2-proxy, #82), and SearXNG is the only pod there
-with internet egress (public 443). On the laptop, the `lab`
+with internet egress (public 443). Keycloak is live in `identity` (#79) with its own Postgres
+(1Gi PVC): issuer `https://auth.lab.xmunoz.dev`, realm `lab-admin` from Git (no users, TOTP
+required, brute-force lockout). It admits only `lab.ai/keycloak-client=true` pods (#80's proxy,
+#82's oauth2-proxy, from `identity`, `platform`, `agents`) and the tunnel's NodePort 30081 (admin
+console); its only egress is its Postgres. On the laptop, the `lab`
 harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
 
 ```mermaid
@@ -54,7 +58,8 @@ flowchart LR
       pg[("Postgres<br/>shared [P5,7]")]
     end
     subgraph ns_identity["ns: identity · quota 1.5Gi"]
-      kc["Keycloak · issuer auth.lab.xmunoz.dev<br/>realm lab-admin [P3b] · contoso, STS [P5]"]
+      kc["Keycloak 26.8 · issuer auth.lab.xmunoz.dev<br/>realm lab-admin (TOTP) · contoso, STS [P5]"]
+      kcpg[("Postgres 18<br/>Keycloak only · 1Gi PVC")]
     end
     subgraph ns_tools["ns: tools · quota 512Mi"]
       hr["contoso-hr MCP<br/>row-level filtering [P6]"]
@@ -92,14 +97,15 @@ flowchart LR
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
   lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
+  lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
   oc -. "OAuth, direct [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
-  gw -. "JWKS · token exchange" .-> kc
+  gw -. "JWKS · token exchange [P5]" .-> kc
   ka -- "service identity" --> gw
   ka -- "digest comment" --> gh
   reg --> pg
-  kc --> pg
+  kc -- ":5432" --> kcpg
   oc -. "catalog sync [P7]" .-> reg
   gw -- "OTLP gRPC :4317 · traces<br/>metadata only" --> otel
   otel -- "scrape :15020 /metrics · 30 s<br/>≤ 1000 series" --> gw
@@ -107,7 +113,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka,pgw,o2p planned
+  class reg,pg,hr,ka,pgw,o2p planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -156,7 +162,7 @@ flowchart TD
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
-| Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`: realm `lab-admin` (owner, MFA) in 3b; realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
+| Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
 | kagent | Runtime for unattended agents with own identity | VM | 8 |
@@ -291,7 +297,8 @@ sequenceDiagram
 
 ## 5b. VM access paths (ADRs 0008, 0010, 0012)
 
-The only inbound port is SSH. The gateway's NodePort answers on the VM's loopback only (k3s
+The only inbound port is SSH. The gateway's NodePort and Keycloak's admin NodePort (30081, #79)
+answer on the VM's loopback only (k3s
 kube-proxy `nodeport-addresses=127.0.0.1/32`, #51), so the laptop reaches it through an SSH
 tunnel on the owner's own login. The deploy key is `restrict`ed and can't forward ports. The
 API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
@@ -313,12 +320,17 @@ flowchart LR
     api["k3s API :6443<br/>(not public)"]
     np["NodePort lab-gateway-nodeport<br/>127.0.0.1:30080 only"]
     gw["agentgateway proxy<br/>lab-gateway :80 (ns platform)"]
+    npk["NodePort keycloak-nodeport<br/>127.0.0.1:30081 only"]
+    kc["Keycloak :8080 (ns identity)<br/>admin hostname localhost:8081"]
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
   lap -- "ssh -N -L 8080:127.0.0.1:30080<br/>(owner's SSH login)" --> sshd
   sshd -- "tunnel to loopback" --> np
   np -- "kube-proxy DNAT · policy lab-gateway-nodeport" --> gw
+  lap -- "ssh -N -L 8081:127.0.0.1:30081<br/>(admin console)" --> sshd
+  sshd -- "tunnel to loopback" --> npk
+  npk -- "kube-proxy DNAT · policy keycloak (from 10.42.0.1)" --> kc
 ```
 
 ## 6. Identity and access (target state)
@@ -346,7 +358,7 @@ flowchart LR
 |---|---|
 | OS + k3s | 1–1.5 GB |
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
-| Keycloak (+ Postgres) | 0.8–1.2 GB (from 3b) |
+| Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
 | public-gateway proxy | ~0.25 GB limits (like `lab-gateway`) (3b) |
 | cert-manager | ~0.15 GB (3 small pods) (3b) |
 | oauth2-proxy | ~0.05 GB (3b) |
@@ -357,14 +369,15 @@ flowchart LR
 | kagent (Phase 8) | 0.5–1 GB |
 | Headroom | ≥ 1.5 GB |
 
-Rules: limits on every pod; one shared Postgres where possible; kagent only from Phase 8.
+Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps its own in
+`identity`, #79); kagent only from Phase 8.
 
 **Namespace quotas** (`infra/k3s`, ADR 0011). `requests.memory` = `limits.memory`, 20 pods each:
 
 | Namespace | Memory quota | For |
 |---|---|---|
 | platform | 1.5Gi | agentgateway, agentregistry, shared Postgres |
-| identity | 1.5Gi | Keycloak |
+| identity | 1.5Gi | Keycloak + Postgres (1280Mi limits; Recreate rollouts, so never two Keycloaks) |
 | agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (3b), kagent (8) |
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
@@ -391,7 +404,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
 | OpenCode | 1.19.5 (`clients/opencode/VERSION`, read by `lab setup` and `lab doctor`) | 0 |
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
-| Keycloak | TBD (≥ 26.2 for standard token exchange) | 3b |
+| Keycloak | `quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41`; its Postgres `postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b` | 3b |
 | cert-manager | TBD | 3b |
 | oauth2-proxy | TBD | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |

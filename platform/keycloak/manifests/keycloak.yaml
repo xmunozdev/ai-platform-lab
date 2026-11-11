@@ -1,0 +1,100 @@
+# Keycloak (#79, ADR 0016): the lab's identity provider, production mode (`start`). Options are
+# those of 26.8.2 (keycloak.org/server/all-config); the README explains each group.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak, labels: {app: keycloak}}
+spec:
+  replicas: 1
+  # Two Keycloak pods at once would exceed the identity memory quota.
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: keycloak}}
+  template:
+    metadata:
+      labels: {app: keycloak}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # keycloak in the official image
+        runAsGroup: 0
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # Keycloak exits when the database isn't there yet; wait for it instead of crash-looping.
+        # Same pinned image as Keycloak (bash /dev/tcp), so no extra image to pin.
+        - name: wait-for-postgres
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41
+          command: [bash, -c, 'until timeout 2 bash -c "</dev/tcp/keycloak-postgres/5432" 2>/dev/null; do sleep 2; done']
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 50m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41
+          # --import-realm reads /opt/keycloak/data/import/*.json and skips realms that exist.
+          args: [start, --import-realm]
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 9000}
+          env:
+            # Database (db is a build option: `start` re-augments the image at boot, which is why
+            # the root filesystem stays writable).
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL_HOST, value: keycloak-postgres}
+            - {name: KC_DB_URL_DATABASE, value: keycloak}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-db, key: password}}
+            - {name: KC_DB_POOL_MAX_SIZE, value: "10"}
+            # One node: no cluster discovery.
+            - {name: KC_CACHE, value: local}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            # Plain HTTP inside the cluster; TLS ends at the public edge (#80) or the SSH tunnel.
+            - {name: KC_HTTP_ENABLED, value: "true"}
+            # One issuer for every client (phone, laptop, pods), whatever URL they used.
+            - {name: KC_HOSTNAME, value: https://auth.lab.xmunoz.dev}
+            # Admin console URLs point at the tunnel. This does not stop the console being served
+            # on the frontend host: #80 must not route /admin publicly.
+            - {name: KC_HOSTNAME_ADMIN, value: http://localhost:8081}
+            # In-cluster clients get token/JWKS URLs on the host they called (the Service).
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            # Pod CIDR, which includes the node (10.42.0.1, the tunnel path): only the owner uses
+            # that. Narrow it to the public-gateway proxy once #80 exists.
+            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: 10.42.0.0/16}
+            # Bootstrap admin of the master realm, from the owner's Secret (#78).
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+            # Fills ${OPENCODE_WEB_CLIENT_SECRET} in realms/lab-admin.json at import.
+            - name: OPENCODE_WEB_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-clients, key: opencode-web-client-secret}}
+            # The image default (70% of the limit) leaves too little room for metaspace and threads.
+            - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25"}
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: 1500m, memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false # see KC_DB above
+            capabilities: {drop: [ALL]}
+          startupProbe: {httpGet: {path: /health/started, port: management}, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /health/ready, port: management}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /health/live, port: management}, periodSeconds: 20, failureThreshold: 3}
+          volumeMounts:
+            - {name: realms, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realms
+          configMap: {name: keycloak-realms}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak}
+spec:
+  selector: {app: keycloak}
+  ports: [{name: http, port: 8080, targetPort: http}]
