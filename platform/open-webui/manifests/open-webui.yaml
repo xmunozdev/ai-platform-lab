@@ -1,0 +1,116 @@
+# Open WebUI, the hosted chat (#88, ADR 0018). Env vars are those of v0.13.3 (config.py/env.py at
+# that tag; README lists each). ENABLE_PERSISTENT_CONFIG=false: env is the only truth, admin UI
+# changes last until the next restart.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: open-webui-data}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: open-webui, labels: {app: open-webui}}
+spec:
+  replicas: 1
+  # RWO volume and SQLite: never two pods at once.
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: open-webui}}
+  template:
+    metadata:
+      labels: {app: open-webui, lab.ai/gateway-client: "true"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: open-webui
+          image: ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae
+          # The admin (WEBUI_ADMIN_EMAIL) is created at the first start only. Its password is random
+          # per start and never used: with a trusted header, sign-in ignores passwords.
+          command: [bash, -c, 'WEBUI_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64)" exec bash start.sh']
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: DATA_DIR, value: /app/backend/data}
+            - name: WEBUI_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: open-webui, key: secret-key}}
+            - {name: ENABLE_PERSISTENT_CONFIG, value: "false"}
+            # Auth: oauth2-proxy (#82) sets X-Forwarded-Email; only it may connect (NetworkPolicy).
+            # No role header: a header must never grant admin.
+            - {name: WEBUI_AUTH_TRUSTED_EMAIL_HEADER, value: X-Forwarded-Email}
+            - {name: WEBUI_ADMIN_EMAIL, value: owner@lab.xmunoz.dev}
+            - {name: WEBUI_ADMIN_NAME, value: Owner}
+            - {name: DEFAULT_USER_ROLE, value: pending}
+            - {name: ENABLE_SIGNUP, value: "false"}
+            - {name: ENABLE_LOGIN_FORM, value: "false"}
+            - {name: ENABLE_PASSWORD_CHANGE_FORM, value: "false"}
+            - {name: ENABLE_API_KEYS, value: "false"}
+            - {name: JWT_EXPIRES_IN, value: 12h}
+            - {name: CORS_ALLOW_ORIGIN, value: https://code.lab.xmunoz.dev}
+            # Models: the gateway aliases only. lab-gateway needs no key; the value is a placeholder.
+            - {name: ENABLE_OLLAMA_API, value: "false"}
+            - {name: ENABLE_OPENAI_API, value: "true"}
+            - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local/v1}
+            - {name: OPENAI_API_KEYS, value: none}
+            - {name: DEFAULT_MODELS, value: coder}
+            # No code, no plugins, no side channels.
+            - {name: ENABLE_CODE_EXECUTION, value: "false"}
+            - {name: ENABLE_CODE_INTERPRETER, value: "false"}
+            - {name: ENABLE_PLUGINS, value: "false"}
+            - {name: ENABLE_DIRECT_CONNECTIONS, value: "false"}
+            - {name: ENABLE_COMMUNITY_SHARING, value: "false"}
+            - {name: ENABLE_IMAGE_GENERATION, value: "false"}
+            - {name: ENABLE_IMAGE_EDIT, value: "false"}
+            - {name: ENABLE_AUTOMATIONS, value: "false"}
+            - {name: ENABLE_MEMORIES, value: "false"}
+            # No background model calls (free-tier quota).
+            - {name: ENABLE_TITLE_GENERATION, value: "false"}
+            - {name: ENABLE_TAGS_GENERATION, value: "false"}
+            - {name: ENABLE_FOLLOW_UP_GENERATION, value: "false"}
+            - {name: ENABLE_AUTOCOMPLETE_GENERATION, value: "false"}
+            # No downloads, update checks or telemetry.
+            - {name: OFFLINE_MODE, value: "true"}
+            - {name: ENABLE_VERSION_UPDATE_CHECK, value: "false"}
+            - {name: SCARF_NO_ANALYTICS, value: "true"}
+            - {name: DO_NOT_TRACK, value: "true"}
+            - {name: ANONYMIZED_TELEMETRY, value: "false"}
+            # Web search through the in-cluster SearXNG, results used as-is (no embeddings, no loader).
+            - {name: ENABLE_WEB_SEARCH, value: "true"}
+            - {name: WEB_SEARCH_ENGINE, value: searxng}
+            - {name: SEARXNG_QUERY_URL, value: "http://searxng:8080/search?q=<query>"}
+            - {name: WEB_SEARCH_RESULT_COUNT, value: "3"}
+            - {name: BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL, value: "true"}
+            - {name: BYPASS_WEB_SEARCH_WEB_LOADER, value: "true"}
+            - {name: BYPASS_EMBEDDING_AND_RETRIEVAL, value: "true"}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {cpu: "1", memory: 640Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe: {httpGet: {path: /health, port: http}, periodSeconds: 3, failureThreshold: 40}
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          volumeMounts:
+            - {name: data, mountPath: /app/backend/data}
+            - {name: tmp, mountPath: /tmp}
+            # start-up copies the frontend's static files here
+            - {name: static, mountPath: /app/backend/open_webui/static}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: open-webui-data}}
+        - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: static, emptyDir: {sizeLimit: 32Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: open-webui}
+spec:
+  selector: {app: open-webui}
+  ports: [{name: http, port: 8080, targetPort: http}]

@@ -1,0 +1,1 @@
+platform/agentgateway # models via lab-gateway; brings observability (Jaeger in e2e)

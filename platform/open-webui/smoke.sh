@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# #88 AC1-AC9: Open WebUI (hosted chat) + SearXNG (its web search) in agents (ADR 0018).
+# The API checks run from a probe labelled lab.ai/chat-client=true, the way oauth2-proxy (#82) will
+# call it, and sign in with X-Forwarded-Email as the admin owner@lab.xmunoz.dev (created at start;
+# on the VM that is the owner's own account, so the smoke deletes the chat it creates).
+# e2e only: a second user (pending), the Jaeger trace, private-IP and ingress helper probes.
+# VM only: one real web search (AC8).
+# The probes carry label smoke=open-webui and are deleted on exit.
+set -uo pipefail
+: "${KUBE_CONTEXT:?}"
+cd "$(dirname "$0")" || exit 1
+k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+fail=0
+ok() { echo "ok $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+A=agents
+P=platform
+OW_IMAGE=ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae
+OW_VERSION=0.13.3
+SX_IMAGE=searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2
+IMAGE=busybox:1.37
+CURL_IMAGE=curlimages/curl:8.22.0
+ADMIN=owner@lab.xmunoz.dev
+OW=http://open-webui:8080
+GWURL=http://lab-gateway.$P.svc.cluster.local/v1
+SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
+e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
+# Where a failed internet control must not hide a check: the VM and CI runners have direct internet.
+strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
+CHAT_ID=""
+TOKEN=""
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+  if [[ -n "$CHAT_ID" && -n "$TOKEN" ]]; then api DELETE "/api/v1/chats/$CHAT_ID" "$TOKEN" >/dev/null 2>&1; fi
+  k -n $A delete pod -l smoke=open-webui --ignore-not-found --timeout=60s >/dev/null 2>&1
+  return 0
+}
+trap cleanup EXIT
+cleanup # leftovers of an interrupted run
+
+# Probes: restricted-compliant, with the labels under test.
+spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
+start_probe() { # name labels [image [command-json [pod-securityContext-json]]]
+  local img="${3:-$IMAGE}" cmd="${4:-[\"sleep\",\"900\"]}" psc="${5:-{\}}"
+  k -n $A run "$1" --image="$img" --restart=Never --labels="smoke=open-webui,$2" \
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"securityContext":'"$psc"',"containers":[{"name":"c","image":"'"$img"'","command":'"$cmd"','"$spec"'}]}}' >/dev/null 2>&1
+}
+start_probe smoke-chat "lab.ai/chat-client=true" "$CURL_IMAGE"
+start_probe smoke-none "role=other"
+probes=(smoke-chat smoke-none)
+if e2e; then
+  start_probe smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
+    '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
+  start_probe smoke-egress-ctl "smoke-role=egress-control"
+  probes+=(smoke-target smoke-egress-ctl)
+fi
+for p in "${probes[@]}"; do k -n $A wait "pod/$p" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
+sleep "$SETTLE"
+
+# tcp <probe pod> <host> <port>: OPEN or CLOSED (busybox nc). ptcp <deployment> <host> <port>: the
+# same from inside an app pod (both images have python3).
+tcp() { k -n $A exec "$1" -- sh -c "nc -z -w 5 $2 $3 && echo OPEN || echo CLOSED" 2>&1 | tail -1; }
+ptcp() {
+  k -n $A exec "deploy/$1" -- python3 -c 'import socket, sys
+s = socket.socket(); s.settimeout(5)
+try: s.connect((sys.argv[1], int(sys.argv[2]))); print("OPEN")
+except Exception: print("CLOSED")' "$2" "$3" 2>&1 | tail -1
+}
+# api <method> <path> [token] [json body] [X-Forwarded-Email]: from the chat client; prints the
+# body, then the HTTP status on the last line (000 = no connection).
+api() {
+  local args=(-sS -m 90 -X "$1" -w '\n%{http_code}')
+  [[ -n "${3:-}" ]] && args+=(-H "Authorization: Bearer $3")
+  [[ -n "${4:-}" ]] && args+=(-H 'content-type: application/json' -d "$4")
+  [[ -n "${5:-}" ]] && args+=(-H "X-Forwarded-Email: $5")
+  k -n $A exec smoke-chat -- curl "${args[@]}" "$OW$2" 2>&1
+}
+code() { tail -1 <<<"$1"; }
+# jq-like: py <python expression over d> reads the body (all but the last line) of an api answer.
+py() {
+  sed '$d' | python3 -c 'import json, sys
+try: d = json.loads(sys.stdin.read())
+except Exception: print("<not json>"); sys.exit()
+try: r = eval(sys.argv[1])
+except Exception as e: r = "<" + type(e).__name__ + ">"
+print(json.dumps(r) if isinstance(r, (list, dict)) else r)' "$1"
+}
+brief() { sed '$d' <<<"$1" | tr '\n' ' ' | cut -c1-160; }
+# signin <email>: "<role> <token>" (or "- -" plus the answer on failure). Retries while the pod starts.
+signin() {
+  local out
+  for _ in 1 2 3; do
+    out="$(api POST /api/v1/auths/signin "" '{"email":"","password":""}' "$1")"
+    [[ "$(code "$out")" == 200 ]] && break
+    sleep 5
+  done
+  if [[ "$(code "$out")" == 200 ]]; then py 'd["role"] + " " + d["token"]' <<<"$out"
+  else echo "- - $(code "$out") $(brief "$out")"; fi
+}
+envof() { k -n $A get deployment "$1" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$2\")].value}" 2>&1; }
+
+# ---------------------------------------------------------------- AC1 deployment, image, secret
+got="$(k -n $A get deployment open-webui -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1)"
+img="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
+if [[ " $got" == *" Available=True "* && "$img" == "$OW_IMAGE" ]]; then ok "#88 AC1 Deployment open-webui is Available and runs $OW_IMAGE"
+else bad "#88 AC1 Deployment open-webui is Available and runs $OW_IMAGE: $got / '$img'"; fi
+got="$(k -n $A get deployment open-webui -o jsonpath='{.spec.template.spec.containers[0].ports[0].containerPort} {.spec.template.spec.containers[0].env[?(@.name=="WEBUI_SECRET_KEY")].valueFrom.secretKeyRef.name}/{.spec.template.spec.containers[0].env[?(@.name=="WEBUI_SECRET_KEY")].valueFrom.secretKeyRef.key}' 2>&1)"
+svc="$(k -n $A get service open-webui -o jsonpath='{.spec.type} {.spec.ports[0].port}' 2>&1)"
+if [[ "$got" == "8080 open-webui/secret-key" && "$svc" == "ClusterIP 8080" ]]; then
+  ok "#88 AC1 listens on 8080 behind ClusterIP Service open-webui; WEBUI_SECRET_KEY from Secret open-webui/secret-key"
+else bad "#88 AC1 port 8080, Service open-webui, WEBUI_SECRET_KEY from open-webui/secret-key: got '$got' / '$svc'"; fi
+out="$(api GET /api/config)"
+v="$(py 'd["version"]' <<<"$out")"
+if [[ "$(code "$out")" == 200 && "$v" == "$OW_VERSION" ]]; then ok "#88 AC1 /api/config reports version $v"
+else bad "#88 AC1 /api/config reports version $OW_VERSION: $(code "$out") '$v'"; fi
+
+# ---------------------------------------------------------------- AC4 trusted-header auth
+# Before any other API check: every later one needs the admin's token.
+out="$(api POST /api/v1/auths/signin "" '{"email":"","password":""}')"
+m="$(api GET /api/models)"
+c="$(api GET /api/v1/chats/)"
+if [[ "$(code "$out")" == 400 && "$(code "$m")" == 401 && "$(code "$c")" == 401 ]]; then
+  ok "#88 AC4 without the header: sign-in 400, /api/models 401, /api/v1/chats/ 401"
+else bad "#88 AC4 without the header: sign-in 400, /api/models 401, chats 401: got $(code "$out") $(code "$m") $(code "$c")"; fi
+read -r role TOKEN rest <<<"$(signin "$ADMIN")"
+if [[ "$role" == admin ]]; then ok "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin"
+else bad "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin: got '$role' $rest"; TOKEN=""; fi
+if ! e2e; then echo "SKIP #88 AC4 a second user is pending (e2e only: no extra users on the VM)"
+else
+  read -r role2 tok2 rest <<<"$(signin "smoke-user@contoso.example")"
+  m2="$(api GET /api/models "$tok2")"
+  if [[ "$role2" == pending && "$(code "$m2")" == 401 ]]; then ok "#88 AC4 a second user is pending and can't list models (401)"
+  else bad "#88 AC4 a second user is pending and can't list models: '$role2' $rest, models $(code "$m2")"; fi
+fi
+if [[ -z "$TOKEN" ]]; then echo "SKIP #88 AC4 a token doesn't work under another user's header (no admin token)"
+else
+  m="$(api GET /api/models "$TOKEN" "" "someone-else@contoso.example")"
+  if [[ "$(code "$m")" == 401 ]]; then ok "#88 AC4 the admin's token is refused under another user's header (401)"
+  else bad "#88 AC4 the admin's token is refused under another user's header: $(code "$m")"; fi
+fi
+
+# ---------------------------------------------------------------- AC2 models via lab-gateway
+got="$(envof open-webui ENABLE_OLLAMA_API) $(envof open-webui OPENAI_API_BASE_URLS)"
+if [[ "$got" == "false $GWURL" ]]; then ok "#88 AC2 Ollama off; the only OpenAI connection is $GWURL"
+else bad "#88 AC2 Ollama off and OPENAI_API_BASE_URLS=$GWURL: got '$got'"; fi
+m="$(api GET /api/models "$TOKEN")"
+ids="$(py '" ".join(sorted(x["id"] for x in d["data"]))' <<<"$m")"
+dm="$(api GET /api/config "$TOKEN" | py 'd["default_models"]')"
+if [[ "$(code "$m")" == 200 && "$ids" == "coder fast judge" && "$dm" == coder ]]; then
+  ok "#88 AC2 models are exactly coder fast judge; default coder"
+else bad "#88 AC2 models exactly coder fast judge, default coder: $(code "$m") '$ids', default '$dm'"; fi
+t0="$(date +%s)"
+out="$(api POST /api/chat/completions "$TOKEN" '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')"
+reply="$(py '" ".join((d["choices"][0]["message"]["content"] or "").split())[:80]' <<<"$out")"
+chat_ok=0
+if [[ "$(code "$out")" == 200 ]] && { if e2e; then [[ "$reply" == "mock groq-"* ]]; else [[ -n "$reply" && "$reply" != "<"* ]]; fi; }; then
+  ok "#88 AC2 a chat on fast through Open WebUI gets '$reply'"; chat_ok=1
+else bad "#88 AC2 a chat on fast through Open WebUI: $(code "$out") '$reply' $(brief "$out")"; fi
+if ! e2e; then echo "SKIP #88 AC2 the gateway traced the chat (e2e reads Jaeger; on the VM see Grafana, #84)"
+elif ((chat_ok == 0)); then echo "SKIP #88 AC2 the gateway traced the chat (control: the chat failed)"
+else
+  # A lab-gateway trace since t0 for alias fast whose span names Open WebUI's pod IP (tag-agnostic).
+  ip="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)"
+  found=""
+  for _ in $(seq 1 15); do
+    tr="$(k get --raw "/api/v1/namespaces/observability/services/http:jaeger:16686/proxy/api/traces?service=lab-gateway&start=$((t0 * 1000000 - 5000000))&limit=50" 2>/dev/null)"
+    found="$(python3 -c 'import json, sys
+try: ts = json.loads(sys.argv[1])["data"]
+except Exception: ts = []
+for t in ts:
+    for s in t["spans"]:
+        g = {x["key"]: str(x["value"]) for x in s.get("tags", [])}
+        if g.get("agw.ai.original_model") == "fast" and sys.argv[2] in g.values():
+            print(t["traceID"]); sys.exit()' "$tr" "$ip")"
+    [[ -n "$found" ]] && break
+    sleep 3
+  done
+  if [[ -n "$found" ]]; then ok "#88 AC2 Jaeger has the gateway trace $found (alias fast, client $ip)"
+  else bad "#88 AC2 Jaeger has a lab-gateway trace for fast from Open WebUI ($ip): none found"; fi
+fi
+
+# ---------------------------------------------------------------- AC3 features off, search on
+cfg="$(api GET /api/config "$TOKEN")"
+want_off=(enable_code_execution enable_code_interpreter enable_direct_connections enable_community_sharing enable_image_generation enable_signup enable_login_form enable_version_update_check enable_plugins enable_tools enable_functions enable_memories enable_automations enable_api_keys)
+feat="$(sed '$d' <<<"$cfg" | python3 -c 'import json, sys
+try: f = json.loads(sys.stdin.read())["features"]
+except Exception: f = {}
+print(" ".join("%s=%s" % (k, str(f.get(k)).lower()) for k in sys.argv[1:]))' "${want_off[@]}" enable_web_search auth_trusted_header)"
+want="$(for f in "${want_off[@]}"; do printf '%s=false ' "$f"; done)enable_web_search=true auth_trusted_header=true"
+if [[ "$feat" == "$want" ]]; then ok "#88 AC3 /api/config: code execution, interpreter, direct connections, sharing, images, signup, login form, update check, plugins/tools/functions, memories, automations, API keys off; web search and trusted header on"
+else bad "#88 AC3 /api/config features: want '$want', got '$feat'"; fi
+got=""
+for v in OFFLINE_MODE SCARF_NO_ANALYTICS DO_NOT_TRACK ANONYMIZED_TELEMETRY ENABLE_PERSISTENT_CONFIG WEB_SEARCH_ENGINE \
+  BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL BYPASS_WEB_SEARCH_WEB_LOADER BYPASS_EMBEDDING_AND_RETRIEVAL SEARXNG_QUERY_URL; do
+  got+="$v=$(envof open-webui "$v") "
+done
+want="OFFLINE_MODE=true SCARF_NO_ANALYTICS=true DO_NOT_TRACK=true ANONYMIZED_TELEMETRY=false ENABLE_PERSISTENT_CONFIG=false WEB_SEARCH_ENGINE=searxng BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL=true BYPASS_WEB_SEARCH_WEB_LOADER=true BYPASS_EMBEDDING_AND_RETRIEVAL=true SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query> "
+if [[ "$got" == "$want" ]]; then ok "#88 AC3 offline, no telemetry, env-only config, search via SearXNG without embeddings or loader"
+else bad "#88 AC3 env: want '$want', got '$got'"; fi
+
+# ---------------------------------------------------------------- AC5 history on a PVC
+got="$(k -n $A get pvc open-webui-data -o jsonpath='{.status.phase} {.spec.storageClassName} {.spec.resources.requests.storage} {.spec.accessModes[*]}' 2>&1)"
+st="$(k -n $A get deployment open-webui -o jsonpath='{.spec.strategy.type} {.spec.template.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}' 2>&1)"
+if [[ "$got" == "Bound local-path 1Gi ReadWriteOnce" && "$st" == "Recreate open-webui-data" ]]; then
+  ok "#88 AC5 PVC open-webui-data is Bound, local-path, 1Gi RWO; strategy Recreate"
+else bad "#88 AC5 PVC Bound local-path 1Gi RWO and strategy Recreate: got '$got' / '$st'"; fi
+title="smoke-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
+out="$(api POST /api/v1/chats/new "$TOKEN" '{"chat":{"title":"'"$title"'","messages":[]}}')"
+CHAT_ID="$(py 'd["id"]' <<<"$out")"
+if [[ "$(code "$out")" != 200 || -z "$CHAT_ID" || "$CHAT_ID" == "<"* ]]; then
+  bad "#88 AC5 a chat survives a restart: creating it failed: $(code "$out") $(brief "$out")"; CHAT_ID=""
+else
+  k -n $A rollout restart deployment/open-webui >/dev/null 2>&1
+  k -n $A rollout status deployment/open-webui --timeout=300s >/dev/null 2>&1
+  sleep "$SETTLE"
+  read -r role TOKEN rest <<<"$(signin "$ADMIN")"
+  list="$(api GET /api/v1/chats/ "$TOKEN")"
+  if [[ "$(code "$list")" == 200 ]] && py '[c["id"] for c in d]' <<<"$list" | grep -qF "\"$CHAT_ID\""; then
+    ok "#88 AC5 chat '$title' is still listed after a rollout restart"
+  else bad "#88 AC5 chat '$title' is still listed after a rollout restart: $(code "$list") $(brief "$list")"; fi
+fi
+
+# ---------------------------------------------------------------- AC6 + AC9 pod hardening
+# harden <deployment> <uid>: the hardening fields, then the Secrets it references, then its emptyDirs.
+harden() {
+  k -n $A get deployment "$1" -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot} {.spec.template.spec.securityContext.runAsUser} {.spec.template.spec.securityContext.seccompProfile.type} {.spec.template.spec.automountServiceAccountToken} {range .spec.template.spec.containers[*]}{.securityContext.allowPrivilegeEscalation} {.securityContext.readOnlyRootFilesystem} {.securityContext.capabilities.drop[*]} {.resources.requests.cpu}/{.resources.requests.memory}/{.resources.limits.cpu}/{.resources.limits.memory}{end}' 2>&1
+}
+refs() {
+  k -n $A get deployment "$1" -o jsonpath='{range .spec.template.spec.containers[*]}{range .env[*]}{.valueFrom.secretKeyRef.name} {end}{range .envFrom[*]}{.secretRef.name} {end}{end}{range .spec.template.spec.volumes[*]}{.secret.secretName} {.projected.sources[*].secret.name} {end}' 2>&1 | tr -s ' ' '\n' | sort -u | tr '\n' ' '
+}
+empties() { k -n $A get deployment "$1" -o jsonpath='{range .spec.template.spec.volumes[*]}{.name}={.emptyDir}{"\n"}{end}' 2>&1 | awk -F= '$2 != "" {print $1}' | sort | tr '\n' ' '; }
+got="$(harden open-webui)"
+if [[ "$got" =~ ^true\ 65534\ RuntimeDefault\ false\ false\ true\ ALL\ [0-9]+m?/[0-9]+Mi/[0-9]+m?/[0-9]+Mi$ ]]; then
+  ok "#88 AC6 open-webui: non-root 65534, seccomp RuntimeDefault, no SA token, no privilege escalation, read-only root, drop ALL, requests and limits ($got)"
+else bad "#88 AC6 open-webui hardening: got '$got'"; fi
+got="$(refs open-webui)|$(empties open-webui)"
+if [[ "$got" == " open-webui |static tmp " ]]; then ok "#88 AC6 open-webui references only Secret open-webui; emptyDirs only static and tmp"
+else bad "#88 AC6 only Secret open-webui, emptyDirs static and tmp: got '$got'"; fi
+got="$(k -n $A get deployment searxng -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1)"
+img="$(k -n $A get pods -l app=searxng -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
+if [[ " $got" == *" Available=True "* && "$img" == "$SX_IMAGE" ]]; then ok "#88 AC9 Deployment searxng is Available and runs $SX_IMAGE"
+else bad "#88 AC9 Deployment searxng is Available and runs $SX_IMAGE: $got / '$img'"; fi
+got="$(harden searxng)"
+mnt="$(k -n $A get deployment searxng -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[?(@.name=="settings")].mountPath} {.spec.template.spec.containers[0].volumeMounts[?(@.name=="settings")].readOnly} {.spec.template.spec.volumes[?(@.name=="settings")].configMap.name}' 2>&1)"
+if [[ "$got" =~ ^true\ 977\ RuntimeDefault\ false\ false\ true\ ALL\ [0-9]+m?/[0-9]+Mi/[0-9]+m?/[0-9]+Mi$ && "$mnt" == "/etc/searxng true searxng-settings-"* && "$(refs searxng)" == " " ]]; then
+  ok "#88 AC9 searxng: hardened like AC6 (uid 977), settings from read-only ConfigMap ${mnt##* }, no Secrets"
+else bad "#88 AC9 searxng hardening, read-only settings ConfigMap, no Secrets: got '$got' / '$mnt' / secrets '$(refs searxng)'"; fi
+sx="$(k -n $A exec deploy/open-webui -- python3 -c 'import json, urllib.request
+r = urllib.request.urlopen("http://searxng:8080/search?q=kubernetes&format=json", timeout=30)
+d = json.load(r); print("json", type(d.get("results")).__name__, len(d["results"]))' 2>&1 | tail -1)"
+if [[ "$sx" == "json list "* ]]; then ok "#88 AC9 SearXNG answers JSON to Open WebUI's pod ($sx results)"
+else bad "#88 AC9 SearXNG answers JSON to Open WebUI's pod: $sx"; fi
+
+# ---------------------------------------------------------------- AC7 NetworkPolicies
+node="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)"
+gw="$(ptcp open-webui lab-gateway.$P.svc 80)"
+sxc="$(ptcp open-webui searxng 8080)"
+if [[ "$gw" == OPEN && "$sxc" == OPEN ]]; then ok "#88 AC7 Open WebUI reaches lab-gateway:80 and searxng:8080"
+else bad "#88 AC7 Open WebUI reaches lab-gateway:80 ($gw) and searxng:8080 ($sxc)"; fi
+if [[ "$gw" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI can't reach the node, the API server or other namespaces (control failed)"
+else
+  open=""
+  for t in "$node 6443" "$node 10250" "kubernetes.default.svc 443" "otel-collector.observability.svc 4317"; do
+    [[ "$(ptcp open-webui "${t% *}" "${t#* }")" == OPEN ]] && open+=" $t"
+  done
+  # Keycloak and its Postgres (#79) once deployed: every Service port in identity.
+  idsvc="$(k -n identity get services -o jsonpath='{range .items[*]}{.metadata.name}.identity.svc {.spec.ports[0].port}{"\n"}{end}' 2>/dev/null)"
+  while read -r h p; do [[ -n "$h" && "$(ptcp open-webui "$h" "$p")" == OPEN ]] && open+=" $h:$p"; done <<<"$idsvc"
+  if [[ -z "$open" ]]; then ok "#88 AC7 Open WebUI can't reach the node (6443, 10250), the API server, the collector${idsvc:+ or identity ($(wc -l <<<"$idsvc") Services)}"
+  else bad "#88 AC7 Open WebUI can't reach the node, API server, collector or identity: open$open"; fi
+  [[ -z "$idsvc" ]] && echo "SKIP #88 AC7 Open WebUI can't reach Keycloak or Postgres (nothing in identity yet, #79)"
+fi
+pub="$(ptcp searxng 1.1.1.1 443)"
+if [[ "$pub" == OPEN ]]; then ok "#88 AC7 SearXNG reaches public 1.1.1.1:443"
+elif strict; then bad "#88 AC7 SearXNG reaches public 1.1.1.1:443: $pub"
+else echo "SKIP #88 AC7 SearXNG reaches public 1.1.1.1:443 (no direct internet here: $pub)"; fi
+if [[ "$pub" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI can't reach the internet (control: SearXNG can't either)"
+elif [[ "$(ptcp open-webui 1.1.1.1 443)" == CLOSED ]]; then ok "#88 AC7 Open WebUI can't reach the internet (1.1.1.1:443; SearXNG can)"
+else bad "#88 AC7 Open WebUI can't reach the internet: it reached 1.1.1.1:443"; fi
+if [[ "$sxc" != OPEN ]]; then echo "SKIP #88 AC7 SearXNG can't reach the node (control failed)"
+elif [[ "$(ptcp searxng "$node" 10250)" == CLOSED && "$(ptcp searxng "$node" 6443)" == CLOSED && "$(ptcp searxng lab-gateway.$P.svc 80)" == CLOSED ]]; then
+  ok "#88 AC7 SearXNG can't reach the node (6443, 10250) or lab-gateway"
+else bad "#88 AC7 SearXNG can't reach the node or lab-gateway: one is open"; fi
+if ! e2e; then echo "SKIP #88 AC7 SearXNG can't reach a private pod IP on 443 (e2e helper policies)"
+else
+  tip="$(k -n $A get pod smoke-target -o jsonpath='{.status.podIP}' 2>/dev/null)"
+  if [[ -z "$tip" || "$(tcp smoke-egress-ctl "$tip" 443)" != OPEN ]]; then
+    echo "SKIP #88 AC7 SearXNG can't reach a private pod IP on 443 (control: target ${tip:-without IP} not reachable)"
+  elif [[ "$(ptcp searxng "$tip" 443)" == CLOSED ]]; then ok "#88 AC7 SearXNG can't reach a private pod IP on 443 ($tip; the control pod can)"
+  else bad "#88 AC7 SearXNG can't reach a private pod IP on 443: reached $tip"; fi
+fi
+# Ingress. Control: the labelled chat client connects. smoke-none has no egress at all; in e2e,
+# smoke-egress-ctl may send to both, so its CLOSED proves their own ingress rules are selective.
+cc="$(tcp smoke-chat open-webui 8080)"
+if [[ "$cc" != OPEN ]]; then echo "SKIP #88 AC7 an unlabelled pod can't reach Open WebUI (control: the chat client got $cc)"
+elif [[ "$(tcp smoke-none open-webui 8080)" == CLOSED && "$(tcp smoke-chat searxng 8080)" == CLOSED ]]; then
+  ok "#88 AC7 an unlabelled pod can't reach Open WebUI; the chat client can, but not SearXNG"
+else bad "#88 AC7 an unlabelled pod can't reach Open WebUI, the chat client not SearXNG: one is open"; fi
+if ! e2e; then echo "SKIP #88 AC7 Open WebUI and SearXNG ingress reject unlabelled pods whose egress allows it (e2e helper policy)"
+elif [[ "$cc" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI and SearXNG ingress reject unlabelled pods (control failed)"
+elif [[ "$(tcp smoke-egress-ctl open-webui 8080)" == CLOSED && "$(tcp smoke-egress-ctl searxng 8080)" == CLOSED ]]; then
+  ok "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it (no header spoofing)"
+else bad "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it: one is open"; fi
+
+# ---------------------------------------------------------------- AC8 one real web search (VM)
+if e2e; then echo "SKIP #88 AC8 a real web search returns result URLs (VM only: needs the internet)"
+else
+  urls=""
+  for _ in 1 2; do
+    out="$(api POST /api/v1/retrieval/process/web/search "$TOKEN" '{"queries":["kubernetes"]}')"
+    urls="$(py '" ".join(u for u in d.get("filenames", []) if str(u).startswith("http"))' <<<"$out")"
+    [[ -n "$urls" && "$urls" != "<"* ]] && break
+    sleep 5
+  done
+  if [[ -n "$urls" && "$urls" != "<"* ]]; then ok "#88 AC8 a real web search via SearXNG returns $(wc -w <<<"$urls") result URLs (first: ${urls%% *})"
+  else bad "#88 AC8 a real web search returns result URLs: $(code "$out") $(brief "$out")"; fi
+fi
+
+exit $fail

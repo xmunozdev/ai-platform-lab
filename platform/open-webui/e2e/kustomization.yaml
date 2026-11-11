@@ -1,0 +1,5 @@
+# e2e only (#88): the fake Secret and the smoke helpers, applied before manifests/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agents
+resources: [secrets.yaml, network-policies.yaml]
