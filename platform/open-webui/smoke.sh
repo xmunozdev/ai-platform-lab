@@ -4,7 +4,7 @@
 # call it, and sign in with X-Forwarded-Email as the admin owner@lab.xmunoz.dev (created at start;
 # on the VM that is the owner's own account, so the smoke deletes the chat it creates).
 # e2e only: a second user (pending), the Jaeger trace, private-IP and ingress helper probes.
-# VM only: one real web search (AC8); e2e checks Open WebUI reaches SearXNG instead.
+# AC8: a real web search (required on the VM; in e2e only if the host has internet).
 # The probes carry label smoke=open-webui and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -316,24 +316,20 @@ elif [[ "$(tcp smoke-egress-ctl open-webui 8080)" == CLOSED && "$(tcp smoke-egre
   ok "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it (no header spoofing)"
 else bad "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it: one is open"; fi
 
-# ---------------------------------------------------------------- AC8 one real web search (VM)
-if e2e; then
-  # No internet here: SearXNG answers with no results, and Open WebUI says so. That proves the
-  # Open WebUI -> SearXNG wiring; the real search runs on the VM.
+# ---------------------------------------------------------------- AC8 one web search
+# Must return URLs on the VM. In e2e it depends on the host: CI runners have direct internet (real
+# results), a sandbox may not; there "No results found" still proves Open WebUI -> SearXNG wiring.
+urls=""
+for _ in 1 2; do
   out="$(api POST /api/v1/retrieval/process/web/search "$TOKEN" '{"queries":["kubernetes"]}')"
-  if [[ "$(code "$out")" == 404 ]] && grep -q "No results found from web search" <<<"$out"; then
-    ok "#88 AC8 Open WebUI's web search reaches SearXNG (e2e: no internet, so 'No results found'; real search on the VM)"
-  else bad "#88 AC8 Open WebUI's web search reaches SearXNG: $(code "$out") $(brief "$out")"; fi
-else
-  urls=""
-  for _ in 1 2; do
-    out="$(api POST /api/v1/retrieval/process/web/search "$TOKEN" '{"queries":["kubernetes"]}')"
-    urls="$(py '" ".join(u for u in d.get("filenames", []) if str(u).startswith("http"))' <<<"$out")"
-    [[ -n "$urls" && "$urls" != "<"* ]] && break
-    sleep 5
-  done
-  if [[ -n "$urls" && "$urls" != "<"* ]]; then ok "#88 AC8 a real web search via SearXNG returns $(wc -w <<<"$urls") result URLs (first: ${urls%% *})"
-  else bad "#88 AC8 a real web search returns result URLs: $(code "$out") $(brief "$out")"; fi
-fi
+  urls="$(py '" ".join(u for u in d.get("filenames", []) if str(u).startswith("http"))' <<<"$out")"
+  [[ -n "$urls" && "$urls" != "<"* ]] && break
+  e2e && break
+  sleep 5
+done
+if [[ -n "$urls" && "$urls" != "<"* ]]; then ok "#88 AC8 a real web search via SearXNG returns $(wc -w <<<"$urls") result URLs (first: ${urls%% *})"
+elif e2e && [[ "$(code "$out")" == 404 ]] && grep -q "No results found from web search" <<<"$out"; then
+  ok "#88 AC8 Open WebUI's web search reaches SearXNG (no internet here, so 'No results found'; URLs are required on the VM)"
+else bad "#88 AC8 a web search via SearXNG returns result URLs: $(code "$out") $(brief "$out")"; fi
 
 exit $fail

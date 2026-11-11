@@ -131,7 +131,8 @@ test chat it creates is deleted at the end.
   reachable from Open WebUI, and the node, API server, collector, identity and the internet are not.
   SearXNG reaches public 443 but not a private pod IP (e2e), the node or the gateway. Unlabelled
   pods can't reach either app.
-- AC8 (VM only): one real search, `POST /api/v1/retrieval/process/web/search`, returns URLs.
+- AC8: one search, `POST /api/v1/retrieval/process/web/search`, returns URLs. Required on the VM;
+  in e2e CI runners have internet (real URLs), and without internet "No results found" proves the wiring.
 
 ## Resources
 
