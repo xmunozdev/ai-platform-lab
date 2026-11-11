@@ -86,8 +86,10 @@ v1.7.0 behaviour worth knowing: the `Gemini` provider calls Google's native
 a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left at its default
 (`Authorization`), which also strips a `Bearer ` prefix.
 
-**Clients:** a pod in `platform` labelled `lab.ai/gateway-client: "true"` may call the proxy
-(policy `lab-gateway-clients` plus the proxy's ingress rule). No client auth until Phase 5 (#22).
+**Clients:** a pod in `platform` or `agents` labelled `lab.ai/gateway-client: "true"` may call the
+proxy: the proxy's ingress rule admits both namespaces, and each client namespace has its own
+egress policy (`lab-gateway-clients` in `platform`; Open WebUI's own policy in `agents`, #88).
+No client auth until Phase 5 (#22).
 
 ```bash
 kubectl -n platform get agentgatewaymodels   # 9 models; coder/fast/judge carry virtualModel.failover
@@ -287,10 +289,12 @@ Key settings:
 | proxy (`gateway-class-name=agentgateway`) | controller (xDS, TLS + SA token) | 9978 |
 | proxy | public IPs: `0.0.0.0/0` except private, CGNAT, link-local, loopback (providers) | 443 |
 | proxy | OTel collector in `observability` (traces; the collector admits the proxy on 4317 only, #14) | 4317 |
-| `lab.ai/gateway-client: "true"` pods in `platform` | proxy (pod port; Service port 80) | 80 |
+| `lab.ai/gateway-client: "true"` pods in `platform` and `agents` (#88) | proxy (pod port; Service port 80) | 80 |
 | the node (cni0 `10.42.0.1`: SSH tunnel → `127.0.0.1:30080`) | proxy | 80 |
 
-Gateway-only egress (ADR 0012): only the proxy leaves the cluster, and only to public 443.
+Gateway-only egress (ADR 0012): for model traffic only the proxy leaves the cluster, and only to
+public 443. Two other pods have public-443 egress for their own job: the OTel collector (Grafana
+Cloud, #13) and SearXNG (web search, ADR 0018).
 NetworkPolicies can't match hostnames, so a compromised proxy could reach any public HTTPS host.
 
 ## Verify

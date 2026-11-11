@@ -29,7 +29,10 @@ shown in each label. Each is default-deny (#8): no ingress, no egress except DNS
 every edge below needs its own allow policy, shipped with its component.
 Phase 3b (ADR 0016) adds the only public entry: a second Gateway `public-gateway` on :80/:443
 for `auth.lab.xmunoz.dev` (Keycloak login pages) and `code.lab.xmunoz.dev` (oauth2-proxy →
-Open WebUI, the hosted chat, ADR 0018). `lab-gateway` and the model API stay private. On the laptop, the `lab`
+Open WebUI, the hosted chat, ADR 0018). `lab-gateway` and the model API stay private.
+Open WebUI and SearXNG are live in `agents` (#88): Open WebUI calls only the gateway and SearXNG,
+admits only `lab.ai/chat-client=true` pods (oauth2-proxy, #82), and SearXNG is the only pod there
+with internet egress (public 443). On the laptop, the `lab`
 harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
 
 ```mermaid
@@ -59,7 +62,8 @@ flowchart LR
     subgraph ns_agents["ns: agents · quota 1.5Gi"]
       ka["kagent<br/>unattended agents [P8]"]
       o2p["oauth2-proxy<br/>OIDC login · MFA [P3b]"]
-      owui["Open WebUI<br/>chat over the aliases · web search<br/>no code execution · history on PVC [P3b]"]
+      owui["Open WebUI · hosted chat<br/>aliases only · no code execution<br/>history on 1Gi PVC"]
+      sx["SearXNG<br/>keyless metasearch"]
     end
     subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
@@ -72,7 +76,7 @@ flowchart LR
     graf["Grafana Cloud<br/>traces · metrics"]
     gh["GitHub<br/>repo · issues · Actions"]
     exa["Exa search<br/>mcp.exa.ai"]
-    ddg["DuckDuckGo<br/>web search, no key"]
+    web["Search engines<br/>public :443"]
   end
 
   gwc -- "xDS :9978" --> gw
@@ -82,8 +86,9 @@ flowchart LR
   pgw -. "code.lab" .-> o2p
   o2p -. "OIDC code flow" .-> kc
   o2p -. "logged-in only · X-Forwarded-Email" .-> owui
-  owui -. "aliases" .-> gw
-  owui -. "search · fetch :443" .-> ddg
+  owui -- "aliases :80 (gateway-client)" --> gw
+  owui -- "search JSON :8080" --> sx
+  sx -- "egress: public :443 only" --> web
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
   lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
@@ -102,7 +107,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,kc,hr,ka,pgw,o2p,owui planned
+  class reg,pg,kc,hr,ka,pgw,o2p planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -138,7 +143,7 @@ flowchart TD
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress (#50); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -146,7 +151,8 @@ flowchart TD
 | public-gateway | Second agentgateway Gateway, the lab's only public entry: :443 TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME and redirect (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (HTTP-01; Squarespace DNS has no API) | VM | 3b |
 | oauth2-proxy | OIDC login (Keycloak `lab-admin`, MFA) in front of Open WebUI, passes `X-Forwarded-Email`; agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
-| Open WebUI | Hosted chat for the phone: the gateway aliases, DuckDuckGo web search, no code execution, history on a 1Gi PVC; trusts only oauth2-proxy's header; egress lab-gateway + public 443 (ADR 0018) | VM | 3b |
+| Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
+| SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
@@ -344,7 +350,7 @@ flowchart LR
 | public-gateway proxy | ~0.25 GB limits (like `lab-gateway`) (3b) |
 | cert-manager | ~0.15 GB (3 small pods) (3b) |
 | oauth2-proxy | ~0.05 GB (3b) |
-| Open WebUI | 0.5–0.8 GB, measure (3b) |
+| Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
@@ -359,7 +365,7 @@ Rules: limits on every pod; one shared Postgres where possible; kagent only from
 |---|---|---|
 | platform | 1.5Gi | agentgateway, agentregistry, shared Postgres |
 | identity | 1.5Gi | Keycloak |
-| agents | 1.5Gi | Open WebUI, oauth2-proxy (3b), kagent (8) |
+| agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (3b), kagent (8) |
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
 
@@ -388,7 +394,8 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Keycloak | TBD (≥ 26.2 for standard token exchange) | 3b |
 | cert-manager | TBD | 3b |
 | oauth2-proxy | TBD | 3b |
-| Open WebUI | TBD (slim image, by digest) | 3b |
+| Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
+| SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 

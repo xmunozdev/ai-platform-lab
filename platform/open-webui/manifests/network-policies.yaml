@@ -1,0 +1,59 @@
+# Open WebUI + SearXNG traffic on top of the agents default-deny (#88 AC7, ADR 0018).
+#
+# Open WebUI trusts X-Forwarded-Email, so whoever can connect to it can claim any user: only
+# pods labelled lab.ai/chat-client=true (oauth2-proxy, #82) may. Its egress is lab-gateway (the
+# proxy admits lab.ai/gateway-client=true pods from agents) and SearXNG; no internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: open-webui}
+spec:
+  podSelector:
+    matchLabels: {app: open-webui}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {lab.ai/chat-client: "true"}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    # kube-router matches after DNAT, so the proxy's pod port 80 (= its Service port).
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+    - to:
+        - podSelector: {matchLabels: {app: searxng}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# Chat clients (#82's oauth2-proxy, the smoke probe): may send to Open WebUI only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: open-webui-clients}
+spec:
+  podSelector:
+    matchLabels: {lab.ai/chat-client: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: open-webui}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# SearXNG: queried by Open WebUI only; reaches the search engines on public 443. Private, CGNAT,
+# link-local and loopback ranges are excluded (same list as lab-gateway-proxy), so it can't reach
+# the cluster, the node or a metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: searxng}
+spec:
+  podSelector:
+    matchLabels: {app: searxng}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: open-webui}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]

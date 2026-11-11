@@ -1,0 +1,13 @@
+# SearXNG settings on top of the image's defaults (#88 AC9). Internal only, behind Open WebUI.
+use_default_settings: true
+general:
+  instance_name: lab-search
+  enable_metrics: false
+server:
+  # Overridden per start by SEARXNG_SECRET (see searxng.yaml); not a secret.
+  secret_key: "replaced-at-start"
+  limiter: false
+  image_proxy: false
+  public_instance: false
+search:
+  formats: [html, json]

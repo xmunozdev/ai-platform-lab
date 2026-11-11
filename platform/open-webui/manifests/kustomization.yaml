@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agents
+resources: [network-policies.yaml, open-webui.yaml, searxng.yaml]
+# The hash suffix restarts SearXNG when its settings change.
+configMapGenerator:
+  - name: searxng-settings
+    files: [settings.yml=searxng-settings.yml]
