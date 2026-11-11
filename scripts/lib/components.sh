@@ -6,8 +6,10 @@ LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # All component paths, relative to the repo root.
 list_components() {
-  (cd "$LAB_ROOT" && find infra platform scripts/tests/fixtures -name install.sh -not -path '*/e2e/*' \
-    -exec dirname {} \; 2>/dev/null | sort)
+  local roots=() r
+  for r in infra platform scripts/tests/fixtures; do [[ -d "$LAB_ROOT/$r" ]] && roots+=("$r"); done
+  ((${#roots[@]})) || return 0 # find fails on a missing root, which kills callers under set -e
+  (cd "$LAB_ROOT" && find "${roots[@]}" -name install.sh -not -path '*/e2e/*' -exec dirname {} \; | sort)
 }
 
 # Direct dependencies of one component (its deps file, comments and blanks ignored).
@@ -59,4 +61,17 @@ changed_components() {
   done
   for c in $all; do [[ -n "${hit[$c]:-}" ]] && echo "$c"; done
   return 0
+}
+
+# What e2e smoke-tests (#94): `smoke <c>` or `skip <c>` for every component in resolve_order.
+# Mode `all` smokes everything; mode `targets` smokes only the given targets, not their deps.
+smoke_plan() {
+  local mode="$1" c t order
+  shift
+  local -A want=()
+  for t in "$@"; do want[${t%/}]=1; done
+  order="$(resolve_order "$@")" || return 1
+  for c in $order; do
+    if [[ "$mode" == all || -n "${want[$c]:-}" ]]; then echo "smoke $c"; else echo "skip $c"; fi
+  done
 }

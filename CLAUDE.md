@@ -81,7 +81,7 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 | Install pinned CLIs                                | `scripts/install-tools.sh`                  |
 | Static checks (CI job `check`)                     | `scripts/check.sh`                          |
 | Throwaway k3s + install + smoke (CI job `e2e`)     | `scripts/e2e.sh <component paths>`          |
-| e2e for what changed / everything                  | `scripts/e2e.sh --changed origin/main`, `--all` |
+| e2e: smoke changed + dependents / everything (nightly) | `scripts/e2e.sh --changed origin/main`, `--all` |
 | Keep the e2e cluster to debug (`k3d-lab-e2e`)      | `E2E_KEEP=1 scripts/e2e.sh …`               |
 | Render one component without a cluster             | `scripts/render.sh <component> [vm\|e2e]`   |
 | Tooling self-tests (policy, deps)                  | `scripts/tests/run.sh`                      |

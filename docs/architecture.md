@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-10 (collector scrapes the gateway's Prometheus metrics, #71).
+> Last updated: 2026-11-11 (PR e2e smokes only changed components; nightly `--all` run, #94).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -139,7 +139,7 @@ flowchart TD
   local --> rev["reviewer agent"]
   rev -- "blocking findings" --> build
   rev --> pr["PR"]
-  pr --> ci["CI: static checks · e2e on k3d · guard"]
+  pr --> ci["CI: static checks · guard ·<br/>e2e on k3d: install deps,<br/>smoke changed + dependents"]
   ci -- "red" --> build
   ci --> guarded{"guarded path?"}
   guarded -- "yes" --> owner["owner adds human-approved"]
@@ -150,7 +150,13 @@ flowchart TD
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
   rollback --> issue
+  nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
+  bug --> issue
 ```
+
+PR and push CI smoke only the changed components and their dependents; their dependencies are
+installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
+and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fails (#94).
 
 ## 3. Components
 
@@ -159,7 +165,7 @@ flowchart TD
 | WSL2 (Ubuntu) | Same Linux toolchain as the VM | Laptop | 0 |
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
-| GitHub Actions | CI: static checks + e2e on throwaway k3s (ADR 0009); deploy over SSH (ADR 0008) | SaaS | 1 |
+| GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |

@@ -50,6 +50,35 @@ base="$(git -C "$repo" rev-parse HEAD)"
 echo "x: 1" >"$repo/platform/b/values.yaml"
 [[ "$(changed_components "$base" | tr '\n' ' ')" == "platform/b platform/c " ]] &&
   pass "changed_components adds dependents" || fail "changed_components adds dependents" "$(changed_components "$base")"
+[[ "$(smoke_plan targets platform/c | tr '\n' ' ')" == "skip infra/a skip platform/b smoke platform/c " ]] &&
+  pass "smoke_plan smokes targets, skips deps" || fail "smoke_plan smokes targets, skips deps" "$(smoke_plan targets platform/c)"
+[[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&
+  pass "smoke_plan all smokes everything" || fail "smoke_plan all smokes everything"
+
+# --- e2e.sh selection without a cluster (#94): E2E_DRY_RUN prints installs and smoke decisions ---
+mkdir -p "$repo/stubbin"; cp scripts/e2e.sh "$repo/scripts/"
+# shellcheck disable=SC2016 # the stub expands $0 and $* itself
+printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n' "$repo" >"$repo/stubbin/k3d"; chmod +x "$repo/stubbin/k3d"
+cp "$repo/stubbin/k3d" "$repo/stubbin/kubectl"
+e2e() { (cd "$repo" && PATH="$repo/stubbin:$PATH" E2E_DRY_RUN="${DRY-1}" "$repo/scripts/e2e.sh" "$@" 2>&1 | sed 's/^\[e2e *[0-9]*s\] //'); }
+plan_of() { grep -E '^(install|smoke|skip smoke) ' <<<"$1" | tr '\n' ';'; } # installs, then smoke decisions
+want_c="install infra/a;install platform/b;install platform/c;install infra/a again;install platform/b again;install platform/c again;"
+want_c+="skip smoke infra/a (dependency);skip smoke platform/b (dependency);smoke platform/c;"
+e2eout="$(e2e platform/c)"; [[ "$(plan_of "$e2eout")" == "$want_c" ]] &&
+  pass "e2e <component>: installs deps twice, smokes only the target" || fail "e2e <component>: installs deps twice, smokes only the target" "$e2eout"
+e2eout="$(e2e platform/c/)"; [[ "$(plan_of "$e2eout")" == "$want_c" ]] &&
+  pass "e2e <component/>: trailing slash is the same target" || fail "e2e <component/>: trailing slash is the same target" "$e2eout"
+e2eout="$(e2e platform/b platform/c)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;smoke platform/c;" ]] &&
+  pass "e2e two targets: both smoked, dep skipped" || fail "e2e two targets: both smoked, dep skipped" "$e2eout"
+e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;smoke platform/c;" ]] &&
+  pass "e2e --changed: changed + dependents smoked, dep skipped, unrelated absent" || fail "e2e --changed: changed + dependents smoked, dep skipped, unrelated absent" "$e2eout"
+e2eout="$(e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
+  pass "e2e --all: every component smoked" || fail "e2e --all: every component smoked" "$e2eout"
+[[ ! -e "$repo/stub-calls" ]] && pass "e2e dry run never touches k3d/kubectl" || fail "e2e dry run never touches k3d/kubectl" "$(cat "$repo/stub-calls")"
+if e2eout="$(DRY='' E2E_FORCE_FAIL=1 e2e --all)"; then fail "E2E_FORCE_FAIL exits 1" "$e2eout"
+elif grep -q '^FAIL forced' <<<"$e2eout" && [[ ! -e "$repo/stub-calls" ]]; then pass "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster"
+else fail "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster" "$e2eout"; fi
+
 rm "$repo/platform/b/values.yaml"
 [[ -z "$(changed_components "$base")" ]] && pass "no change, no components" || fail "no change, no components"
 
