@@ -24,6 +24,7 @@ k -n "$NS" rollout status deployment/keycloak --timeout=420s
 k -n "$NS" exec deploy/keycloak -c keycloak -- bash -c '
   set -euo pipefail
   kc=/opt/keycloak/bin/kcadm.sh cfg=/tmp/kcadm-install.config
+  trap '\''rm -f "$cfg"'\'' EXIT # holds the admin tokens
   KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials --config "$cfg" \
     --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME"
   $kc update realms/master --config "$cfg" -s attributes.frontendUrl=http://localhost:8081

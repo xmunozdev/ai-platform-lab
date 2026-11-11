@@ -115,7 +115,8 @@ master's issuer is `http://localhost:8081/realms/master`. `lab-admin` keeps
 public route must forward `/realms/lab-admin/` (and the theme resources) only, never `/admin`.
 
 Keycloak 26 calls the bootstrap admin *temporary*. If you replace it with a permanent admin, keep
-Secret `keycloak-admin` pointing at a working master admin: the VM smoke checks sign in with it.
+Secret `keycloak-admin` pointing at a working master admin: `install.sh` (master's frontend URL)
+and the VM smoke checks sign in with it, so a stale Secret fails every deploy.
 
 ## Verify
 
