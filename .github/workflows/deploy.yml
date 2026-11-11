@@ -87,7 +87,8 @@ jobs:
           [[ "$c" == 200 ]] && echo "ok lab-admin discovery -> 200" || err "lab-admin discovery -> $c, want 200."
           # Valid for both names: in date, with both SANs, and served for each SNI. The chain is
           # verified once the Certificate names letsencrypt-prod (staging isn't publicly trusted).
-          prod=false; grep -q 'letsencrypt-prod' platform/public-gateway/manifests/certificate.yaml && prod=true
+          # Match the issuerRef line only: the file's comments mention letsencrypt-prod too (#101).
+          prod=false; grep -Eq '^ *issuerRef:.*name: letsencrypt-prod\b' platform/public-gateway/manifests/certificate.yaml && prod=true
           for h in "$AUTH" "$CODE"; do
             crt="$(openssl s_client -connect "$HOST:443" -servername "$h" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer -checkend 0 2>&1 || true)"
             if [[ "$crt" == *"DNS:$AUTH"* && "$crt" == *"DNS:$CODE"* && "$crt" == *"Let's Encrypt"* && "$crt" == *"will not expire"* ]]; then
