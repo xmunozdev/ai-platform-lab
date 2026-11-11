@@ -1,0 +1,2 @@
+platform/public-gateway # the edge the route attaches to; brings Keycloak (the IdP)
+platform/open-webui # the upstream

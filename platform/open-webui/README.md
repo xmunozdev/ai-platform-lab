@@ -1,6 +1,6 @@
 # Open WebUI (hosted chat) + SearXNG
 
-**Phase:** 3b · **Status:** built (#88), login in front comes with #82
+**Phase:** 3b · **Status:** built (#88), behind the oauth2-proxy login (#82)
 
 Open WebUI is the lab's hosted chat for the phone, in `agents` (ADR 0018). It offers only the
 `lab-gateway` aliases (`coder`, `fast`, `judge`), searches the web through an in-cluster SearXNG,

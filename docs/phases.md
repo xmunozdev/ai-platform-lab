@@ -61,7 +61,7 @@ Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016–0018)
 - [x] `public-gateway` on :80/:443, Let's Encrypt via cert-manager, `auth.lab.xmunoz.dev` serves the realm's login only (#80)
 - [x] Secret `open-webui` (#87, human-task)
 - [x] Open WebUI + SearXNG in `agents`: chat over the aliases + web search, no code execution (#88; replaces #81, ADR 0018)
-- [ ] oauth2-proxy login (Keycloak, MFA) in front of it at `code.lab.xmunoz.dev` (#82)
+- [x] oauth2-proxy login (Keycloak, MFA) in front of it at `code.lab.xmunoz.dev` (#82)
 - [x] Harness v0: `lab setup`, `lab tunnel`, `lab doctor` (`clients/lab/`, #83)
 - [ ] Owner verify on 5G (#84, human-task)
 

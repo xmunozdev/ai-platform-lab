@@ -31,14 +31,19 @@ The only public entry is live (#80, ADR 0016): a second Gateway `public-gateway`
 proxy, a LoadBalancer on :80/:443. :443 terminates TLS with a Let's Encrypt certificate for
 `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev` (cert-manager, HTTP-01 through the :80 listener);
 :80 answers everything else with a 301 to https. `auth.lab` serves only `/realms/lab-admin` and
-`/resources` from Keycloak; `code.lab` (oauth2-proxy → Open WebUI, ADR 0018) returns 404 until
-#82. The proxy's only egress is Keycloak, the solver pods and xDS. `lab-gateway`, the model API
+`/resources` from Keycloak; `code.lab` (every path) goes to oauth2-proxy in `agents` (#82), which
+sends only logged-in requests on to Open WebUI (ADR 0018). The proxy's only egress is Keycloak,
+oauth2-proxy, the solver pods and xDS. `lab-gateway`, the model API
 and the Keycloak admin console stay private. cert-manager runs in its own namespace `cert-manager`
 with egress to the API server, public 443 (ACME) and port 80 for its HTTP-01 self-check (public
 IPs, the ServiceLB pod or the proxy).
 Open WebUI and SearXNG are live in `agents` (#88): Open WebUI calls only the gateway and SearXNG,
-admits only `lab.ai/chat-client=true` pods (oauth2-proxy, #82), and SearXNG is the only pod there
-with internet egress (public 443). Keycloak is live in `identity` (#79) with its own Postgres
+admits only `lab.ai/chat-client=true` pods (oauth2-proxy), and SearXNG is the only pod there
+with internet egress (public 443). oauth2-proxy is live in `agents` (#82): the OIDC code flow with
+PKCE against realm `lab-admin` (password + TOTP), a 12 h cookie on `code.lab` only, and
+`X-Forwarded-Email` from the session (a client's copy is stripped). It admits only the
+`public-gateway` proxy, and redeems codes and fetches JWKS from Keycloak's Service, never through
+the public entry. Keycloak is live in `identity` (#79) with its own Postgres
 (1Gi PVC): issuer `https://auth.lab.xmunoz.dev`, realm `lab-admin` from Git (no users, TOTP
 required, brute-force lockout). It admits only `lab.ai/keycloak-client=true` pods (#80's proxy,
 #82's oauth2-proxy, from `identity`, `platform`, `agents`) and the tunnel's NodePort 30081 (admin
@@ -72,7 +77,7 @@ flowchart LR
     end
     subgraph ns_agents["ns: agents · quota 1.5Gi"]
       ka["kagent<br/>unattended agents [P8]"]
-      o2p["oauth2-proxy<br/>OIDC login · MFA [P3b]"]
+      o2p["oauth2-proxy 7.15 · login for code.lab<br/>OIDC code flow + PKCE · TOTP via Keycloak"]
       owui["Open WebUI · hosted chat<br/>aliases only · no code execution<br/>history on 1Gi PVC"]
       sx["SearXNG<br/>keyless metasearch"]
     end
@@ -98,11 +103,11 @@ flowchart LR
   gwc -- "xDS :9978" --> pgw
   ph -- "HTTPS auth.lab · code.lab" --> pgw
   pgw -- "auth.lab: /realms/lab-admin · /resources only" --> kc
-  pgw -. "code.lab [P3b]" .-> o2p
+  pgw -- "code.lab: all paths :4180" --> o2p
   cm -- "ACME orders · egress: public :443" --> le
   le -- "HTTP-01 :80 → solver route" --> pgw
-  o2p -. "OIDC code flow" .-> kc
-  o2p -. "logged-in only · X-Forwarded-Email" .-> owui
+  o2p -- "token · JWKS in-cluster :8080<br/>(keycloak-client)" --> kc
+  o2p -- "logged-in only · X-Forwarded-Email<br/>(chat-client) :8080" --> owui
   owui -- "aliases :80 (gateway-client)" --> gw
   owui -- "search JSON :8080" --> sx
   sx -- "egress: public :443 only" --> web
@@ -125,7 +130,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,hr,ka,o2p planned
+  class reg,pg,hr,ka planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -174,7 +179,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, solver pods and xDS only (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
-| oauth2-proxy | OIDC login (Keycloak `lab-admin`, MFA) in front of Open WebUI, passes `X-Forwarded-Email`; agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
+| oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
@@ -313,6 +318,37 @@ sequenceDiagram
   Note over AG,GW: traces show the agent identity, not the owner's
 ```
 
+### E. Phone login to the hosted chat (Phase 3b)
+
+Live (#82). Keycloak and oauth2-proxy never talk through the public entry: the browser carries
+the redirects, and oauth2-proxy redeems the code at Keycloak's Service.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Phone browser
+  participant PG as public-gateway (TLS)
+  participant O as oauth2-proxy (agents)
+  participant KC as Keycloak (realm lab-admin)
+  participant W as Open WebUI
+  B->>PG: GET https://code.lab.xmunoz.dev/
+  PG->>O: all paths of code.lab
+  O-->>B: 302 to auth.lab …/auth (client opencode-web, PKCE S256 challenge) + CSRF cookie
+  B->>PG: GET https://auth.lab.xmunoz.dev/realms/lab-admin/…/auth
+  PG->>KC: /realms/lab-admin only
+  KC-->>B: login page: password, then TOTP (enrol on first login)
+  B->>KC: password + TOTP (via public-gateway)
+  KC-->>B: 302 to code.lab/oauth2/callback?code=…
+  B->>O: GET /oauth2/callback (via public-gateway)
+  O->>KC: redeem code + PKCE verifier at keycloak.identity.svc:8080 (in-cluster)
+  O->>O: verify ID token: issuer https://auth.lab…, aud opencode-web, JWKS from the Service
+  O-->>B: 302 to / + session cookie (Secure, HttpOnly, SameSite=Lax, code.lab only, ≤ 12 h)
+  B->>O: GET / (via public-gateway)
+  O->>W: request with X-Forwarded-Email from the session (client copies stripped)
+  W-->>B: chat UI, signed in as that email
+  Note over O,W: no session: / → 302 to login, /api/* → 401 · only oauth2-proxy may connect to Open WebUI
+```
+
 ## 5b. VM access paths (ADRs 0008, 0010, 0012)
 
 The only inbound port is SSH. The gateway's NodePort and Keycloak's admin NodePort (30081, #79)
@@ -359,10 +395,15 @@ flowchart LR
   le -- "HTTP :80 /.well-known/acme-challenge" --> slb
   slb -- "policy public-gateway-proxy" --> pgw
   pgw -- "/realms/lab-admin · /resources only<br/>(keycloak-client label)" --> kc
+  pgw -- "code.lab · policy oauth2-proxy" --> o2p["oauth2-proxy :4180<br/>(ns agents)"]
 ```
 
 ## 6. Identity and access (target state)
 - IdP: **Keycloak** (Entra Free added later as a second IdP to learn Entra OBO specifics).
+- Live (3b, #79, #82): realm **`lab-admin`**, the owner only (password + TOTP). oauth2-proxy (client
+  `opencode-web`) logs browsers in for `code.lab`; Open WebUI trusts its `X-Forwarded-Email` and
+  only it may connect. No roles yet: any `lab-admin` user passes the login; Open WebUI makes
+  `owner@lab.xmunoz.dev` admin and any other email `pending`.
 - Fake users: **Ana** (hr), **Luis** (finance), **Marta** (employee).
 - Three authorization levels:
   1. Tool visibility — CEL `mcpAuthorization` rules on `jwt` claims + `mcp.tool.name`.
@@ -389,7 +430,7 @@ flowchart LR
 | Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
 | public-gateway proxy | 0.25 GB limits (64/256Mi requests/limits, like `lab-gateway`); a challenge adds a solver pod (32/64Mi) for seconds (3b) |
 | cert-manager | 0.32 GB limits (controller 64/128Mi, cainjector 48/128Mi, webhook 32/64Mi; startupapicheck Job 32/64Mi at install) (3b) |
-| oauth2-proxy | ~0.05 GB (3b) |
+| oauth2-proxy | 0.06 GB limits (32/64Mi requests/limits; ~6Mi idle on k3d, measure on the VM) (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
@@ -406,7 +447,7 @@ Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps i
 |---|---|---|
 | platform | 1.5Gi | agentgateway (lab-gateway, public-gateway + HTTP-01 solver pods), agentregistry, shared Postgres |
 | identity | 1.5Gi | Keycloak + Postgres (1280Mi limits; Recreate rollouts, so never two Keycloaks) |
-| agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (3b), kagent (8) |
+| agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (64Mi), kagent (8) |
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
 | cert-manager | 768Mi | cert-manager (320Mi limits + the install Job; rolling upgrades need room for a second pod) |
@@ -435,7 +476,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | `quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41`; its Postgres `postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b` | 3b |
 | cert-manager | chart + images v1.21.3 (`oci://quay.io/jetstack/charts/cert-manager`, `quay.io/jetstack/cert-manager-{controller,cainjector,webhook,startupapicheck,acmesolver}:v1.21.3`); e2e ACME stand-in `ghcr.io/letsencrypt/pebble:2.10.2@sha256:ef457163cc618d6a7ab44914b01127dc2800b7257a28dadbc6ddc1aa6ecdfbfb` | 3b |
-| oauth2-proxy | TBD | 3b |
+| oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
 | agentregistry | TBD | 7 |
