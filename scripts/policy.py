@@ -7,12 +7,12 @@ object from one rule in its `policy-exemptions` file: `<rule> <Kind>/<name>  # r
 """
 import argparse, sys, yaml
 
-NAMESPACES = {"platform", "identity", "tools", "agents", "observability"}
+NAMESPACES = {"platform", "identity", "tools", "agents", "observability", "cert-manager"}
 CLUSTER_SCOPED = {
     "Namespace", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition",
     "PriorityClass", "StorageClass", "PersistentVolume", "IngressClass", "RuntimeClass",
     "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration", "APIService", "CSIDriver",
-    "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "GatewayClass",
+    "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "GatewayClass", "ClusterIssuer",
 }
 WORKLOADS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"}
 

@@ -1,0 +1,29 @@
+# Let's Encrypt issuers (#80 AC3). No email: no expiry mails, and nothing personal in Git. The ACME
+# account key is created by cert-manager in Secret cert-manager/<name>-account.
+# The solver creates, per challenge, a pod + Service + HTTPRoute in the Certificate's namespace;
+# the HTTPRoute attaches to public-gateway's `http` listener. ClusterIP: the default is NodePort.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: letsencrypt-staging}
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: letsencrypt-staging-account}
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs: [{name: public-gateway, namespace: platform, kind: Gateway, sectionName: http}]
+            serviceType: ClusterIP
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: letsencrypt-prod}
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: letsencrypt-prod-account}
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs: [{name: public-gateway, namespace: platform, kind: Gateway, sectionName: http}]
+            serviceType: ClusterIP

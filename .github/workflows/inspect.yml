@@ -8,7 +8,7 @@ on:
       namespace:
         description: Namespace to inspect
         type: choice
-        options: [platform, identity, tools, agents, observability, kube-system]
+        options: [platform, identity, tools, agents, observability, cert-manager, kube-system]
         default: platform
 
 permissions:

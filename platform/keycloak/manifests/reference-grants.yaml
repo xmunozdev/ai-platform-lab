@@ -1,0 +1,10 @@
+# #80 (ADR 0015): HTTPRoutes in platform (public-gateway's auth route) may send to Service keycloak.
+# Only that Service, only from that namespace and kind. The route itself limits the paths.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: {name: public-gateway-auth}
+spec:
+  from:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: platform}
+  to:
+    - {group: "", kind: Service, name: keycloak}

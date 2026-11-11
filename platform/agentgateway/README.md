@@ -12,6 +12,9 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #11: failover chains per alias, health-based eviction, retry on the listener.
 - #14: every request traced to the OTel collector, metadata only (ADR 0014).
 - #71: the proxy's Prometheus metrics, scraped by the OTel collector every 30 s.
+- #80: the same controller also runs a second Gateway, `public-gateway`, the lab's public entry.
+  It lives in its own component, [`platform/public-gateway`](../public-gateway/README.md), so it
+  stays separate from this model gateway.
 - Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
@@ -407,7 +410,8 @@ go in Git; `check-secrets.sh` prints names only.
 agentgateway 1.7.x: https://agentgateway.dev/docs/kubernetes/latest/ (install/helm,
 install/advanced, setup/gateway, setup/customize, reference/api-kubespec/parameters,
 llm/models/about, llm/models/serve, llm/models/virtual,
-observability/traces/setup, observability/traces/attribute-reference). Source for #14:
+observability/traces/setup, observability/traces/attribute-reference; for #80
+setup/listeners/https, traffic-management/redirect/https). Source for #14:
 `crates/agentgateway/src/telemetry/{log,trc}.rs`, `controller/api/settings/settings.go`
 (`BackendRefGrantMode`) at tag v1.7.0.
 `AgentgatewayParameters` is `v1alpha1` with no kubeconform schema: e2e is the real check; read

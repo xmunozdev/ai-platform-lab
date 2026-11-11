@@ -63,6 +63,41 @@ jobs:
             fi
           done
           echo "k3s API not reachable from the internet"
+      # #80 AC7 (ADR 0016): what the internet sees. A fixed list of ports, not a scan: SSH, 80 and
+      # 443 answer; the k3s API, kubelet, NodePorts and in-cluster ports don't.
+      - name: Public entry from the internet
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          AUTH: auth.lab.xmunoz.dev
+          CODE: code.lab.xmunoz.dev
+        run: |
+          fail=0
+          err() { echo "::error::$*"; fail=1; }
+          reach() { timeout 5 bash -c "</dev/tcp/$HOST/$1" 2>/dev/null; }
+          for p in "$PORT" 80 443; do reach "$p" && echo "ok port $p answers" || err "Port $p does not answer."; done
+          for p in 30080 30081 9978 8080 15020 5432; do
+            reach "$p" && err "Port $p is reachable from the internet." || echo "ok port $p closed"
+          done
+          # Through DNS (#78), as a browser would. -k: the certificate is checked below.
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code} %{redirect_url}' "http://$AUTH/" || true)"
+          [[ "$c" == "301 https://$AUTH/" ]] && echo "ok http://$AUTH/ -> $c" || err "http://$AUTH/ -> '$c', want 301 to https."
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/admin/" || true)"
+          [[ "$c" == 404 ]] && echo "ok https://$AUTH/admin/ -> 404" || err "https://$AUTH/admin/ -> $c, want 404."
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/realms/lab-admin/.well-known/openid-configuration" || true)"
+          [[ "$c" == 200 ]] && echo "ok lab-admin discovery -> 200" || err "lab-admin discovery -> $c, want 200."
+          # Valid for both names: in date, with both SANs, and served for each SNI. The chain is
+          # verified once the Certificate names letsencrypt-prod (staging isn't publicly trusted).
+          prod=false; grep -q 'letsencrypt-prod' platform/public-gateway/manifests/certificate.yaml && prod=true
+          for h in "$AUTH" "$CODE"; do
+            crt="$(openssl s_client -connect "$HOST:443" -servername "$h" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer -checkend 0 2>&1 || true)"
+            if [[ "$crt" == *"DNS:$AUTH"* && "$crt" == *"DNS:$CODE"* && "$crt" == *"Let's Encrypt"* && "$crt" == *"will not expire"* ]]; then
+              echo "ok certificate for $h: $(grep -m1 issuer <<<"$crt")"
+            else err "certificate for $h: $crt"; fi
+            if $prod; then
+              curl -sS -m 15 -o /dev/null "https://$h/realms/lab-admin" && echo "ok $h chain verifies" || err "$h: certificate chain does not verify."
+            fi
+          done
+          exit $fail
       - name: Cluster status
         if: always() && steps.ready.outputs.ok == 'true'
         run: ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "labdeploy@$HOST" status || true

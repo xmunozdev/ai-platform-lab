@@ -63,8 +63,9 @@ spec:
             # In-cluster clients get token/JWKS URLs on the host they called (the Service).
             - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
-            # Pod CIDR, which includes the node (10.42.0.1, the tunnel path): only the owner uses
-            # that. Narrow it to the public-gateway proxy once #80 exists.
+            # Pod CIDR, which includes the node (10.42.0.1, the tunnel path). Pod IPs aren't stable,
+            # so it stays the CIDR: the NetworkPolicy decides who connects (the public-gateway
+            # proxy, which sets X-Forwarded-*, #80; oauth2-proxy; the node).
             - {name: KC_PROXY_TRUSTED_ADDRESSES, value: 10.42.0.0/16}
             # Bootstrap admin of the master realm, from the owner's Secret (#78).
             - name: KC_BOOTSTRAP_ADMIN_USERNAME

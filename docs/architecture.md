@@ -23,13 +23,19 @@ MCP features arrive in the phases shown. The OTel collector is live in `observab
 takes OTLP only from pods labelled `lab.ai/otel-client=true` and from the gateway proxy (4317), and is the only pod there with
 egress (public 443, to Grafana Cloud). The proxy traces every request to it over OTLP gRPC
 4317 (#14, metadata only, ADR 0014), and the collector scrapes the proxy's Prometheus metrics on
-15020 every 30 s, ≤ 1000 series (#71). Dashed edges are planned too. The five
+15020 every 30 s, ≤ 1000 series (#71). Dashed edges are planned too. The six
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
-Phase 3b (ADR 0016) adds the only public entry: a second Gateway `public-gateway` on :80/:443
-for `auth.lab.xmunoz.dev` (Keycloak login pages) and `code.lab.xmunoz.dev` (oauth2-proxy →
-Open WebUI, the hosted chat, ADR 0018). `lab-gateway` and the model API stay private.
+The only public entry is live (#80, ADR 0016): a second Gateway `public-gateway` with its own
+proxy, a LoadBalancer on :80/:443. :443 terminates TLS with a Let's Encrypt certificate for
+`auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev` (cert-manager, HTTP-01 through the :80 listener);
+:80 answers everything else with a 301 to https. `auth.lab` serves only `/realms/lab-admin` and
+`/resources` from Keycloak; `code.lab` (oauth2-proxy → Open WebUI, ADR 0018) returns 404 until
+#82. The proxy's only egress is Keycloak, the solver pods and xDS. `lab-gateway`, the model API
+and the Keycloak admin console stay private. cert-manager runs in its own namespace `cert-manager`
+with egress to the API server, public 443 (ACME) and port 80 for its HTTP-01 self-check (public
+IPs, the ServiceLB pod or the proxy).
 Open WebUI and SearXNG are live in `agents` (#88): Open WebUI calls only the gateway and SearXNG,
 admits only `lab.ai/chat-client=true` pods (oauth2-proxy, #82), and SearXNG is the only pod there
 with internet egress (public 443). Keycloak is live in `identity` (#79) with its own Postgres
@@ -53,7 +59,7 @@ flowchart LR
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gwc["agentgateway controller<br/>Gateway API · xDS"]
       gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>MCP federation · JWT · CEL authz · token exchange [P5,6]"]
-      pgw["agentgateway proxy · public-gateway<br/>:443 TLS Let's Encrypt · :80 ACME + redirect [P3b]"]
+      pgw["agentgateway proxy · public-gateway<br/>LoadBalancer :443 TLS Let's Encrypt<br/>:80 ACME + 301 to https"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
     end
@@ -73,6 +79,9 @@ flowchart LR
     subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
     end
+    subgraph ns_cm["ns: cert-manager · quota 768Mi"]
+      cm["cert-manager v1.21<br/>controller · webhook · cainjector"]
+    end
   end
 
   subgraph saas["SaaS (free tiers)"]
@@ -81,14 +90,17 @@ flowchart LR
     graf["Grafana Cloud<br/>traces · metrics"]
     gh["GitHub<br/>repo · issues · Actions"]
     exa["Exa search<br/>mcp.exa.ai"]
+    le["Let's Encrypt<br/>ACME"]
     web["Search engines<br/>public :443"]
   end
 
   gwc -- "xDS :9978" --> gw
-  gwc -. "xDS :9978" .-> pgw
-  ph -. "HTTPS code.lab · auth.lab [P3b]" .-> pgw
-  pgw -. "auth.lab: /realms/lab-admin only" .-> kc
-  pgw -. "code.lab" .-> o2p
+  gwc -- "xDS :9978" --> pgw
+  ph -- "HTTPS auth.lab · code.lab" --> pgw
+  pgw -- "auth.lab: /realms/lab-admin · /resources only" --> kc
+  pgw -. "code.lab [P3b]" .-> o2p
+  cm -- "ACME orders · egress: public :443" --> le
+  le -- "HTTP-01 :80 → solver route" --> pgw
   o2p -. "OIDC code flow" .-> kc
   o2p -. "logged-in only · X-Forwarded-Email" .-> owui
   owui -- "aliases :80 (gateway-client)" --> gw
@@ -113,7 +125,7 @@ flowchart LR
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,hr,ka,pgw,o2p planned
+  class reg,pg,hr,ka,o2p planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -154,8 +166,8 @@ flowchart TD
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
-| public-gateway | Second agentgateway Gateway, the lab's only public entry: :443 TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME and redirect (ADR 0016) | VM | 3b |
-| cert-manager | Let's Encrypt certificates for `public-gateway` (HTTP-01; Squarespace DNS has no API) | VM | 3b |
+| public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, solver pods and xDS only (ADR 0016) | VM | 3b |
+| cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
 | oauth2-proxy | OIDC login (Keycloak `lab-admin`, MFA) in front of Open WebUI, passes `X-Forwarded-Email`; agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
@@ -304,17 +316,21 @@ tunnel on the owner's own login. The deploy key is `restrict`ed and can't forwar
 API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
 k3s runs with that arg (#52 re-runs the bootstrap), so it is never public, even briefly.
 
-Planned (Phase 3b, ADR 0016): `public-gateway` becomes a LoadBalancer on :80/:443. k3s ServiceLB
-binds host ports before ufw sees the traffic, so the control is which Service is a
-LoadBalancer, and the Deploy workflow checks from the internet that only 22, 80 and 443 answer.
+Public HTTPS (#80, ADR 0016): `public-gateway` is a LoadBalancer on :80/:443, with no NodePorts.
+k3s ServiceLB binds host ports before ufw sees the traffic, so the control is which Service is a
+LoadBalancer (smoke: only `public-gateway`), and the Deploy workflow checks from the internet
+that SSH, 80 and 443 answer, the API, kubelet, NodePorts and in-cluster ports don't, `http://`
+redirects, `/admin/` is 404 and the certificate covers both names.
 
 ```mermaid
 flowchart LR
   subgraph internet["Internet"]
     gha["GitHub Actions<br/>Deploy · Inspect"]
     lap["Owner laptop<br/>OpenCode → localhost:8080"]
+    br["Browser · phone<br/>auth.lab · code.lab"]
+    le["Let's Encrypt<br/>HTTP-01 validation"]
   end
-  subgraph vm["VM (ufw: inbound SSH only)"]
+  subgraph vm["VM (ufw: inbound SSH only; 80/443 via ServiceLB)"]
     sshd["sshd + fail2ban"]
     entry["ssh-entry (root-owned)<br/>deploy · inspect · status"]
     api["k3s API :6443<br/>(not public)"]
@@ -322,6 +338,8 @@ flowchart LR
     gw["agentgateway proxy<br/>lab-gateway :80 (ns platform)"]
     npk["NodePort keycloak-nodeport<br/>127.0.0.1:30081 only"]
     kc["Keycloak :8080 (ns identity)<br/>admin hostname localhost:8081"]
+    slb["ServiceLB<br/>host :80 · :443"]
+    pgw["agentgateway proxy<br/>public-gateway (ns platform)"]
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
@@ -331,6 +349,10 @@ flowchart LR
   lap -- "ssh -N -L 8081:127.0.0.1:30081<br/>(admin console)" --> sshd
   sshd -- "tunnel to loopback" --> npk
   npk -- "kube-proxy DNAT · policy keycloak (from 10.42.0.1)" --> kc
+  br -- "HTTPS :443 · HTTP :80 → 301" --> slb
+  le -- "HTTP :80 /.well-known/acme-challenge" --> slb
+  slb -- "policy public-gateway-proxy" --> pgw
+  pgw -- "/realms/lab-admin · /resources only<br/>(keycloak-client label)" --> kc
 ```
 
 ## 6. Identity and access (target state)
@@ -359,8 +381,8 @@ flowchart LR
 | OS + k3s | 1–1.5 GB |
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
-| public-gateway proxy | ~0.25 GB limits (like `lab-gateway`) (3b) |
-| cert-manager | ~0.15 GB (3 small pods) (3b) |
+| public-gateway proxy | 0.25 GB limits (64/256Mi requests/limits, like `lab-gateway`); a challenge adds a solver pod (32/64Mi) for seconds (3b) |
+| cert-manager | 0.32 GB limits (controller 64/128Mi, cainjector 48/128Mi, webhook 32/64Mi; startupapicheck Job 32/64Mi at install) (3b) |
 | oauth2-proxy | ~0.05 GB (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
@@ -376,13 +398,14 @@ Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps i
 
 | Namespace | Memory quota | For |
 |---|---|---|
-| platform | 1.5Gi | agentgateway, agentregistry, shared Postgres |
+| platform | 1.5Gi | agentgateway (lab-gateway, public-gateway + HTTP-01 solver pods), agentregistry, shared Postgres |
 | identity | 1.5Gi | Keycloak + Postgres (1280Mi limits; Recreate rollouts, so never two Keycloaks) |
 | agents | 1.5Gi | Open WebUI + SearXNG (896Mi limits), oauth2-proxy (3b), kagent (8) |
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
+| cert-manager | 768Mi | cert-manager (320Mi limits + the install Job; rolling upgrades need room for a second pod) |
 
-The quotas add up to 5.5Gi. That is a ceiling per namespace, not a reservation, so
+The quotas add up to 6.25Gi. That is a ceiling per namespace, not a reservation, so
 sizing each component is the real cap. A quota is raised in the PR that adds or grows a component, together
 with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requested,
 500m/256Mi limit, at most 2Gi memory.
@@ -405,7 +428,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | OpenCode | 1.19.5 (`clients/opencode/VERSION`, read by `lab setup` and `lab doctor`) | 0 |
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | `quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41`; its Postgres `postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b` | 3b |
-| cert-manager | TBD | 3b |
+| cert-manager | chart + images v1.21.3 (`oci://quay.io/jetstack/charts/cert-manager`, `quay.io/jetstack/cert-manager-{controller,cainjector,webhook,startupapicheck,acmesolver}:v1.21.3`); e2e ACME stand-in `ghcr.io/letsencrypt/pebble:2.10.2@sha256:ef457163cc618d6a7ab44914b01127dc2800b7257a28dadbc6ddc1aa6ecdfbfb` | 3b |
 | oauth2-proxy | TBD | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |

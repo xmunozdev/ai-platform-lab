@@ -2,8 +2,8 @@
 
 **Phase:** 1 · **Status:** live (#6, #8) · **Decision:** ADR 0011
 
-This component creates the five lab namespaces: `platform`, `identity`, `tools`, `agents` and
-`observability`. Each one gets four things:
+This component creates the six lab namespaces: `platform`, `identity`, `tools`, `agents`,
+`observability` and `cert-manager` (#80). Each one gets four things:
 
 - **Pod Security labels**: `baseline` is enforced; `restricted` only warns and audits.
 - **A LimitRange**: default requests and limits for any container that sets none, and at most
@@ -76,6 +76,7 @@ Each namespace has its own quota (ResourceQuota `memory`; `requests.memory` and
 | agents | 1.5Gi | 20 |
 | tools | 512Mi | 20 |
 | observability | 512Mi | 20 |
+| cert-manager | 768Mi | 20 |
 
 There is no CPU quota: CPU is compressible, and the defaults are enough for now.
 

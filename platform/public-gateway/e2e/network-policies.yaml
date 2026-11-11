@@ -1,0 +1,37 @@
+# e2e only (#80): the Pebble stand-in's traffic. cert-manager's controller talks ACME to it (it
+# goes to Let's Encrypt on public 443 on the VM), and Pebble validates challenges on
+# public-gateway's port 80 through the LoadBalancer IP, as Let's Encrypt does from the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: pebble, namespace: cert-manager}
+spec:
+  podSelector:
+    matchLabels: {app: pebble}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}}
+      ports: [{port: 14000, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+    # When the packet is for the node's LoadBalancer IP, k3s's hostPort rule may send it to the
+    # ServiceLB pod in kube-system first; that pod then forwards it to the proxy.
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {svccontroller.k3s.cattle.io/svcname: public-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cert-manager-controller-pebble, namespace: cert-manager}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: pebble}}
+      ports: [{port: 14000, protocol: TCP}]
