@@ -207,9 +207,20 @@ if [[ "$got" == "http://localhost:8081 keycloak-admin/username keycloak-admin/pa
 else bad "#79 AC5 admin hostname http://localhost:8081; bootstrap admin from Secret keycloak-admin: got '$got'"; fi
 lo_ok=0
 out="$(k -n kube-system exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/admin/master/console/ 2>&1)"
-if [[ "$(code "$out")" == 200 ]] && grep -q 'http://localhost:8081' <<<"$out"; then
-  ok "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console (URLs on http://localhost:8081)"; lo_ok=1
-else bad "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console with URLs on http://localhost:8081: $(code "$out") $(brief "$out")"; fi
+if [[ "$(code "$out")" == 200 ]]; then ok "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console"; lo_ok=1
+else bad "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console: $(code "$out") $(brief "$out")"; fi
+# #96: every URL the console hands the browser is on the tunnel. keycloak-js loads its 3p-cookie
+# iframe from authServerUrl; on any other host the console times out ("3rd party check iframe").
+urls="$(grep -oE '"(authUrl|authServerUrl|serverBaseUrl|adminBaseUrl)": *"[^"]*"' <<<"$out" | tr -d ' ' | sort | xargs)"
+want='authServerUrl:http://localhost:8081 authUrl:http://localhost:8081 adminBaseUrl:http://localhost:8081 serverBaseUrl:http://localhost:8081'
+want="$(tr ' ' '\n' <<<"$want" | sort | xargs)"
+if [[ "$urls" == "$want" ]]; then ok "#96 AC2 the console's authUrl, authServerUrl, serverBaseUrl and adminBaseUrl are http://localhost:8081"
+else bad "#96 AC2 the console's auth/server/admin URLs are http://localhost:8081: got '$urls'"; fi
+out="$(k -n kube-system exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/realms/master/.well-known/openid-configuration 2>&1)"
+got="$(py 'd["issuer"] + " " + d["authorization_endpoint"]' <<<"$out")"
+if [[ "$got" == "http://localhost:8081/realms/master http://localhost:8081/realms/master/protocol/openid-connect/auth" ]]; then
+  ok "#96 AC2 master realm (admin login) is on the tunnel: issuer http://localhost:8081/realms/master"
+else bad "#96 AC2 master realm (admin login) is on the tunnel: $(code "$out") '$got'"; fi
 node_ips="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>&1)"
 if ((lo_ok == 0)); then echo "SKIP #79 AC5 the node's InternalIPs refuse :30081 (control: 127.0.0.1:30081 failed)"
 elif [[ -z "$node_ips" || ! "$node_ips" =~ ^[0-9a-fA-F.:\ ]+$ ]]; then bad "#79 AC5 the node's InternalIPs refuse :30081: no InternalIP ('$node_ips')"
