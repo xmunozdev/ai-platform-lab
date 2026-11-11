@@ -159,19 +159,23 @@ else bad "#88 AC2 a chat on fast through Open WebUI: $(code "$out") '$reply' $(b
 if ! e2e; then echo "SKIP #88 AC2 the gateway traced the chat (e2e reads Jaeger; on the VM see Grafana, #84)"
 elif ((chat_ok == 0)); then echo "SKIP #88 AC2 the gateway traced the chat (control: the chat failed)"
 else
-  # A lab-gateway trace since t0 for alias fast whose span names Open WebUI's pod IP (tag-agnostic).
+  # A lab-gateway trace since t0 whose LLM span is alias fast from client.address = Open WebUI's pod
+  # IP. Jaeger 2.x search is the v3 API (OTLP JSON).
   ip="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)"
+  from="$(date -u -d "@$((t0 - 5))" +%Y-%m-%dT%H:%M:%SZ)"
   found=""
   for _ in $(seq 1 15); do
-    tr="$(k get --raw "/api/v1/namespaces/observability/services/http:jaeger:16686/proxy/api/traces?service=lab-gateway&start=$((t0 * 1000000 - 5000000))&limit=50" 2>/dev/null)"
+    to="$(date -u -d '+1 min' +%Y-%m-%dT%H:%M:%SZ)"
+    tr="$(k get --raw "/api/v1/namespaces/observability/services/http:jaeger:16686/proxy/api/v3/traces?query.service_name=lab-gateway&query.start_time_min=$from&query.start_time_max=$to&query.search_depth=50" 2>/dev/null)"
     found="$(python3 -c 'import json, sys
-try: ts = json.loads(sys.argv[1])["data"]
-except Exception: ts = []
-for t in ts:
-    for s in t["spans"]:
-        g = {x["key"]: str(x["value"]) for x in s.get("tags", [])}
-        if g.get("agw.ai.original_model") == "fast" and sys.argv[2] in g.values():
-            print(t["traceID"]); sys.exit()' "$tr" "$ip")"
+try: rs = json.loads(sys.argv[1])["result"]["resourceSpans"]
+except Exception: rs = []
+for r in rs:
+    for ss in r.get("scopeSpans", []):
+        for s in ss.get("spans", []):
+            a = {x["key"]: list(x["value"].values())[0] for x in s.get("attributes", [])}
+            if a.get("agw.ai.original_model") == "fast" and a.get("client.address") == sys.argv[2]:
+                print(s["traceId"]); sys.exit()' "$tr" "$ip")"
     [[ -n "$found" ]] && break
     sleep 3
   done
