@@ -111,7 +111,7 @@ Secret `keycloak-admin` pointing at a working master admin: the VM smoke checks 
 | 1 | pinned images running, args `start --import-realm`, requests+limits on every container, PVC Bound; e2e: a client created via the admin API survives a Postgres and a Keycloak pod restart |
 | 2 | `http://keycloak:8080/realms/lab-admin/.well-known/openid-configuration` → issuer `https://auth.lab.xmunoz.dev/realms/lab-admin` |
 | 3 | admin API: `registrationAllowed=false`, `bruteForceProtected=true`, `otpPolicyType=totp`, `CONFIGURE_TOTP` enabled + default; the realm ConfigMap has no users/credentials and only `${...}` secrets; e2e: 0 users |
-| 4 | client flags and redirect URI; token request with a fake code: wrong secret → 401, right secret → 400 `invalid_grant` |
+| 4 | client flags and redirect URI; token request with a fake code: wrong secret → 401 `unauthorized_client` (Keycloak's code for bad credentials of an existing client; `invalid_client` means an unknown client), right secret → 400 `invalid_grant` |
 | 5 | NodePort 30081 → 8080; admin hostname and bootstrap Secret refs; from the node `127.0.0.1:30081/admin/master/console/` → 200 with `http://localhost:8081`; every node InternalIP refuses :30081 |
 | 6 | controls: labelled probe → Keycloak, Keycloak → Postgres; e2e: an unlabelled probe whose egress allows them can't reach Keycloak or Postgres, Keycloak can't reach an open in-cluster target; always: an unlabelled probe can't reach either |
 
