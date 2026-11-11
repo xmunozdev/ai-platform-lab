@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Throwaway k3s in Docker (ADR 0009): create the cluster, install the components and their deps
-# with the same install.sh the VM uses, prove idempotency, run every smoke.sh, tear down.
-#   scripts/e2e.sh <component> [...]   components (deps are added automatically)
-#   scripts/e2e.sh --changed <base>    components changed since <base>, plus their dependents
-#   scripts/e2e.sh --all               every component
+# with the same install.sh the VM uses, prove idempotency, smoke-test the targets, tear down.
+#   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
+#   scripts/e2e.sh --changed <base>    smoke components changed since <base> plus their dependents
+#   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
+#      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
+#      E2E_FORCE_FAIL=1 fails before the cluster (tests the nightly failure path).
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=scripts/lib/components.sh
@@ -16,15 +18,37 @@ CTX="k3d-$CLUSTER"
 t0=$SECONDS
 log() { printf '[e2e %3ss] %s\n' "$((SECONDS - t0))" "$*"; }
 
+mode=targets
 case "${1:-}" in
   --changed) mapfile -t targets < <(changed_components "${2:?--changed needs a base ref}") ;;
-  --all) mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
-  "" | -h | --help) sed -n '2,8p' "$0"; exit 2 ;;
+  --all) mode=all; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
+  "" | -h | --help) sed -n '2,10p' "$0"; exit 2 ;;
   *) targets=("$@") ;;
 esac
 if ((${#targets[@]} == 0)); then log "no components to test"; exit 0; fi
 mapfile -t order < <(resolve_order "${targets[@]}")
+mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
 log "components (install order): ${order[*]}"
+
+if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi
+smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped dependencies
+  local line c failed=0
+  for line in "${plan[@]}"; do
+    c="${line#* }"
+    if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
+    log "smoke $c"
+    ((DRY)) || "./$c/smoke.sh" || failed=1
+  done
+  return "$failed"
+}
+DRY=0
+if [[ "${E2E_DRY_RUN:-}" == 1 ]]; then
+  DRY=1
+  for c in "${order[@]}"; do log "install $c"; done
+  for c in "${order[@]}"; do log "install $c again"; done
+  smoke_all
+  exit 0
+fi
 
 # --- cluster, with workarounds only where the host needs them (ADR 0009) ---
 work="$(mktemp -d)"
@@ -97,10 +121,5 @@ for c in "${order[@]}"; do
   "./$c/install.sh" >/dev/null
 done
 
-failed=0
-for c in "${order[@]}"; do
-  log "smoke $c"
-  "./$c/smoke.sh" || failed=1
-done
-((failed == 0)) || { log "smoke checks failed"; exit 1; }
+smoke_all || { log "smoke checks failed"; exit 1; }
 log "all smoke checks passed"
