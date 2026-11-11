@@ -52,7 +52,7 @@ sleep "$SETTLE"
 LB="$(k -n $P get svc public-gateway -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null)"
 RES=(--resolve "$AUTH:80:$LB" --resolve "$AUTH:443:$LB" --resolve "$CODE:80:$LB" --resolve "$CODE:443:$LB")
 # pcurl <curl args>: from "the internet"; prints the body, then the HTTP status on the last line.
-# -k: AC3 checks the certificate itself (Let's Encrypt staging and Pebble aren't trusted here).
+# -k: AC3 checks the certificate itself (Pebble and the runner's trust store vary; Deploy verifies the prod chain from the internet).
 pcurl() { k -n kube-system exec smoke-pgw-node -- curl -sSk -m 20 "${RES[@]}" -w '\n%{http_code}' "$@" 2>&1; }
 code() { tail -1 <<<"$1"; }
 # tcp <pod> "<host> <port>": OPEN or CLOSED, from that pod in platform.

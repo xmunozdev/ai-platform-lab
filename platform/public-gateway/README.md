@@ -46,10 +46,10 @@ can't expose the model API.
 - `manifests/issuers.yaml`: ClusterIssuers `letsencrypt-staging` and `letsencrypt-prod`, with an
   HTTP-01 `gatewayHTTPRoute` solver on `public-gateway`'s `http` listener and `serviceType:
   ClusterIP`. No email.
-- **Staging first.** The Certificate names `letsencrypt-staging`. Once a deploy is green, a
-  one-line PR switches `issuerRef` to `letsencrypt-prod`, and cert-manager re-issues.
-  Staging's certificates aren't browser-trusted, but staging spares the production rate limits
-  while the path is new.
+- **Staging first, then production.** The first VM deploy used `letsencrypt-staging` (not
+  browser-trusted, but it spares the production rate limits while the path is new). Once it was
+  green, `issuerRef` moved to `letsencrypt-prod` and cert-manager re-issued. Keep staging for
+  experiments; the Deploy workflow verifies the chain whenever the Certificate names prod.
 
 ### Exposure
 
