@@ -8,7 +8,7 @@
 set -euo pipefail
 
 LAB_HOME="${LAB_HOME:-/srv/ai-platform-lab}"
-NAMESPACES="platform identity tools agents observability kube-system"
+NAMESPACES="platform identity tools agents observability cert-manager kube-system"
 export PATH="$LAB_HOME/bin:$PATH"
 
 die() { echo "ssh-entry: $*" >&2; exit 2; }

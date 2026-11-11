@@ -11,6 +11,7 @@
 #   1. k3s (pinned, Traefik disabled, secrets encrypted at rest, NodePorts on loopback only)
 #   2. firewall (firewall.sh, fails closed): only SSH from outside; the k3s API (6443) and kubelet
 #      are NOT reachable from the internet. Pods/services keep working. fail2ban for SSH.
+#      80/443 are public through ServiceLB (public-gateway, ADR 0016), not through ufw.
 #   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys) and lab-inspector (read-only)
 #   4. user `labdeploy` whose SSH key can only run the root-owned ssh-entry (deploy/inspect/status)
 #   5. prints the GitHub secrets to paste

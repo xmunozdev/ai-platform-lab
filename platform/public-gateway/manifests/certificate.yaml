@@ -1,0 +1,17 @@
+# AC3: one certificate for both public names, in the Secret the https listener serves. VM: Let's
+# Encrypt via HTTP-01 through this Gateway's http listener. Staging first (its certs aren't
+# trusted, but it has no tight rate limits); a one-line PR switches issuerRef to letsencrypt-prod.
+# e2e: overlay points it at the Pebble stand-in.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: public-gateway-tls
+  namespace: platform
+  annotations:
+    # A self-signed placeholder while the first issuance runs, so the https listener resolves.
+    cert-manager.io/issue-temporary-certificate: "true"
+spec:
+  secretName: public-gateway-tls
+  dnsNames: [auth.lab.xmunoz.dev, code.lab.xmunoz.dev]
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: letsencrypt-staging}

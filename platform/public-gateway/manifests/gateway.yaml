@@ -1,0 +1,56 @@
+# The lab's only public entry (#80, ADR 0016): a second Gateway with its own proxy, so a mistake
+# here can't expose lab-gateway's model API. The controller deploys the proxy (Deployment and
+# Service `public-gateway`) from the AgentgatewayParameters below.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: {name: public-gateway, namespace: platform}
+spec:
+  # AC2: sized like lab-gateway; re-size from `kubectl top` on the VM.
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  # LoadBalancer: k3s ServiceLB binds the node's :80 and :443, ahead of ufw (ADR 0016). This is
+  # the one Service in the cluster that is meant to be public.
+  service:
+    # No NodePorts: ServiceLB forwards to the ClusterIP, and NodePorts would be one more way in.
+    spec: {type: LoadBalancer, allocateLoadBalancerNodePorts: false}
+  # k3s here is IPv4 single-stack (see platform/agentgateway/manifests/gateway.yaml).
+  rawConfig:
+    config:
+      enableIpv6: false
+  deployment:
+    spec:
+      revisionHistoryLimit: 3
+      template:
+        metadata:
+          # AC6: Keycloak admits pods with this label (platform/keycloak NetworkPolicy).
+          labels: {lab.ai/keycloak-client: "true"}
+        spec:
+          securityContext:
+            seccompProfile: {type: RuntimeDefault}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: public-gateway, namespace: platform}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef: {group: agentgateway.dev, kind: AgentgatewayParameters, name: public-gateway}
+  listeners:
+    # AC2: ACME HTTP-01 challenges (cert-manager's solver route) and a 301 to https for the rest.
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]
+    # AC2/AC3: TLS ends here with the Let's Encrypt certificate for both names (certificate.yaml).
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs: [{kind: Secret, name: public-gateway-tls}]
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]

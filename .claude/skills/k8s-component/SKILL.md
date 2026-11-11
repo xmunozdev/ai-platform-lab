@@ -56,7 +56,8 @@ platform/<name>/
 
 ## Rules every component follows
 
-- **Namespaces**: `platform`, `identity`, `tools`, `agents`, `observability` only.
+- **Namespaces**: `platform`, `identity`, `tools`, `agents`, `observability` only, plus
+  `cert-manager` for cert-manager itself (#80).
 - **Resources**: every container (init and sidecars too) has CPU/memory requests and limits.
   Add or update its row in `docs/architecture.md` §7; size from `kubectl top` on the VM, not k3d.
 - **Pinning**: chart `--version` and image tags are exact (never `latest` or floating tags). Add

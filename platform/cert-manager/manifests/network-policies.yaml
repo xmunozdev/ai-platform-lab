@@ -1,0 +1,61 @@
+# cert-manager traffic on top of the cert-manager default-deny (#80 AC1). DNS comes from
+# infra/k3s's allow-dns.
+#
+# Every cert-manager pod (controller, cainjector, webhook, startupapicheck) talks to the API
+# server. kube-router matches after DNAT, so the rule names the real port 6443; the node IP
+# differs between k3d and the VM, hence 0.0.0.0/0 on that port only (as in platform/agentgateway).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cert-manager-api}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: cert-manager}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 6443, protocol: TCP}]
+---
+# Webhook: the API server calls it on the pod port 10250 (not the kubelet: no hostNetwork). The
+# API server runs on the node and reaches pods from the node's cni0 address (as in
+# platform/agentgateway's NodePort rule).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cert-manager-webhook}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 10.42.0.1/32}}]
+      ports: [{port: 10250, protocol: TCP}]
+---
+# Controller:
+# - ACME (Let's Encrypt) on TCP 443, public IPs only: private, CGNAT, link-local and loopback
+#   ranges are excluded, so it can't reach the cluster, the node or a metadata endpoint;
+# - the HTTP-01 self-check, GET http://<name>/.well-known/acme-challenge/<token>, before it asks
+#   Let's Encrypt to validate. The name resolves to the VM's public IP: kube-proxy DNATs that to
+#   the public-gateway proxy (pod port 80), or k3s's hostPort rule to the ServiceLB pod; public
+#   port 80 covers the case where it leaves the node. e2e takes the same path (LoadBalancer IP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: cert-manager-controller}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}, {port: 80, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+    # When the packet is for the node's LoadBalancer IP, k3s's hostPort rule may send it to the
+    # ServiceLB pod in kube-system first; that pod then forwards it to the proxy.
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {svccontroller.k3s.cattle.io/svcname: public-gateway}}
+      ports: [{port: 80, protocol: TCP}]

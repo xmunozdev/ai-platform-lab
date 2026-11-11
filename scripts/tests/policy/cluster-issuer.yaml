@@ -1,0 +1,10 @@
+# expect: none
+# ClusterIssuer is cluster-scoped (#80): no namespace needed.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: letsencrypt-staging}
+spec: {acme: {server: https://acme-staging-v02.api.letsencrypt.org/directory}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: cm, namespace: cert-manager}

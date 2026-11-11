@@ -1,0 +1,37 @@
+# cert-manager v1.21.3 (#80). Values: https://artifacthub.io/packages/helm/cert-manager/cert-manager/1.21.3
+# CRDs ship with the release and stay when it is uninstalled (deleting them deletes every
+# Certificate and the ACME account).
+crds: {enabled: true, keep: true}
+global:
+  # The chart default puts the leader-election Roles and Leases in kube-system.
+  leaderElection: {namespace: cert-manager}
+# HTTP-01 through a Gateway (gatewayHTTPRoute solver). Needs the Gateway API CRDs at start.
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  gatewayAPI: {enabled: true}
+# No Prometheus in the lab; the collector doesn't scrape cert-manager.
+prometheus: {enabled: false}
+enableServiceLinks: false
+# Solver pods run in the Certificate's namespace (platform) for the few seconds of a challenge.
+extraArgs:
+  - --acme-http01-solver-resource-request-cpu=10m
+  - --acme-http01-solver-resource-request-memory=32Mi
+  - --acme-http01-solver-resource-limits-cpu=100m
+  - --acme-http01-solver-resource-limits-memory=64Mi
+# AC1: requests and limits on every pod. Re-size from `kubectl top` on the VM.
+resources:
+  requests: {cpu: 10m, memory: 64Mi}
+  limits: {cpu: 200m, memory: 128Mi}
+cainjector:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+webhook:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+startupapicheck:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 64Mi}
