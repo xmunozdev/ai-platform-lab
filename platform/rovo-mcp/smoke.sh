@@ -47,7 +47,8 @@ for p in "${probes[@]}"; do k -n $P wait "pod/$p" --for=condition=Ready --timeou
 sleep "$SETTLE"
 
 # post <probe> <url> <session id> <JSON-RPC body> [curl args]: prints "<status> <session id>",
-# then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-".
+# then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-". Never truncated:
+# Rovo's tools/list is tens of KB, and a cut reply isn't JSON (#114 VM deploy).
 post() {
   local from=$1 url=$2 sid=$3 body=$4 hs=()
   shift 4
@@ -64,7 +65,7 @@ status = lines[0].split()[1] if lines[0].startswith("HTTP/") and len(lines[0].sp
 sid = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("mcp-session-id:")), "-")
 data = [l[5:].strip() for l in body.split("\n") if l.startswith("data:")]
 msg = (data[-1] if data else body.strip()) or "-"
-print(status, sid); print(" ".join(msg.split())[:4000])'
+print(status, sid); print(" ".join(msg.split()))'
 }
 INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lab-smoke","version":"0"}}}'
 NOTE='{"jsonrpc":"2.0","method":"notifications/initialized"}'
@@ -80,17 +81,18 @@ session() {
   SID="$(head -1 <<<"$INIT_OUT" | cut -d' ' -f2)"
   post "$from" "$URL" "$SID" "$NOTE" "$@" >/dev/null
 }
+# The helpers below read the JSON on stdin: a big reply would exceed the 128 KiB argv limit.
 names() { # JSON-RPC tools/list reply -> sorted tool names, space-separated
-  python3 -c 'import json, sys
-try: print(" ".join(sorted(t["name"] for t in json.loads(sys.argv[1])["result"]["tools"])))
-except Exception: print("")' "$1"
+  printf '%s' "$1" | python3 -c 'import json, sys
+try: print(" ".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))
+except Exception: print("")'
 }
 text() { # JSON-RPC tools/call reply -> result text, or "error: <message>"
-  python3 -c 'import json, sys
+  printf '%s' "$1" | python3 -c 'import json, sys
 try:
-    m = json.loads(sys.argv[1])
+    m = json.load(sys.stdin)
     print("error: " + m["error"]["message"] if "error" in m else " ".join(c.get("text", "") for c in m["result"]["content"]))
-except Exception: print("")' "$1"
+except Exception: print("")'
 }
 hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 C=smoke-mcp-client
@@ -188,12 +190,12 @@ jtrace() {
   printf '%s' "$out"
 }
 toolspan() { # trace JSON -> "<tool name> <mcp.method.name>" of the span with gen_ai.tool.name
-  python3 -c 'import json, sys
-try: t = json.loads(sys.argv[1])["data"][0]
+  printf '%s' "$1" | python3 -c 'import json, sys
+try: t = json.load(sys.stdin)["data"][0]
 except Exception as e: print("none: no trace:", str(e)[:80]); sys.exit()
 tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
 m = [tags(s) for s in t["spans"] if "gen_ai.tool.name" in tags(s)]
-print(*(m[0].get(k, "-") for k in ("gen_ai.tool.name", "mcp.method.name"))) if m else print("none:", len(t["spans"]), "spans, none with gen_ai.tool.name")' "$1"
+print(*(m[0].get(k, "-") for k in ("gen_ai.tool.name", "mcp.method.name"))) if m else print("none:", len(t["spans"]), "spans, none with gen_ai.tool.name")'
 }
 if ! e2e; then echo "SKIP #114 AC6 MCP span in the trace stand-in (e2e only)"
 elif ((ac2 == 0)); then echo "SKIP #114 AC6 MCP span with the tool name, no arguments (control: AC2 failed)"
