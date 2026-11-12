@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # #114 AC1-AC6: Atlassian Rovo MCP behind lab-gateway at /mcp (ADR 0019). MCP clients get the
-# upstream's tools; #115 AC1-AC4: only the read tools of manifests/tool-allowlist.yaml; the gateway injects Secret atlassian-mcp and overrides the client's
+# upstream's tools; the gateway injects Secret atlassian-mcp and overrides the client's
 # Authorization; MCP calls are traced, metadata only (ADR 0014). In e2e the Rovo stand-in
 # (e2e/mock.js) answers 401 unless Authorization is the Secret's value. With LAB_ENV=vm, AC1,
 # AC3 and AC5 call the real Rovo MCP (initialize + tools/list, twice per run).
+# #115 AC1-AC4: the gateway lists and allows only the read tools of manifests/tool-allowlist.yaml.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -232,13 +233,15 @@ elif [[ "$listed" == "$ALLOW" ]]; then ok "#115 AC1 tools/list returns exactly t
 else bad "#115 AC1 tools/list returns exactly the allowlist: got '$listed', want '$ALLOW'"; fi
 
 # AC2 (e2e): tools/call of a write tool is denied by the gateway and never reaches the stand-in.
-# Control: the stand-in's call counter (GET /calls) saw #114 AC2's allowed call.
+# The stand-in counts calls per tool since it started (GET /calls), so compare before and after.
+# Control: an allowed call made in between is counted.
 calls() { k -n $P exec smoke-mcp-direct -- curl -sS -m 5 "${MOCK_URL%/v2/mcp}/calls" 2>&1; }
 count() { printf '%s' "$1" | python3 -c 'import json, sys
 try: print(json.load(sys.stdin).get(sys.argv[1], 0))
 except Exception: print("?")' "$2"; }
 if ! e2e; then echo "SKIP #115 AC2 a write tools/call is denied before upstream (e2e only: the VM never calls a write tool)"
 else
+  before="$(calls)"
   for tool in $WRITE_TOOLS; do
     out="$(post "$C" "$URL" "$SID" "$(call "$tool" 'project = ITS')")"
     got="$(text "$(tail -1 <<<"$out")")" code="$(head -1 <<<"$out" | cut -d' ' -f1)"
@@ -246,15 +249,16 @@ else
       ok "#115 AC2 tools/call $tool is denied (HTTP $code, ${got:-no JSON-RPC result})"
     else bad "#115 AC2 tools/call $tool is denied: HTTP $code '$got'"; fi
   done
-  seen="$(calls)"
-  if [[ "$(count "$seen" searchJiraIssuesUsingJql)" =~ ^[1-9] ]] || ((ac2 == 0)); then
-    if ((ac2 == 0)); then echo "SKIP #115 AC2 the stand-in records no write call (control: #114 AC2 failed)"
-    else
-      rec=""; for tool in $WRITE_TOOLS; do [[ "$(count "$seen" "$tool")" == 0 ]] || rec+=" $tool"; done
-      if [[ -z "$rec" ]]; then ok "#115 AC2 the stand-in recorded no call of $WRITE_TOOLS (it recorded the allowed ones: $seen)"
-      else bad "#115 AC2 the stand-in recorded calls of:$rec ($seen)"; fi
-    fi
-  else echo "SKIP #115 AC2 the stand-in records no write call (control: the counter missed #114 AC2's call: '$seen')"; fi
+  post "$C" "$URL" "$SID" "$(call getJiraIssue 'project = ITS')" >/dev/null # control
+  after="$(calls)"
+  delta() { echo $(($(count "$after" "$1") - $(count "$before" "$1"))); }
+  if [[ "$before$after" == *'?'* || "$(count "$after" getJiraIssue)" == '?' ]] || (($(delta getJiraIssue) < 1)); then
+    bad "#115 AC2 the stand-in records no write call: its counter missed the allowed getJiraIssue call ('$before' -> '$after')"
+  else
+    rec=""; for tool in $WRITE_TOOLS; do (($(delta "$tool") == 0)) || rec+=" $tool"; done
+    if [[ -z "$rec" ]]; then ok "#115 AC2 the stand-in recorded no call of $WRITE_TOOLS (and recorded the allowed getJiraIssue)"
+    else bad "#115 AC2 the stand-in recorded calls of:$rec ('$before' -> '$after')"; fi
+  fi
 fi
 
 # AC3: the allowlist is one manifest; the static check rejects any write-verb name. Negative

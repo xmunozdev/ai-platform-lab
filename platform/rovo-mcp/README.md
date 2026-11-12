@@ -76,7 +76,8 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 2. `check-secret.sh platform`: stop with a pointer to #111 if the Secret is missing.
 3. Apply `manifests/` (VM) or `e2e/overlay` (e2e: the same with the target pointed at the
    stand-in, plain HTTP on 8080, same path and credential).
-4. Wait for the backend to be `Accepted` and for the route's refs to be resolved.
+4. Wait for the backend to be `Accepted`, the route's refs to be resolved and the allowlist
+   policy to be `Attached`.
 
 ## Verify
 

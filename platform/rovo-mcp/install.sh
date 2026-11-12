@@ -23,3 +23,5 @@ apply "$manifests"
 k -n "$NAMESPACE" wait agentgatewaybackend/lab-mcp --for=condition=Accepted --timeout=120s >/dev/null
 k -n "$NAMESPACE" wait httproute/rovo-mcp --timeout=120s \
   --for=jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'=True >/dev/null
+k -n "$NAMESPACE" wait agentgatewaypolicy/rovo-mcp-read-tools --timeout=120s \
+  --for=jsonpath='{.status.ancestors[0].conditions[?(@.type=="Attached")].status}'=True >/dev/null
