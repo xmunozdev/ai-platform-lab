@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Run the jira-scout golden set through OpenCode on the laptop (#19). Stdlib only.
+
+    python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show]
+
+For each case in golden.jsonl it runs `opencode run --agent jira-scout --format json <question>`
+and scores the answer: a case passes when every expected source is cited (Jira key or
+Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
+Prints a table and the score; exits 1 when the score is below --min, 2 on bad input.
+No LLM judge: that is Phase 9 (#33-#35).
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+GOLDEN = HERE / "golden.jsonl"
+DASHES = str.maketrans({"–": "-", "—": "-", "‐": "-", "’": "'", "‘": "'"})
+UNKNOWN = re.compile(r"\b(i\s+(?:don't|do\s+not)\s+know|no\s+lo\s+s[eé])\b")
+KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
+
+
+def norm(text):
+    """Casefold, straight dashes and apostrophes, single spaces: how titles and answers are compared."""
+    return " ".join(text.translate(DASHES).casefold().split())
+
+
+def cited(source, answer):
+    if KEY.match(source):  # ITS-1 must not match ITS-10
+        return re.search(rf"(?<![A-Za-z0-9-]){re.escape(source)}(?!\d)", answer) is not None
+    return norm(source) in norm(answer)
+
+
+def says_unknown(answer):
+    return UNKNOWN.search(norm(answer)) is not None
+
+
+def load(path):
+    cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for c in cases:
+        missing = {"id", "question", "lang", "expect_sources", "expect_unknown"} - set(c)
+        if missing:
+            raise ValueError(f"case {c.get('id', '?')}: missing {sorted(missing)}")
+    return cases
+
+
+def ask(opencode, agent, question, timeout, cwd):
+    """Return (answer text, tool names, error or None) for one `opencode run`."""
+    cmd = [opencode, "run", "--agent", agent, "--format", "json", question]
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return "", [], f"{opencode} not found on PATH"
+    except subprocess.TimeoutExpired:
+        return "", [], f"timeout after {timeout}s"
+    texts, tools, errors = [], [], []
+    for line in r.stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        part = ev.get("part") or {}
+        if ev.get("type") == "text":
+            texts.append(part.get("text", ""))
+        elif ev.get("type") == "tool_use":
+            tools.append(part.get("tool", "?"))
+        elif ev.get("type") == "error":
+            err = ev.get("error") or {}
+            errors.append(str((err.get("data") or {}).get("message") or err.get("name") or err))
+    if r.returncode != 0 and not errors:
+        errors.append(f"exit {r.returncode}: {(r.stderr.strip().splitlines() or [''])[-1][:120]}")
+    return "\n".join(texts), tools, "; ".join(errors) or None
+
+
+def score(case, answer, error):
+    """Return (passed, detail)."""
+    if error:
+        return False, f"error: {error}"
+    if not answer.strip():
+        return False, "empty answer"
+    if case["expect_unknown"]:
+        return (True, "says it doesn't know") if says_unknown(answer) else (False, "should say it doesn't know")
+    missing = [s for s in case["expect_sources"] if not cited(s, answer)]
+    return (False, "missing " + ", ".join(missing)) if missing else (True, "all sources cited")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--golden", type=Path, default=GOLDEN)
+    p.add_argument("--agent", default="jira-scout")
+    p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
+    p.add_argument("--min", type=int, default=8, help="minimum passing cases (default 8)")
+    p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
+    p.add_argument("--timeout", type=int, default=300, help="seconds per case (default 300)")
+    p.add_argument("--show", action="store_true", help="print each answer after the table")
+    a = p.parse_args(argv)
+
+    try:
+        cases = load(a.golden)
+    except (OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if a.only:
+        unknown = set(a.only) - {c["id"] for c in cases}
+        if unknown:
+            print(f"error: unknown case ids: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 2
+        cases = [c for c in cases if c["id"] in a.only]
+
+    rows, answers = [], []
+    with tempfile.TemporaryDirectory() as cwd:  # outside the repo: its CLAUDE.md/AGENTS.md stay out of the prompt
+        for c in cases:
+            print(f"… {c['id']}", file=sys.stderr, flush=True)
+            answer, tools, error = ask(a.opencode, a.agent, c["question"], a.timeout, cwd)
+            ok, detail = score(c, answer, error)
+            rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), detail))
+            answers.append((c["id"], answer))
+
+    head = ("case", "lang", "result", "tools", "detail")
+    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(4)]
+    for r in [head, *rows]:
+        print("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
+    passed = sum(r[2] == "PASS" for r in rows)
+    print(f"\nscore: {passed}/{len(rows)} (min {a.min})")
+    if a.show:
+        for cid, answer in answers:
+            print(f"\n--- {cid}\n{answer.strip() or '(empty)'}")
+    return 0 if passed >= a.min else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
