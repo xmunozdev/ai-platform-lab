@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #114 AC1-AC6: Atlassian Rovo MCP behind lab-gateway at /mcp (ADR 0019). MCP clients get the
-# upstream's tools; the gateway injects Secret atlassian-mcp and overrides the client's
+# upstream's tools; #115 AC1-AC4: only the read tools of manifests/tool-allowlist.yaml; the gateway injects Secret atlassian-mcp and overrides the client's
 # Authorization; MCP calls are traced, metadata only (ADR 0014). In e2e the Rovo stand-in
 # (e2e/mock.js) answers 401 unless Authorization is the Secret's value. With LAB_ENV=vm, AC1,
 # AC3 and AC5 call the real Rovo MCP (initialize + tools/list, twice per run).
@@ -19,7 +19,9 @@ MOCK_URL=http://rovo-mcp-mock.$P.svc:8080/v2/mcp
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
-MOCK_TOOLS="createJiraIssue editJiraIssue getJiraIssue searchJiraIssuesUsingJql" # e2e/mock.js
+MOCK_TOOLS="createJiraIssue editJiraIssue getConfluenceContent getJiraCurrentUser getJiraIssue listConfluenceSpaces searchConfluence searchJiraIssuesUsingJql" # e2e/mock.js
+WRITE_TOOLS="createJiraIssue editJiraIssue" # the stand-in's write tools, never allowed (#115)
+ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW="${ALLOW% }"
 CANARY="CANARY-ARG-4711"
 ERR_CANARY="CANARY-ERR-4712"
 CLIENT_AUTH='Basic Zm9vOmJhcg==' # foo:bar
@@ -98,7 +100,7 @@ hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 C=smoke-mcp-client
 
 # AC1: initialize + tools/list through the gateway return the upstream's tools, unprefixed. e2e:
-# every name is one of the stand-in's and both read tools are there (#115 will hide the write ones).
+# every name is one of the stand-in's and both read tools are there (#115 hides the write ones).
 session "$C"
 init_line="$(head -1 <<<"$INIT_OUT")"
 out="$(post "$C" "$URL" "$SID" "$LIST")"
@@ -218,5 +220,58 @@ else
   elif grep -qF -- "$ERR_CANARY" <<<"$trace"; then bad "#114 AC6 an upstream error that echoes the arguments is in the trace"
   else ok "#114 AC6 an upstream error that echoes the arguments isn't in the trace"; fi
 fi
+
+# #115: the read-only allowlist (manifests/tool-allowlist.yaml, an MCP authorization policy on
+# lab-mcp): tools/list is filtered to it and tools/call of any other tool is denied.
+session "$C"
+listed="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
+# AC1 (e2e): tools/list returns exactly the allowlist; the stand-in's write tools are absent.
+if ! e2e; then echo "SKIP #115 AC1 tools/list equals the allowlist against the stand-in (e2e only; AC4 on the VM)"
+elif [[ -z "$ALLOW" ]]; then bad "#115 AC1 tools/list equals the allowlist: no allowlist (check-allowlist.sh --names)"
+elif [[ "$listed" == "$ALLOW" ]]; then ok "#115 AC1 tools/list returns exactly the allowlist ($(wc -w <<<"$ALLOW") tools), without $WRITE_TOOLS"
+else bad "#115 AC1 tools/list returns exactly the allowlist: got '$listed', want '$ALLOW'"; fi
+
+# AC2 (e2e): tools/call of a write tool is denied by the gateway and never reaches the stand-in.
+# Control: the stand-in's call counter (GET /calls) saw #114 AC2's allowed call.
+calls() { k -n $P exec smoke-mcp-direct -- curl -sS -m 5 "${MOCK_URL%/v2/mcp}/calls" 2>&1; }
+count() { printf '%s' "$1" | python3 -c 'import json, sys
+try: print(json.load(sys.stdin).get(sys.argv[1], 0))
+except Exception: print("?")' "$2"; }
+if ! e2e; then echo "SKIP #115 AC2 a write tools/call is denied before upstream (e2e only: the VM never calls a write tool)"
+else
+  for tool in $WRITE_TOOLS; do
+    out="$(post "$C" "$URL" "$SID" "$(call "$tool" 'project = ITS')")"
+    got="$(text "$(tail -1 <<<"$out")")" code="$(head -1 <<<"$out" | cut -d' ' -f1)"
+    if [[ "$got" != *auth-ok* ]] && { [[ "$got" == error:* ]] || ((code >= 400)); }; then
+      ok "#115 AC2 tools/call $tool is denied (HTTP $code, ${got:-no JSON-RPC result})"
+    else bad "#115 AC2 tools/call $tool is denied: HTTP $code '$got'"; fi
+  done
+  seen="$(calls)"
+  if [[ "$(count "$seen" searchJiraIssuesUsingJql)" =~ ^[1-9] ]] || ((ac2 == 0)); then
+    if ((ac2 == 0)); then echo "SKIP #115 AC2 the stand-in records no write call (control: #114 AC2 failed)"
+    else
+      rec=""; for tool in $WRITE_TOOLS; do [[ "$(count "$seen" "$tool")" == 0 ]] || rec+=" $tool"; done
+      if [[ -z "$rec" ]]; then ok "#115 AC2 the stand-in recorded no call of $WRITE_TOOLS (it recorded the allowed ones: $seen)"
+      else bad "#115 AC2 the stand-in recorded calls of:$rec ($seen)"; fi
+    fi
+  else echo "SKIP #115 AC2 the stand-in records no write call (control: the counter missed #114 AC2's call: '$seen')"; fi
+fi
+
+# AC3: the allowlist is one manifest; the static check rejects any write-verb name. Negative
+# control: the same manifest with createJiraIssue added fails the check.
+tmp="$(mktemp)"
+sed 's/"searchJiraIssuesUsingJql"/"searchJiraIssuesUsingJql", "createJiraIssue"/' manifests/tool-allowlist.yaml >"$tmp"
+if ! out="$(./check-allowlist.sh 2>&1)"; then bad "#115 AC3 the allowlist manifest passes the static check: $out"
+elif ! grep -q createJiraIssue "$tmp"; then bad "#115 AC3 static check (control: couldn't add a write tool to a copy)"
+elif ./check-allowlist.sh "$tmp" >/dev/null 2>&1; then bad "#115 AC3 the static check fails on a write tool: a copy with createJiraIssue passed"
+else ok "#115 AC3 the allowlist lives in manifests/tool-allowlist.yaml; the static check passes it and rejects a write tool"; fi
+rm -f "$tmp"
+
+# AC4 (VM): Rovo's tools/list through the gateway has no tool outside the allowlist.
+if e2e; then echo "SKIP #115 AC4 Rovo's tools/list stays inside the allowlist (VM only)"
+elif [[ -z "$listed" ]]; then bad "#115 AC4 Rovo's tools/list stays inside the allowlist: empty tools/list"
+elif extra="$(comm -23 <(tr ' ' '\n' <<<"$listed") <(tr ' ' '\n' <<<"$ALLOW"))"; [[ -z "$extra" ]]; then
+  ok "#115 AC4 Rovo's tools/list through the gateway has only allowlisted tools: $listed"
+else bad "#115 AC4 Rovo's tools/list has tools outside the allowlist: $(tr '\n' ' ' <<<"$extra")"; fi
 
 exit $fail

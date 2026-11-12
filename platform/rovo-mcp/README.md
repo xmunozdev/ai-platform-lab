@@ -1,6 +1,6 @@
 # Rovo MCP (Atlassian behind lab-gateway)
 
-**Phase:** 4 · **Status:** live (#114) · read-only allowlist planned (#115)
+**Phase:** 4 · **Status:** live (#114) · read-only tool allowlist (#115)
 
 MCP clients (OpenCode's `jira-scout`, later kagent) call **`http://lab-gateway.platform.svc/mcp`**
 (on the laptop: `http://127.0.0.1:8080/mcp` through the tunnel). The `lab-gateway` proxy is an MCP
@@ -25,8 +25,19 @@ SaaS API with a Key Vault-held service credential.
 - **Tool names:** `prefixMode: Never` keeps Rovo's names (`searchJiraIssuesUsingJql`, …). The
   v1.7.0 default (`Conditional`) would add a `atlassian_` prefix once Phase 6 adds a second
   target (contoso-hr) to `lab-mcp`. With `Never`, names must stay unique across targets.
-- **Read-only:** for now, the token's read scopes are the only guard (#111). The gateway CEL
-  allowlist on tool names comes in #115. Until then `tools/list` also shows the write tools.
+- **Read-only, two layers:** `manifests/tool-allowlist.yaml` (#115) is an `AgentgatewayPolicy`
+  on `lab-mcp` with one MCP authorization rule, `action: Allow` and
+  `mcp.tool.name in [...]`. In v1.7.0 an Allow rule filters `tools/list` to the matching tools
+  and rejects a `tools/call` of any other tool at the gateway. The six tools:
+  `searchJiraIssuesUsingJql`, `getJiraIssue`, `getJiraCurrentUser`, `searchConfluence`,
+  `getConfluenceContent`, `listConfluenceSpaces`. The token's read scopes (#111) are the second
+  layer, so a gap in one doesn't open writes. The rule applies to every target of `lab-mcp`:
+  when Phase 6 adds contoso-hr, its tools must join the rule (#25 makes it role-based).
+- **Allowlist check:** `check-allowlist.sh` reads that one manifest without a cluster. It fails
+  unless the rule has exactly that shape (one expression, no `||`, no Deny rule) and no name
+  starts with a write verb (`create`, `edit`, `update`, `delete`, `add`, `transition`, `manage`,
+  `move`, `copy`, `archive`, `set`, `upload`; any letter case). `install.sh` runs it first, so a
+  write tool never reaches the VM. To allow another read tool, add its name to the list.
 - **Tracing:** the listener's tracing policy (`platform/agentgateway`, #14) covers `/mcp`. MCP
   spans carry `mcp.method.name`, `gen_ai.tool.name`, `mcp.target` and `mcp.session.id`, never
   the arguments or results (ADR 0014, smoke AC6). Smoke also checks that an upstream error which
@@ -60,6 +71,7 @@ renew the token (#111 steps 4–5) before you debug anything else.
 Deps: `platform/agentgateway` (the proxy) and `platform/observability` (the trace stand-in for
 AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 
+0. `check-allowlist.sh`: stop if the allowlist lists a write tool (#115).
 1. e2e only: apply `e2e/` (fake Secret, the Rovo stand-in, NetworkPolicies for it).
 2. `check-secret.sh platform`: stop with a pointer to #111 if the Secret is missing.
 3. Apply `manifests/` (VM) or `e2e/overlay` (e2e: the same with the target pointed at the
@@ -71,7 +83,7 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 `smoke.sh` checks one AC each, from a curl pod labelled `lab.ai/gateway-client=true`:
 
 - AC1: `initialize` + `tools/list` on `/mcp` return the upstream's tools. In e2e, every name is
-  one of the stand-in's, unprefixed, and both read tools are listed. #115 can hide the write tools.
+  one of the stand-in's, unprefixed, and both Jira read tools are listed.
 - AC2 (e2e): `tools/call searchJiraIssuesUsingJql` succeeds. The stand-in answers 401 unless
   `Authorization` is the Secret's value.
 - AC3: a client-sent `Authorization: Basic Zm9vOmJhcg==` doesn't reach upstream. Control: the
@@ -83,8 +95,18 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 - AC6 (e2e): Jaeger holds the call's span with the tool name. It has no argument canary, result
   text or credential, and no upstream error text.
 
+#115 (read-only allowlist):
+
+- AC1 (e2e): `tools/list` equals the allowlist exactly. The stand-in's `createJiraIssue` and
+  `editJiraIssue` are absent.
+- AC2 (e2e): `tools/call createJiraIssue` and `editJiraIssue` are denied, and the stand-in's call
+  counter (`GET /calls`) shows no call of them. Control: it counted #114 AC2's allowed call.
+- AC3: `check-allowlist.sh` passes the manifest and fails on a copy with `createJiraIssue` added.
+- AC4 (VM): Rovo's `tools/list` through the gateway has no tool outside the allowlist.
+
 The e2e stand-in (`e2e/mock.js`, nginx + njs, the same image as the gateway's `llm-mock`) is a
-minimal StreamableHTTP MCP server with two read tools and two write tools named like Rovo's.
+minimal StreamableHTTP MCP server with the six allowlisted read tools and two write tools, named
+like Rovo's. It counts every `tools/call` per tool and returns the counts on `GET /calls`.
 
 ## Resources
 
@@ -92,6 +114,10 @@ VM: none (configuration only; the proxy's limits are in `platform/agentgateway`)
 stand-in uses 10m/16Mi requests and 100m/32Mi limits.
 
 ## Docs (pinned version)
+
+- agentgateway v1.7.0 MCP authorization: `AgentgatewayPolicy.spec.backend.mcp.authorization` in
+  the CRDs chart (`platform/agentgateway-crds`): an Allow rule filters list operations and
+  rejects get/call operations on items it doesn't match
 
 - agentgateway v1.7.0 MCP backends: <https://agentgateway.dev/docs/kubernetes/latest/mcp/> (the
   `AgentgatewayBackend` schema is in `platform/agentgateway-crds`)

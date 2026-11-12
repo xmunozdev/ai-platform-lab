@@ -4,6 +4,8 @@
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
+# The read-only tool allowlist (#115): stop before changing anything if it lists a write tool.
+./check-allowlist.sh
 NAMESPACE=platform
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 apply() { k apply --server-side --field-manager=lab-rovo-mcp -k "$1"; }

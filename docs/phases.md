@@ -75,7 +75,7 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 - [x] Loader from the fixtures to Atlassian (`data/fake-contoso/load.py`, #113)
 - [ ] Load the fake data with a write token that expires after 1 day (#117, human-task)
 - [x] Rovo MCP behind `lab-gateway` at `/mcp`, credential injected by the gateway (#114)
-- [ ] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
+- [x] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
 - [ ] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
 - [ ] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
 - [ ] Mini golden set: 10 questions with expected sources + runner (#19)
