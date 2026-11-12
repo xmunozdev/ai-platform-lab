@@ -4,6 +4,8 @@
 //  - initialize (echoes protocolVersion, sets Mcp-Session-Id), notifications → 202,
 //    tools/list (two read and two write tools with Rovo's names; #115 filters the write ones),
 //    tools/call → text "mock <tool> auth-ok";
+//  - tools/list is padded past 128 KiB, like Rovo's real list (tens of KB): smoke must parse a
+//    big reply whole (#114: a 4000-char cut broke the first VM deploy);
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
 //    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014).
 var TOOLS = [
@@ -16,6 +18,9 @@ var TOOLS = [
   {name: 'editJiraIssue', description: 'Edit a Jira issue (write).',
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, issueIdOrKey: {type: 'string'}, fields: {type: 'object'}}, required: ['cloudId', 'issueIdOrKey', 'fields']}}
 ];
+// Long JQL help text, as Rovo's descriptions carry; repeated past the 128 KiB argv limit.
+var PAD = new Array(2400).join(' JQL: project = ITS AND status != Done ORDER BY updated DESC.');
+TOOLS[0].description += PAD;
 function send(r, code, obj) {
   r.headersOut['Content-Type'] = 'application/json';
   r.return(code, JSON.stringify(obj));
