@@ -69,13 +69,19 @@ Goal: a web search chat on the phone, behind a Keycloak login (ADRs 0016–0018)
 gets an answer with sources in Open WebUI, "run `ls`" runs nothing, and the model call shows in Grafana.
 
 ## Phase 4 — Tools and fake knowledge (L2)
-Goal: an info agent over fake Jira/Confluence.
-- [ ] Create Atlassian Free site; generate "Contoso Iberia" fake data (scripts in `data/fake-contoso/`)
-- [ ] Connect OpenCode directly to Atlassian Rovo MCP (OAuth)
-- [ ] Write `catalog/agents/jira-scout.md` (read-only, cites sources, step limit)
-- [ ] Mini golden set: 10 questions with expected sources
+Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR 0019).
+- [ ] Atlassian Free site, project `ITS`, read-only scoped token as Secret `atlassian-mcp` (#111, human-task)
+- [ ] "Contoso Iberia" fixtures in Git (`data/fake-contoso/`, #112) and a loader to Atlassian (#113)
+- [ ] Load the fake data with a write token that expires after 1 day (#117, human-task)
+- [ ] Rovo MCP behind `lab-gateway` at `/mcp`, credential injected by the gateway (#114)
+- [ ] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
+- [ ] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
+- [ ] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
+- [ ] Mini golden set: 10 questions with expected sources + runner (#19)
+- [ ] Owner verify (#118, human-task)
 
-**Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct citations.
+**Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct
+citations, can't create a ticket, and its tool calls show in Grafana.
 
 ## Phase 5 — Identity (Lesson 5 / Phase 2 security)
 Goal: identity comes from the token.
