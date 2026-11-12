@@ -9,6 +9,8 @@
 # #67 AC1-AC4: a second turn carrying reasoning_content works on the Groq models (1 real call on
 # the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
 # #71 AC1-AC5: the collector scrapes the proxy's metrics (Service lab-gateway-metrics:15020).
+# #107 AC1: a provider that hangs is cut by the backend timeout and failed over; e2e flips the mock
+# to "hang" per model.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -32,7 +34,7 @@ SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/RE
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
-  [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-*' >/dev/null 2>&1
+  [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-* /tmp/hang-*' >/dev/null 2>&1
   # #14 AC1 deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
   [[ "${LAB_ENV:-}" == e2e ]] && k apply --server-side --field-manager=lab-observability -f "$grant" >/dev/null 2>&1
   return 0
@@ -631,6 +633,40 @@ if grep -q 'Retry-After' README.md && grep -q '64 KiB' README.md && grep -q 'Ret
   ok "#11 AC6 README and docs/architecture.md describe eviction, retry, Retry-After and the 64 KiB limit"
 else bad "#11 AC6 README and docs/architecture.md describe Retry-After and the 64 KiB limit"; fi
 
+# ---------------------------------------------------------------- #107 hang -> timeout -> failover
+# AC1: a backend timeout on the listener turns a hung provider into a retryable 504 that evicts it
+# (v1.7.0 has no timeout on AgentgatewayModel). 30 s + 0.5 s backoff + the next tier < 60 s.
+BACKEND_TIMEOUT=30s
+got="$(k -n $P get agentgatewaypolicy lab-gateway-timeout -o jsonpath='{.spec.targetRefs[0].name}/{.spec.targetRefs[0].sectionName} {.spec.backend.http.requestTimeout}' 2>&1)"
+if [[ "$got" == "lab-gateway/http $BACKEND_TIMEOUT" ]]; then ok "#107 AC1 AgentgatewayPolicy lab-gateway-timeout: backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http"
+else bad "#107 AC1 AgentgatewayPolicy lab-gateway-timeout sets backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http: got '$got'"; fi
+if [[ "${LAB_ENV:-}" != e2e ]]; then
+  echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (e2e: needs the switchable mock; #50 AC2 is the VM check)"
+else
+  # Control: coder is back on gemini-flash (#11 and #65 above evict it for >= 30 s).
+  t0=$SECONDS out=""
+  while ((SECONDS - t0 < 100)); do
+    out="$(CHAT_TRIES=1 chat coder)"
+    [[ "$(content "$out")" == "mock gemini-flash" ]] && break
+    sleep 3
+  done
+  if [[ "$(content "$out")" != "mock gemini-flash" ]]; then
+    echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (control: coder not back on gemini-flash after 100 s: $(code "$out") '$(content "$out")')"
+  else
+    mock 'touch /tmp/hang-gemini-flash'
+    t1=$SECONDS; out="$(TIMEOUT=60 CHAT_TRIES=1 chat coder)"; secs=$((SECONDS - t1))
+    # Evicted: the next request goes straight to gemini-flash-lite, well inside the e2e 10 s.
+    t2=$SECONDS; out2="$(CHAT_TRIES=1 chat coder)"; secs2=$((SECONDS - t2))
+    mock 'rm -f /tmp/hang-gemini-flash'
+    if [[ "$(code "$out")" == 200 && "$(content "$out")" == "mock gemini-flash-lite" ]] && ((secs < 60)); then
+      ok "#107 AC1 with gemini-flash hanging, coder returns 200 from gemini-flash-lite in ${secs}s"
+    else bad "#107 AC1 with gemini-flash hanging, coder returns 200 from gemini-flash-lite within 60 s: $(code "$out") '$(content "$out")' after ${secs}s $(brief "$out")"; fi
+    if [[ "$(code "$out2")" == 200 && "$(content "$out2")" == "mock gemini-flash-lite" ]] && ((secs2 < 10)); then
+      ok "#107 AC1 the hung gemini-flash is evicted: the next coder request is served by gemini-flash-lite in ${secs2}s"
+    else bad "#107 AC1 the hung gemini-flash is evicted, next coder request served by gemini-flash-lite at once: $(code "$out2") '$(content "$out2")' after ${secs2}s"; fi
+  fi
+fi
+
 # ---------------------------------------------------------------- #14 traces
 # Every request on lab-gateway is traced to the OTel collector (platform/observability), metadata
 # only (ADR 0014). e2e reads each trace back from the Jaeger stand-in by its trace ID; the VM
@@ -931,7 +967,8 @@ snap() {
     deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
     agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
     agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-qwen-27b \
-    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry agentgatewaypolicy/lab-gateway-tracing \
+    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry agentgatewaypolicy/lab-gateway-timeout \
+    agentgatewaypolicy/lab-gateway-tracing \
     -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
   k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1
   k -n $P get pods -l "$PROXY_SEL" -o jsonpath=' {.items[*].metadata.uid}' 2>&1
