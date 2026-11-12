@@ -89,10 +89,16 @@ credential and OpenCode doesn't try an OAuth flow; the gateway injects the crede
 OpenCode 1.19.5 names MCP tools `<server>_<tool>` and leaves out of the model request every tool
 whose last matching rule is `deny` (`Permission.disabled`), so `build` and `plan` don't carry the
 tool schemas (about 1–2K tokens, which matters on Groq's 8K/min tier). `permission` replaces the
-deprecated `tools` map (1.19.5 converts `tools` into `permission` anyway). An agent that needs the
-tools turns them back on in its own frontmatter, e.g. jira-scout (#18):
+deprecated `tools` map (1.19.5 converts `tools` into `permission` anyway). Only jira-scout (#18)
+turns them back on, one allowlisted tool at a time (the last matching rule wins):
 
 ```yaml
 permission:
-  lab-tools_*: allow
+  "*": deny
+  lab-tools_*: deny
+  lab-tools_searchJiraIssuesUsingJql: allow
+  # … the rest of platform/rovo-mcp/manifests/tool-allowlist.yaml
 ```
+
+`catalog/tests/test_agents.py` fails if any other agent enables a `lab-tools` tool, or if
+jira-scout enables one outside the gateway's allowlist.

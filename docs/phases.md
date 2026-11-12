@@ -77,7 +77,7 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 - [x] Rovo MCP behind `lab-gateway` at `/mcp`, credential injected by the gateway (#114)
 - [x] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
 - [x] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
-- [ ] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
+- [x] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
 - [ ] Mini golden set: 10 questions with expected sources + runner (#19)
 - [ ] Owner verify (#118, human-task)
 
