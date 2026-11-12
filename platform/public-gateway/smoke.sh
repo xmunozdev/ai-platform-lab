@@ -154,10 +154,14 @@ else
   if [[ -z "$wrong" ]]; then ok "#80 AC4 path traversal to the master realm or /admin is refused (400 at the proxy or 404)"
   else bad "#80 AC4 path traversal to the master realm or /admin is refused:$wrong"; fi
 fi
-# Keycloak only on auth: code.lab.xmunoz.dev has no backend yet (#82).
-c="$(code "$(pcurl -o /dev/null "https://$CODE/realms/lab-admin/.well-known/openid-configuration")")"
-if [[ "$c" == 404 ]]; then ok "#80 AC4 $CODE doesn't serve Keycloak (404)"
-else bad "#80 AC4 $CODE doesn't serve Keycloak: $c"; fi
+# Keycloak only on auth. code.lab.xmunoz.dev answers 404 until platform/oauth2-proxy (#82) adds
+# its route; then everything there needs a login first (302 to auth, or 401).
+CODE_ROUTED=0
+k -n $P get httproute public-gateway-code >/dev/null 2>&1 && CODE_ROUTED=1
+if ((CODE_ROUTED)); then want_code="302|401"; else want_code=404; fi
+out="$(pcurl "https://$CODE/realms/lab-admin/.well-known/openid-configuration")"; c="$(code "$out")"
+if [[ "$c" =~ ^($want_code)$ && "$out" != *'"issuer"'* ]]; then ok "#80 AC4 $CODE doesn't serve Keycloak ($c)"
+else bad "#80 AC4 $CODE doesn't serve Keycloak (want $want_code): $c"; fi
 
 # ---------------------------------------------------------------- AC5 model API not public
 # Control: the same calls answer on lab-gateway through its loopback NodePort (from the node).
@@ -171,9 +175,10 @@ else
     c="$(code "$(pcurl -o /dev/null "$base/v1/models")")"
     c2="$(code "$(pcurl -o /dev/null -H 'content-type: application/json' -d "$BODY" "$base/v1/chat/completions")")"
     if [[ "$base" == http://* ]]; then [[ "$c" == 301 && "$c2" == 301 ]] || wrong+=" $base=$c/$c2"
+    elif [[ "$base" == "https://$CODE" ]] && ((CODE_ROUTED)); then [[ "$c" =~ ^(302|401)$ && "$c2" =~ ^(302|401)$ ]] || wrong+=" $base=$c/$c2"
     else [[ "$c" == 404 && "$c2" == 404 ]] || wrong+=" $base=$c/$c2"; fi
   done
-  if [[ -z "$wrong" ]]; then ok "#80 AC5 /v1/models and /v1/chat/completions return 404 on every host over https (301 on http); they answer on lab-gateway"
+  if [[ -z "$wrong" ]]; then ok "#80 AC5 /v1/models and /v1/chat/completions return 404 over https (code.lab behind its login: 302/401; 301 on http); they answer on lab-gateway"
   else bad "#80 AC5 /v1/* through public-gateway return 404:$wrong"; fi
 fi
 got="$(k get svc -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}:{.spec.type}:{.spec.ports[*].nodePort}{"\n"}{end}' 2>&1 | grep -v ':ClusterIP:' | sort | tr '\n' ' ')"

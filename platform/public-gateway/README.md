@@ -11,9 +11,10 @@ proxy (Deployment and Service `public-gateway`). The Service is a LoadBalancer o
   to `https://` (same host, path and query).
 - **`auth.lab.xmunoz.dev`** routes only `/realms/lab-admin…` and `/resources…` to Keycloak.
   `/admin`, `/realms/master` and every other path return 404, because nothing routes them.
-- **`code.lab.xmunoz.dev`** has no route yet: 404 until oauth2-proxy (#82).
+- **`code.lab.xmunoz.dev`**: every path goes to oauth2-proxy, whose route ships in
+  [`platform/oauth2-proxy`](../oauth2-proxy/README.md) (#82). Without it, 404; the smoke expects either.
 - **The model API is not here.** `lab-gateway` stays ClusterIP with the loopback NodePort, and
-  `/v1/*` on this gateway is 404.
+  `/v1/*` on this gateway is 404 (on `code.lab`: the login's 302/401).
 
 **Enterprise mapping:** Phase 2 security, the public edge (`docs/architecture.md` §4): Front
 Door or App Gateway with a managed certificate, kept separate from the internal AI gateway
@@ -70,6 +71,7 @@ so :80/:443, in place.
 | proxy | egress | agentgateway controller (xDS) | 9978 |
 | proxy | egress | Keycloak in `identity` (admits it by `lab.ai/keycloak-client`) | 8080 |
 | proxy | egress | HTTP-01 solver pods | 8089 |
+| proxy | egress | oauth2-proxy in `agents` (policy `public-gateway-to-oauth2-proxy`, ships with [`platform/oauth2-proxy`](../oauth2-proxy/README.md)) | 4180 |
 | solver pods | ingress | proxy only; no egress | 8089 |
 
 No internet egress, and no path to `lab-gateway`, the OTel collector or Postgres.
@@ -104,7 +106,8 @@ LoadBalancer IP with `--resolve`. The checks:
 - **AC4:** discovery issuer and https token endpoint. The login page and every `/resources`
   asset it loads answer 200; these are the controls. Then 404s for `/admin`, `/realms/master`,
   `/` and others, plus the traversal variants.
-- **AC5:** `/v1/models` and `/v1/chat/completions` return 404 on every host. They answer on
+- **AC5:** `/v1/models` and `/v1/chat/completions` return 404 on every host (on `code.lab`, once
+  #82's route exists: 302/401 from the login, never the model API). They answer on
   `lab-gateway`'s loopback NodePort (the control). The Service and NodePort inventory.
 - **AC6:** a probe with the proxy's labels reaches Keycloak, a fake solver and xDS (the
   controls). An unlabelled probe can't. The proxy-labelled probe can't reach `lab-gateway`, the
