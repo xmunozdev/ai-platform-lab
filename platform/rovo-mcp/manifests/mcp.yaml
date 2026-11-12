@@ -9,6 +9,8 @@
 # prefixMode Never: tool names stay as Rovo names them (searchJiraIssuesUsingJql), also once
 # Phase 6 adds a second target here (contoso-hr); names must then be unique across targets.
 # One backend for all MCP targets, so new targets go in this list.
+#
+# Path /v2/mcp: the endpoint Atlassian documents for API-token (Basic) auth. #111 step 6 confirms it.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
 metadata: {name: lab-mcp}
@@ -20,7 +22,7 @@ spec:
         static:
           host: mcp.atlassian.com
           port: 443
-          path: /v1/mcp
+          path: /v2/mcp
           protocol: StreamableHTTP
           policies:
             tls: {}

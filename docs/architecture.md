@@ -187,8 +187,8 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v1/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. Config on the proxy, no pods (ADR 0019) | VM | 4 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp`; read tools allowlisted at the gateway (ADR 0019) | SaaS | 4 |
+| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. Config on the proxy, no pods (ADR 0019) | VM | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (planned, #115) (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -496,7 +496,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
-| Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v1/mcp` (StreamableHTTP, API-token Basic auth; `platform/rovo-mcp/manifests/mcp.yaml`) | 4 |
+| Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v2/mcp` (StreamableHTTP, API-token Basic auth, the path Atlassian documents for API tokens; #111 step 6 confirms it on the VM; `platform/rovo-mcp/manifests/mcp.yaml`) | 4 |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 

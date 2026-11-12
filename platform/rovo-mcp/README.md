@@ -4,7 +4,7 @@
 
 MCP clients (OpenCode's `jira-scout`, later kagent) call **`http://lab-gateway.platform.svc/mcp`**
 (on the laptop: `http://127.0.0.1:8080/mcp` through the tunnel). The `lab-gateway` proxy is an MCP
-server to them and an MCP client to Atlassian Rovo MCP (`https://mcp.atlassian.com/v1/mcp`). It
+server to them and an MCP client to Atlassian Rovo MCP (`https://mcp.atlassian.com/v2/mcp`). It
 adds the credential from Secret `atlassian-mcp`, so **clients hold no Atlassian credential**
 (ADR 0019). This component is configuration on the existing proxy. It runs no pods on the VM.
 
@@ -16,7 +16,7 @@ SaaS API with a Key Vault-held service credential.
 ## How it works
 
 - `manifests/mcp.yaml` holds an `AgentgatewayBackend lab-mcp` with one MCP target, `atlassian`
-  (static host, port 443, path `/v1/mcp`, StreamableHTTP, TLS). An `HTTPRoute rovo-mcp` on
+  (static host, port 443, path `/v2/mcp`, StreamableHTTP, TLS). An `HTTPRoute rovo-mcp` on
   `lab-gateway`'s `http` listener sends `PathPrefix /mcp` to it.
 - **Credential:** `policies.auth.secretRef` uses Secret `atlassian-mcp`, key `authorization`.
   `location.header: {name: Authorization}` has no `prefix`, so v1.7.0 writes the value as-is
@@ -50,6 +50,11 @@ with `Basic ` (`check-secret.sh`, which prints names only). The controller resol
 into the proxy's config, so after a rotation (re-run #111 step 5) the new value is used without
 a restart. e2e uses a fake Secret in `e2e/` (`fake-e2e@contoso.example:fake-token`).
 
+`check-secret.sh` checks only the shape of the Secret. On the VM, smoke calls the real Rovo
+(AC1, AC3, AC5). So an **expired or revoked token, or a Rovo outage, fails every deploy**, and
+deploy.sh rolls back whatever was being deployed. If a deploy rolls back with `FAIL #114 AC1`,
+renew the token (#111 steps 4–5) before you debug anything else.
+
 ## Install
 
 Deps: `platform/agentgateway` (the proxy) and `platform/observability` (the trace stand-in for
@@ -65,13 +70,13 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 
 `smoke.sh` checks one AC each, from a curl pod labelled `lab.ai/gateway-client=true`:
 
-- AC1: `initialize` + `tools/list` on `/mcp` return the upstream's tools. In e2e that's exactly
-  the stand-in's 4 tools, unprefixed.
+- AC1: `initialize` + `tools/list` on `/mcp` return the upstream's tools. In e2e, every name is
+  one of the stand-in's, unprefixed, and both read tools are listed. #115 can hide the write tools.
 - AC2 (e2e): `tools/call searchJiraIssuesUsingJql` succeeds. The stand-in answers 401 unless
   `Authorization` is the Secret's value.
 - AC3: a client-sent `Authorization: Basic Zm9vOmJhcg==` doesn't reach upstream. Control: the
   stand-in rejects it when called directly. Also, gateway clients can't reach the stand-in
-  directly.
+  directly. On the VM, tools/list still works with that header; that's weaker, with no control.
 - AC4: `check-secret.sh` fails clearly without the Secret, and `install.sh` runs it before it
   applies anything.
 - AC5 (VM): Rovo's `tools/list` through the gateway includes `searchJiraIssuesUsingJql`.

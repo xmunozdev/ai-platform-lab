@@ -1,5 +1,5 @@
 # Rovo MCP stand-in (e2e only, #114): nginx + njs (mock.js), a StreamableHTTP MCP server on
-# /v1/mcp. It answers 401 unless Authorization equals the Secret's value (ATLASSIAN_AUTH).
+# /v2/mcp. It answers 401 unless Authorization equals the Secret's value (ATLASSIAN_AUTH).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: rovo-mcp-mock, labels: {app: rovo-mcp-mock}}

@@ -15,7 +15,7 @@ bad() { echo "FAIL $1"; fail=1; }
 P=platform
 O=observability
 URL=http://lab-gateway.$P.svc/mcp
-MOCK_URL=http://rovo-mcp-mock.$P.svc:8080/v1/mcp
+MOCK_URL=http://rovo-mcp-mock.$P.svc:8080/v2/mcp
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
@@ -95,7 +95,8 @@ except Exception: print("")' "$1"
 hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 C=smoke-mcp-client
 
-# AC1: initialize + tools/list through the gateway return the upstream's tools, unprefixed.
+# AC1: initialize + tools/list through the gateway return the upstream's tools, unprefixed. e2e:
+# every name is one of the stand-in's and both read tools are there (#115 will hide the write ones).
 session "$C"
 init_line="$(head -1 <<<"$INIT_OUT")"
 out="$(post "$C" "$URL" "$SID" "$LIST")"
@@ -103,7 +104,8 @@ got="$(names "$(tail -1 <<<"$out")")"
 ac1=0
 if [[ "$init_line" != 200* ]] || ! grep -q '"serverInfo"' <<<"$INIT_OUT"; then
   bad "#114 AC1 initialize on $URL: '$(tr '\n' ' ' <<<"$INIT_OUT" | cut -c1-200)'"
-elif e2e && [[ "$got" == "$MOCK_TOOLS" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
+elif e2e && [[ -n "$got" && " $got " == *" getJiraIssue "* && " $got " == *" searchJiraIssuesUsingJql "* ]] &&
+  ! comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS") | grep -q .; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
 elif ! e2e && [[ -n "$got" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return Rovo's tools ($(wc -w <<<"$got") tools)"; ac1=1
 else bad "#114 AC1 tools/list on /mcp returns the upstream's tools: got '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
 
@@ -120,8 +122,9 @@ if e2e; then
 else echo "SKIP #114 AC2 tools/call against the stand-in (e2e only; AC5 checks Rovo on the VM)"; fi
 
 # AC3: a client-sent Authorization doesn't reach upstream. e2e control: the stand-in itself
-# rejects that header (so a 200 through the gateway means the gateway replaced it). VM: Rovo would
-# reject foo:bar, so tools/list working with it proves the same.
+# rejects that header (so a 200 through the gateway means the gateway replaced it). VM: weaker, no
+# control (we don't call Rovo without the gateway): Rovo rejects foo:bar, so tools/list working
+# with it shows the same; e2e is the real proof.
 if e2e; then
   direct="$(post smoke-mcp-direct "$MOCK_URL" - "$INIT" -H "Authorization: $CLIENT_AUTH")"
   if [[ "$(head -1 <<<"$direct")" != 401* ]]; then

@@ -14,6 +14,7 @@ spec:
       protocol: GRPC
       randomSampling: "true"
       # #114: mcp.error.message is the upstream's JSON-RPC error text, which can echo the tool
-      # arguments (a JQL error quotes the query). The method, tool and status stay.
+      # arguments (a JQL error quotes the query); mcp.resource.uri is client-chosen (resources/read)
+      # and can carry query text. The method, tool and status stay.
       attributes:
-        remove: [mcp.error.message]
+        remove: [mcp.error.message, mcp.resource.uri]
