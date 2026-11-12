@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """lab: the laptop harness for the AI Platform Lab (ADR 0017). Python 3.10+, standard library only.
 
-  lab setup                 pinned OpenCode check, config from the repo template, web search on
+  lab setup                 pinned OpenCode check, config from the repo template, web search on,
+                            catalog agents and skills linked into OpenCode's config directory
   lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak admin (8081)
   lab doctor                one PASS/WARN/FAIL line per link in the path, exit 1 on any FAIL
 
@@ -26,6 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
 VERSION_FILE = REPO / "clients/opencode/VERSION"
+CATALOG = REPO / "catalog"
 MODELS = ("coder", "fast", "judge")
 FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak admin NodePort
 DEFAULTS = {
@@ -43,6 +45,10 @@ def home() -> Path:
 
 def oc_config() -> Path:
     return home() / ".config/opencode/opencode.json"
+
+
+def oc_dir() -> Path:
+    return home() / ".config/opencode"
 
 
 def lab_dir() -> Path:
@@ -135,6 +141,40 @@ def add_bashrc_line() -> str:
     return "source line added"
 
 
+def catalog_links() -> list[tuple[Path, Path]]:
+    """(source in the repo, link in OpenCode's global config) for each catalog agent and skill."""
+    agents = sorted((CATALOG / "agents").glob("*.md"))
+    skills = sorted(d.parent for d in (CATALOG / "skills").glob("*/SKILL.md"))
+    return ([(a, oc_dir() / "agents" / a.name) for a in agents]
+            + [(d, oc_dir() / "skills" / d.name) for d in skills])
+
+
+def link_catalog() -> list[tuple[str, str]]:
+    """Symlink catalog agents and skills; never touch a real file or directory of the same name."""
+    results = []
+    for src, dst in catalog_links():
+        name = f"~/{dst.relative_to(home())}"
+        if dst.is_symlink():
+            target = Path(os.readlink(dst))
+            if target == src:
+                results.append((name, "unchanged"))
+                continue
+            if target.parts[-3:] != src.parts[-3:]:  # not <somewhere>/catalog/<kind>/<name>: not ours
+                results.append((name, f"WARN: symlink to {target}, left alone"))
+                continue
+            dst.unlink()  # our link from an old checkout path
+            note = "relinked"
+        elif dst.exists():
+            results.append((name, "WARN: exists and is not a symlink, left alone"))
+            continue
+        else:
+            note = "linked"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.symlink_to(src)
+        results.append((name, note))
+    return results
+
+
 def cmd_setup(_args) -> int:
     have, want = opencode_version(), pinned()
     if have != want:
@@ -146,10 +186,11 @@ def cmd_setup(_args) -> int:
         ("~/.config/opencode/opencode.json", write_opencode_config()),
         ("~/.config/lab/env", write_env()),
         ("~/.bashrc", add_bashrc_line()),
+        *link_catalog(),
     ]
     for name, res in results:
         print(f"{name}: {res}")
-    if all(res == "unchanged" for _, res in results):
+    if all(res == "unchanged" or res.startswith("WARN") for _, res in results):
         print("lab setup: unchanged")
     else:
         print("lab setup: done. Open a new shell (web search needs OPENCODE_ENABLE_EXA), then `lab doctor`.")
@@ -261,6 +302,35 @@ def check_models(cfg):
     return "PASS", f"GET {url} lists {', '.join(MODELS)}", None
 
 
+def check_mcp(cfg):
+    """An MCP `initialize` on <gateway_url>/mcp answers. WARN-only until #114 is deployed."""
+    url = cfg["gateway_url"].rstrip("/") + "/mcp"
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "lab-doctor", "version": "1"}}}).encode()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "content-type": "application/json", "accept": "application/json, text/event-stream"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never send localhost to a proxy
+    try:
+        with opener.open(req, timeout=10) as r:
+            if r.headers.get_content_type() == "text/event-stream":  # first `data:` line is the answer
+                msg = None
+                for raw in r:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if line.startswith("data:"):
+                        msg = json.loads(line[5:])
+                        break
+            else:
+                msg = json.load(r)
+    except (OSError, ValueError) as e:
+        return "WARN", f"MCP initialize on {url}: {e} (not deployed yet?)", None
+    result = msg.get("result") if isinstance(msg, dict) else None
+    if not isinstance(result, dict) or not result.get("protocolVersion"):
+        return "WARN", f"MCP initialize on {url}: no result in the answer", None
+    server = (result.get("serverInfo") or {}).get("name", "?")
+    return "PASS", f"MCP initialize on {url}: {server}, protocol {result['protocolVersion']}", None
+
+
 def check_public(cfg):
     """code.lab answers with a valid certificate and redirects to the auth host. WARN-only (#82)."""
     url, auth = cfg["code_url"], cfg["auth_host"]
@@ -290,7 +360,7 @@ def check_public(cfg):
 def cmd_doctor(_args) -> int:
     cfg = read_config()
     checks = [check_version, check_config, check_exa, lambda: check_tunnel(cfg),
-              lambda: check_models(cfg), lambda: check_public(cfg)]
+              lambda: check_models(cfg), lambda: check_mcp(cfg), lambda: check_public(cfg)]
     failed = 0
     for check in checks:
         status, msg, fix = check()
@@ -305,7 +375,7 @@ def cmd_doctor(_args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="lab", description="AI Platform Lab laptop harness (ADR 0017).")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="{setup,tunnel,doctor}")
-    sub.add_parser("setup", help="check the pinned OpenCode, write its config, turn on web search").set_defaults(fn=cmd_setup)
+    sub.add_parser("setup", help="check the pinned OpenCode, write its config, turn on web search, link the catalog").set_defaults(fn=cmd_setup)
     t = sub.add_parser("tunnel", help="SSH tunnel to the VM: up, down or status (exit 0 up, 1 down)")
     t.add_argument("action", choices=["up", "down", "status"])
     t.set_defaults(fn=cmd_tunnel)

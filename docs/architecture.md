@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-12 (Rovo MCP live behind `lab-gateway` `/mcp`, #114).
+> Last updated: 2026-11-12 (OpenCode's `lab-tools` MCP on the gateway, catalog linked by `lab setup`, #116).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -48,7 +48,10 @@ the public entry. Keycloak is live in `identity` (#79) with its own Postgres
 required, brute-force lockout). It admits only `lab.ai/keycloak-client=true` pods (#80's proxy,
 #82's oauth2-proxy, from `identity`, `platform`, `agents`) and the tunnel's NodePort 30081 (admin
 console); its only egress is its Postgres. On the laptop, the `lab`
-harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
+harness (#83, ADR 0017) is live: it writes the OpenCode config, links `catalog/` agents and skills
+into it (#116), opens the tunnel and checks the path, including an MCP `initialize` on `/mcp`.
+OpenCode's `lab-tools` MCP server is the gateway's `/mcp`, with its tools denied for every agent
+that doesn't allow them (`build` and `plan` never see the schemas).
 Atlassian Rovo MCP is live behind `lab-gateway` at `/mcp` (#114, ADR 0019): the proxy injects the
 read-only token from Secret `atlassian-mcp` over its existing public-443 egress, and clients
 hold no Atlassian credential. The gateway lists and allows only six read tools (#115, a CEL
@@ -116,8 +119,8 @@ flowchart LR
   owui -- "search JSON :8080" --> sx
   sx -- "egress: public :443 only" --> web
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
-  lab -- "config · SSH tunnel · doctor" --> oc
-  oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
+  lab -- "config · catalog links · SSH tunnel · doctor" --> oc
+  oc -- "SSH tunnel → 127.0.0.1:30080<br/>/v1 aliases · /mcp lab-tools · JWT [P5]" --> gw
   lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
   gw -- "MCP /mcp · read-only service token<br/>6 read tools allowlisted (CEL)<br/>egress: public :443 only" --> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
@@ -180,7 +183,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
-| lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); later signs in (P5) and syncs the catalog (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
+| lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |

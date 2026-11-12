@@ -22,7 +22,11 @@
     "lab-tools": {
       "type": "remote",
       "url": "http://localhost:8080/mcp",
-      "enabled": false
+      "enabled": true,
+      "oauth": false
     }
+  },
+  "permission": {
+    "lab-tools_*": "deny"
   }
 }
