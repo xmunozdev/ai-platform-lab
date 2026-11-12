@@ -33,12 +33,13 @@ lab doctor
 
 - `lab setup` checks OpenCode against the pin in `VERSION` (install it with
   `npm i -g opencode-ai@$(cat clients/opencode/VERSION)`), copies `opencode.json.example` to
-  `~/.config/opencode/opencode.json` (sharing and auto-update off) and turns on web search
-  (`OPENCODE_ENABLE_EXA=1`).
+  `~/.config/opencode/opencode.json` (sharing and auto-update off), turns on web search
+  (`OPENCODE_ENABLE_EXA=1`) and symlinks `catalog/agents/*.md` and `catalog/skills/*/` into
+  `~/.config/opencode/agents/` and `~/.config/opencode/skills/`.
 - `lab tunnel up` runs, in the background, the equivalent of
   `ssh -N -L 8080:127.0.0.1:30080 -L 8081:127.0.0.1:30081 <you>@<vm>`.
 - `lab doctor` checks, among other things, that `curl -s http://localhost:8080/v1/models` lists
-  `coder`, `fast` and `judge`.
+  `coder`, `fast` and `judge`, and that an MCP `initialize` on `http://localhost:8080/mcp` answers.
 
 Then start `opencode`.
 
@@ -71,7 +72,27 @@ done; echo
 ## Notes
 
 - `baseURL` must end in `/v1`.
-- Agents and skills from `catalog/` get linked into `~/.config/opencode/` by `sync.sh` (Phase 7;
-  until then, symlink them by hand).
-- The `lab-tools` MCP entry stays disabled until Phase 6 puts tools behind the gateway. Phase 4
-  adds the Atlassian MCP server directly.
+- Agents and skills from `catalog/` are symlinked by `lab setup`, so `git pull` updates them. In
+  Phase 7, `lab sync` takes them from the registry instead (ADR 0017).
+
+## Tools: `lab-tools` (#116)
+
+One MCP server, `lab-tools`, is the gateway's `/mcp` (Rovo MCP today, #114; more servers behind
+it in Phase 6). `oauth: false` (1.19.5 docs, "Disabling OAuth"): the laptop holds no tool
+credential and OpenCode doesn't try an OAuth flow; the gateway injects the credential
+(ADR 0019). Its tools are **off for every agent** by default:
+
+```json
+"permission": { "lab-tools_*": "deny" }
+```
+
+OpenCode 1.19.5 names MCP tools `<server>_<tool>` and leaves out of the model request every tool
+whose last matching rule is `deny` (`Permission.disabled`), so `build` and `plan` don't carry the
+tool schemas (about 1–2K tokens, which matters on Groq's 8K/min tier). `permission` replaces the
+deprecated `tools` map (1.19.5 converts `tools` into `permission` anyway). An agent that needs the
+tools turns them back on in its own frontmatter, e.g. jira-scout (#18):
+
+```yaml
+permission:
+  lab-tools_*: allow
+```

@@ -1,4 +1,4 @@
-"""Tests for clients/lab/lab.py (#83). Stdlib only; no network, no cluster.
+"""Tests for clients/lab/lab.py (#83, #116). Stdlib only; no network, no cluster.
 
 Each test runs lab.py as a subprocess with a fake HOME, stub `opencode` and `ssh` on PATH and,
 where needed, a local stub HTTP server standing in for the gateway and the public endpoint.
@@ -20,6 +20,10 @@ HERE = Path(__file__).resolve().parent
 LAB = HERE / "lab.py"
 REPO = HERE.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
+AGENTS = sorted((REPO / "catalog/agents").glob("*.md"))
+SKILLS = sorted(d.parent for d in (REPO / "catalog/skills").glob("*/SKILL.md"))
+INIT_RESULT = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+               "serverInfo": {"name": "stub-mcp", "version": "0"}}
 PINNED = (REPO / "clients/opencode/VERSION").read_text().strip()
 
 OPENCODE_STUB = '#!/bin/sh\necho "${STUB_OC_VERSION}"\n'
@@ -39,6 +43,22 @@ exit 0
 
 class Stub(http.server.BaseHTTPRequestHandler):
     models = ["coder", "fast", "judge"]
+    mcp = "json"  # how POST /mcp answers an initialize: json, sse or 404
+
+    def do_POST(self):  # noqa: N802 (stdlib name)
+        req = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        if self.path != "/mcp" or self.mcp == "404" or req.get("method") != "initialize":
+            self.send_response(404)
+            self.end_headers()
+            return
+        msg = json.dumps({"jsonrpc": "2.0", "id": req.get("id"), "result": INIT_RESULT})
+        sse = self.mcp == "sse"
+        body = (f"event: message\ndata: {msg}\n\n" if sse else msg).encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream" if sse else "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802 (stdlib name)
         if self.path == "/v1/models":
@@ -88,8 +108,8 @@ class LabTest(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("# lab harness config\n" + "".join(f"{k}={v}\n" for k, v in kv.items()))
 
-    def serve(self, models=("coder", "fast", "judge")):
-        handler = type("H", (Stub,), {"models": list(models)})
+    def serve(self, models=("coder", "fast", "judge"), mcp="json"):
+        handler = type("H", (Stub,), {"models": list(models), "mcp": mcp})
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -185,6 +205,81 @@ class TestAC2Setup(LabTest):
         self.assertEqual(len(list(self.oc_json().parent.glob("opencode.json.bak.*"))), 1)
 
 
+class TestTemplate(unittest.TestCase):
+    """#116 AC1: lab-tools on, no OAuth, its tools denied for every agent unless one allows them."""
+
+    def test_lab_tools_enabled_without_oauth(self):
+        oc = json.loads(TEMPLATE.read_text())
+        self.assertEqual(oc["mcp"]["lab-tools"], {"type": "remote", "url": "http://localhost:8080/mcp",
+                                                  "enabled": True, "oauth": False})
+
+    def test_lab_tools_off_globally(self):
+        oc = json.loads(TEMPLATE.read_text())
+        self.assertEqual(oc["permission"], {"lab-tools_*": "deny"})  # OpenCode names MCP tools <server>_<tool>
+        self.assertNotIn("tools", oc)  # deprecated in 1.19.5; one way to say it
+        self.assertNotIn("agent", oc)  # build and plan keep the global deny
+
+
+class TestCatalogLinks(LabTest):
+    """#116 AC2: catalog agents and skills symlinked into ~/.config/opencode."""
+
+    def links(self):
+        return ([(a, self.home / ".config/opencode/agents" / a.name) for a in AGENTS]
+                + [(d, self.home / ".config/opencode/skills" / d.name) for d in SKILLS])
+
+    def test_catalog_not_empty(self):
+        self.assertTrue(AGENTS and SKILLS, "the test needs at least one agent and one skill")
+
+    def test_links_then_unchanged(self):
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for src, dst in self.links():
+            self.assertTrue(dst.is_symlink(), dst)
+            self.assertEqual(dst.resolve(), src.resolve())
+        self.assertTrue((self.home / ".config/opencode/skills" / SKILLS[0].name / "SKILL.md").is_file())
+
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("lab setup: unchanged", r.stdout)
+        for _, dst in self.links():
+            self.assertIn(f"~/{dst.relative_to(self.home)}: unchanged", r.stdout)
+
+    def test_stale_link_replaced(self):
+        src, dst = self.links()[0]
+        dst.parent.mkdir(parents=True)
+        dst.symlink_to(self.home / "old-checkout/catalog/agents" / src.name)
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(dst.resolve(), src.resolve())
+
+    def test_foreign_link_left_alone(self):
+        _, dst = self.links()[0]
+        dst.parent.mkdir(parents=True)
+        dst.symlink_to(self.home / "my-agents/mine.md")
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.readlink(dst), str(self.home / "my-agents/mine.md"))
+        self.assertIn("WARN", next(x for x in r.stdout.splitlines() if x.startswith(f"~/{dst.relative_to(self.home)}:")))
+
+    def test_real_file_and_dir_left_alone(self):
+        links = self.links()
+        (agent_src, agent_dst), (skill_src, skill_dst) = links[0], links[len(AGENTS)]
+        agent_dst.parent.mkdir(parents=True)
+        agent_dst.write_text("my own agent\n")
+        (skill_dst / "SKILL.md").parent.mkdir(parents=True)
+        (skill_dst / "SKILL.md").write_text("my own skill\n")
+        for _ in range(2):
+            r = self.lab("setup")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            for dst in (agent_dst, skill_dst):
+                line = next(x for x in r.stdout.splitlines() if x.startswith(f"~/{dst.relative_to(self.home)}:"))
+                self.assertIn("WARN", line)
+        self.assertIn("lab setup: unchanged", r.stdout)
+        self.assertFalse(agent_dst.is_symlink() or skill_dst.is_symlink())
+        self.assertEqual(agent_dst.read_text(), "my own agent\n")
+        self.assertEqual((skill_dst / "SKILL.md").read_text(), "my own skill\n")
+
+
 class TestAC3Tunnel(LabTest):
     def test_up_status_down(self):
         self.config(ssh_target="me@vm.test")
@@ -217,9 +312,9 @@ class TestAC3Tunnel(LabTest):
 
 
 class TestAC4Doctor(LabTest):
-    def ready(self, models=("coder", "fast", "judge")):
+    def ready(self, models=("coder", "fast", "judge"), mcp="json"):
         """A laptop where everything works: setup done, tunnel up, gateway + public endpoint stubbed."""
-        url = self.serve(models)
+        url = self.serve(models, mcp)
         self.config(ssh_target="me@vm.test", gateway_url=url, code_url=f"{url}/", auth_host="auth.test")
         self.assertEqual(self.lab("setup").returncode, 0)
         self.assertEqual(self.lab("tunnel", "up").returncode, 0)
@@ -244,7 +339,7 @@ class TestAC4Doctor(LabTest):
         self.ready()
         r, lines = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(len(lines), 6, r.stdout)
+        self.assertEqual(len(lines), 7, r.stdout)
         self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
 
     def test_model_missing(self):
@@ -302,6 +397,28 @@ class TestAC4Doctor(LabTest):
         r, lines = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertTrue(lines[-1].startswith("WARN"), r.stdout)
+
+    def test_mcp_initialize_json(self):
+        self.ready()
+        r, lines = self.doctor()
+        mcp = [line for line in lines if "MCP initialize" in line]
+        self.assertEqual(len(mcp), 1, r.stdout)
+        self.assertTrue(mcp[0].startswith("PASS") and "stub-mcp" in mcp[0], r.stdout)
+
+    def test_mcp_initialize_sse(self):
+        self.ready(mcp="sse")
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
+
+    def test_mcp_not_deployed_warns(self):
+        self.ready(mcp="404")
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        mcp = [line for line in lines if "MCP initialize" in line]
+        self.assertEqual(len(mcp), 1, r.stdout)
+        self.assertTrue(mcp[0].startswith("WARN"), r.stdout)
+        self.assertNotIn("FAIL", r.stdout)
 
 
 if __name__ == "__main__":
