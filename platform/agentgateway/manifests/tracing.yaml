@@ -1,7 +1,8 @@
 # Traces (#14, ADR 0014): every request on lab-gateway gets a span, exported over OTLP gRPC to the
 # collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: no `attributes.add` here; v1.7.0
-# adds prompt or response text only through such CEL attributes (smoke AC4 proves none leaks).
+# adds prompt or response text only through such CEL attributes (smoke AC4 proves none leaks),
+# but one default attribute can carry upstream text, so it is removed (below; rovo-mcp AC6).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-tracing}
@@ -12,3 +13,7 @@ spec:
       backendRef: {name: otel-collector, namespace: observability, port: 4317}
       protocol: GRPC
       randomSampling: "true"
+      # #114: mcp.error.message is the upstream's JSON-RPC error text, which can echo the tool
+      # arguments (a JQL error quotes the query). The method, tool and status stay.
+      attributes:
+        remove: [mcp.error.message]

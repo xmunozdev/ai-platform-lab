@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-12 (Phase 4 plan: Rovo MCP behind the gateway, ADR 0019).
+> Last updated: 2026-11-12 (Rovo MCP live behind `lab-gateway` `/mcp`, #114).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -49,6 +49,9 @@ required, brute-force lockout). It admits only `lab.ai/keycloak-client=true` pod
 #82's oauth2-proxy, from `identity`, `platform`, `agents`) and the tunnel's NodePort 30081 (admin
 console); its only egress is its Postgres. On the laptop, the `lab`
 harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
+Atlassian Rovo MCP is live behind `lab-gateway` at `/mcp` (#114, ADR 0019): the proxy injects the
+read-only token from Secret `atlassian-mcp` over its existing public-443 egress, and clients
+hold no Atlassian credential. The read-tool allowlist is planned (#115).
 
 ```mermaid
 flowchart LR
@@ -63,7 +66,7 @@ flowchart LR
   subgraph vm["VM · k3s · every lab namespace default-deny, DNS only, plus explicit allows"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gwc["agentgateway controller<br/>Gateway API · xDS"]
-      gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>MCP federation · JWT · CEL authz · token exchange [P5,6]"]
+      gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>/mcp → Rovo MCP<br/>JWT · CEL authz · token exchange [P5,6]"]
       pgw["agentgateway proxy · public-gateway<br/>LoadBalancer :443 TLS Let's Encrypt<br/>:80 ACME + 301 to https"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
@@ -115,7 +118,7 @@ flowchart LR
   lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
-  gw -. "MCP /mcp · read-only service token [P4]" .-> atl
+  gw -- "MCP /mcp · read-only service token<br/>egress: public :443 only" --> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange [P5]" .-> kc
@@ -184,6 +187,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
+| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v1/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. Config on the proxy, no pods (ADR 0019) | VM | 4 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp`; read tools allowlisted at the gateway (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
@@ -263,8 +267,9 @@ sequenceDiagram
 
 ### B. Info agent over fake Atlassian (Phase 4, ADR 0019)
 
-Planned (#114, #115, #18). The laptop holds no Atlassian credential: the gateway injects a
-read-only scoped token and lists and allows only read tools.
+Gateway part live (#114); the read-tool allowlist (#115) and the `jira-scout` agent (#18) are
+planned. The laptop holds no Atlassian credential: the gateway injects a read-only scoped token
+(overriding any `Authorization` the client sends) and, with #115, lists and allows only read tools.
 
 ```mermaid
 sequenceDiagram
@@ -276,7 +281,7 @@ sequenceDiagram
   U->>JS: "my open VPN tickets?"
   JS->>GW: model call (alias coder, via SSH tunnel)
   JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
-  GW->>GW: CEL allowlist on tool name: read tools only
+  GW->>GW: CEL allowlist on tool name: read tools only [#115]
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)
   GW-->>JS: result (span: tool name, no arguments)
@@ -444,6 +449,7 @@ flowchart LR
 | oauth2-proxy | 0.06 GB limits (32/64Mi requests/limits; ~6Mi idle on k3d, measure on the VM) (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
 | agentregistry (+ shared Postgres) | 0.3–0.6 GB |
+| rovo-mcp | 0 (config on `lab-gateway`; e2e adds a Rovo stand-in, 16/32Mi) |
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
 | kagent (Phase 8) | 0.5–1 GB |
@@ -482,7 +488,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
-| Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
+| Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`, rovo-mcp stand-in), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
 | OpenCode | 1.19.5 (`clients/opencode/VERSION`, read by `lab setup` and `lab doctor`) | 0 |
 | OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | `quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41`; its Postgres `postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b` | 3b |
@@ -490,6 +496,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
+| Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v1/mcp` (StreamableHTTP, API-token Basic auth; `platform/rovo-mcp/manifests/mcp.yaml`) | 4 |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 

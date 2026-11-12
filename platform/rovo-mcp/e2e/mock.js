@@ -1,0 +1,54 @@
+// Rovo MCP stand-in for e2e (njs, #114). A minimal StreamableHTTP MCP server:
+//  - every request: 401 unless Authorization equals env ATLASSIAN_AUTH (the Secret's value), so a
+//    200 proves the gateway injected the Secret and dropped what the client sent (AC2, AC3);
+//  - initialize (echoes protocolVersion, sets Mcp-Session-Id), notifications → 202,
+//    tools/list (two read and two write tools with Rovo's names; #115 filters the write ones),
+//    tools/call → text "mock <tool> auth-ok";
+//  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
+//    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014).
+var TOOLS = [
+  {name: 'searchJiraIssuesUsingJql', description: 'Search Jira issues with JQL (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, jql: {type: 'string'}}, required: ['cloudId', 'jql']}},
+  {name: 'getJiraIssue', description: 'Get one Jira issue (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, issueIdOrKey: {type: 'string'}}, required: ['cloudId', 'issueIdOrKey']}},
+  {name: 'createJiraIssue', description: 'Create a Jira issue (write).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, projectKey: {type: 'string'}, summary: {type: 'string'}}, required: ['cloudId', 'projectKey', 'summary']}},
+  {name: 'editJiraIssue', description: 'Edit a Jira issue (write).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, issueIdOrKey: {type: 'string'}, fields: {type: 'object'}}, required: ['cloudId', 'issueIdOrKey', 'fields']}}
+];
+function send(r, code, obj) {
+  r.headersOut['Content-Type'] = 'application/json';
+  r.return(code, JSON.stringify(obj));
+}
+function result(r, id, res) { send(r, 200, {jsonrpc: '2.0', id: id, result: res}); }
+function error(r, id, code, msg) { send(r, 200, {jsonrpc: '2.0', id: id, error: {code: code, message: msg}}); }
+function mcp(r) {
+  var want = process.env.ATLASSIAN_AUTH;
+  if (!want || r.headersIn.Authorization !== want) {
+    return send(r, 401, {error: 'mock: Authorization is not the atlassian-mcp Secret value'});
+  }
+  if (r.method === 'DELETE') return r.return(200);
+  if (r.method !== 'POST') return r.return(405);
+  var req;
+  try { req = JSON.parse(r.requestText || ''); } catch (e) { return send(r, 400, {error: 'mock: body is not JSON'}); }
+  var p = req.params || {};
+  if (req.id === undefined) return r.return(202); // a notification
+  switch (req.method) {
+    case 'initialize':
+      r.headersOut['Mcp-Session-Id'] = 'mock-session-' + Date.now();
+      return result(r, req.id, {protocolVersion: p.protocolVersion || '2025-06-18',
+        capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'rovo-mcp-mock', version: '0.0.1'}});
+    case 'ping':
+      return result(r, req.id, {});
+    case 'tools/list':
+      return result(r, req.id, {tools: TOOLS});
+    case 'tools/call':
+      var args = JSON.stringify(p.arguments || {});
+      if (!TOOLS.some(function (t) { return t.name === p.name; })) return error(r, req.id, -32602, 'mock: unknown tool ' + p.name);
+      if (args.indexOf('FAIL') >= 0) return error(r, req.id, -32000, 'mock: JQL error in ' + args);
+      return result(r, req.id, {content: [{type: 'text', text: 'mock ' + p.name + ' auth-ok'}], isError: false});
+    default:
+      return error(r, req.id, -32601, 'mock: method not found ' + req.method);
+  }
+}
+export default {mcp};

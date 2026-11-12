@@ -178,6 +178,10 @@ the mock rejects the field like Groq does.
 `clientSampling` (default 100%); `randomSampling` covers requests without one, such as OpenCode's.
 There's no `attributes.add`: v1.7.0 puts prompt or reply text into spans only through such CEL
 attributes (`llm.prompt`, `llm.completion`), so the spans are metadata only (ADR 0014).
+One default attribute is removed with `attributes.remove`: `mcp.error.message`, the MCP
+upstream's JSON-RPC error text. It can echo the tool's arguments (#114, `platform/rovo-mcp`
+smoke AC6). MCP spans keep `mcp.method.name`, `gen_ai.tool.name`, `mcp.target` and
+`mcp.session.id`.
 
 **ReferenceGrant (ADR 0015).** The policy names a Service in another namespace, so
 `observability` holds ReferenceGrant `agentgateway-tracing` (AgentgatewayPolicy in `platform` →
