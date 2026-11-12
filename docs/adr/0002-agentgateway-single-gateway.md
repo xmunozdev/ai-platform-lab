@@ -19,7 +19,8 @@ Option 2. Fall back to LiteLLM behind agentgateway only if free-provider failove
 
 ## Consequences
 - Failover is **off by default**: we must configure a health policy (e.g.
-  `response.code >= 500 || response.code == 429`).
+  `response.code >= 500 || response.code == 429`). Update #107: a hung provider sends no
+  response, so failover also needs a backend timeout and `!has(response.code) ||` in the condition.
 - Docs examples are mostly Kubernetes mode → matches our k3s setup.
 - Some features (e.g., gateway-issued OBO tokens with `act` claim) may be Enterprise-only; verify.
 

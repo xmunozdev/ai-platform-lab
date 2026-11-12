@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11), traces (#14) and metrics (#71) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11) with a backend timeout (#107), traces (#14) and metrics (#71) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -9,7 +9,8 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #10: controller and Gateway `lab-gateway` in `platform`.
 - #50: model aliases `coder`, `fast`, `judge` in front of free providers; gateway-only egress.
 - #51: loopback-only NodePort 30080 for the laptop's SSH tunnel.
-- #11: failover chains per alias, health-based eviction, retry on the listener.
+- #11: failover chains per alias, health-based eviction, retry on the listener; #107: a 30 s
+  backend timeout, so a provider that hangs is failed over too.
 - #14: every request traced to the OTel collector, metadata only (ADR 0014).
 - #71: the proxy's Prometheus metrics, scraped by the OTel collector every 30 s.
 - #80: the same controller also runs a second Gateway, `public-gateway`, the lab's public entry.
@@ -60,15 +61,26 @@ Swapping a provider is a change to `models.yaml` only; clients keep their alias.
 
 - **Chain:** each alias is `virtualModel.failover`. The lowest priority serves while healthy.
   The next priority takes over only when every target of the current one is evicted.
-- **Health:** every concrete model has `policies.health.unhealthyCondition: 'response.code >= 500
-  || response.code == 429'` and `eviction: {duration: 30s, consecutiveFailures: 1}`. One 429 or
-  5xx evicts the model for 30 s. Each repeat eviction in a row lasts 30 s longer (60 s, 90 s, …),
-  and a success resets that.
+- **Health:** every concrete model has `policies.health.unhealthyCondition:
+  '!has(response.code) || response.code >= 500 || response.code == 429'` and
+  `eviction: {duration: 30s, consecutiveFailures: 1}`. One 429, 5xx or timeout evicts the model
+  for 30 s. Each repeat eviction in a row lasts 30 s longer (60 s, 90 s, …), and a success resets
+  that. `!has(response.code)` (#107) is an attempt that got no response: a timeout or a connection
+  failure. v1.7.0 evaluates the condition with no `response` then. `response.code` alone is a
+  CEL error, which counts as healthy, so without it a hung model is retried and never evicted.
 - **Retry:** `AgentgatewayPolicy lab-gateway-retry` (`manifests/retry.yaml`) on the `http`
   listener: `attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]`. The request that
   hit the 429 is re-sent and lands on the next priority, so the client still gets 200. The backoff
   gives the eviction time to land first. Policies can't target a model, so the whole listener
   (MCP/A2A later too) has this retry.
+- **Timeout (#107):** `AgentgatewayPolicy lab-gateway-timeout` (`manifests/timeout.yaml`) sets
+  `backend.http.requestTimeout: 30s` on the `http` listener. Without it, a provider that hangs
+  (seen with `gemini-3.6-flash` on the VM) is never failed over: eviction and retry only react
+  to a response. With it, the hung attempt ends as a 504 after 30 s, the model is evicted and the
+  retry lands on the next priority, so the client gets 200 in about 31 s. The deadline is to the
+  response **headers**: a streamed reply (OpenCode, Open WebUI) is never cut once it starts, but
+  a non-streaming reply that takes over 30 s to arrive is cut, retried elsewhere and evicts its
+  model. v1.7.0 has no timeout on `AgentgatewayModel`, so it covers the whole listener.
 - **64 KiB limit:** v1.7.0 buffers a request body for replay only up to 64 KiB (`MAX_BUFFERED_BYTES`,
   hard-coded). A bigger request (a long OpenCode `coder` prompt) that hits the 429 gets it once.
   The provider is still evicted, so the next request fails over. The owner accepted this on #11;

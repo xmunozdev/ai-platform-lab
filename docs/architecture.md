@@ -172,7 +172,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
@@ -222,6 +222,9 @@ concrete model names get 404.
 
 What v1.7.0 actually does:
 - A 429 or 5xx evicts that model for 30 s, longer on repeats.
+- A provider that hangs is cut by a 30 s backend timeout on the listener (#107). The attempt has
+  no response, which the health condition counts as unhealthy (`!has(response.code)`), so it is
+  evicted and retried like a 429. Streamed replies are never cut once their headers arrive.
 - The listener's retry policy re-sends the request to the next priority.
 - With a fixed `duration` the provider's `Retry-After` is **ignored**, although the docs say
   otherwise.
@@ -247,7 +250,7 @@ sequenceDiagram
   participant OT as OTel collector → Grafana
   OC->>GW: POST /v1/chat/completions model=coder (via SSH tunnel)
   GW->>P1: forward
-  P1-->>GW: 429 Too Many Requests (Retry-After ignored)
+  P1-->>GW: 429 Too Many Requests (Retry-After ignored), or no answer within 30 s (#107)
   Note over GW: health policy evicts P1 for 30 s
   Note over GW: retry policy: 500 ms backoff, then retry (body ≤ 64 KiB)
   GW->>P2: retry on next priority

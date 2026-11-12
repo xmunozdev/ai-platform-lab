@@ -11,13 +11,28 @@
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths (#67): 400 like Groq if any message carries reasoning_content.
+// Both: with $hang = 1 (#107, /tmp/hang-<model>), the reply is sent only after 120 s.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
 }
 function body(r) {
   try { return JSON.parse(r.requestText || '{}'); } catch (e) { return null; }
 }
+// #107: a provider that hangs. The gateway's 30 s backend timeout gives up long before this.
+function hang(r, f) {
+  if (r.variables.hang !== '1') return false;
+  setTimeout(function () { f(r); }, 120000);
+  return true;
+}
 function gemini(r) {
+  if (hang(r, reply_gemini)) return;
+  reply_gemini(r);
+}
+function openai(r) {
+  if (hang(r, reply_openai)) return;
+  reply_openai(r);
+}
+function reply_gemini(r) {
   var m = r.variables.m, req = body(r), reply;
   if (!req) return err(r, 400, 'mock: body is not JSON');
   var bad = JSON.stringify(req.tools || []).match(/"(exclusiveM(?:in|ax)imum)"/);
@@ -42,7 +57,7 @@ function gemini(r) {
   r.return(200, JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
     usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m}));
 }
-function openai(r) {
+function reply_openai(r) {
   var m = r.variables.m, req = body(r);
   if (!req) return err(r, 400, 'mock: body is not JSON');
   var msgs = req.messages || [], i;
