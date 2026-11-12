@@ -1,0 +1,374 @@
+[
+  {
+    "key": "ITS-1",
+    "summary": "VPN drops every 10 minutes from home",
+    "description": "Since Monday the VPN client disconnects roughly every 10 minutes when I work from home. Reconnecting works but I lose my Teams calls. Fibre at home is fine.",
+    "type": "Incident",
+    "status": "In Progress",
+    "labels": [
+      "vpn",
+      "remote-work"
+    ],
+    "mine": true,
+    "created": "2026-09-01"
+  },
+  {
+    "key": "ITS-2",
+    "summary": "No puedo conectar a la VPN desde el hotel",
+    "description": "Estoy de viaje en Lisboa y la VPN da error de certificado al conectar desde la wifi del hotel. Necesito acceso a la intranet antes del viernes.",
+    "type": "Incident",
+    "status": "To Do",
+    "labels": [
+      "vpn",
+      "travel"
+    ],
+    "mine": true,
+    "created": "2026-09-03"
+  },
+  {
+    "key": "ITS-3",
+    "summary": "VPN certificate renewal for my laptop",
+    "description": "The VPN certificate on my laptop expired on 2026-08-15. Requested renewal through the portal and it now connects again.",
+    "type": "Service Request",
+    "status": "Done",
+    "labels": [
+      "vpn",
+      "certificates"
+    ],
+    "mine": true,
+    "created": "2026-08-14"
+  },
+  {
+    "key": "ITS-4",
+    "summary": "VPN outage in the Valencia office",
+    "description": "All users in the Valencia office lost VPN access to the Madrid datacentre at 09:40. Network team investigating the site-to-site tunnel. Contact: luis.ortega@contoso-iberia.example",
+    "type": "Incident",
+    "status": "In Progress",
+    "labels": [
+      "vpn",
+      "outage",
+      "valencia"
+    ],
+    "mine": false,
+    "created": "2026-09-10"
+  },
+  {
+    "key": "ITS-5",
+    "summary": "VPN slow when downloading large files",
+    "description": "Downloads from the file share over VPN are capped at about 2 MB/s. Colleagues in Sevilla report the same since the new gateway went live.",
+    "type": "Incident",
+    "status": "To Do",
+    "labels": [
+      "vpn",
+      "performance"
+    ],
+    "mine": false,
+    "created": "2026-09-12"
+  },
+  {
+    "key": "ITS-6",
+    "summary": "Split tunnelling for Teams on VPN",
+    "description": "Teams traffic goes through the VPN and audio quality suffers. Please confirm whether split tunnelling for Teams is enabled on the new gateway, as the runbook says.",
+    "type": "Service Request",
+    "status": "In Progress",
+    "labels": [
+      "vpn",
+      "teams"
+    ],
+    "mine": true,
+    "created": "2026-09-15"
+  },
+  {
+    "key": "ITS-7",
+    "summary": "New laptop for new hire in Finance",
+    "description": "Marta Ruiz joins Finance on 2026-10-01 and needs a standard laptop (14\", 16 GB RAM) with the Finance image. Manager: marta.ruiz@contoso-iberia.example",
+    "type": "Service Request",
+    "status": "Done",
+    "labels": [
+      "laptop",
+      "onboarding",
+      "finance"
+    ],
+    "mine": false,
+    "created": "2026-09-05"
+  },
+  {
+    "key": "ITS-8",
+    "summary": "Solicitud de portátil de sustitución",
+    "description": "Mi portátil tiene la batería hinchada y no carga. Solicito un equipo de sustitución lo antes posible. Ya he hecho copia de seguridad de mis archivos.",
+    "type": "Service Request",
+    "status": "In Progress",
+    "labels": [
+      "laptop",
+      "hardware"
+    ],
+    "mine": true,
+    "created": "2026-09-18"
+  },
+  {
+    "key": "ITS-9",
+    "summary": "Laptop upgrade request: 32 GB RAM for data team",
+    "description": "The data team runs local notebooks that need more than 16 GB. Requesting a 32 GB model for three analysts, as per the laptop policy exception process.",
+    "type": "Service Request",
+    "status": "To Do",
+    "labels": [
+      "laptop",
+      "data"
+    ],
+    "mine": false,
+    "created": "2026-09-20"
+  },
+  {
+    "key": "ITS-10",
+    "summary": "Return laptop after contract end",
+    "description": "Contractor finished on 2026-08-31. Laptop needs to be collected, wiped and returned to stock.",
+    "type": "Task",
+    "status": "Done",
+    "labels": [
+      "laptop",
+      "offboarding"
+    ],
+    "mine": false,
+    "created": "2026-08-29"
+  },
+  {
+    "key": "ITS-11",
+    "summary": "Access to Finance Confluence space",
+    "description": "I need read access to the FIN space to prepare the Q3 forecast review. Approved by my manager.",
+    "type": "Access Request",
+    "status": "To Do",
+    "labels": [
+      "access",
+      "confluence",
+      "finance"
+    ],
+    "mine": true,
+    "created": "2026-09-22"
+  },
+  {
+    "key": "ITS-12",
+    "summary": "Acceso al proyecto de Jira de RRHH",
+    "description": "Necesito acceso de lectura al proyecto de Jira de Recursos Humanos para revisar las solicitudes de vacaciones de mi equipo.",
+    "type": "Access Request",
+    "status": "Done",
+    "labels": [
+      "access",
+      "jira",
+      "hr"
+    ],
+    "mine": false,
+    "created": "2026-08-20"
+  },
+  {
+    "key": "ITS-13",
+    "summary": "Access to the shared drive for Marketing",
+    "description": "New team member needs write access to the Marketing shared drive. Requester: ana.garcia@contoso-iberia.example",
+    "type": "Access Request",
+    "status": "In Progress",
+    "labels": [
+      "access",
+      "shared-drive"
+    ],
+    "mine": false,
+    "created": "2026-09-24"
+  },
+  {
+    "key": "ITS-14",
+    "summary": "Revoke access for leaver",
+    "description": "Please revoke all application access for a leaver from Sales effective 2026-09-30, including VPN and Jira.",
+    "type": "Access Request",
+    "status": "Done",
+    "labels": [
+      "access",
+      "offboarding"
+    ],
+    "mine": false,
+    "created": "2026-09-25"
+  },
+  {
+    "key": "ITS-15",
+    "summary": "Admin rights to install Python",
+    "description": "I need local admin rights or a packaged Python 3.12 install for the data quality scripts.",
+    "type": "Access Request",
+    "status": "To Do",
+    "labels": [
+      "access",
+      "software"
+    ],
+    "mine": true,
+    "created": "2026-09-26"
+  },
+  {
+    "key": "ITS-16",
+    "summary": "Password reset loop on the self-service portal",
+    "description": "The self-service portal asks me to reset my password again right after I reset it. Tried twice.",
+    "type": "Incident",
+    "status": "Done",
+    "labels": [
+      "password",
+      "identity"
+    ],
+    "mine": false,
+    "created": "2026-08-11"
+  },
+  {
+    "key": "ITS-17",
+    "summary": "La impresora de la segunda planta no imprime",
+    "description": "La impresora de la segunda planta de la oficina de Madrid muestra un error de papel atascado, pero no hay papel atascado.",
+    "type": "Incident",
+    "status": "To Do",
+    "labels": [
+      "printer",
+      "madrid"
+    ],
+    "mine": false,
+    "created": "2026-09-27"
+  },
+  {
+    "key": "ITS-18",
+    "summary": "Teams meeting room display not working",
+    "description": "The display in meeting room Alhambra does not wake up when a Teams meeting starts.",
+    "type": "Incident",
+    "status": "In Progress",
+    "labels": [
+      "meeting-room",
+      "teams"
+    ],
+    "mine": false,
+    "created": "2026-09-28"
+  },
+  {
+    "key": "ITS-19",
+    "summary": "MFA token lost while travelling",
+    "description": "Lost my phone with the authenticator app. Need a temporary access pass to log in.",
+    "type": "Incident",
+    "status": "Done",
+    "labels": [
+      "mfa",
+      "identity",
+      "travel"
+    ],
+    "mine": true,
+    "created": "2026-08-22"
+  },
+  {
+    "key": "ITS-20",
+    "summary": "Configurar correo en el móvil nuevo",
+    "description": "He cambiado de móvil y no consigo configurar el correo corporativo. La app pide un perfil de empresa.",
+    "type": "Service Request",
+    "status": "Done",
+    "labels": [
+      "mobile",
+      "email"
+    ],
+    "mine": false,
+    "created": "2026-08-25"
+  },
+  {
+    "key": "ITS-21",
+    "summary": "Software request: diagram tool licence",
+    "description": "Requesting a licence for a diagram tool for the architecture team, 5 seats.",
+    "type": "Service Request",
+    "status": "To Do",
+    "labels": [
+      "software",
+      "licence"
+    ],
+    "mine": false,
+    "created": "2026-10-01"
+  },
+  {
+    "key": "ITS-22",
+    "summary": "Remote work: second monitor for home office",
+    "description": "Under the remote work policy I can request a second monitor for my home office. Please ship to my home address on file.",
+    "type": "Service Request",
+    "status": "In Progress",
+    "labels": [
+      "remote-work",
+      "hardware"
+    ],
+    "mine": true,
+    "created": "2026-10-02"
+  },
+  {
+    "key": "ITS-23",
+    "summary": "Onboarding checklist for new IT technician",
+    "description": "Prepare accounts, laptop, VPN certificate and badge for the new IT technician starting 2026-10-15.",
+    "type": "Task",
+    "status": "To Do",
+    "labels": [
+      "onboarding",
+      "laptop",
+      "access"
+    ],
+    "mine": false,
+    "created": "2026-10-03"
+  },
+  {
+    "key": "ITS-24",
+    "summary": "Wifi de invitados caída en Sevilla",
+    "description": "La red wifi de invitados de la oficina de Sevilla no da dirección IP desde esta mañana.",
+    "type": "Incident",
+    "status": "Done",
+    "labels": [
+      "wifi",
+      "sevilla"
+    ],
+    "mine": false,
+    "created": "2026-09-08"
+  },
+  {
+    "key": "ITS-25",
+    "summary": "Phishing email reported: fake payroll notice",
+    "description": "Several employees received an email pretending to be a payroll notice. Reported to security; sender blocked.",
+    "type": "Incident",
+    "status": "Done",
+    "labels": [
+      "security",
+      "phishing"
+    ],
+    "mine": false,
+    "created": "2026-09-09"
+  },
+  {
+    "key": "ITS-26",
+    "summary": "Expense tool shows wrong cost centre",
+    "description": "The expense tool shows my old cost centre after my move to Finance. Expenses for September are blocked.",
+    "type": "Incident",
+    "status": "In Progress",
+    "labels": [
+      "finance",
+      "expenses"
+    ],
+    "mine": true,
+    "created": "2026-10-04"
+  },
+  {
+    "key": "ITS-27",
+    "summary": "Laptop docking station request",
+    "description": "Need a USB-C docking station for hot desking in the Madrid office.",
+    "type": "Service Request",
+    "status": "To Do",
+    "labels": [
+      "laptop",
+      "hardware",
+      "madrid"
+    ],
+    "mine": false,
+    "created": "2026-10-05"
+  },
+  {
+    "key": "ITS-28",
+    "summary": "Access request: VPN for external auditor",
+    "description": "External auditor needs time-limited VPN and read-only FIN space access for two weeks starting 2026-10-20. Sponsor: javier.molina@contoso-iberia.example",
+    "type": "Access Request",
+    "status": "To Do",
+    "labels": [
+      "access",
+      "vpn",
+      "audit"
+    ],
+    "mine": false,
+    "created": "2026-10-06"
+  }
+]
