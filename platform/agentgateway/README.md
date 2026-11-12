@@ -61,10 +61,13 @@ Swapping a provider is a change to `models.yaml` only; clients keep their alias.
 
 - **Chain:** each alias is `virtualModel.failover`. The lowest priority serves while healthy.
   The next priority takes over only when every target of the current one is evicted.
-- **Health:** every concrete model has `policies.health.unhealthyCondition: 'response.code >= 500
-  || response.code == 429'` and `eviction: {duration: 30s, consecutiveFailures: 1}`. One 429 or
-  5xx evicts the model for 30 s. Each repeat eviction in a row lasts 30 s longer (60 s, 90 s, …),
-  and a success resets that.
+- **Health:** every concrete model has `policies.health.unhealthyCondition:
+  '!has(response.code) || response.code >= 500 || response.code == 429'` and
+  `eviction: {duration: 30s, consecutiveFailures: 1}`. One 429, 5xx or timeout evicts the model
+  for 30 s. Each repeat eviction in a row lasts 30 s longer (60 s, 90 s, …), and a success resets
+  that. `!has(response.code)` (#107) is an attempt that got no response: a timeout or a connection
+  failure. v1.7.0 evaluates the condition with no `response` then. `response.code` alone is a
+  CEL error, which counts as healthy, so without it a hung model is retried and never evicted.
 - **Retry:** `AgentgatewayPolicy lab-gateway-retry` (`manifests/retry.yaml`) on the `http`
   listener: `attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]`. The request that
   hit the 429 is re-sent and lands on the next priority, so the client still gets 200. The backoff

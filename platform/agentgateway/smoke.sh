@@ -512,7 +512,7 @@ if grep -q 'reasoning_content' README.md && grep -q '#67' README.md; then ok "#6
 else bad "#67 AC4 README describes the reasoning_content workaround (#67)"; fi
 
 # ---------------------------------------------------------------- #11 failover
-UNHEALTHY='response.code >= 500 || response.code == 429'
+UNHEALTHY='!has(response.code) || response.code >= 500 || response.code == 429'
 # AC1: each alias is a failover chain: >= 3 priorities, another provider than priority 0's,
 # OpenRouter (:free, 50 requests/day) only alone in the last priority; README lists the chain.
 chains="$(k -n $P get agentgatewaymodel -o json 2>&1 | python3 -c '
@@ -651,7 +651,8 @@ else
     sleep 3
   done
   if [[ "$(content "$out")" != "mock gemini-flash" ]]; then
-    echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (control: coder not back on gemini-flash after 100 s: $(code "$out") '$(content "$out")')"
+    # The mock is always there in e2e, so a failed control is a failure, not a SKIP that hides AC1.
+    bad "#107 AC1 coder fails over when gemini-flash hangs: control failed, coder not back on gemini-flash after 100 s: $(code "$out") '$(content "$out")'"
   else
     mock 'touch /tmp/hang-gemini-flash'
     t1=$SECONDS; out="$(TIMEOUT=60 CHAT_TRIES=1 chat coder)"; secs=$((SECONDS - t1))

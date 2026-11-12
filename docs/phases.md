@@ -34,7 +34,7 @@ Goal: one OpenAI-compatible endpoint with zero-cost failover (ADRs 0012, 0013).
 - [x] Sign up for Groq, Gemini, OpenRouter (no card); keys as Kubernetes Secrets in `platform` (#9, human-task)
 - [x] Install agentgateway v1.7.0 in Kubernetes mode: controller + Gateway `lab-gateway` in `platform` (#10)
 - [x] Model aliases `coder`, `fast`, `judge` as `AgentgatewayModel` virtual models; only the gateway gets egress (#50)
-- [x] Failover across providers + health policy (`response.code >= 500 || response.code == 429`) (#11)
+- [x] Failover across providers + health policy (`!has(response.code) || response.code >= 500 || response.code == 429`) (#11; `!has` and a 30 s backend timeout so a hung provider fails over too, #107)
 - [x] Loopback-only NodePort for the SSH tunnel; OpenCode config (#51), then re-run the VM bootstrap (#52, human-task)
 - [x] OpenCode on the laptop → gateway via tunnel (#12, human-task). Real traffic surfaced two
   provider quirks, both fixed at the gateway: Gemini tool schemas (#65), Groq `reasoning_content` (#67).

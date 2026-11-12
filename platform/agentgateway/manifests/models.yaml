@@ -8,6 +8,9 @@
 # Health (#11): a 5xx or 429 evicts the model for 30 s (each repeat eviction in a row lasts 30 s
 # longer; a success resets it). With `duration` set, v1.7.0 ignores the provider's Retry-After.
 # The same block is repeated per model: AgentgatewayModel has no shared health default.
+# #107: `!has(response.code)` is an attempt with no response at all: the 30 s backend timeout
+# (timeout.yaml) or a connection failure. v1.7.0 evaluates the condition with no response then,
+# so `response.code` alone is an error, which counts as healthy, and a hung provider is never evicted.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: groq-gpt-oss-20b}
@@ -18,7 +21,7 @@ spec:
   provider: Groq
   policies:
     auth: {secretRef: {name: llm-groq}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
@@ -35,7 +38,7 @@ spec:
   provider: Groq
   policies:
     auth: {secretRef: {name: llm-groq}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
@@ -55,7 +58,7 @@ spec:
   provider: Groq
   policies:
     auth: {secretRef: {name: llm-groq}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
@@ -72,7 +75,7 @@ spec:
   provider: Gemini
   policies:
     auth: {secretRef: {name: llm-gemini}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # #65: agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
     # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Remove once a fixed
@@ -92,7 +95,7 @@ spec:
   provider: Gemini
   policies:
     auth: {secretRef: {name: llm-gemini}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # #65: agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
     # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Remove once a fixed
@@ -113,7 +116,7 @@ spec:
   provider: Openrouter
   policies:
     auth: {secretRef: {name: llm-openrouter}}
-    health: {unhealthyCondition: 'response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
+    health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
 # Aliases: public virtual models, each a failover chain (#11). The lowest priority serves while
 # it is healthy; the next one takes over only when every target of the current one is evicted.
