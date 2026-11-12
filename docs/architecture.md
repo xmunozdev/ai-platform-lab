@@ -60,7 +60,7 @@ MCP authorization rule on `mcp.tool.name`).
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop · WSL2"]
-    oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout [P4]"]
+    oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout (read-only, lab-tools)"]
     lab["lab harness<br/>setup · tunnel · doctor<br/>login [P5] · sync [P7]"]
   end
   subgraph phone["Phone · 5G"]
@@ -182,7 +182,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
-| OpenCode | Interactive agent runtime (coding + info agents) | Laptop | 2, 4 |
+| OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
@@ -271,7 +271,8 @@ sequenceDiagram
 
 ### B. Info agent over fake Atlassian (Phase 4, ADR 0019)
 
-Gateway part live (#114, #115); the `jira-scout` agent (#18) is planned. The laptop holds no
+Live (#114, #115, #116, #18). `jira-scout` runs on `coder`, stops after 8 steps and sees only
+the six allowlisted tools (agent file, convenience); the gateway enforces them. The laptop holds no
 Atlassian credential: the gateway injects a read-only scoped token (overriding any
 `Authorization` the client sends) and lists and allows only read tools: other tools are dropped
 from `tools/list`, and a `tools/call` of one is denied before it reaches Rovo.

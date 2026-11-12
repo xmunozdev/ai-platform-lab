@@ -154,6 +154,11 @@ if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; 
   pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"
 else fail "clients/lab unit tests" "$labout"; fi
 
+# --- catalog/agents (#18): frontmatter valid for OpenCode 1.19.5, lab-tools only on the #115 allowlist, no writes ---
+if agout="$(python3 -m unittest discover -s catalog/tests -p 'test_*.py' 2>&1)"; then
+  pass "catalog agents ($(grep -o 'Ran [0-9]* tests' <<<"$agout"))"
+else fail "catalog agents" "$agout"; fi
+
 # --- data/fake-contoso (#112): Jira/Confluence fixtures schema, coverage, fake emails only ---
 if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
