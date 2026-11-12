@@ -4,7 +4,7 @@
 > namespace, network path or pinned version updates the matching diagram and tables here in the
 > same PR (`implement` skill step 6; the `reviewer` blocks it otherwise; CI checks components
 > and versions are listed). Diagrams are Mermaid; GitHub renders them, also on mobile.
-> Last updated: 2026-11-11 (PR e2e smokes only changed components; nightly `--all` run, #94).
+> Last updated: 2026-11-12 (Phase 4 plan: Rovo MCP behind the gateway, ADR 0019).
 
 ## 1. Purpose
 Build a miniature enterprise AI platform to learn each layer hands-on:
@@ -115,7 +115,7 @@ flowchart LR
   lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
-  oc -. "OAuth, direct [P4]" .-> atl
+  gw -. "MCP /mcp · read-only service token [P4]" .-> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange [P5]" .-> kc
@@ -184,7 +184,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia") + Rovo MCP | SaaS | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp`; read tools allowlisted at the gateway (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -261,19 +261,25 @@ sequenceDiagram
   OT->>GW: scrape /metrics :15020 every 30 s: requests per alias, tokens and latency per model
 ```
 
-### B. Info agent over fake Atlassian (Phase 4)
+### B. Info agent over fake Atlassian (Phase 4, ADR 0019)
+
+Planned (#114, #115, #18). The laptop holds no Atlassian credential: the gateway injects a
+read-only scoped token and lists and allows only read tools.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant U as Owner
   participant JS as jira-scout (OpenCode, read-only)
-  participant GW as agentgateway
+  participant GW as agentgateway (lab-gateway)
   participant RV as Atlassian Rovo MCP
   U->>JS: "my open VPN tickets?"
-  JS->>GW: model call (alias fast)
-  JS->>RV: search Jira / Confluence (Atlassian OAuth, not Keycloak)
-  RV-->>JS: issues + pages
+  JS->>GW: model call (alias coder, via SSH tunnel)
+  JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
+  GW->>GW: CEL allowlist on tool name: read tools only
+  GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
+  RV-->>GW: issues + pages (as the token's account)
+  GW-->>JS: result (span: tool name, no arguments)
   JS-->>U: answer citing issue keys and page titles
 ```
 
@@ -413,7 +419,8 @@ flowchart LR
   1. Tool visibility — CEL `mcpAuthorization` rules on `jwt` claims + `mcp.tool.name`.
   2. Per-call check — same rules evaluated on each `call_tool`.
   3. Data-level — `contoso-hr` filters rows by the subject of the exchanged token.
-- Atlassian stays outside Keycloak OBO (own OAuth) → illustrates the "token broker" problem.
+- Atlassian stays outside Keycloak OBO: the gateway holds one read-only service token for it
+  (ADR 0019), so every caller acts as that account → illustrates the "token broker" problem.
 
 ```mermaid
 flowchart LR
@@ -516,7 +523,8 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | mermaid-cli (diagram check) | 11.4.2 |
 
 ## 10. Open questions
-- Does the Atlassian Rovo MCP server work on the Free plan for our site? (Sources disagree — verify in Phase 4.)
+- Does the Atlassian Rovo MCP server work on the Free plan with a scoped API token? (Sources
+  disagree; #111 step 6 answers it.)
 - Do Atlassian Free plans support space-level restrictions for permission tests?
 - Which agentgateway features used here are open source vs Enterprise (e.g., gateway-issued OBO with `act` claim)?
 - Does OpenCode emit useful OTel traces itself, or do we rely on gateway traces? Its web
@@ -530,4 +538,4 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
   elements (agents, tools, aliases, policies). Not yet a phase — scope it when Phase 9 closes.
 
 ## 11. Decisions
-See `docs/adr/`. Current: 0001–0018.
+See `docs/adr/`. Current: 0001–0019.
