@@ -197,7 +197,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
 | kagent | Runtime for unattended agents with own identity | VM | 8 |
-| Evals | Golden sets + LLM judge + CI gate | Repo/CI | 9 |
+| Evals | Golden sets + LLM judge + CI gate; Phase 4 baseline: `evals/jira-scout/` golden set + laptop runner | Repo/CI | 4 (baseline), 9 |
 
 ## 4. Lab → enterprise mapping
 

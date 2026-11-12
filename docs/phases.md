@@ -78,7 +78,7 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 - [x] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
 - [x] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
 - [x] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
-- [ ] Mini golden set: 10 questions with expected sources + runner (#19)
+- [x] Mini golden set: 10 questions with expected sources + runner (`evals/jira-scout/`, #19)
 - [ ] Owner verify (#118, human-task)
 
 **Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct

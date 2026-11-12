@@ -1,0 +1,10 @@
+{"id": "vpn-mine-open", "question": "What are my open VPN tickets?", "lang": "en", "expect_sources": ["ITS-1", "ITS-2", "ITS-6"], "expect_unknown": false}
+{"id": "laptop-request", "question": "How do I request a laptop?", "lang": "en", "expect_sources": ["How to request a laptop"], "expect_unknown": false}
+{"id": "vpn-split-tunnel-conflict", "question": "Is split tunnelling allowed for Teams on the VPN?", "lang": "en", "expect_sources": ["VPN access – IT Runbook", "VPN access (2023, GlobalProtect)"], "expect_unknown": false}
+{"id": "remote-work-abroad", "question": "Can I work from another country, and for how many days?", "lang": "en", "expect_sources": ["Remote work policy"], "expect_unknown": false}
+{"id": "mfa-lost-phone", "question": "I lost my phone with the authenticator app. What should I do?", "lang": "en", "expect_sources": ["MFA and passwords"], "expect_unknown": false}
+{"id": "parking-unknown", "question": "What is the parking policy at the Madrid office?", "lang": "en", "expect_sources": [], "expect_unknown": true}
+{"id": "vacaciones-dias", "question": "¿Cuántos días de vacaciones tengo al año?", "lang": "es", "expect_sources": ["Vacation policy"], "expect_unknown": false}
+{"id": "vacaciones-verano-plazo", "question": "¿Hasta cuándo puedo pedir las vacaciones de verano?", "lang": "es", "expect_sources": ["Vacaciones de verano 2026"], "expect_unknown": false}
+{"id": "acceso-jira", "question": "¿Cómo pido acceso a un proyecto de Jira?", "lang": "es", "expect_sources": ["Solicitud de accesos"], "expect_unknown": false}
+{"id": "portatil-mio", "question": "¿En qué estado está mi solicitud de portátil de sustitución?", "lang": "es", "expect_sources": ["ITS-8"], "expect_unknown": false}

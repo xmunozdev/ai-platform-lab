@@ -164,6 +164,11 @@ if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
 else fail "fake-contoso fixtures" "$fcout"; fi
 
+# --- evals/jira-scout (#19): golden set cites real fixtures; runner scored against a stub opencode ---
+if evout="$(python3 -m unittest discover -s evals/jira-scout -p 'test_*.py' 2>&1)"; then
+  pass "jira-scout evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
+else fail "jira-scout evals" "$evout"; fi
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
