@@ -82,8 +82,8 @@ class Jira(unittest.TestCase):
         self.assertGreaterEqual(sum(not t["mine"] and open_(t) for t in self.vpn), 1)
 
     def test_laptop_and_access_requests(self):
-        self.assertTrue(any("laptop" in t["labels"] and t["type"] == "Service Request" for t in self.tickets))
-        self.assertTrue(any("access" in t["labels"] and t["type"] == "Access Request" for t in self.tickets))
+        self.assertGreaterEqual(sum("laptop" in t["labels"] and t["type"] == "Service Request" for t in self.tickets), 2)
+        self.assertGreaterEqual(sum("access" in t["labels"] and t["type"] == "Access Request" for t in self.tickets), 2)
 
     def test_spanish_only_and_english(self):
         def lang(t):
