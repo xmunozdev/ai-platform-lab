@@ -51,6 +51,11 @@ platform/<name>/
 - Check from inside the cluster (`kubectl run --rm -i --restart=Never` with a pinned
   curl/busybox image) so it works on k3d and on the VM; never depend on the laptop or tunnel.
 - Test-first: write the check for an AC before the config that satisfies it, and see it fail.
+- Never assert the absence of something a later issue will add (a host answering 404, a route or
+  object not existing). Branch on whether the later object exists and keep any control, as
+  `platform/public-gateway/smoke.sh` does for `code.lab`. A rollback re-runs the old release's
+  install and smoke on top of the new objects (plain manifests aren't pruned), so an old smoke
+  that demands absence fails the rollback itself (#108).
 - Checks that need real SaaS (providers, Atlassian, Grafana Cloud) run only when
   `LAB_ENV=vm`; in e2e, assert against the stand-in instead (e.g. mock LLM returns 429 → failover).
 
