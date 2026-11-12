@@ -154,6 +154,11 @@ if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; 
   pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"
 else fail "clients/lab unit tests" "$labout"; fi
 
+# --- data/fake-contoso (#112): Jira/Confluence fixtures schema, coverage, fake emails only ---
+if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
+  pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
+else fail "fake-contoso fixtures" "$fcout"; fi
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
