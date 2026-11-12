@@ -184,7 +184,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp`; read tools allowlisted at the gateway (ADR 0019) | SaaS | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp`; read tools allowlisted at the gateway (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -503,7 +503,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | nvm | v0.40.8 | install script, tag-pinned |
 | Node | v26.13.0 (LTS) | `nvm alias default` |
 | opencode | 1.19.5 | `npm i -g opencode-ai@1.19.5` (`lab setup` checks it) |
-| python3 | ≥ 3.10 (Ubuntu apt) | runs `lab`; standard library only |
+| python3 | ≥ 3.10 (Ubuntu apt) | runs `lab` and the fake-data loader; standard library only |
 | gh | 2.103.3 | Ubuntu apt (client, not pinned) |
 | kubectl | v1.36.6 | pkgs.k8s.io `v1.36` repo + `apt-mark hold` |
 | helm | v4.3.1 | binary, sha256 verified |
