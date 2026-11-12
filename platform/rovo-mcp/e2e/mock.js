@@ -2,8 +2,10 @@
 //  - every request: 401 unless Authorization equals env ATLASSIAN_AUTH (the Secret's value), so a
 //    200 proves the gateway injected the Secret and dropped what the client sent (AC2, AC3);
 //  - initialize (echoes protocolVersion, sets Mcp-Session-Id), notifications → 202,
-//    tools/list (two read and two write tools with Rovo's names; #115 filters the write ones),
+//    tools/list (the six read tools of the #115 allowlist and two write tools, Rovo's names),
 //    tools/call → text "mock <tool> auth-ok";
+//  - every tools/call is counted per tool (shared dict `calls`); GET /calls returns the counts,
+//    so smoke can prove a denied call never reached upstream (#115 AC2);
 //  - tools/list is padded past 128 KiB, like Rovo's real list (tens of KB): smoke must parse a
 //    big reply whole (#114: a 4000-char cut broke the first VM deploy);
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
@@ -13,6 +15,14 @@ var TOOLS = [
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, jql: {type: 'string'}}, required: ['cloudId', 'jql']}},
   {name: 'getJiraIssue', description: 'Get one Jira issue (read).',
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, issueIdOrKey: {type: 'string'}}, required: ['cloudId', 'issueIdOrKey']}},
+  {name: 'getJiraCurrentUser', description: 'Get the current Jira user (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}}, required: ['cloudId']}},
+  {name: 'searchConfluence', description: 'Search Confluence with CQL (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, cql: {type: 'string'}}, required: ['cloudId', 'cql']}},
+  {name: 'getConfluenceContent', description: 'Get one Confluence page (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, pageId: {type: 'string'}}, required: ['cloudId', 'pageId']}},
+  {name: 'listConfluenceSpaces', description: 'List Confluence spaces (read).',
+    inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}}, required: ['cloudId']}},
   {name: 'createJiraIssue', description: 'Create a Jira issue (write).',
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, projectKey: {type: 'string'}, summary: {type: 'string'}}, required: ['cloudId', 'projectKey', 'summary']}},
   {name: 'editJiraIssue', description: 'Edit a Jira issue (write).',
@@ -48,6 +58,7 @@ function mcp(r) {
     case 'tools/list':
       return result(r, req.id, {tools: TOOLS});
     case 'tools/call':
+      ngx.shared.calls.incr(String(p.name), 1, 0); // before any check: every call that arrives
       var args = JSON.stringify(p.arguments || {});
       if (!TOOLS.some(function (t) { return t.name === p.name; })) return error(r, req.id, -32602, 'mock: unknown tool ' + p.name);
       if (args.indexOf('FAIL') >= 0) return error(r, req.id, -32000, 'mock: JQL error in ' + args);
@@ -56,4 +67,10 @@ function mcp(r) {
       return error(r, req.id, -32601, 'mock: method not found ' + req.method);
   }
 }
-export default {mcp};
+// GET /calls: {"<tool>": <tools/call count>} since the stand-in started (#115 AC2).
+function calls(r) {
+  var out = {};
+  ngx.shared.calls.keys().forEach(function (k) { out[k] = ngx.shared.calls.get(k); });
+  send(r, 200, out);
+}
+export default {mcp, calls};

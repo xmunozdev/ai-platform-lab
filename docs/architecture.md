@@ -51,7 +51,8 @@ console); its only egress is its Postgres. On the laptop, the `lab`
 harness (#83, ADR 0017) is live: it writes the OpenCode config, opens the tunnel and checks the path.
 Atlassian Rovo MCP is live behind `lab-gateway` at `/mcp` (#114, ADR 0019): the proxy injects the
 read-only token from Secret `atlassian-mcp` over its existing public-443 egress, and clients
-hold no Atlassian credential. The read-tool allowlist is planned (#115).
+hold no Atlassian credential. The gateway lists and allows only six read tools (#115, a CEL
+MCP authorization rule on `mcp.tool.name`).
 
 ```mermaid
 flowchart LR
@@ -118,7 +119,7 @@ flowchart LR
   lab -- "config · SSH tunnel · doctor" --> oc
   oc -- "SSH tunnel → 127.0.0.1:30080 · JWT [P5]" --> gw
   lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
-  gw -- "MCP /mcp · read-only service token<br/>egress: public :443 only" --> atl
+  gw -- "MCP /mcp · read-only service token<br/>6 read tools allowlisted (CEL)<br/>egress: public :443 only" --> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
   gw -. "JWKS · token exchange [P5]" .-> kc
@@ -187,8 +188,8 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. Config on the proxy, no pods (ADR 0019) | VM | 4 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (planned, #115) (ADR 0019) | SaaS | 4 |
+| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. `AgentgatewayPolicy rovo-mcp-read-tools` (#115) lists and allows only six read tools. Config on the proxy, no pods (ADR 0019) | VM | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (live, #115: `rovo-mcp-read-tools`, CEL on `mcp.tool.name`) (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -267,9 +268,10 @@ sequenceDiagram
 
 ### B. Info agent over fake Atlassian (Phase 4, ADR 0019)
 
-Gateway part live (#114); the read-tool allowlist (#115) and the `jira-scout` agent (#18) are
-planned. The laptop holds no Atlassian credential: the gateway injects a read-only scoped token
-(overriding any `Authorization` the client sends) and, with #115, lists and allows only read tools.
+Gateway part live (#114, #115); the `jira-scout` agent (#18) is planned. The laptop holds no
+Atlassian credential: the gateway injects a read-only scoped token (overriding any
+`Authorization` the client sends) and lists and allows only read tools: other tools are dropped
+from `tools/list`, and a `tools/call` of one is denied before it reaches Rovo.
 
 ```mermaid
 sequenceDiagram
@@ -281,7 +283,7 @@ sequenceDiagram
   U->>JS: "my open VPN tickets?"
   JS->>GW: model call (alias coder, via SSH tunnel)
   JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
-  GW->>GW: CEL allowlist on tool name: read tools only [#115]
+  GW->>GW: CEL allowlist on tool name: read tools only (#115)
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)
   GW-->>JS: result (span: tool name, no arguments)
@@ -424,6 +426,9 @@ flowchart LR
   1. Tool visibility — CEL `mcpAuthorization` rules on `jwt` claims + `mcp.tool.name`.
   2. Per-call check — same rules evaluated on each `call_tool`.
   3. Data-level — `contoso-hr` filters rows by the subject of the exchanged token.
+- Live before identity (#115): levels 1 and 2 without `jwt`, a CEL allowlist of Rovo's six read
+  tools (`platform/rovo-mcp/manifests/tool-allowlist.yaml`). The token's read scopes are the
+  second layer.
 - Atlassian stays outside Keycloak OBO: the gateway holds one read-only service token for it
   (ADR 0019), so every caller acts as that account → illustrates the "token broker" problem.
 
@@ -496,7 +501,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` | 3b |
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
-| Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v2/mcp` (StreamableHTTP, API-token Basic auth, the path Atlassian documents for API tokens; #111 step 6 confirms it on the VM; `platform/rovo-mcp/manifests/mcp.yaml`) | 4 |
+| Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v2/mcp` (StreamableHTTP, API-token Basic auth, the path Atlassian documents for API tokens; #111 step 6 confirmed it on the VM; `platform/rovo-mcp/manifests/mcp.yaml`). Allowlisted tool names (#115): `searchJiraIssuesUsingJql`, `getJiraIssue`, `getJiraCurrentUser`, `searchConfluence`, `getConfluenceContent`, `listConfluenceSpaces` | 4 |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 

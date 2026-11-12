@@ -1,0 +1,29 @@
+# Read-only tool allowlist for lab-mcp (#115, ADR 0003): the gateway is the policy enforcement
+# point, before any identity exists. The token's read scopes (#111) are the second layer.
+#
+# MCP authorization (agentgateway v1.7.0): with an Allow rule, tools/list is filtered to the
+# matching tools, and tools/call of any other tool is rejected before it reaches Rovo.
+#
+# This is the one place the allowlist lives. check-allowlist.sh (run by install.sh and smoke)
+# fails unless the rule is exactly `mcp.tool.name in [...]` and no name starts with a write verb
+# (create, edit, update, delete, …). Phase 6 (#25) adds role-based rules and contoso-hr's tools.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: rovo-mcp-read-tools}
+spec:
+  targetRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: lab-mcp}]
+  backend:
+    mcp:
+      authorization:
+        action: Allow
+        policy:
+          matchExpressions:
+            - |-
+              mcp.tool.name in [
+                "searchJiraIssuesUsingJql",
+                "getJiraIssue",
+                "getJiraCurrentUser",
+                "searchConfluence",
+                "getConfluenceContent",
+                "listConfluenceSpaces"
+              ]
