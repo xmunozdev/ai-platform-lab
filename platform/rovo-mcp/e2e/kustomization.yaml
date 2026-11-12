@@ -1,0 +1,10 @@
+# e2e only (#114): the fake Secret, a Rovo MCP stand-in and the policies the smoke checks need,
+# applied before the component. The backend itself comes from overlay/ (manifests/ with the
+# target pointed at the stand-in).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: platform
+resources: [secrets.yaml, mock.yaml, network-policies.yaml]
+configMapGenerator:
+  - name: rovo-mcp-mock
+    files: [nginx.conf, mock.js]

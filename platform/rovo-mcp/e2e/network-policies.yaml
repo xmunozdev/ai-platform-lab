@@ -1,0 +1,37 @@
+# e2e only (#114): the proxy reaches the Rovo stand-in instead of mcp.atlassian.com (on the VM it
+# uses its existing public 443 egress, platform/agentgateway), and a smoke probe calls the mock
+# directly as the AC3 control.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-proxy-e2e-rovo-mock}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: rovo-mcp-mock}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rovo-mcp-mock}
+spec:
+  podSelector:
+    matchLabels: {app: rovo-mcp-mock}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+        - podSelector: {matchLabels: {smoke-role: mcp-direct}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-mcp-direct}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: mcp-direct}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: rovo-mcp-mock}}}]
+      ports: [{port: 8080, protocol: TCP}]

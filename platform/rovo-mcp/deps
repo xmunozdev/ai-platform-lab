@@ -1,0 +1,2 @@
+platform/agentgateway # lab-gateway, the proxy that serves /mcp
+platform/observability # OTel collector and the Jaeger stand-in for AC6 (MCP spans)

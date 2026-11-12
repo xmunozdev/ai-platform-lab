@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# #114 AC1-AC6: Atlassian Rovo MCP behind lab-gateway at /mcp (ADR 0019). MCP clients get the
+# upstream's tools; the gateway injects Secret atlassian-mcp and overrides the client's
+# Authorization; MCP calls are traced, metadata only (ADR 0014). In e2e the Rovo stand-in
+# (e2e/mock.js) answers 401 unless Authorization is the Secret's value. With LAB_ENV=vm, AC1,
+# AC3 and AC5 call the real Rovo MCP (initialize + tools/list, twice per run).
+# Probe pods carry label smoke=rovo-mcp and are deleted on exit.
+set -uo pipefail
+: "${KUBE_CONTEXT:?}"
+cd "$(dirname "$0")" || exit 1
+k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+fail=0
+ok() { echo "ok $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+P=platform
+O=observability
+URL=http://lab-gateway.$P.svc/mcp
+MOCK_URL=http://rovo-mcp-mock.$P.svc:8080/v2/mcp
+CURL_IMAGE=curlimages/curl:8.22.0
+SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
+TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
+MOCK_TOOLS="createJiraIssue editJiraIssue getJiraIssue searchJiraIssuesUsingJql" # e2e/mock.js
+CANARY="CANARY-ARG-4711"
+ERR_CANARY="CANARY-ERR-4712"
+CLIENT_AUTH='Basic Zm9vOmJhcg==' # foo:bar
+FAKE_AUTH="$(sed -n 's/.*authorization: "Basic \(.*\)".*/\1/p' e2e/secrets.yaml)" # fake e2e credential
+e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+  k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
+  return 0
+}
+trap cleanup EXIT
+cleanup # leftovers of an interrupted run
+
+# Probe pods, up for $SETTLE s before use: a fresh pod is open until the policy controller
+# programs it.
+spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
+start_probe() { # name labels
+  k -n $P run "$1" --image="$CURL_IMAGE" --restart=Never --labels="smoke=rovo-mcp,$2" \
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
+}
+probes=(smoke-mcp-client)
+start_probe smoke-mcp-client "lab.ai/gateway-client=true"
+if e2e; then start_probe smoke-mcp-direct "smoke-role=mcp-direct"; probes+=(smoke-mcp-direct); fi
+for p in "${probes[@]}"; do k -n $P wait "pod/$p" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
+sleep "$SETTLE"
+
+# post <probe> <url> <session id> <JSON-RPC body> [curl args]: prints "<status> <session id>",
+# then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-".
+post() {
+  local from=$1 url=$2 sid=$3 body=$4 hs=()
+  shift 4
+  [[ -n "$sid" && "$sid" != - ]] && hs=(-H "mcp-session-id: $sid")
+  k -n $P exec "$from" -- curl -sS -m "$TIMEOUT" -D - -H 'content-type: application/json' \
+    -H 'accept: application/json, text/event-stream' "${hs[@]}" "$@" -d "$body" "$url" 2>&1 | python3 -c '
+import sys
+raw = sys.stdin.read().replace("\r", "")
+head, _, body = raw.partition("\n\n")
+while head.startswith("HTTP/") and body.startswith("HTTP/"):  # 100 Continue
+    head, _, body = body.partition("\n\n")
+lines = head.split("\n")
+status = lines[0].split()[1] if lines[0].startswith("HTTP/") and len(lines[0].split()) > 1 else "000"
+sid = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("mcp-session-id:")), "-")
+data = [l[5:].strip() for l in body.split("\n") if l.startswith("data:")]
+msg = (data[-1] if data else body.strip()) or "-"
+print(status, sid); print(" ".join(msg.split())[:4000])'
+}
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lab-smoke","version":"0"}}}'
+NOTE='{"jsonrpc":"2.0","method":"notifications/initialized"}'
+LIST='{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+call() { # tool jql
+  printf '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"%s","arguments":{"cloudId":"fake-cloud","jql":"%s"}}}' "$1" "$2"
+}
+# session <probe> [curl args]: initialize + notifications/initialized through the gateway; sets
+# SID (the gateway's session) and INIT_OUT.
+session() {
+  local from=$1; shift
+  INIT_OUT="$(post "$from" "$URL" - "$INIT" "$@")"
+  SID="$(head -1 <<<"$INIT_OUT" | cut -d' ' -f2)"
+  post "$from" "$URL" "$SID" "$NOTE" "$@" >/dev/null
+}
+names() { # JSON-RPC tools/list reply -> sorted tool names, space-separated
+  python3 -c 'import json, sys
+try: print(" ".join(sorted(t["name"] for t in json.loads(sys.argv[1])["result"]["tools"])))
+except Exception: print("")' "$1"
+}
+text() { # JSON-RPC tools/call reply -> result text, or "error: <message>"
+  python3 -c 'import json, sys
+try:
+    m = json.loads(sys.argv[1])
+    print("error: " + m["error"]["message"] if "error" in m else " ".join(c.get("text", "") for c in m["result"]["content"]))
+except Exception: print("")' "$1"
+}
+hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+C=smoke-mcp-client
+
+# AC1: initialize + tools/list through the gateway return the upstream's tools, unprefixed. e2e:
+# every name is one of the stand-in's and both read tools are there (#115 will hide the write ones).
+session "$C"
+init_line="$(head -1 <<<"$INIT_OUT")"
+out="$(post "$C" "$URL" "$SID" "$LIST")"
+got="$(names "$(tail -1 <<<"$out")")"
+ac1=0
+if [[ "$init_line" != 200* ]] || ! grep -q '"serverInfo"' <<<"$INIT_OUT"; then
+  bad "#114 AC1 initialize on $URL: '$(tr '\n' ' ' <<<"$INIT_OUT" | cut -c1-200)'"
+elif e2e && [[ -n "$got" && " $got " == *" getJiraIssue "* && " $got " == *" searchJiraIssuesUsingJql "* ]] &&
+  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS"))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
+elif ! e2e && [[ -n "$got" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return Rovo's tools ($(wc -w <<<"$got") tools)"; ac1=1
+else bad "#114 AC1 tools/list on /mcp returns the upstream's tools: got '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
+
+# AC2 (e2e): tools/call succeeds; the stand-in answers 401 unless it gets the Secret's value. The
+# call carries a traceparent and the argument canary for AC6.
+TID="$(hex 16)" SID_SPAN="$(hex 8)"
+ac2=0
+if e2e; then
+  out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql "project = ITS AND text ~ $CANARY")" \
+    -H "traceparent: 00-$TID-$SID_SPAN-01")"
+  got="$(text "$(tail -1 <<<"$out")")"
+  if [[ "$got" == "mock searchJiraIssuesUsingJql auth-ok" ]]; then ok "#114 AC2 tools/call searchJiraIssuesUsingJql succeeds with the Secret's credential"; ac2=1
+  else bad "#114 AC2 tools/call searchJiraIssuesUsingJql succeeds: '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
+else echo "SKIP #114 AC2 tools/call against the stand-in (e2e only; AC5 checks Rovo on the VM)"; fi
+
+# AC3: a client-sent Authorization doesn't reach upstream. e2e control: the stand-in itself
+# rejects that header (so a 200 through the gateway means the gateway replaced it). VM: weaker, no
+# control (we don't call Rovo without the gateway): Rovo rejects foo:bar, so tools/list working
+# with it shows the same; e2e is the real proof.
+if e2e; then
+  direct="$(post smoke-mcp-direct "$MOCK_URL" - "$INIT" -H "Authorization: $CLIENT_AUTH")"
+  if [[ "$(head -1 <<<"$direct")" != 401* ]]; then
+    echo "SKIP #114 AC3 a client's Authorization doesn't reach upstream (control: the stand-in didn't reject it directly: $(head -1 <<<"$direct"))"
+  else
+    session "$C" -H "Authorization: $CLIENT_AUTH"
+    out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql 'project = ITS')" -H "Authorization: $CLIENT_AUTH")"
+    got="$(text "$(tail -1 <<<"$out")")"
+    if [[ "$got" == "mock searchJiraIssuesUsingJql auth-ok" ]]; then ok "#114 AC3 with a client 'Authorization: $CLIENT_AUTH' the stand-in still sees the Secret's value (direct: 401)"
+    else bad "#114 AC3 a client's Authorization doesn't reach upstream: '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
+  fi
+  # Clients can't bypass the gateway: the gateway client can't reach the upstream directly.
+  # Control: the direct probe reached it above.
+  if [[ "$(head -1 <<<"$direct")" != 401* ]]; then echo "SKIP #114 AC3 gateway clients can't reach the upstream directly (control failed)"
+  elif got="$(k -n $P exec "$C" -- curl -sS -m 5 -o /dev/null -w '%{http_code}' "$MOCK_URL" 2>&1)"; then
+    bad "#114 AC3 gateway clients can't reach the upstream directly: HTTP $got"
+  else ok "#114 AC3 gateway clients can't reach the upstream directly (NetworkPolicy)"; fi
+else
+  session "$C" -H "Authorization: $CLIENT_AUTH"
+  out="$(post "$C" "$URL" "$SID" "$LIST" -H "Authorization: $CLIENT_AUTH")"
+  got="$(names "$(tail -1 <<<"$out")")"
+  if ((ac1 == 0)); then echo "SKIP #114 AC3 a client's Authorization doesn't reach Rovo (control: AC1 failed)"
+  elif [[ -n "$got" ]]; then ok "#114 AC3 with a client 'Authorization: $CLIENT_AUTH' Rovo still sees the Secret's value"
+  else bad "#114 AC3 a client's Authorization doesn't reach Rovo: $(tr '\n' ' ' <<<"$out" | cut -c1-200)"; fi
+fi
+
+# AC4: install.sh stops before changing anything when Secret atlassian-mcp is missing.
+if ! out="$(./check-secret.sh $P 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: control failed, the Secret in $P isn't seen ($out)"
+elif out="$(./check-secret.sh tools 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: passed in tools"
+elif grep -q 'atlassian-mcp' <<<"$out" && grep -q '#111' <<<"$out"; then ok "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing"
+else bad "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
+# Install order: the Secret check comes before the component's manifests (in e2e only the fake
+# Secret and the stand-in, the owner's step and Rovo, are applied before it).
+check_line="$(grep -n '^[^#]*check-secret.sh' install.sh | head -1 | cut -d: -f1)"
+# shellcheck disable=SC2016 # a literal $manifests
+change_line="$(grep -n '^[^#]*apply "\$manifests"' install.sh | head -1 | cut -d: -f1)"
+if [[ -n "$check_line" && -n "$change_line" ]] && ((check_line < change_line)); then
+  ok "#114 AC4 install.sh checks the Secret before it applies the manifests"
+else bad "#114 AC4 install.sh checks the Secret before it applies the manifests: check '${check_line:-none}', change '${change_line:-none}'"; fi
+
+# AC5 (VM): Rovo's tools/list through the gateway includes searchJiraIssuesUsingJql.
+if e2e; then echo "SKIP #114 AC5 Rovo's tools include searchJiraIssuesUsingJql (VM only)"
+else
+  session "$C"
+  got="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
+  if [[ " $got " == *" searchJiraIssuesUsingJql "* ]]; then ok "#114 AC5 Rovo's tools/list through the gateway includes searchJiraIssuesUsingJql"
+  else bad "#114 AC5 Rovo's tools/list through the gateway includes searchJiraIssuesUsingJql: '$got'"; fi
+fi
+
+# AC6 (e2e): the Jaeger stand-in gets a span for AC2's call with the tool name; no attribute
+# carries the argument canary, the result text or the credential (ADR 0014). An upstream error
+# that echoes the arguments must not leak them either (mcp.error.message).
+# jtrace <trace id>: the trace once it holds an MCP tool span (the proxy batches spans ~5 s).
+jtrace() {
+  local out="" i
+  for ((i = 0; i < 20; i++)); do
+    out="$(k get --raw "/api/v1/namespaces/$O/services/http:jaeger:16686/proxy/api/traces/$1" 2>/dev/null)"
+    grep -q '"gen_ai.tool.name"' <<<"$out" && break
+    sleep 3
+  done
+  printf '%s' "$out"
+}
+toolspan() { # trace JSON -> "<tool name> <mcp.method.name>" of the span with gen_ai.tool.name
+  python3 -c 'import json, sys
+try: t = json.loads(sys.argv[1])["data"][0]
+except Exception as e: print("none: no trace:", str(e)[:80]); sys.exit()
+tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+m = [tags(s) for s in t["spans"] if "gen_ai.tool.name" in tags(s)]
+print(*(m[0].get(k, "-") for k in ("gen_ai.tool.name", "mcp.method.name"))) if m else print("none:", len(t["spans"]), "spans, none with gen_ai.tool.name")' "$1"
+}
+if ! e2e; then echo "SKIP #114 AC6 MCP span in the trace stand-in (e2e only)"
+elif ((ac2 == 0)); then echo "SKIP #114 AC6 MCP span with the tool name, no arguments (control: AC2 failed)"
+else
+  trace="$(jtrace "$TID")"; span="$(toolspan "$trace")"
+  if [[ "$span" == "searchJiraIssuesUsingJql tools/call" ]]; then
+    ok "#114 AC6 trace $TID has a span with gen_ai.tool.name=searchJiraIssuesUsingJql, mcp.method.name=tools/call"
+    leaks=""
+    for s in "$CANARY" auth-ok "$FAKE_AUTH" fake-token; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
+    if [[ -z "$leaks" ]]; then ok "#114 AC6 the trace holds neither the argument canary, the result text nor the credential"
+    else bad "#114 AC6 the trace contains:$leaks"; fi
+  else bad "#114 AC6 trace $TID has a span with gen_ai.tool.name=searchJiraIssuesUsingJql: '$span'"; fi
+  # An upstream JSON-RPC error that echoes the arguments.
+  TID2="$(hex 16)"
+  out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql "FAIL $ERR_CANARY")" -H "traceparent: 00-$TID2-$(hex 8)-01")"
+  got="$(text "$(tail -1 <<<"$out")")"
+  trace="$(jtrace "$TID2")"
+  if [[ "$got" != *"$ERR_CANARY"* || "$(toolspan "$trace")" != searchJiraIssuesUsingJql* ]]; then
+    echo "SKIP #114 AC6 an upstream error's text isn't in the trace (control: error '$got', span '$(toolspan "$trace")')"
+  elif grep -qF -- "$ERR_CANARY" <<<"$trace"; then bad "#114 AC6 an upstream error that echoes the arguments is in the trace"
+  else ok "#114 AC6 an upstream error that echoes the arguments isn't in the trace"; fi
+fi
+
+exit $fail
