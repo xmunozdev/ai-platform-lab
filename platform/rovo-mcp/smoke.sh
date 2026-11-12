@@ -105,7 +105,7 @@ ac1=0
 if [[ "$init_line" != 200* ]] || ! grep -q '"serverInfo"' <<<"$INIT_OUT"; then
   bad "#114 AC1 initialize on $URL: '$(tr '\n' ' ' <<<"$INIT_OUT" | cut -c1-200)'"
 elif e2e && [[ -n "$got" && " $got " == *" getJiraIssue "* && " $got " == *" searchJiraIssuesUsingJql "* ]] &&
-  ! comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS") | grep -q .; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
+  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS"))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
 elif ! e2e && [[ -n "$got" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return Rovo's tools ($(wc -w <<<"$got") tools)"; ac1=1
 else bad "#114 AC1 tools/list on /mcp returns the upstream's tools: got '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
 

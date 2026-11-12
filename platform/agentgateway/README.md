@@ -182,7 +182,7 @@ Two default attributes are removed with `attributes.remove` (#114):
 - `mcp.error.message`, the MCP upstream's JSON-RPC error text, which can echo the tool's
   arguments (`platform/rovo-mcp` smoke AC6);
 - `mcp.resource.uri`, which the client chooses on `resources/read` and which can carry query text.
- MCP spans keep `mcp.method.name`, `gen_ai.tool.name`, `mcp.target` and
+MCP spans keep `mcp.method.name`, `gen_ai.tool.name`, `mcp.target` and
 `mcp.session.id`.
 
 **ReferenceGrant (ADR 0015).** The policy names a Service in another namespace, so
