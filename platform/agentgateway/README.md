@@ -170,6 +170,28 @@ from every message and keeps content, tool calls and everything else. It's struc
 Groq starts accepting it. Delete the three blocks and run e2e. `#67 AC1` must stay green, because
 the mock rejects the field like Groq does.
 
+## Gemini trailing assistant message (#130)
+
+When an OpenCode agent reaches its `steps` limit, OpenCode 1.19.5 ends the request with an
+assistant message holding `MAX_STEPS_PROMPT` ("CRITICAL - MAXIMUM STEPS REACHED … Respond with
+text only", `packages/opencode/src/session/prompt.ts`). v1.7.0 converts it to a trailing `model`
+turn, and Gemini rejects a conversation that ends on the model's side, so the user got the
+provider's 400 instead of a summary (seen in the #118 verify). Groq and OpenRouter accept it.
+
+**Workaround:** the two Gemini models carry a second transformation, on `messages`: if the last
+message has `role: assistant`, it is re-sent as `role: user` (`m.merge({"role": "user"})`), so
+Gemini gets the instruction as the last user turn and answers in text. Nothing else changes.
+- v1.7.0's CEL has no list slicing and no index in `map`, so the last message is matched by
+  value: an earlier assistant message identical to it in every field would be re-sent as `user`
+  too. OpenCode's max-steps message is never stored, so this doesn't happen in practice.
+- The Gemini conversion merges it with a preceding `user` message into one turn.
+- `fast` and `judge` (Groq first) are unchanged: their Gemini tiers carry the fix, their Groq
+  tiers get the message as `assistant`.
+
+**Remove it** if agentgateway handles a trailing assistant message for Gemini itself, or OpenCode
+stops sending one. Delete the two `messages` blocks and run e2e: `#130 AC2` must stay green,
+because the mock rejects a trailing `model` turn like Gemini does.
+
 ## Tracing (#14)
 
 `manifests/tracing.yaml`: AgentgatewayPolicy `lab-gateway-tracing` on Gateway `lab-gateway` sets
@@ -370,6 +392,13 @@ runs the same proxy policy. `smoke.sh` parses JSON with `python3` (present on Ub
 - **AC1:** a second turn with `reasoning_content` on `fast` and `judge` returns 200 (VM: `fast` only, 1 call).
 - **AC2:** only the Groq models carry the `messages` transformation; content and tool calls reach Groq intact (e2e).
 - **AC4:** the README section exists.
+
+`#130` checks:
+- **Control (e2e):** the Gemini mock rejects `contents` ending with a `model` turn (400).
+- **AC2:** `coder` with `[user, assistant]` returns 200; in e2e the mock shows the max-steps text
+  arrived as the last user turn. The Gemini models carry transformations on `tools messages`.
+- **AC3 (e2e):** `fast` still delivers the trailing message to Groq as `assistant`.
+- **VM:** 1 real Gemini call (AC2).
 
 `#14` checks:
 - **AC1:** the policy's target, backend, protocol and sampling; Accepted. The only ReferenceGrant in `observability` has exactly that `from`/`to`. The controller env is `route-and-policy`. In e2e: delete the grant, send a traced request, and no trace appears. Restore the grant, and traces arrive again (that's the control).

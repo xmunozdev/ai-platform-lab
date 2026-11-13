@@ -6,7 +6,9 @@
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
 //  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>";
 //  - with a functionResponse: 400 unless that signature came back on the functionCall;
-//  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum".
+//  - 400 if `contents` ends with a model turn (#130, the real API rejects it);
+//  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
+//    plus " (last user turn: <first 32 chars of the last text part>)" if there are several.
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
@@ -40,7 +42,11 @@ function reply_gemini(r) {
     return err(r, 400, 'Invalid JSON payload received. Unknown name "' + bad[1] +
       '" at \'tools[0].function_declarations[0].parameters.properties[0].value\': Cannot find field.');
   }
-  var parts = [].concat.apply([], (req.contents || []).map(function (c) { return c.parts || []; }));
+  var contents = req.contents || [], last = contents[contents.length - 1] || {};
+  if (last.role === 'model') {
+    return err(r, 400, 'Please ensure that multiturn requests end with a user role or a function response. (mock: last turn is model)');
+  }
+  var parts = [].concat.apply([], contents.map(function (c) { return c.parts || []; }));
   var call = parts.filter(function (p) { return p.functionCall; }).pop();
   if (parts.some(function (p) { return p.functionResponse; })) {
     if (!call || call.thoughtSignature !== 'mock-sig-' + m) {
@@ -52,7 +58,10 @@ function reply_gemini(r) {
     var fd = (req.tools[0].functionDeclarations || [])[0] || {name: 'none'};
     reply = [{functionCall: {name: fd.name, args: {n: 2}}, thoughtSignature: 'mock-sig-' + m}];
   } else {
-    reply = [{text: 'mock ' + m + (JSON.stringify(req.contents || []).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '')}];
+    var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
+    var texts = parts.filter(function (p) { return p.text; });
+    if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
+    reply = [{text: text}];
   }
   r.return(200, JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
     usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m}));
