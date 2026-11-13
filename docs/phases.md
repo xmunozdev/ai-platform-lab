@@ -87,6 +87,21 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 **Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct
 citations, can't create a ticket, and its tool calls show in Grafana.
 
+## Phase 4b — GitOps with Flux
+Goal: the VM pulls `main` with Flux, so CI holds no SSH key or cluster credential, drift is
+reverted, and the smoke → revert → `fix:` loop survives. Supersedes ADR 0008, changes ADR 0010.
+Before Phase 5, so later components are written Flux-native once (roadmap 2026-11-13).
+- [ ] Plan + ADR 0021: pin Flux, measure its RAM on the VM, e2e approach, new verify loop (planner)
+- [ ] Bootstrap Flux on the VM with a read-only GitHub deploy key (human-task)
+- [ ] Components as `Kustomization`/`HelmRelease` with `dependsOn` + health checks; owner Secrets/ConfigMaps via `substituteFrom` (≈3–4 issues by area)
+- [ ] Verify workflow: wait for Flux to apply the merge commit, run smoke read-only; red → revert PR + `fix:` issue
+- [ ] Drift test: a manual `kubectl` change is reverted
+- [ ] Remove the SSH push path (deploy key, forced command, `deploy.sh` apply logic)
+- [ ] Owner verify (human-task)
+
+**Verify:** a merge reaches the VM without SSH from Actions; a manual change is reverted within
+the interval; a bad commit gives red smoke and a revert PR.
+
 ## Phase 5 — Identity (Lesson 5 / Phase 2 security)
 Goal: identity comes from the token.
 - [ ] Realm `contoso` in the Keycloak from Phase 3b (#20); users Ana/Luis/Marta; roles hr/finance/employee
