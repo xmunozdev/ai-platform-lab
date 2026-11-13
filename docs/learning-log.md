@@ -172,3 +172,43 @@ One entry per phase (or per meaningful task). Keep it short.
   - Who sent the request: user identity on spans and metrics waits for Phase 5 (ADR 0014).
   - Dashboards and alerts (token budget, error rate per alias) were out of scope; worth a task?
 **Lesson link:** "measure at the control point, store metadata, not content".
+
+## Phase 4 — Tools and fake knowledge (2026-11-13)
+> Draft by Claude from the PRs and our chats. Edit it into your own words.
+
+- **What I built:** a read-only info agent over fake Jira/Confluence, its tools behind the gateway.
+  - **Fake data:** "Contoso Iberia" fixtures in Git and a loader (#112, #113), seeded with a
+    write token that expired after one day (#117).
+  - **Tools:** Atlassian's remote Rovo MCP behind `lab-gateway` at `/mcp`. The gateway injects a
+    read-only scoped token, so the laptop holds nothing (ADR 0019, #114). A CEL allowlist on the
+    tool name lets only read tools through (#115). The gateway sets the site's `cloudId` on every
+    call (ADR 0020, #128, #129).
+  - **Agent:** `jira-scout` in the catalog, linked into OpenCode by `lab setup` (#116, #18), with
+    a 10-question golden set and runner (#19).
+  - **Verified end to end:** OpenCode with jira-scout answered the owner's questions, refused to
+    create a ticket, scored 10/10, and its MCP calls appear in Grafana without arguments (#118).
+- **What I learned:**
+  - Read-only is a stack, not a flag: gateway allowlist (the control), token scopes, admin
+    toggles, the agent file. Only the first one is in our hands at runtime.
+  - A connector has two kinds of config: the credential (Secret) and the tenant (`cloudId`,
+    ConfigMap). Neither belongs in an agent prompt or a golden set.
+  - The gateway is where provider quirks get absorbed: a tenant id written into arguments, and a
+    trailing assistant message re-sent as `user` for Gemini (#130). Clients stay unchanged.
+- **What surprised me / broke:**
+  - **First verify failed twice over:** the token lacked scopes, and the agent didn't know which
+    Atlassian site to use. Both looked like "the agent is bad" until we read the actual errors.
+  - **Step limit vs provider rules:** OpenCode 1.19.5 ends its last step with an assistant
+    message, which Gemini rejects. The user saw a provider error instead of a summary (#130).
+    Found by reading OpenCode's source, not its docs.
+  - **CEL limits:** v1.7.0's CEL has no list slicing, so "the last message" is matched by value.
+    Good enough, but it's the kind of corner a newer version may make cleaner.
+- **Enterprise takeaway (for the hub):** connectors are platform-held service credentials, least
+  privilege, behind one MCP gateway that enforces the tool allowlist and binds the tenant (APIM
+  named values + policy). Makers pick a "connection", never a token or a site id. A shared
+  service identity is the honest interim until per-user OBO (Phases 5–6).
+- **Open questions:**
+  - Every call acts as the owner's account: what does "my tickets" mean once Phase 5 brings users?
+  - The Rovo tool names are a contract the allowlist depends on: how do we notice when Atlassian
+    renames or adds tools?
+  - Should the golden-set runner become a CI gate on agent and gateway changes (#35)?
+**Lesson link:** "the gateway holds credentials, tenant and policy; agents hold none of them".
