@@ -59,7 +59,8 @@ MCP authorization rule on `mcp.tool.name`), and sets the site (`cloudId`) on eve
 ConfigMap `atlassian-site` (#129, ADR 0020).
 Flux (source, kustomize and helm controllers, ADR 0021) is installed in `flux-system` (#136):
 egress to the API server, source-controller → public :22/:443, and the two appliers → the
-artifact port only. It pulls nothing until the owner bootstraps `clusters/vm` (#137).
+artifact port only. Its `install.sh` generates the deploy key on the VM and applies `clusters/vm`
+(#137); it pulls `main` once the owner adds the printed public key as a read-only deploy key.
 
 ```mermaid
 flowchart LR
@@ -99,7 +100,7 @@ flowchart LR
       cm["cert-manager v1.21<br/>controller · webhook · cainjector"]
     end
     subgraph ns_flux["ns: flux-system · quota 1.5Gi"]
-      flux["Flux v2.10<br/>source · kustomize · helm controllers<br/>applies clusters/vm [#137]"]
+      flux["Flux v2.10<br/>source · kustomize · helm controllers<br/>applies clusters/vm"]
     end
   end
 
@@ -142,7 +143,7 @@ flowchart LR
   otel -- "scrape :15020 /metrics · 30 s<br/>≤ 1000 series" --> gw
   hr -- "OTLP" --> otel
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
-  flux -. "GitRepository lab · main over SSH :22<br/>read-only deploy key [#137]" .-> gh
+  flux -. "GitRepository lab · main over SSH :22<br/>read-only deploy key (owner adds it)" .-> gh
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -166,7 +167,7 @@ flowchart TD
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
   merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
-  merge -. "Phase 4b [#137+]" .-> fluxpull["Flux on the VM pulls main<br/>(clusters/vm)"]
+  merge -. "once the owner adds<br/>the deploy key" .-> fluxpull["Flux on the VM pulls main<br/>(clusters/vm)"]
   deploy --> vmrun["install.sh + smoke.sh<br/>per changed component"]
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
@@ -180,7 +181,9 @@ flowchart TD
 
 Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
 working tree is pushed to a local registry as an OCI artifact and Flux applies a fixture from it.
-On the VM it applies nothing until the bootstrap (#137); `deploy.sh` skips the components listed
+On the VM, `platform/flux/install.sh` bootstraps it through this same push path (#137): it
+generates the deploy key on the VM, prints the public key for the owner to add in GitHub, and
+applies `clusters/vm`. `deploy.sh` skips the components listed
 in `clusters/vm/components` (none yet) and still smokes them.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
@@ -202,7 +205,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
-| Flux | GitOps agent (`platform/flux`, #136, ADR 0021): source, kustomize and helm controllers in `flux-system`, the untouched `flux install --export` plus lab patches; VM root `clusters/vm` (GitRepository `lab` over SSH, Kustomizations `flux-system` and `lab-root`) waits for the owner's bootstrap (#137); e2e applies an OCI artifact of the working tree from a local k3d registry | VM | 4b |
+| Flux | GitOps agent (`platform/flux`, #136, ADR 0021): source, kustomize and helm controllers in `flux-system`, the untouched `flux install --export` plus lab patches; VM root `clusters/vm` (GitRepository `lab` over SSH, Kustomizations `flux-system` and `lab-root`) applied by `install.sh` with a deploy key generated on the VM (#137); e2e applies an OCI artifact of the working tree from a local k3d registry | VM | 4b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |

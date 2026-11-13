@@ -108,5 +108,8 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
 - **e2e**: `scripts/e2e.sh` pushes the working tree to a local registry as OCIRepository `lab`
   (`platform/flux/e2e/push.sh`). Flux objects reference `sourceRef: {kind: GitRepository, name:
   lab}`; the component's e2e overlay patches only `kind: OCIRepository` (same name, same paths).
-- **Smoke**: on the VM, never demand `GitRepository lab` before the bootstrap (#137): branch on
-  whether it exists, as `platform/flux/smoke.sh` does.
+- **Smoke**: on the VM, `GitRepository lab` SKIPs until the owner adds the deploy key (#137);
+  a component's smoke must not depend on Flux having pulled until it is Flux-managed.
+- **Deploy key**: Secret `lab-git` is the one Secret the lab generates itself (`platform/flux/
+  install.sh`, private key never leaves the VM, only the public key is printed). Every other
+  Secret is still created by the owner.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #136: Flux source, kustomize and helm controllers in flux-system (ADR 0021). One check per AC;
-# AC4/AC5 need the e2e source (scripts/e2e.sh pushes the tree) and branch on the VM, where the
-# GitRepository `lab` only exists after the owner's bootstrap (#137). Probes carry smoke=flux.
+# AC4/AC5 need the e2e source (scripts/e2e.sh pushes the tree); on the VM, GitRepository `lab`
+# is checked instead (#137), and SKIPs until the owner adds the deploy key. Probes carry smoke=flux.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")" || exit 1
@@ -118,12 +118,35 @@ wait_ready() {
   echo "$got"; return 1
 }
 
+# #137: Secret lab-git (deploy key) has its three keys and the pinned GitHub host key. Values are
+# never printed; only the public key, which the owner adds in GitHub.
+keys="$(k -n "$N" get secret lab-git -o jsonpath='{.data}' 2>&1 | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)"
+pub="$(k -n "$N" get secret lab-git -o jsonpath='{.data.identity\.pub}' 2>/dev/null | base64 -d 2>/dev/null)"
+kh="$(k -n "$N" get secret lab-git -o jsonpath='{.data.known_hosts}' 2>/dev/null | base64 -d 2>/dev/null)"
+if [[ "$keys" == "identity identity.pub known_hosts" && "$pub" == ssh-ed25519\ * && "$kh" == "$(grep -v '^#' github-known-hosts)" ]]; then
+  ok "#137 AC1 Secret lab-git has an ed25519 deploy key and GitHub's pinned host key"
+else bad "#137 AC1 Secret lab-git has identity, identity.pub (ed25519), known_hosts (pinned): keys=[$keys] pub=${pub:0:12}"; fi
+
 if [[ "$LAB_ENV" != e2e ]]; then
-  # VM: GitRepository `lab` exists only after the owner's bootstrap (#137); never demand it before.
-  if k -n "$N" get gitrepository lab >/dev/null 2>&1; then
-    if got="$(wait_ready gitrepository/lab 60 "")"; then ok "AC4 GitRepository lab is Ready at ${got#True }"
-    else bad "AC4 GitRepository lab is Ready: $got"; fi
-  else echo "SKIP AC4 GitRepository lab is Ready (not bootstrapped yet, #137)"; fi
+  # VM: GitRepository lab pulls main with the deploy key. Until the owner adds the key in GitHub,
+  # GitHub rejects it: SKIP with the key to add. Any other failure is a FAIL.
+  if got="$(wait_ready gitrepository/lab 60 "")"; then
+    ok "AC4 GitRepository lab is Ready at ${got#True }"
+    rev="${got#True }"
+    for ks in flux-system lab-root; do
+      if g="$(wait_ready "kustomization/$ks" 120 "$rev")"; then ok "#137 AC3 Kustomization $ks is Ready at $rev"
+      else bad "#137 AC3 Kustomization $ks is Ready at $rev: $g"; fi
+    done
+  else
+    msg="$(k -n "$N" get gitrepository lab -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
+    # go-git over x/crypto/ssh: "ssh: handshake failed: ssh: unable to authenticate, attempted
+    # methods [none publickey], no supported methods remain" while GitHub doesn't know the key.
+    objs="$(k -n "$N" get gitrepository/lab kustomization/flux-system kustomization/lab-root -o name 2>&1 | wc -l)"
+    if [[ "$objs" != 3 ]]; then bad "#137 AC2 clusters/vm applied: GitRepository lab, Kustomizations flux-system, lab-root exist: found $objs"; fi
+    if [[ "$msg" == *"unable to authenticate"* || "$msg" == *"[none publickey]"* ]]; then
+      echo "SKIP AC4 GitRepository lab is Ready: GitHub rejects the deploy key, add it (Settings → Deploy keys, read-only): $pub"
+    else bad "AC4 GitRepository lab is Ready: $got: $msg"; fi
+  fi
   echo "SKIP AC5 fixture apply and prune (e2e only)"
   exit $fail
 fi

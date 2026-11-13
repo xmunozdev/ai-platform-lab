@@ -1,7 +1,8 @@
 # clusters/vm: the VM's Flux root
 
-What Flux applies on the VM (ADR 0021, #136). Nothing here reaches the VM until the owner bootstraps
-it once (#137). From then on, Flux reconciles `main`.
+What Flux applies on the VM (ADR 0021, #136). `platform/flux/install.sh` applies it on each VM
+deploy, with the deploy key it generates (#137). Once the owner adds that key in GitHub, Flux
+reconciles `main` here too.
 
 | File | Object | What it does |
 |---|---|---|

@@ -28,6 +28,10 @@ upgrade and detect drift. Namespaces and CRDs are never pruned.
 - **e2e:** Flux on k3d applies an OCI artifact of the PR tree from a local registry (no GitHub).
 - On-demand Inspect and the deploy SSH key go away; the internet port/TLS checks stay in Actions.
 
+**Amendment (2026-11-13, #137):** the owner has no shell on the VM, so the bootstrap runs through
+the push path: `platform/flux/install.sh` generates the deploy key on the VM (only the public key
+is printed) and applies `clusters/vm`; the owner adds the key in GitHub settings.
+
 ## Consequences
 - CI holds no SSH key or cluster credential; inbound stays SSH (owner) + 80/443.
 - Drift is reverted every 10 min, only for fields in Git (a `kubectl`-added label stays).
