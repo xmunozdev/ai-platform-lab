@@ -91,13 +91,20 @@ citations, can't create a ticket, and its tool calls show in Grafana.
 Goal: the VM pulls `main` with Flux, so CI holds no SSH key or cluster credential, drift is
 reverted, and the smoke → revert → `fix:` loop survives. Supersedes ADR 0008, changes ADR 0010.
 Before Phase 5, so later components are written Flux-native once (roadmap 2026-11-13).
-- [ ] Plan + ADR 0021: pin Flux, measure its RAM on the VM, e2e approach, new verify loop (planner)
-- [ ] Bootstrap Flux on the VM with a read-only GitHub deploy key (human-task)
-- [ ] Components as `Kustomization`/`HelmRelease` with `dependsOn` + health checks; owner Secrets/ConfigMaps via `substituteFrom` (≈3–4 issues by area)
-- [ ] Verify workflow: wait for Flux to apply the merge commit, run smoke read-only; red → revert PR + `fix:` issue
-- [ ] Drift test: a manual `kubectl` change is reverted
-- [ ] Remove the SSH push path (deploy key, forced command, `deploy.sh` apply logic)
-- [ ] Owner verify (human-task)
+Decisions in ADR 0021 (spec 2026-11-13): verify agent on the VM posts `vm-smoke`, Flux on k3d
+from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
+- [ ] Flux controllers in the repo (`platform/flux`, `clusters/vm`), proven on k3d (#136)
+- [ ] Bootstrap Flux on the VM with a read-only deploy key (#137, human-task)
+- [ ] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
+- [ ] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` (#139)
+- [ ] Flux applies Keycloak; admin URL set declaratively (#140)
+- [ ] Flux applies public-gateway, oauth2-proxy, open-webui (#141)
+- [ ] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
+- [ ] Install the verify agent and its GitHub token (#143, human-task)
+- [ ] Red `vm-smoke` → revert PR, Automerge merges it (#144)
+- [ ] Drift test on k3d (#145)
+- [ ] Remove the SSH push path; done = `vm-smoke` green (#146)
+- [ ] Remove the deploy key + owner verify (#147, human-task)
 
 **Verify:** a merge reaches the VM without SSH from Actions; a manual change is reverted within
 the interval; a bad commit gives red smoke and a revert PR.
