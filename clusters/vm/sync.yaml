@@ -1,0 +1,23 @@
+# GitRepository `lab`: `main` over SSH with the read-only deploy key in Secret `lab-git`
+# (flux-system; keys identity, identity.pub, known_hosts; the owner creates it in #137).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: lab, namespace: flux-system}
+spec:
+  url: ssh://git@github.com/xmunozdev/ai-platform-lab
+  ref: {branch: main}
+  secretRef: {name: lab-git}
+  interval: 1m
+---
+# Flux manages itself: this folder, which includes platform/flux/manifests. Pointing at
+# clusters/vm (not only platform/flux/manifests) also keeps the objects in this file in sync,
+# so changing them never needs a re-bootstrap.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: flux-system, namespace: flux-system}
+spec:
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./clusters/vm
+  prune: true
+  interval: 10m
+  timeout: 5m

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs ON THE VM as the deploy user, from an unpacked release (ADR 0008):
 #   <LAB_HOME>/releases/<sha>/deploy/deploy.sh <sha>
-# Installs every component in dependency order with its own install.sh (LAB_ENV=vm), runs every
+# Installs every component in dependency order with its own install.sh (LAB_ENV=vm), except those
+# Flux applies (scripts/lib/components.sh flux_managed, #136), runs every
 # smoke.sh, then points <LAB_HOME>/current at this release. On any failure it re-runs the previous
 # release's deploy.sh (Helm releases also roll back on their own with --atomic) and exits 1.
 # Plain manifests removed or renamed in the failed release are not pruned by the rollback.
@@ -60,6 +61,8 @@ rollback() {
 
 log "components: ${order[*]:-(none yet)}"
 for c in "${order[@]}"; do
+  # Flux applies these from main (clusters/vm/components, #136); their smoke still runs below.
+  if flux_managed "$c"; then log "skip install $c (Flux applies it)"; continue; fi
   log "install $c"
   "./$c/install.sh" || { log "install FAILED: $c"; rollback; }
 done

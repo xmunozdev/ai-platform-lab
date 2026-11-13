@@ -62,7 +62,7 @@ platform/<name>/
 ## Rules every component follows
 
 - **Namespaces**: `platform`, `identity`, `tools`, `agents`, `observability` only, plus
-  `cert-manager` for cert-manager itself (#80).
+  `cert-manager` for cert-manager itself (#80) and `flux-system` for Flux itself (#136).
 - **Resources**: every container (init and sidecars too) has CPU/memory requests and limits.
   Add or update its row in `docs/architecture.md` §7; size from `kubectl top` on the VM, not k3d.
 - **Pinning**: chart `--version` and image tags are exact (never `latest` or floating tags). Add
@@ -81,3 +81,32 @@ platform/<name>/
   diagram (in its namespace, with its real edges); flows it takes part in are drawn in §5.
 - **Cluster-scoped resources** (CRDs, ClusterRoles, namespaces) are allowed but flagged in the
   PR; they make the PR `needs-human` when the deploy identity needs new rights.
+
+## Flux (ADR 0021, Phase 4b)
+
+Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustomization
+`flux-system`: Flux itself + its sync objects) and `clusters/vm/components/` (Kustomization
+`lab-root`). The conversion issues (#138-#141) move components onto it with this contract:
+
+- **Where**: a component's Flux objects live in `<component>/flux/` (a `kustomization.yaml` with
+  its `Kustomization` and/or `HelmRelease`, `HelmRepository`/`OCIRepository`, all in
+  `flux-system`). That folder is the one definition for the VM and e2e; e2e differences go in an
+  overlay (`<component>/flux/e2e/`), VM-only patches in `clusters/vm/components/`. Adding the line
+  `- ../../../<component>/flux` to `clusters/vm/components/kustomization.yaml` makes it
+  Flux-managed: `deploy.sh` then skips its `install.sh` (`flux_managed` in
+  `scripts/lib/components.sh`) but still runs its `smoke.sh`.
+- **Order**: `spec.dependsOn` lists exactly the components in `deps` (by their Flux object name);
+  the reviewer checks they match.
+- **Waits**: `wait: true` or `healthChecks` (and `timeout`) on the Kustomization, and the
+  HelmRelease's own readiness, replace the `rollout status`/`wait` lines of `install.sh`.
+- **Owner values** (site IDs, hostnames): `postBuild.substituteFrom` a ConfigMap the owner
+  creates (named in the README), never a value in Git; Secrets stay referenced by name.
+- **Never pruned**: Namespaces and CRDs carry the annotation
+  `kustomize.toolkit.fluxcd.io/prune: disabled` (deleting them deletes everything inside).
+- **Deleting**: to remove everything a Kustomization applied, empty its path
+  (`resources: []`), never delete the folder: a missing path fails and prunes nothing.
+- **e2e**: `scripts/e2e.sh` pushes the working tree to a local registry as OCIRepository `lab`
+  (`platform/flux/e2e/push.sh`). Flux objects reference `sourceRef: {kind: GitRepository, name:
+  lab}`; the component's e2e overlay patches only `kind: OCIRepository` (same name, same paths).
+- **Smoke**: on the VM, never demand `GitRepository lab` before the bootstrap (#137): branch on
+  whether it exists, as `platform/flux/smoke.sh` does.

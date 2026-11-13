@@ -53,7 +53,7 @@ Issue lifecycle: `idea` → `spec-review` → `ready` → `in-progress` → PR �
 `blocked` = waiting on one question for the owner. `human-task` = only the owner can do it
 (sign-ups, API keys, laptop steps, VM bootstrap); Claude writes the exact steps into the issue
 and never picks it up. `needs-human` = the PR touches guarded paths (`infra/`,
-`platform/keycloak/`, any NetworkPolicy, ClusterRole(Binding) or CRD, `deploy/`, `.github/`,
+`platform/keycloak/`, `platform/flux/`, `clusters/`, any NetworkPolicy, ClusterRole(Binding) or CRD, `deploy/`, `.github/`,
 `.claude/`, the check tooling in `scripts/`; source of truth: `.github/workflows/guard.yml`) and
 waits for the owner's `human-approved` label. Never add `human-approved` yourself. Green
 `claude/` PRs (`check`, `e2e`, `guard`) are squash-merged by the Automerge workflow.

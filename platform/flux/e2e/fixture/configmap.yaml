@@ -1,0 +1,4 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: flux-fixture}
+data: {proves: "Flux applied this from the OCI artifact of the working tree (#136 AC5)"}

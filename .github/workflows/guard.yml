@@ -30,8 +30,8 @@ jobs:
         run: |
           changed="$(git diff --name-only "$BASE...$HEAD")"
           reasons=""
-          # Cluster foundations, identity, deploy path, CI, Claude config, and the checks themselves.
-          guarded="$(echo "$changed" | grep -E '^(infra/|platform/keycloak/|deploy/|\.github/|\.claude/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/|tests/))' || true)"
+          # Cluster foundations, identity, Flux and its cluster root, deploy path, CI, Claude config, and the checks themselves.
+          guarded="$(echo "$changed" | grep -E '^(infra/|platform/keycloak/|platform/flux/|clusters/|deploy/|\.github/|\.claude/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/|tests/))' || true)"
           [[ -n "$guarded" ]] && reasons+=$'Guarded paths:\n'"$guarded"$'\n'
           # NetworkPolicies and cluster-wide rights anywhere (before or after the change).
           for f in $changed; do
