@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Static checks: what CI runs before e2e (ADR 0009). Runs every step, then fails if any failed.
 #   ShellCheck · tooling self-tests · per component: contract files, render, policy, kubeconform
+#   · clusters/vm (Flux root) · vendored Flux export unedited
 #   · architecture doc lists components and chart versions · Mermaid diagrams render · gitleaks
 # Env: CHECK_SKIP_MERMAID=1 skips the diagram render (needs Node + a Chrome for puppeteer).
 set -uo pipefail
@@ -27,6 +28,8 @@ crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 step "CRD schemas from pinned charts"
 scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/agentgateway-crds"
+scripts/render.sh platform/flux vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
+  fail "CRD schemas from platform/flux"
 kubeconform_args=(-strict -summary -ignore-missing-schemas
   -schema-location default
   -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
@@ -47,6 +50,28 @@ for c in $(list_components); do
     kubeconform "${kubeconform_args[@]}" <<<"$rendered" || fail "$c: kubeconform ($env)"
   done
 done
+
+# The VM's Flux root (#136 AC6): every object must have a schema (Flux CRs from the vendored CRDs),
+# except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
+step "clusters/vm (Flux root)"
+if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
+  python3 scripts/policy.py --env vm <<<"$rendered" || fail "clusters/vm: policy"
+  kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
+    -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
+    fail "clusters/vm: kubeconform"
+else echo "$rendered" | tail -20; fail "clusters/vm: kustomize build"; fi
+kubectl kustomize clusters/vm/components >/dev/null || fail "clusters/vm/components: kustomize build"
+
+# platform/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI (#136 AC1);
+# lab changes are kustomize patches. The CLI embeds the manifests, so this runs offline.
+step "platform/flux export matches flux $(flux --version 2>/dev/null | awk '{print $3}')"
+gotk=platform/flux/manifests/gotk-components.yaml
+want_flux="$(sed -n 's/^# Flux Version: v//p' "$gotk")"
+if [[ "$(flux --version 2>/dev/null)" != "flux version $want_flux" ]]; then
+  fail "flux CLI is not $want_flux (scripts/install-tools.sh)"
+elif ! diff -q <(flux install --export --components="$(sed -n 's/^# Components: //p' "$gotk")") "$gotk" >/dev/null; then
+  fail "$gotk differs from 'flux install --export' (regenerate it, platform/flux/README.md)"
+else echo "unchanged"; fi
 
 step "architecture doc lists every component and chart version"
 for c in $(list_components | grep -E '^(infra|platform)/'); do

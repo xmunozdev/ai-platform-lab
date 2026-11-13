@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# #136: Flux source, kustomize and helm controllers in flux-system (ADR 0021). One check per AC;
+# AC4/AC5 need the e2e source (scripts/e2e.sh pushes the tree) and branch on the VM, where the
+# GitRepository `lab` only exists after the owner's bootstrap (#137). Probes carry smoke=flux.
+set -uo pipefail
+: "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
+cd "$(dirname "$0")" || exit 1
+k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+fail=0
+ok() { echo "ok $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+N=flux-system
+IMAGE=busybox:1.37
+SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
+CONTROLLERS=(source-controller kustomize-controller helm-controller)
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+  k delete pod -A -l smoke=flux --ignore-not-found --timeout=60s >/dev/null 2>&1
+  k -n agents delete networkpolicy smoke-flux-egress --ignore-not-found >/dev/null 2>&1
+  return 0
+}
+trap cleanup EXIT
+cleanup # leftovers of an interrupted run
+
+# AC1: images are the ones of the vendored export, every container has requests and limits.
+version="$(sed -n 's/^# Flux Version: //p' manifests/gotk-components.yaml)"
+for d in "${CONTROLLERS[@]}"; do
+  want="$(grep -oE "ghcr.io/fluxcd/$d:v[0-9.]+" manifests/gotk-components.yaml | head -1)"
+  got="$(k -n "$N" get deployment "$d" -o jsonpath='{.spec.template.spec.containers[*].image}' 2>&1)"
+  if [[ -n "$want" && "$got" == "$want" ]]; then ok "AC1 $d runs $want (Flux $version)"
+  else bad "AC1 $d runs the pinned image: want '$want', got '$got'"; fi
+done
+missing="$(k -n "$N" get pods -l 'app in (source-controller,kustomize-controller,helm-controller)' -o json 2>&1 | python3 -c 'import json,sys
+for p in json.load(sys.stdin)["items"]:
+    for c in p["spec"].get("initContainers", []) + p["spec"]["containers"]:
+        r = c.get("resources", {})
+        if not all(r.get(a, {}).get(b) for a in ("requests", "limits") for b in ("cpu", "memory")):
+            print(p["metadata"]["name"] + "/" + c["name"])' 2>&1)"
+if [[ -z "$missing" ]]; then ok "AC1 every controller container has CPU/memory requests and limits"
+else bad "AC1 every controller container has requests and limits: missing $missing"; fi
+
+# AC2: the infra/k3s baseline (infra/k3s smoke checks the values) and no upstream allow-all.
+got="$(k get namespace "$N" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>&1)"
+pols="$(k -n "$N" get networkpolicy -o name 2>&1 | sort | tr '\n' ' ')"
+quota="$(k -n "$N" get resourcequota memory -o name 2>&1)"
+want_pols="networkpolicy.networking.k8s.io/allow-dns networkpolicy.networking.k8s.io/default-deny "
+want_pols+="networkpolicy.networking.k8s.io/flux-api networkpolicy.networking.k8s.io/flux-artifact-fetch "
+want_pols+="networkpolicy.networking.k8s.io/flux-artifacts "
+[[ "$LAB_ENV" == e2e ]] && want_pols+="networkpolicy.networking.k8s.io/flux-e2e-registry "
+want_pols+="networkpolicy.networking.k8s.io/flux-source-egress "
+if [[ "$got" == baseline && "$quota" == resourcequota/memory && "$pols" == "$want_pols" ]]; then
+  ok "AC2 $N has PSA baseline, quota memory, default-deny + DNS and only the Flux policies"
+else bad "AC2 $N baseline: enforce=$got quota=$quota netpols=[$pols]"; fi
+
+# AC2: a pod in agents can't reach source-controller's artifact server; a pod with the
+# kustomize-controller labels can (control). Long-lived probes, programmed for $SETTLE s first.
+# The agents probe gets a temporary egress allow to flux-system :9090 (deleted on exit), so what
+# blocks it is flux-system's ingress rule, not agents' own default-deny.
+k apply -f - >/dev/null <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-flux-egress, namespace: agents}
+spec:
+  podSelector: {matchLabels: {smoke: flux}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: flux-system}}}]
+      ports: [{port: 9090, protocol: TCP}]
+YAML
+spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
+probe() { # namespace name labels
+  k -n "$1" run "$2" --image="$IMAGE" --restart=Never --labels="smoke=flux${3:+,$3}" \
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$IMAGE"'","command":["sleep","300"],'"$spec"'}]}}' >/dev/null 2>&1
+}
+probe "$N" smoke-flux-kc "app=kustomize-controller"
+probe agents smoke-flux-agents ""
+k -n "$N" wait pod/smoke-flux-kc --for=condition=Ready --timeout=120s >/dev/null 2>&1
+k -n agents wait pod/smoke-flux-agents --for=condition=Ready --timeout=120s >/dev/null 2>&1
+sleep "$SETTLE"
+# The TCP connect to the Service decides (an HTTP error status would still mean "reachable");
+# fetch() only adds wget's error to a failure message.
+fetch() { k -n "$1" exec "$2" -- sh -c 'wget -q -T 5 -O /dev/null http://source-controller.flux-system.svc.cluster.local./ 2>&1; echo "rc=$?"' 2>&1 | tail -1; }
+reach() { k -n "$1" exec "$2" -- sh -c 'nc -z -w 5 source-controller.flux-system.svc.cluster.local. 80 && echo OPEN || echo CLOSED' 2>&1 | tail -1; }
+if [[ "$(reach "$N" smoke-flux-kc)" != OPEN ]]; then
+  bad "AC2 a pod with the kustomize-controller labels reaches source-controller (control): $(fetch "$N" smoke-flux-kc)"
+  echo "SKIP AC2 a pod in agents can't reach source-controller (control failed)"
+else
+  ok "AC2 a pod with the kustomize-controller labels reaches source-controller (control)"
+  if [[ "$(reach agents smoke-flux-agents)" == CLOSED ]]; then ok "AC2 a pod in agents can't reach source-controller"
+  else bad "AC2 a pod in agents can't reach source-controller: open"; fi
+fi
+
+# AC3: controllers Available, Flux CRDs Established.
+for d in "${CONTROLLERS[@]}"; do
+  got="$(k -n "$N" get deployment "$d" -o jsonpath='{.status.conditions[?(@.type=="Available")].status} {.status.readyReplicas}' 2>&1)"
+  if [[ "$got" =~ ^True\ [1-9] ]]; then ok "AC3 Deployment $d is Available"
+  else bad "AC3 Deployment $d is Available: $got"; fi
+done
+mapfile -t crds < <(kubectl kustomize manifests | sed -n '/^kind: CustomResourceDefinition/,/^---/s/^  name: //p')
+notest=""
+for c in "${crds[@]}"; do
+  [[ "$(k get crd "$c" -o jsonpath='{.status.conditions[?(@.type=="Established")].status}' 2>&1)" == True ]] || notest+=" $c"
+done
+if ((${#crds[@]} > 0)) && [[ -z "$notest" ]]; then ok "AC3 all ${#crds[@]} Flux CRDs are Established"
+else bad "AC3 Flux CRDs are Established: not established:${notest:- (no CRDs found)}"; fi
+
+# Ready=True and the revision of a Flux object (kind/name in flux-system).
+cond() { k -n "$N" get "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} {.status.artifact.revision}{.status.lastAppliedRevision}' 2>&1; }
+# Wait up to $2 s until cond of $1 starts with "True" and contains $3.
+wait_ready() {
+  local i got
+  for i in $(seq 1 "$2"); do
+    got="$(cond "$1")"
+    [[ "$got" == True* && "$got" == *"$3"* ]] && { echo "$got"; return 0; }
+    ((i % 15 == 0)) && k -n "$N" annotate --overwrite "$1" "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null 2>&1
+    sleep 1
+  done
+  echo "$got"; return 1
+}
+
+if [[ "$LAB_ENV" != e2e ]]; then
+  # VM: GitRepository `lab` exists only after the owner's bootstrap (#137); never demand it before.
+  if k -n "$N" get gitrepository lab >/dev/null 2>&1; then
+    if got="$(wait_ready gitrepository/lab 60 "")"; then ok "AC4 GitRepository lab is Ready at ${got#True }"
+    else bad "AC4 GitRepository lab is Ready: $got"; fi
+  else echo "SKIP AC4 GitRepository lab is Ready (not bootstrapped yet, #137)"; fi
+  echo "SKIP AC5 fixture apply and prune (e2e only)"
+  exit $fail
+fi
+
+# AC4 (e2e): OCIRepository lab is Ready at the digest the registry serves for lab:e2e right now.
+reg="${E2E_REGISTRY:-127.0.0.1:5055}"
+digest="$(curl -fsS --noproxy '*' -o /dev/null -D - \
+  -H 'Accept: application/vnd.oci.image.manifest.v1+json' "http://$reg/v2/lab/manifests/e2e" 2>&1 |
+  tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p')"
+if [[ "$digest" != sha256:* ]]; then bad "AC4 OCIRepository lab is Ready at the pushed digest: registry $reg has no lab:e2e"
+elif got="$(wait_ready ocirepository/lab 90 "@$digest")"; then ok "AC4 OCIRepository lab is Ready at e2e@$digest"
+else bad "AC4 OCIRepository lab is Ready at e2e@$digest: got '$got'"; fi
+
+# AC5 (e2e): the fixture is applied from the artifact; emptied in the artifact, it is pruned.
+if got="$(wait_ready kustomization/lab-fixture 90 "@$digest")" && k -n "$N" get configmap flux-fixture >/dev/null 2>&1; then
+  ok "AC5 Kustomization lab-fixture is Ready and applied ConfigMap flux-fixture"
+  if ! d2="$(e2e/push.sh --no-fixture 2>&1)"; then bad "AC5 re-push without the fixture: $d2"
+  else
+    wait_ready ocirepository/lab 90 "@$d2" >/dev/null
+    k -n "$N" annotate --overwrite kustomization/lab-fixture "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null
+    if k -n "$N" wait configmap/flux-fixture --for=delete --timeout=120s >/dev/null 2>&1; then
+      ok "AC5 the fixture removed from the artifact is pruned (ConfigMap flux-fixture deleted)"
+    else bad "AC5 the fixture removed from the artifact is pruned: still there; lab-fixture: $(cond kustomization/lab-fixture)"; fi
+  fi
+  # Restore, so a re-run (E2E_KEEP) starts from the tree as it is.
+  if d3="$(e2e/push.sh 2>&1)" && wait_ready kustomization/lab-fixture 120 "@$d3" >/dev/null &&
+    k -n "$N" get configmap flux-fixture >/dev/null 2>&1; then :
+  else bad "AC5 restore: fixture back after re-pushing the tree: $(cond kustomization/lab-fixture)"; fi
+else bad "AC5 Kustomization lab-fixture is Ready and applied ConfigMap flux-fixture: $got"; fi
+
+exit $fail

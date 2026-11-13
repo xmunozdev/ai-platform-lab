@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pinned CLIs for the throwaway cluster and the static checks (ADR 0009):
-# kubectl, helm, k3d, kubeconform, gitleaks, shellcheck (+ PyYAML for scripts/policy.py).
+# kubectl, helm, k3d, kubeconform, gitleaks, shellcheck, flux (+ PyYAML for scripts/policy.py).
 # Idempotent; verifies SHA-256 against values pinned here. Linux amd64 only.
 # Versions must match docs/architecture.md -> Versions.
 # INSTALL_ONLY="kubectl helm" limits it to some tools (the VM deploy uses that).
@@ -18,6 +18,8 @@ GITLEAKS_VERSION=8.28.0
 GITLEAKS_SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
 SHELLCHECK_VERSION=v0.11.0
 SHELLCHECK_SHA256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 # no upstream checksum file; pinned on first download
+FLUX_VERSION=v2.10.0 # same as platform/flux/manifests/gotk-components.yaml
+FLUX_SHA256=208dd7012c04fedeed5b2d0b6e63df3b15b1c34a381527811685c098bc9f8659
 PYYAML_VERSION=6.0.3
 
 BIN_DIR="${BIN_DIR:-$([[ $(id -u) == 0 ]] && echo /usr/local/bin || echo "$HOME/.local/bin")}"
@@ -60,6 +62,10 @@ if want_tool shellcheck && ! have "${SHELLCHECK_VERSION#v}" shellcheck --version
   fetch "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.xz" "$SHELLCHECK_SHA256" "$tmp/sc.txz"
   tar -xJf "$tmp/sc.txz" -C "$tmp" && install -m 755 "$tmp/shellcheck-$SHELLCHECK_VERSION/shellcheck" "$BIN_DIR/shellcheck"
 fi
+if want_tool flux && ! have "${FLUX_VERSION#v}" flux --version; then
+  fetch "https://github.com/fluxcd/flux2/releases/download/$FLUX_VERSION/flux_${FLUX_VERSION#v}_linux_amd64.tar.gz" "$FLUX_SHA256" "$tmp/flux.tgz"
+  tar -xzf "$tmp/flux.tgz" -C "$tmp" flux && install -m 755 "$tmp/flux" "$BIN_DIR/flux"
+fi
 ! want_tool pyyaml || python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
   python3 -m pip install -q --user --break-system-packages "PyYAML==$PYYAML_VERSION"
 
@@ -70,4 +76,4 @@ if want_tool docker && command -v dockerd >/dev/null && ! docker info >/dev/null
 fi
 
 [[ -n "${INSTALL_ONLY:-}" ]] && { echo "tools: $INSTALL_ONLY in $BIN_DIR"; exit 0; }
-echo "tools: kubectl $KUBECTL_VERSION, helm $HELM_VERSION, k3d $K3D_VERSION, kubeconform $KUBECONFORM_VERSION, gitleaks $GITLEAKS_VERSION, shellcheck $SHELLCHECK_VERSION in $BIN_DIR"
+echo "tools: kubectl $KUBECTL_VERSION, helm $HELM_VERSION, k3d $K3D_VERSION, kubeconform $KUBECONFORM_VERSION, gitleaks $GITLEAKS_VERSION, shellcheck $SHELLCHECK_VERSION, flux $FLUX_VERSION in $BIN_DIR"

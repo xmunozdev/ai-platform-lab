@@ -1,0 +1,15 @@
+# clusters/vm: the VM's Flux root
+
+What Flux applies on the VM (ADR 0021, #136). Nothing here reaches the VM until the owner bootstraps
+it once (#137). From then on, Flux reconciles `main`.
+
+| File | Object | What it does |
+|---|---|---|
+| `sync.yaml` | GitRepository `lab` | `main` over SSH, Secret `lab-git` (read-only deploy key), every 1m |
+| `sync.yaml` | Kustomization `flux-system` | this folder: Flux itself (`../../platform/flux/manifests`) + these objects |
+| `lab-root.yaml` | Kustomization `lab-root` | `components/`: one line per Flux-managed component |
+| `components/kustomization.yaml` | — | empty for now; the conversion issues add `- ../../../<component>/flux` (#138-#141) |
+
+`scripts/check.sh` builds this folder and validates it with kubeconform and the vendored Flux
+CRD schemas. Changes here are guarded (`needs-human`). The contract for components is in the
+`k8s-component` skill, section "Flux".

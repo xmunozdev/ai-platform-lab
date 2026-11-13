@@ -1,0 +1,6 @@
+# The VM's Flux root (#136, ADR 0021). The owner applies it once (#137, bootstrap); from then on
+# Kustomization `flux-system` (sync.yaml) reconciles this folder from `main`: Flux itself from
+# platform/flux/manifests, its own sync objects, and lab-root for the components.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../platform/flux/manifests, sync.yaml, lab-root.yaml]

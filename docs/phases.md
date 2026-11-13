@@ -93,7 +93,7 @@ reverted, and the smoke → revert → `fix:` loop survives. Supersedes ADR 0008
 Before Phase 5, so later components are written Flux-native once (roadmap 2026-11-13).
 Decisions in ADR 0021 (spec 2026-11-13): verify agent on the VM posts `vm-smoke`, Flux on k3d
 from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
-- [ ] Flux controllers in the repo (`platform/flux`, `clusters/vm`), proven on k3d (#136)
+- [x] Flux controllers in the repo (`platform/flux`, `clusters/vm`), proven on k3d (#136)
 - [ ] Bootstrap Flux on the VM with a read-only deploy key (#137, human-task)
 - [ ] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
 - [ ] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` (#139)

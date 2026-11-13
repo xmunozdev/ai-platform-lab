@@ -1,0 +1,12 @@
+# source-controller → the k3d registry container (Docker network, private range) on port 5000.
+# e2e only: on the VM the source is github.com:22 (manifests/network-policies.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: flux-e2e-registry}
+spec:
+  podSelector:
+    matchLabels: {app: source-controller}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 172.16.0.0/12}}, {ipBlock: {cidr: 192.168.0.0/16}}]
+      ports: [{port: 5000, protocol: TCP}]

@@ -55,6 +55,14 @@ echo "x: 1" >"$repo/platform/b/values.yaml"
 [[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&
   pass "smoke_plan all smokes everything" || fail "smoke_plan all smokes everything"
 
+# flux_managed (#136 AC8): only components listed as ../../../<c>/flux in clusters/vm/components
+mkdir -p "$repo/clusters/vm/components"
+printf 'resources:\n  - ../../../platform/b/flux\n  # - ../../../platform/c/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
+flux_managed platform/b && ! flux_managed platform/c && ! flux_managed platform/d && ! flux_managed platform &&
+  pass "flux_managed: listed component yes; commented, unlisted or prefix no" || fail "flux_managed: listed yes, others no"
+rm -r "$repo/clusters"
+flux_managed platform/b && fail "flux_managed: no clusters/vm -> no" || pass "flux_managed: no clusters/vm -> no"
+
 # --- e2e.sh selection without a cluster (#94): E2E_DRY_RUN prints installs and smoke decisions ---
 mkdir -p "$repo/stubbin"; cp scripts/e2e.sh "$repo/scripts/"
 # shellcheck disable=SC2016 # the stub expands $0 and $* itself

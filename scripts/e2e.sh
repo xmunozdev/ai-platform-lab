@@ -5,6 +5,7 @@
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base> plus their dependents
 #   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
+#      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 #      E2E_FORCE_FAIL=1 fails before the cluster (tests the nightly failure path).
 set -euo pipefail
@@ -15,6 +16,11 @@ source scripts/lib/components.sh
 K3S_IMAGE="rancher/k3s:v1.36.5-k3s1" # same as the VM (docs/architecture.md §9)
 CLUSTER=lab-e2e
 CTX="k3d-$CLUSTER"
+# platform/flux (#136): a local registry for the OCI artifact of the working tree. Inside the
+# cluster it is k3d-lab-e2e-registry:5000 (platform/flux/e2e/source.yaml).
+REGISTRY_IMAGE="registry:3.0.0"
+REGISTRY=k3d-lab-e2e-registry
+export E2E_REGISTRY="127.0.0.1:${E2E_REGISTRY_PORT:-5055}"
 t0=$SECONDS
 log() { printf '[e2e %3ss] %s\n' "$((SECONDS - t0))" "$*"; }
 
@@ -72,6 +78,9 @@ if [[ $(id -u) == 0 ]] && ! (echo -1 >/proc/self/oom_score_adj) 2>/dev/null; the
   args+=(-v "$work/oom.toml:/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/oom.toml@server:0")
 fi
 
+flux=0
+for c in "${order[@]}"; do [[ "$c" == platform/flux ]] && flux=1; done
+
 cleanup() {
   local rc=$?
   if ((rc != 0)); then
@@ -91,6 +100,7 @@ cleanup() {
     log "kept cluster: kubectl --context $CTX ... ; delete with: k3d cluster delete $CLUSTER"
   else
     k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true
+    ((flux)) && { k3d registry delete "$REGISTRY" >/dev/null 2>&1 || true; }
   fi
   rm -rf "$work"
   log "done (exit $rc)"
@@ -98,6 +108,13 @@ cleanup() {
 trap cleanup EXIT
 
 k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true
+if ((flux)); then
+  k3d registry delete "$REGISTRY" >/dev/null 2>&1 || true
+  log "creating registry $REGISTRY ($REGISTRY_IMAGE) on $E2E_REGISTRY"
+  k3d registry create "${REGISTRY#k3d-}" --image "$REGISTRY_IMAGE" --port "$E2E_REGISTRY" >"$work/reg.log" 2>&1 ||
+    { cat "$work/reg.log"; exit 1; }
+  args+=(--registry-use "$REGISTRY:${E2E_REGISTRY##*:}")
+fi
 log "creating k3s cluster ($K3S_IMAGE)"
 k3d "${args[@]}" >"$work/k3d.log" 2>&1 || { cat "$work/k3d.log"; exit 1; }
 k3d kubeconfig merge "$CLUSTER" --kubeconfig-merge-default >/dev/null
@@ -110,6 +127,10 @@ for d in $(kubectl --context "$CTX" -n kube-system get deployment -o name); do
   kubectl --context "$CTX" -n kube-system rollout status "$d" --timeout=180s >/dev/null
 done
 log "cluster ready"
+if ((flux)); then
+  log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
+  log "pushed $(platform/flux/e2e/push.sh)"
+fi
 
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
 for c in "${order[@]}"; do

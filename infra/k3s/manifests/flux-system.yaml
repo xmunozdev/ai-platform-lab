@@ -1,0 +1,30 @@
+# Namespace flux-system (#136, ADR 0021): the Flux controllers (platform/flux). Its own namespace
+# because kustomize- and helm-controller are cluster-admin. Same baseline as the others (ADR 0011).
+# Never pruned: Flux will manage infra/k3s later (#138), and deleting it would delete Flux.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: flux-system
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: container-defaults, namespace: flux-system}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {cpu: 500m, memory: 256Mi}
+      max: {memory: 2Gi}
+---
+# 1.5Gi: the three controllers have 1Gi of limits, and kustomize/helm roll with a surge pod.
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: memory, namespace: flux-system}
+spec:
+  hard: {requests.memory: 1536Mi, limits.memory: 1536Mi, pods: "20"}

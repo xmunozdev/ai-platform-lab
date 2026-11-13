@@ -1,0 +1,22 @@
+# OCIRepository `lab`: what GitRepository `lab` is on the VM (clusters/vm/sync.yaml), from the
+# k3d registry instead of GitHub. k3d puts the registry's name in CoreDNS, port 5000 inside.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata: {name: lab}
+spec:
+  url: oci://k3d-lab-e2e-registry:5000/lab
+  ref: {tag: e2e}
+  insecure: true
+  interval: 1m
+---
+# AC5: one ConfigMap from the artifact; prune proves that removing it from Git removes it.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: lab-fixture}
+spec:
+  sourceRef: {kind: OCIRepository, name: lab}
+  path: ./platform/flux/e2e/fixture
+  prune: true
+  wait: true
+  interval: 1m
+  timeout: 2m

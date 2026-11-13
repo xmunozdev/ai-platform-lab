@@ -23,7 +23,7 @@ MCP features arrive in the phases shown. The OTel collector is live in `observab
 takes OTLP only from pods labelled `lab.ai/otel-client=true` and from the gateway proxy (4317), and is the only pod there with
 egress (public 443, to Grafana Cloud). The proxy traces every request to it over OTLP gRPC
 4317 (#14, metadata only, ADR 0014), and the collector scrapes the proxy's Prometheus metrics on
-15020 every 30 s, ≤ 1000 series (#71). Dashed edges are planned too. The six
+15020 every 30 s, ≤ 1000 series (#71). Dashed edges are planned too. The seven
 namespaces are live (`infra/k3s`, ADR 0011): Pod Security `baseline` enforced, memory quota
 shown in each label. Each is default-deny (#8): no ingress, no egress except DNS to CoreDNS, so
 every edge below needs its own allow policy, shipped with its component.
@@ -57,6 +57,9 @@ read-only token from Secret `atlassian-mcp` over its existing public-443 egress,
 hold no Atlassian credential. The gateway lists and allows only six read tools (#115, a CEL
 MCP authorization rule on `mcp.tool.name`), and sets the site (`cloudId`) on every call from
 ConfigMap `atlassian-site` (#129, ADR 0020).
+Flux (source, kustomize and helm controllers, ADR 0021) is installed in `flux-system` (#136):
+egress to the API server, source-controller → public :22/:443, and the two appliers → the
+artifact port only. It pulls nothing until the owner bootstraps `clusters/vm` (#137).
 
 ```mermaid
 flowchart LR
@@ -94,6 +97,9 @@ flowchart LR
     end
     subgraph ns_cm["ns: cert-manager · quota 768Mi"]
       cm["cert-manager v1.21<br/>controller · webhook · cainjector"]
+    end
+    subgraph ns_flux["ns: flux-system · quota 1.5Gi"]
+      flux["Flux v2.10<br/>source · kustomize · helm controllers<br/>applies clusters/vm [#137]"]
     end
   end
 
@@ -136,6 +142,7 @@ flowchart LR
   otel -- "scrape :15020 /metrics · 30 s<br/>≤ 1000 series" --> gw
   hr -- "OTLP" --> otel
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
+  flux -. "GitRepository lab · main over SSH :22<br/>read-only deploy key [#137]" .-> gh
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -159,13 +166,22 @@ flowchart TD
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
   merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
+  merge -. "Phase 4b [#137+]" .-> fluxpull["Flux on the VM pulls main<br/>(clusters/vm)"]
   deploy --> vmrun["install.sh + smoke.sh<br/>per changed component"]
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
   rollback --> issue
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
+
+  classDef planned stroke-dasharray: 5 4
+  class fluxpull planned
 ```
+
+Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
+working tree is pushed to a local registry as an OCI artifact and Flux applies a fixture from it.
+On the VM it applies nothing until the bootstrap (#137); `deploy.sh` skips the components listed
+in `clusters/vm/components` (none yet) and still smokes them.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
@@ -186,6 +202,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
+| Flux | GitOps agent (`platform/flux`, #136, ADR 0021): source, kustomize and helm controllers in `flux-system`, the untouched `flux install --export` plus lab patches; VM root `clusters/vm` (GitRepository `lab` over SSH, Kustomizations `flux-system` and `lab-root`) waits for the owner's bootstrap (#137); e2e applies an OCI artifact of the working tree from a local k3d registry | VM | 4b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
@@ -460,6 +477,7 @@ flowchart LR
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
 | public-gateway proxy | 0.25 GB limits (64/256Mi requests/limits, like `lab-gateway`); a challenge adds a solver pod (32/64Mi) for seconds (3b) |
+| Flux | 1 GB limits (source 64/256Mi, kustomize 96/384Mi, helm 64/384Mi requests/limits; ~105Mi used on k3d, measure on the VM once components move) (4b) |
 | cert-manager | 0.32 GB limits (controller 64/128Mi, cainjector 48/128Mi, webhook 32/64Mi; startupapicheck Job 32/64Mi at install) (3b) |
 | oauth2-proxy | 0.06 GB limits (32/64Mi requests/limits; ~6Mi idle on k3d, measure on the VM) (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
@@ -468,7 +486,7 @@ flowchart LR
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
 | kagent (Phase 8) | 0.5–1 GB |
-| Headroom | ≥ 1.5 GB |
+| Headroom | ≥ 1.5 GB (tight from Phase 7: the Flux limits take 1 GB; re-measure with `kubectl top` before agentregistry and kagent) |
 
 Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps its own in
 `identity`, #79); kagent only from Phase 8.
@@ -483,8 +501,9 @@ Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps i
 | tools | 512Mi | contoso-hr MCP |
 | observability | 512Mi | OTel collector |
 | cert-manager | 768Mi | cert-manager (320Mi limits + the install Job; rolling upgrades need room for a second pod) |
+| flux-system | 1.5Gi | Flux controllers (1Gi limits; rolling upgrades need room for a second pod) |
 
-The quotas add up to 6.25Gi. That is a ceiling per namespace, not a reservation, so
+The quotas add up to 7.75Gi. That is a ceiling per namespace, not a reservation, so
 sizing each component is the real cap. A quota is raised in the PR that adds or grows a component, together
 with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requested,
 500m/256Mi limit, at most 2Gi memory.
@@ -512,6 +531,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling release, date tag) | 3b |
 | Atlassian Rovo MCP | endpoint `https://mcp.atlassian.com/v2/mcp` (StreamableHTTP, API-token Basic auth, the path Atlassian documents for API tokens; #111 step 6 confirmed it on the VM; `platform/rovo-mcp/manifests/mcp.yaml`). Allowlisted tool names (#115): `searchJiraIssuesUsingJql`, `getJiraIssue`, `getJiraCurrentUser`, `searchConfluence`, `getConfluenceContent`, `listConfluenceSpaces` | 4 |
+| Flux | v2.10.0: `ghcr.io/fluxcd/source-controller:v1.10.1`, `kustomize-controller:v1.10.1`, `helm-controller:v1.7.1` (`platform/flux/manifests/gotk-components.yaml`); e2e registry `registry:3.0.0` | 4b |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 
@@ -541,6 +561,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | kubeconform | v0.7.0 |
 | gitleaks | 8.28.0 |
 | shellcheck | v0.11.0 |
+| flux | v2.10.0 (also regenerates and checks `platform/flux/manifests`) |
 | PyYAML (policy.py) | 6.0.3 |
 | mermaid-cli (diagram check) | 11.4.2 |
 
