@@ -26,6 +26,8 @@ the pipeline holds no cluster credential.
   - smaller resources (upstream asks 1Gi per controller).
 - The upstream `critical-pods-flux-system` quota stays: the pods use the
   `system-cluster-critical` priority class.
+- Upstream's `priorityClassName: system-cluster-critical` stays on the controllers: under memory
+  pressure the kubelet evicts lab pods before Flux, which then restores them. Deliberate.
 - RBAC is upstream's: kustomize- and helm-controller are bound to `cluster-admin`, the same trust
   as `lab-deployer` (ADR 0010, 0021).
 - **VM root** `clusters/vm/` is applied once by the owner (#137). It holds:
@@ -35,6 +37,8 @@ the pipeline holds no cluster credential.
   - Kustomization `lab-root`: path `./clusters/vm/components`, which is empty until #138.
 - Until then `deploy.sh` installs this component like any other. A component listed in
   `clusters/vm/components` is skipped by `deploy.sh`, but its smoke still runs (`flux_managed`).
+  Between #137 and #138, `deploy.sh` and Flux both apply these same manifests (identical content,
+  `--force-conflicts`); #138 stops `deploy.sh` installing `platform/flux`.
   The contract is in the `k8s-component` skill, section "Flux".
 
 ## Network (on top of the namespace default-deny + DNS)

@@ -32,8 +32,8 @@ patches:
   - target: {kind: CustomResourceDefinition}
     patch: |-
       - op: add
-        path: /metadata/annotations
-        value: {kustomize.toolkit.fluxcd.io/prune: disabled}
+        path: /metadata/annotations/kustomize.toolkit.fluxcd.io~1prune
+        value: disabled
   # Upstream asks 1Gi limits per controller; sized from k3d (README: Resources). GOMEMLIMIT
   # follows the limit (upstream env from limits.memory).
   - target: {kind: Deployment, name: source-controller}

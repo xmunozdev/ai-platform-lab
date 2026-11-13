@@ -14,7 +14,11 @@ IMAGE=busybox:1.37
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 CONTROLLERS=(source-controller kustomize-controller helm-controller)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
-cleanup() { k delete pod -A -l smoke=flux --ignore-not-found --timeout=60s >/dev/null 2>&1; return 0; }
+cleanup() {
+  k delete pod -A -l smoke=flux --ignore-not-found --timeout=60s >/dev/null 2>&1
+  k -n agents delete networkpolicy smoke-flux-egress --ignore-not-found >/dev/null 2>&1
+  return 0
+}
 trap cleanup EXIT
 cleanup # leftovers of an interrupted run
 
@@ -50,6 +54,19 @@ else bad "AC2 $N baseline: enforce=$got quota=$quota netpols=[$pols]"; fi
 
 # AC2: a pod in agents can't reach source-controller's artifact server; a pod with the
 # kustomize-controller labels can (control). Long-lived probes, programmed for $SETTLE s first.
+# The agents probe gets a temporary egress allow to flux-system :9090 (deleted on exit), so what
+# blocks it is flux-system's ingress rule, not agents' own default-deny.
+k apply -f - >/dev/null <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-flux-egress, namespace: agents}
+spec:
+  podSelector: {matchLabels: {smoke: flux}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: flux-system}}}]
+      ports: [{port: 9090, protocol: TCP}]
+YAML
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 probe() { # namespace name labels
   k -n "$1" run "$2" --image="$IMAGE" --restart=Never --labels="smoke=flux${3:+,$3}" \

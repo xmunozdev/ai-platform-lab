@@ -173,6 +173,9 @@ flowchart TD
   rollback --> issue
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
+
+  classDef planned stroke-dasharray: 5 4
+  class fluxpull planned
 ```
 
 Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
@@ -483,7 +486,7 @@ flowchart LR
 | OTel collector | 0.13 GB limits (64/128Mi requests/limits; idle ~25Mi on k3d, ~33Mi with the gateway scrape). e2e adds a Jaeger stand-in, 32/96Mi |
 | contoso-hr MCP | 0.1 GB |
 | kagent (Phase 8) | 0.5–1 GB |
-| Headroom | ≥ 1.5 GB |
+| Headroom | ≥ 1.5 GB (tight from Phase 7: the Flux limits take 1 GB; re-measure with `kubectl top` before agentregistry and kagent) |
 
 Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps its own in
 `identity`, #79); kagent only from Phase 8.
