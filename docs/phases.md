@@ -79,10 +79,10 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 - [x] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
 - [x] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
 - [x] Mini golden set: 10 questions with expected sources + runner (`evals/jira-scout/`, #19)
-- [ ] ConfigMap `atlassian-site` with the site's `cloudId` (#128, human-task)
+- [x] ConfigMap `atlassian-site` with the site's `cloudId` (#128, human-task)
 - [x] Gateway sets `cloudId` on every Rovo call; VM smoke does one real read (#129, ADR 0020)
 - [x] Requests ending with an assistant message work on Gemini (#130)
-- [ ] Owner verify (#118, human-task)
+- [x] Owner verify (#118, human-task)
 
 **Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct
 citations, can't create a ticket, and its tool calls show in Grafana.
