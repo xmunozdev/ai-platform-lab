@@ -63,6 +63,13 @@ class Golden(unittest.TestCase):
         self.assertTrue(any(VPN_PAGES <= set(c["expect_sources"]) for c in self.cases),
                         "a case must cite both conflicting VPN pages")
 
+    def test_no_site_in_questions(self):
+        # The gateway sets the Atlassian site (#129, ADR 0020): questions never carry it.
+        uuid = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+        for c in self.cases:
+            self.assertNotIn("cloudid", c["question"].lower(), c["id"])
+            self.assertIsNone(uuid.search(c["question"]), c["id"])
+
     def test_my_open_vpn_tickets_match_fixtures(self):
         tickets = json.loads((FIXTURES / "jira.json").read_text(encoding="utf-8"))
         want = sorted((t["key"] for t in tickets if "vpn" in t["labels"] and t["mine"] and t["status"] != "Done"),

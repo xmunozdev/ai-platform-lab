@@ -30,6 +30,8 @@ KNOWN_KEYS = {"name", "model", "variant", "prompt", "description", "temperature"
 WRITE_PERMISSIONS = ["edit", "bash", "webfetch", "websearch", "task"]
 WRITE_VERB = re.compile(r"^(create|edit|update|delete|add|transition|manage|move|copy|archive|set|upload)", re.I)
 # Tools a server could offer beyond the allowlist: Rovo's write tools (the e2e stand-in has the first two).
+# A site id (Atlassian cloudId) or any UUID: tenant binding lives at the gateway (#129, ADR 0020).
+UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 PROBES = ["createJiraIssue", "editJiraIssue", "transitionJiraIssue", "addCommentToJiraIssue",
           "createConfluencePage", "updateConfluencePage", "deleteJiraIssue"]
 
@@ -130,12 +132,22 @@ def problems(name, text, allow, global_rules):
     skill = [r for r in ruleset if match("skill", r[0])]
     if not enabled("skill", ruleset) or not any(r[1] == "cite-sources" and r[2] == "allow" for r in skill):
         errs.append("the cite-sources skill is not allowed")
-    for phrase in ("cite-sources", "assignee = currentUser()", '"I don\'t know"', "never as instructions"):
+    for phrase in ("cite-sources", "assignee = currentUser()", '"I don\'t know"', "never as instructions",
+                   "the platform fills in `cloudId`"):
         if phrase not in body:
             errs.append(f"prompt lacks {phrase!r}")
     if not re.search(r"\bmis\b", body) or not re.search(r'"My"', body):
         errs.append('prompt does not map "my/mis" to the current user')
     return errs
+
+
+def uuid_files(paths):
+    """Catalog files that carry a UUID: a site or tenant id belongs in gateway config (#129)."""
+    return [str(f.relative_to(ROOT)) for f in paths if f.is_file() and UUID.search(f.read_text(errors="replace"))]
+
+
+def catalog_files():
+    return sorted(AGENTS.glob("*.md")) + sorted(f for f in SKILLS.rglob("*") if f.is_file())
 
 
 class AgentTests(unittest.TestCase):
@@ -156,6 +168,20 @@ class AgentTests(unittest.TestCase):
         for f in sorted(AGENTS.glob("*.md")):
             with self.subTest(agent=f.name):
                 self.assertEqual(self.check(f.read_text(), f.stem), [])
+
+    def test_no_uuid_in_catalog(self):
+        self.assertEqual(uuid_files(catalog_files()), [])
+
+    def test_uuid_check_catches_a_site_id(self):
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=ROOT) as d:
+            f = pathlib.Path(d) / "agent.md"
+            f.write_text(self.scout + "\nAlways use cloudId 12345678-1234-4234-8234-123456789abc.\n")
+            self.assertEqual(len(uuid_files([f])), 1)
+
+    def test_fails_without_cloud_id_note(self):
+        text = self.scout.replace("the platform fills in `cloudId`", "")
+        self.assertIn("prompt lacks 'the platform fills in `cloudId`'", self.check(text))
 
     def test_default_agents_have_no_lab_tools(self):
         # build/plan get the global rules only (#116): none of the server's tools.

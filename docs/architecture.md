@@ -55,7 +55,8 @@ that doesn't allow them (`build` and `plan` never see the schemas).
 Atlassian Rovo MCP is live behind `lab-gateway` at `/mcp` (#114, ADR 0019): the proxy injects the
 read-only token from Secret `atlassian-mcp` over its existing public-443 egress, and clients
 hold no Atlassian credential. The gateway lists and allows only six read tools (#115, a CEL
-MCP authorization rule on `mcp.tool.name`).
+MCP authorization rule on `mcp.tool.name`), and sets the site (`cloudId`) on every call from
+ConfigMap `atlassian-site` (#129, ADR 0020).
 
 ```mermaid
 flowchart LR
@@ -191,8 +192,8 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. `AgentgatewayPolicy rovo-mcp-read-tools` (#115) lists and allows only six read tools. Config on the proxy, no pods (ADR 0019) | VM | 4 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (live, #115: `rovo-mcp-read-tools`, CEL on `mcp.tool.name`) (ADR 0019) | SaaS | 4 |
+| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. `AgentgatewayPolicy rovo-mcp-read-tools` (#115) lists and allows only six read tools; `rovo-mcp-tenant` (#129, ADR 0020) sets every call's `cloudId` from ConfigMap `atlassian-site` and hides it from tool schemas. Config on the proxy, no pods (ADR 0019) | VM | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (live, #115: `rovo-mcp-read-tools`, CEL on `mcp.tool.name`); site set by the gateway from ConfigMap `atlassian-site` (#129, ADR 0020) (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -275,7 +276,9 @@ Live (#114, #115, #116, #18). `jira-scout` runs on `coder`, stops after 8 steps 
 the six allowlisted tools (agent file, convenience); the gateway enforces them. The laptop holds no
 Atlassian credential: the gateway injects a read-only scoped token (overriding any
 `Authorization` the client sends) and lists and allows only read tools: other tools are dropped
-from `tools/list`, and a `tools/call` of one is denied before it reaches Rovo.
+from `tools/list`, and a `tools/call` of one is denied before it reaches Rovo. The gateway also
+sets the Atlassian site (`cloudId`) on every call from ConfigMap `atlassian-site` (#129, ADR 0020):
+agents never know it and can't choose another.
 
 ```mermaid
 sequenceDiagram
@@ -287,6 +290,7 @@ sequenceDiagram
   U->>JS: "my open VPN tickets?"
   JS->>GW: model call (alias coder, via SSH tunnel)
   JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
+  GW->>GW: guardrail sets cloudId from ConfigMap atlassian-site (#129)
   GW->>GW: CEL allowlist on tool name: read tools only (#115)
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)

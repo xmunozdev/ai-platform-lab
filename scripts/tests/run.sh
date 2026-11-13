@@ -132,6 +132,47 @@ elif grep -q 'on n2 lacks' <<<"$msg" && grep -qF '#52' <<<"$msg"; then pass "che
 else fail "check-nodeports rejects a node without the arg, points to #52" "$msg"; fi
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=0.0.0.0/0"]' $cn >/dev/null 2>&1 &&
   fail "check-nodeports rejects other addresses" || pass "check-nodeports rejects other addresses"
+# --- scripts/lib/crd_schemas.py (#129): pinned CRDs -> strict kubeconform schemas ---
+crd="$tmp/crd"; mkdir -p "$crd/in"
+cat >"$crd/in/crd.yaml" <<'YAML'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: widgets.lab.test}
+spec:
+  group: lab.test
+  names: {kind: Widget, plural: widgets}
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              properties:
+                size: {x-kubernetes-int-or-string: true}
+                note: {type: string, nullable: true}
+                addr:
+                  type: object
+                  properties: {type: {type: string}, value: {type: string}}
+                  oneOf: [{properties: {type: {enum: [Hostname]}}}, {properties: {type: {enum: [IP]}}}]
+YAML
+widget() { printf 'apiVersion: lab.test/v1\nkind: Widget\nmetadata: {name: w}\nspec: %s\n' "$1"; }
+kc() { kubeconform -strict -schema-location "$crd/out/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" 2>&1; }
+if python3 scripts/lib/crd_schemas.py "$crd/out" <"$crd/in/crd.yaml" >/dev/null &&
+  widget '{size: 3, note: null}' | kc >/dev/null && widget '{size: "50%"}' | kc >/dev/null &&
+  widget '{addr: {type: Hostname, value: gw.example.com}}' | kc >/dev/null; then
+  pass "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf branch)"
+else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf branch)" "$(widget '{size: 3, note: null}' | kc)"; fi
+widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
+  pass "crd_schemas: an unknown field fails (strict, like the catalog)"
+
 # --- clients/opencode (#51 AC5): gateway URL, aliases, no client key, tunnel and 429 loop documented ---
 oc=clients/opencode
 python3 -c 'import json, sys
