@@ -7,7 +7,7 @@ set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
-# --force-conflicts: after the bootstrap (#137) kustomize-controller applies the same manifests
+# --force-conflicts: once Flux pulls main (#137) kustomize-controller applies the same manifests
 # with its own field manager; ours must still win while deploy.sh installs Flux.
 k apply --server-side --field-manager=lab-flux --force-conflicts -k manifests/ >/dev/null
 mapfile -t crds < <(kubectl kustomize manifests | sed -n '/^kind: CustomResourceDefinition/,/^---/s/^  name: //p')

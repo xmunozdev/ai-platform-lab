@@ -141,6 +141,8 @@ if [[ "$LAB_ENV" != e2e ]]; then
     msg="$(k -n "$N" get gitrepository lab -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
     # go-git over x/crypto/ssh: "ssh: handshake failed: ssh: unable to authenticate, attempted
     # methods [none publickey], no supported methods remain" while GitHub doesn't know the key.
+    objs="$(k -n "$N" get gitrepository/lab kustomization/flux-system kustomization/lab-root -o name 2>&1 | wc -l)"
+    if [[ "$objs" != 3 ]]; then bad "#137 AC2 clusters/vm applied: GitRepository lab, Kustomizations flux-system, lab-root exist: found $objs"; fi
     if [[ "$msg" == *"unable to authenticate"* || "$msg" == *"[none publickey]"* ]]; then
       echo "SKIP AC4 GitRepository lab is Ready: GitHub rejects the deploy key, add it (Settings → Deploy keys, read-only): $pub"
     else bad "AC4 GitRepository lab is Ready: $got: $msg"; fi
