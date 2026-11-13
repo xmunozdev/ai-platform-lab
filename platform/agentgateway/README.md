@@ -185,6 +185,8 @@ Gemini gets the instruction as the last user turn and answers in text. Nothing e
   value: an earlier assistant message identical to it in every field would be re-sent as `user`
   too. OpenCode's max-steps message is never stored, so this doesn't happen in practice.
 - The Gemini conversion merges it with a preceding `user` message into one turn.
+- A trailing assistant message with `tool_calls` would be re-sent as `user` too. No client sends
+  one (tool calls need tool replies after them), so it isn't handled separately.
 - `fast` and `judge` (Groq first) are unchanged: their Gemini tiers carry the fix, their Groq
   tiers get the message as `assistant`.
 
