@@ -1,0 +1,41 @@
+# ADR 0021: GitOps pull with Flux; smoke runs on the VM
+
+- **Status:** Accepted (supersedes ADR 0008; amends ADR 0010)
+- **Date:** 2026-11-13
+- **Phase:** 4b
+
+## Context
+ADR 0008 pushes over SSH from Actions with a cluster-admin deploy key, no drift detection.
+Smoke checks create probe pods and `exec`, so they can't run with a read-only identity, and the
+Inspect workflow uses the same SSH key.
+
+## Options considered
+1. Keep push, add a drift job: two systems, key stays in CI.
+2. Flux pulls `main`; smoke from a self-hosted runner on the VM: merged workflows run next to
+   a cluster credential.
+3. Flux pulls `main`; a small verify agent on the VM runs the smoke and reports to GitHub.
+
+## Decision
+Option 3. Flux (source, kustomize, helm controllers only) pulls `main` with a read-only deploy key and
+applies every component as a `Kustomization` or `HelmRelease`, with `dependsOn` from `deps`.
+One cluster-admin reconciler, the trust `lab-deployer` had. HelmReleases roll back on a failed
+upgrade and detect drift. Namespaces and CRDs are never pruned.
+- **Verify:** a systemd timer on the VM waits until Flux is Ready at a new commit, runs every
+  `smoke.sh` as `lab-smoke` (probe pods and `exec` in the lab namespaces, no Secret values) and
+  posts commit status `vm-smoke` with a fine-grained token (statuses + issues, this repo only).
+- **Red:** the agent opens a `fix:` issue with Flux messages and inspect output; a workflow opens a
+  revert PR that Automerge merges when green (guarded paths still wait for the owner).
+- **e2e:** Flux on k3d applies an OCI artifact of the PR tree from a local registry (no GitHub).
+- On-demand Inspect and the deploy SSH key go away; the internet port/TLS checks stay in Actions.
+
+## Consequences
+- CI holds no SSH key or cluster credential; inbound stays SSH (owner) + 80/443.
+- Drift is reverted every 10 min, only for fields in Git (a `kubectl`-added label stays).
+- A deploy is "done" when `vm-smoke` is green on the merge commit, minutes after the merge.
+- The VM holds a GitHub token (rotate yearly) that can't push code. A bad commit stays live
+  until its revert merges (Helm upgrades roll back at once; plain manifests don't).
+
+## Enterprise takeaway
+Pull-based GitOps (Flux/Argo CD, AKS GitOps extension) is the norm: clusters fetch desired state,
+pipelines never hold cluster credentials, and drift is corrected. Post-deploy verification and
+rollback move into the cluster's side of the fence.
