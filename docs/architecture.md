@@ -244,6 +244,8 @@ What v1.7.0 actually does:
   the two Gemini models strips it (#65). Remove it once a release fixes the allowlist.
 - On the Groq models, the `reasoning_content` that OpenCode sends back on later turns is dropped
   per model (#67), because Groq rejects it.
+- OpenCode's last step ends the request with an assistant message, which Gemini rejects; the
+  two Gemini models re-send a trailing assistant message as `user` (#130).
 
 Traces (#14): one server span per request, with one client span per upstream attempt (the 429
 and the retry below). The span carries the alias (`agw.ai.original_model`), the provider model
@@ -497,7 +499,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Component | Version | Pinned in phase |
 |---|---|---|
 | k3s | v1.36.5+k3s1 (installed by `deploy/bootstrap-vm.sh`; same image in e2e) | 1 |
-| agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`); carries the #65 Gemini tool-schema workaround (drop on upgrade if `ALLOWED_SCHEMA_FIELDS` is fixed) | 2 |
+| agentgateway | chart + images v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway`, `cr.agentgateway.dev/{controller,agentgateway}:v1.7.0`); carries the #65 Gemini tool-schema workaround (drop on upgrade if `ALLOWED_SCHEMA_FIELDS` is fixed) and the #130 trailing-assistant one | 2 |
 | agentgateway-crds | chart v1.7.0 (`oci://cr.agentgateway.dev/charts/agentgateway-crds`) | 2 |
 | Gateway API | v1.6.3 standard channel (vendored in `platform/agentgateway-crds`) | 2 |
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |

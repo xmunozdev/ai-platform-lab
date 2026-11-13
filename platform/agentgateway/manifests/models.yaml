@@ -84,6 +84,14 @@ spec:
       - field: tools
         expression: >-
           json(toJson(llmRequest.tools).regexReplaceAll(',"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*)|"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*),?', ''))
+      # #130: OpenCode's last step ends the request with an assistant message (max steps reached);
+      # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
+      # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
+      # (README "Gemini trailing assistant message").
+      - field: messages
+        expression: >-
+          llmRequest.messages.with(ms, size(ms) > 0 && ms[size(ms) - 1].role == "assistant"
+          ? ms.map(m, m == ms[size(ms) - 1] ? m.merge({"role": "user"}) : m) : ms)
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -104,6 +112,14 @@ spec:
       - field: tools
         expression: >-
           json(toJson(llmRequest.tools).regexReplaceAll(',"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*)|"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*),?', ''))
+      # #130: OpenCode's last step ends the request with an assistant message (max steps reached);
+      # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
+      # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
+      # (README "Gemini trailing assistant message").
+      - field: messages
+        expression: >-
+          llmRequest.messages.with(ms, size(ms) > 0 && ms[size(ms) - 1].role == "assistant"
+          ? ms.map(m, m == ms[size(ms) - 1] ? m.merge({"role": "user"}) : m) : ms)
 ---
 # OpenRouter: 50 requests/day, so only ever the last failover tier (#11).
 apiVersion: agentgateway.dev/v1alpha1

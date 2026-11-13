@@ -9,6 +9,7 @@
 # #67 AC1-AC4: a second turn carrying reasoning_content works on the Groq models (1 real call on
 # the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
 # #71 AC1-AC5: the collector scrapes the proxy's metrics (Service lab-gateway-metrics:15020).
+# #130 AC1-AC3: a request ending with an assistant message (OpenCode's last step) works on Gemini.
 # #107 AC1: a provider that hangs is cut by the backend timeout and failed over; e2e flips the mock
 # to "hang" per model.
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
@@ -400,11 +401,11 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   else bad "#65 AC1 control: the mock rejects exclusiveMinimum: with '$with', without '$without'"; mock_ok=0; fi
 fi
 # AC1 config: the workaround sits on the Gemini models only.
-# (#65: tools on Gemini; #67: messages on Groq; OpenRouter: none.)
+# (#65: tools on Gemini, #130: plus messages; #67: messages on Groq; OpenRouter: none.)
 for name in gemini-flash gemini-flash-lite groq-gpt-oss-20b groq-gpt-oss-120b groq-qwen-27b openrouter-gemma; do
   got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.transformations[*].field}' 2>&1)"
   want=""; tag="#65 AC1"
-  case "$name" in gemini-*) want=tools ;; groq-*) want=messages tag="#67 AC2" ;; esac
+  case "$name" in gemini-*) want="tools messages" tag="#65 AC1, #130 AC2" ;; groq-*) want=messages tag="#67 AC2" ;; esac
   if [[ "$got" == "$want" ]]; then ok "$tag $name: transformations on '${want:-nothing}'"
   else bad "$tag $name: transformations on '${want:-nothing}', got '$got'"; fi
 done
@@ -510,6 +511,38 @@ fi
 # AC4: documented, so it gets removed once agentgateway or Groq changes.
 if grep -q 'reasoning_content' README.md && grep -q '#67' README.md; then ok "#67 AC4 README describes the reasoning_content workaround"
 else bad "#67 AC4 README describes the reasoning_content workaround (#67)"; fi
+
+# ---------------------------------------------------------------- #130 trailing assistant message
+# OpenCode 1.19.5 ends the last step's request with an assistant message (MAX_STEPS_PROMPT,
+# packages/opencode/src/session/prompt.ts); Gemini rejects a conversation ending on the model's side.
+MAXSTEPS='CRITICAL - MAXIMUM STEPS REACHED. Respond with text only.'
+# laststep <model>: a user turn, then the assistant's max-steps message last.
+laststep() { printf '{"model":"%s","max_tokens":1024,"messages":[{"role":"user","content":"Find the holiday policy."},{"role":"assistant","content":"%s"}]}' "$1" "$MAXSTEPS"; }
+# Control (e2e): the Gemini mock rejects contents ending with a model turn, accepts it ending with user.
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  # shellcheck disable=SC2016 # $1 expands in the mock pod's sh
+  gem='wget -q -O /dev/null --header "x-goog-api-key: fake" --header "content-type: application/json" --post-data "$1" http://127.0.0.1:8080/gemini-flash/v1beta/models/gemini-3.6-flash:generateContent 2>&1; echo rc=$?'
+  turns='{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"ROLE","parts":[{"text":"max steps"}]}]}'
+  with="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "${turns/ROLE/model}" 2>&1 | tail -1)"
+  without="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "${turns/ROLE/user}" 2>&1 | tail -1)"
+  if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "#130 AC2 control: the e2e Gemini mock rejects contents ending with a model turn (400) and accepts it ending with user"
+  else bad "#130 AC2 control: the Gemini mock rejects a trailing model turn: with '$with', without '$without'"; fi
+fi
+# AC2: coder answers a request ending with an assistant message; in e2e the reply shows the
+# max-steps text reached gemini-flash as the last (user) turn.
+out="$(laststep coder | post)"; c="$(content "$out")"
+if [[ "$(code "$out")" != 200 || -z "$c" ]]; then bad "#130 AC2 coder request ending with an assistant message returns 200: $(code "$out") $(brief "$out")"
+elif [[ "${LAB_ENV:-}" == e2e && "$c" != "mock gemini-flash (last user turn: CRITICAL - MAXIMUM STEPS REACHED)" ]]; then bad "#130 AC2 the max-steps text reaches gemini-flash as the last user turn: got '$c'"
+else ok "#130 AC2 coder request ending with an assistant message returns 200 ('$c')"; fi
+# AC3 (e2e): Groq still gets the trailing assistant message as assistant (fast/judge unchanged).
+if [[ "${LAB_ENV:-}" == e2e ]]; then
+  c="$(content "$(laststep fast | post)")"
+  # content() keeps 80 characters: enough to show the message arrived as the assistant's.
+  if [[ "$c" == "mock groq-gpt-oss-20b (assistant said: CRITICAL - MAXIMUM STEPS REACHED."* ]]; then ok "#130 AC3 fast (Groq) still receives the trailing message as assistant"
+  else bad "#130 AC3 fast (Groq) still receives the trailing message as assistant: got '$c'"; fi
+fi
+if grep -q '#130' README.md && grep -q 'MAX_STEPS_PROMPT' README.md; then ok "#130 AC2 README describes the trailing assistant message workaround"
+else bad "#130 AC2 README describes the trailing assistant message workaround (#130, MAX_STEPS_PROMPT)"; fi
 
 # ---------------------------------------------------------------- #11 failover
 UNHEALTHY='!has(response.code) || response.code >= 500 || response.code == 429'
