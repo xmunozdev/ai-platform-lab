@@ -70,15 +70,18 @@ gets an answer with sources in Open WebUI, "run `ls`" runs nothing, and the mode
 
 ## Phase 4 — Tools and fake knowledge (L2)
 Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR 0019).
-- [ ] Atlassian Free site, project `ITS`, read-only scoped token as Secret `atlassian-mcp` (#111, human-task)
+- [x] Atlassian Free site, project `ITS`, read-only scoped token as Secret `atlassian-mcp` (#111, human-task)
 - [x] "Contoso Iberia" fixtures in Git (`data/fake-contoso/`, #112)
 - [x] Loader from the fixtures to Atlassian (`data/fake-contoso/load.py`, #113)
-- [ ] Load the fake data with a write token that expires after 1 day (#117, human-task)
+- [x] Load the fake data with a write token that expires after 1 day (#117, human-task)
 - [x] Rovo MCP behind `lab-gateway` at `/mcp`, credential injected by the gateway (#114)
 - [x] Read-only tool allowlist at the gateway, CEL on the tool name (#115)
 - [x] OpenCode uses the gateway's MCP endpoint; `lab setup` links the catalog (#116)
 - [x] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
 - [x] Mini golden set: 10 questions with expected sources + runner (`evals/jira-scout/`, #19)
+- [ ] ConfigMap `atlassian-site` with the site's `cloudId` (#128, human-task)
+- [ ] Gateway sets `cloudId` on every Rovo call; VM smoke does one real read (#129, ADR 0020)
+- [ ] Requests ending with an assistant message work on Gemini (#130)
 - [ ] Owner verify (#118, human-task)
 
 **Verify:** jira-scout answers "my open VPN tickets" and "how do I request a laptop?" with correct
