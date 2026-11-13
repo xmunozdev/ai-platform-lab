@@ -38,6 +38,18 @@ SaaS API with a Key Vault-held service credential.
   starts with a write verb (`create`, `edit`, `update`, `delete`, `add`, `transition`, `manage`,
   `move`, `copy`, `archive`, `set`, `upload`; any letter case). `install.sh` runs it first, so a
   write tool never reaches the VM. To allow another read tool, add its name to the list.
+- **Site (tenant binding, #129, ADR 0020):** `manifests/tenant-binding.yaml` is an
+  `AgentgatewayPolicy rovo-mcp-tenant` with MCP guardrails (v1.7.0
+  `spec.backend.mcp.guardrails`). On every `tools/call` to the `atlassian` target, a CEL
+  `transform` sets `arguments.cloudId` from ConfigMap `atlassian-site`, overwriting whatever the
+  client sent. A second processor removes `cloudId` from the `tools/list` schemas, so models never
+  see the parameter. Agents, prompts and golden sets never carry the site. The nil UUID in the
+  manifest is a placeholder: `install.sh` replaces it with the ConfigMap's value. Guardrails run
+  before MCP authorization (so they never change the tool name) and fail closed on a CEL error.
+  The proxy keeps only the **first** guardrails policy per backend: add any further processor
+  for `lab-mcp` to this policy. **Changing the site** = edit the ConfigMap, then re-run Deploy.
+  A rollback doesn't prune `rovo-mcp-tenant` (plain manifests), so after a failed `#129 AC3`
+  fix the ConfigMap or the token first: the old release's smoke makes no real call.
 - **Tracing:** the listener's tracing policy (`platform/agentgateway`, #14) covers `/mcp`. MCP
   spans carry `mcp.method.name`, `gen_ai.tool.name`, `mcp.target` and `mcp.session.id`, never
   the arguments or results (ADR 0014, smoke AC6). Smoke also checks that an upstream error which
@@ -55,6 +67,15 @@ SaaS API with a Key Vault-held service credential.
 | Secret | Namespace | Keys | Created by |
 |---|---|---|---|
 | `atlassian-mcp` | platform | `authorization`: `Basic base64(email:token)`, a read-only scoped API token that expires after 90 days | owner, on the VM (#111 step 5) |
+
+## Configuration
+
+| ConfigMap | Namespace | Keys | Created by |
+|---|---|---|---|
+| `atlassian-site` | platform | `cloudId`: the site's UUID (`https://<site>.atlassian.net/_edge/tenant_info`). Not a secret | owner, on the VM (#128) |
+
+`check-site.sh` (run by `install.sh`) stops before the manifests are applied if the ConfigMap is
+missing, its value isn't a UUID, or it's the placeholder. e2e uses a fake site in `e2e/`.
 
 `install.sh` stops before changing anything if the Secret is missing or its value doesn't start
 with `Basic ` (`check-secret.sh`, which prints names only). The controller resolves the Secret
@@ -74,10 +95,13 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 0. `check-allowlist.sh`: stop if the allowlist lists a write tool (#115).
 1. e2e only: apply `e2e/` (fake Secret, the Rovo stand-in, NetworkPolicies for it).
 2. `check-secret.sh platform`: stop with a pointer to #111 if the Secret is missing.
-3. Apply `manifests/` (VM) or `e2e/overlay` (e2e: the same with the target pointed at the
-   stand-in, plain HTTP on 8080, same path and credential).
-4. Wait for the backend to be `Accepted`, the route's refs to be resolved and the allowlist
-   policy to be `Attached`.
+3. `check-site.sh platform`: stop with a pointer to #128 if the site ConfigMap is missing.
+4. Render `manifests/` (VM) or `e2e/overlay` (e2e: the same with the target pointed at the
+   stand-in, plain HTTP on 8080, same path and credential), put the site into
+   `tenant-binding.yaml`, and apply it. A render without the placeholder, or with it left
+   over, stops the install.
+5. Wait for the backend to be `Accepted`, the route's refs to be resolved and both policies to
+   be `Attached`.
 
 ## Verify
 
@@ -105,9 +129,20 @@ AC6). `install.sh` (`KUBE_CONTEXT` and `LAB_ENV` required):
 - AC3: `check-allowlist.sh` passes the manifest and fails on a copy with `createJiraIssue` added.
 - AC4 (VM): Rovo's `tools/list` through the gateway has no tool outside the allowlist.
 
+#129 (site binding):
+
+- AC1: `check-site.sh` accepts the site, fails clearly without the ConfigMap (points to #128),
+  rejects non-UUIDs and the placeholder, and `install.sh` runs it before it applies anything.
+- AC2 (e2e): a call without `cloudId` and one with `cloudId: other-site` both reach the stand-in
+  with the configured site (`GET /cloudids`). `tools/list` shows no `cloudId` parameter.
+- AC3 (VM): `getJiraIssue ITS-1`, without `cloudId`, returns `isError: false` and the fixture's
+  summary. One real read per deploy: a token without scopes, a wrong site or unloaded data fails
+  the deploy (#118 found the first by hand).
+
 The e2e stand-in (`e2e/mock.js`, nginx + njs, the same image as the gateway's `llm-mock`) is a
 minimal StreamableHTTP MCP server with the six allowlisted read tools and two write tools, named
-like Rovo's. It counts every `tools/call` per tool and returns the counts on `GET /calls`.
+like Rovo's. It counts every `tools/call` per tool and returns the counts on `GET /calls`, and records each
+call's `cloudId` on `GET /cloudids`.
 
 ## Resources
 

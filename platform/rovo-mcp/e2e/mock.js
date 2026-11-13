@@ -8,6 +8,9 @@
 //    so smoke can prove a denied call never reached upstream (#115 AC2);
 //  - tools/list is padded past 128 KiB, like Rovo's real list (tens of KB): smoke must parse a
 //    big reply whole (#114: a 4000-char cut broke the first VM deploy);
+//  - every tools/call records the cloudId it arrived with (shared dict `cloudids`, keyed by
+//    arguments.issueIdOrKey, else the tool name; "(none)" if absent); GET /cloudids returns them,
+//    so smoke can prove the gateway set the site (#129 AC2);
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
 //    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014).
 var TOOLS = [
@@ -59,6 +62,8 @@ function mcp(r) {
       return result(r, req.id, {tools: TOOLS});
     case 'tools/call':
       ngx.shared.calls.incr(String(p.name), 1, 0); // before any check: every call that arrives
+      var a = p.arguments || {};
+      ngx.shared.cloudids.set(String(a.issueIdOrKey || p.name), a.cloudId === undefined ? '(none)' : String(a.cloudId));
       var args = JSON.stringify(p.arguments || {});
       if (!TOOLS.some(function (t) { return t.name === p.name; })) return error(r, req.id, -32602, 'mock: unknown tool ' + p.name);
       if (args.indexOf('FAIL') >= 0) return error(r, req.id, -32000, 'mock: JQL error in ' + args);
@@ -73,4 +78,10 @@ function calls(r) {
   ngx.shared.calls.keys().forEach(function (k) { out[k] = ngx.shared.calls.get(k); });
   send(r, 200, out);
 }
-export default {mcp, calls};
+// GET /cloudids: {"<issueIdOrKey or tool>": "<cloudId it arrived with>"} (#129 AC2).
+function cloudids(r) {
+  var out = {};
+  ngx.shared.cloudids.keys().forEach(function (k) { out[k] = ngx.shared.cloudids.get(k); });
+  send(r, 200, out);
+}
+export default {mcp, calls, cloudids};

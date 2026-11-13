@@ -80,7 +80,7 @@ Goal: an info agent over fake Jira/Confluence, its tools behind the gateway (ADR
 - [x] `catalog/agents/jira-scout.md`: read-only, cites sources, step limit (#18)
 - [x] Mini golden set: 10 questions with expected sources + runner (`evals/jira-scout/`, #19)
 - [ ] ConfigMap `atlassian-site` with the site's `cloudId` (#128, human-task)
-- [ ] Gateway sets `cloudId` on every Rovo call; VM smoke does one real read (#129, ADR 0020)
+- [x] Gateway sets `cloudId` on every Rovo call; VM smoke does one real read (#129, ADR 0020)
 - [ ] Requests ending with an assistant message work on Gemini (#130)
 - [ ] Owner verify (#118, human-task)
 
@@ -117,6 +117,7 @@ Goal: the three authorization levels and OBO, end to end.
 - [ ] CEL `mcpAuthorization` rules by role (tool visibility + per-call)
 - [ ] Token exchange (RFC 8693) to mint a `contoso-hr`-scoped token; server filters data by subject
 - [ ] Revocation test: remove Ana's role → blocked after token refresh
+- [ ] Hosted chat (Open WebUI, phone) uses the gateway's `/mcp` with the user's identity, so jira-scout works on the phone (roadmap 2026-11-13; needs Phase 5 identity + the rules above)
 
 **Verify:** Marta can't see `get_salary_bands`; Luis sees only his team; traces show user identity per call.
 

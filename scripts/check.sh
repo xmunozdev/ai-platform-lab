@@ -20,8 +20,16 @@ step "tooling self-tests"
 if scripts/tests/run.sh >/tmp/lab-selftests.log 2>&1; then tail -1 /tmp/lab-selftests.log
 else cat /tmp/lab-selftests.log; fail "self-tests"; fi
 
+# Schemas: Kubernetes built-ins, then the CRDs of our pinned charts (scripts/lib/crd_schemas.py),
+# then the community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it
+# can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression (#129).
+crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
+step "CRD schemas from pinned charts"
+scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
+  fail "CRD schemas from platform/agentgateway-crds"
 kubeconform_args=(-strict -summary -ignore-missing-schemas
   -schema-location default
+  -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
 
 for c in $(list_components); do

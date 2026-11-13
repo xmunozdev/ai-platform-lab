@@ -5,6 +5,8 @@
 # (e2e/mock.js) answers 401 unless Authorization is the Secret's value. With LAB_ENV=vm, AC1,
 # AC3 and AC5 call the real Rovo MCP (initialize + tools/list, twice per run).
 # #115 AC1-AC4: the gateway lists and allows only the read tools of manifests/tool-allowlist.yaml.
+# #129 AC1-AC3: the gateway sets every call's cloudId from ConfigMap atlassian-site (ADR 0020);
+# clients never send it. With LAB_ENV=vm, AC3 makes one real read (getJiraIssue ITS-1).
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -26,6 +28,7 @@ ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW=
 CANARY="CANARY-ARG-4711"
 ERR_CANARY="CANARY-ERR-4712"
 CLIENT_AUTH='Basic Zm9vOmJhcg==' # foo:bar
+FAKE_SITE="$(sed -n 's/.*cloudId: *\([0-9a-f-]*\).*/\1/p' e2e/atlassian-site.yaml)" # fake e2e site id
 FAKE_AUTH="$(sed -n 's/.*authorization: "Basic \(.*\)".*/\1/p' e2e/secrets.yaml)" # fake e2e credential
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
@@ -73,8 +76,11 @@ print(status, sid); print(" ".join(msg.split()))'
 INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"lab-smoke","version":"0"}}}'
 NOTE='{"jsonrpc":"2.0","method":"notifications/initialized"}'
 LIST='{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-call() { # tool jql
-  printf '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"%s","arguments":{"cloudId":"fake-cloud","jql":"%s"}}}' "$1" "$2"
+call() { # tool jql (no cloudId: the gateway sets it, #129)
+  printf '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"%s","arguments":{"jql":"%s"}}}' "$1" "$2"
+}
+issue_call() { # issueIdOrKey [extra JSON members, e.g. '"cloudId":"x",']
+  printf '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"getJiraIssue","arguments":{%s"issueIdOrKey":"%s"}}}' "${2:-}" "$1"
 }
 # session <probe> [curl args]: initialize + notifications/initialized through the gateway; sets
 # SID (the gateway's session) and INIT_OUT.
@@ -95,6 +101,11 @@ text() { # JSON-RPC tools/call reply -> result text, or "error: <message>"
 try:
     m = json.load(sys.stdin)
     print("error: " + m["error"]["message"] if "error" in m else " ".join(c.get("text", "") for c in m["result"]["content"]))
+except Exception: print("")'
+}
+iserr() { # JSON-RPC tools/call reply -> "true"/"false" (result.isError), "" if there's no result
+  printf '%s' "$1" | python3 -c 'import json, sys
+try: print(str(bool(json.load(sys.stdin)["result"].get("isError", False))).lower())
 except Exception: print("")'
 }
 hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
@@ -207,7 +218,7 @@ else
   if [[ "$span" == "searchJiraIssuesUsingJql tools/call" ]]; then
     ok "#114 AC6 trace $TID has a span with gen_ai.tool.name=searchJiraIssuesUsingJql, mcp.method.name=tools/call"
     leaks=""
-    for s in "$CANARY" auth-ok "$FAKE_AUTH" fake-token; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
+    for s in "$CANARY" auth-ok "$FAKE_AUTH" fake-token "$FAKE_SITE"; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
     if [[ -z "$leaks" ]]; then ok "#114 AC6 the trace holds neither the argument canary, the result text nor the credential"
     else bad "#114 AC6 the trace contains:$leaks"; fi
   else bad "#114 AC6 trace $TID has a span with gen_ai.tool.name=searchJiraIssuesUsingJql: '$span'"; fi
@@ -277,5 +288,62 @@ elif [[ -z "$listed" ]]; then bad "#115 AC4 Rovo's tools/list stays inside the a
 elif extra="$(comm -23 <(tr ' ' '\n' <<<"$listed") <(tr ' ' '\n' <<<"$ALLOW"))"; [[ -z "$extra" ]]; then
   ok "#115 AC4 Rovo's tools/list through the gateway has only allowlisted tools: $listed"
 else bad "#115 AC4 Rovo's tools/list has tools outside the allowlist: $(tr '\n' ' ' <<<"$extra")"; fi
+
+# #129: the gateway binds every Rovo call to the site in ConfigMap atlassian-site (ADR 0020).
+# AC1: install.sh stops before changing anything when the ConfigMap is missing or isn't a UUID.
+if ! out="$(./check-site.sh $P 2>&1)"; then bad "#129 AC1 check-site.sh fails without a valid site: control failed, ConfigMap atlassian-site in $P isn't accepted ($out)"
+elif out="$(./check-site.sh tools 2>&1)"; then bad "#129 AC1 check-site.sh fails when the ConfigMap is missing: passed in tools"
+elif ! grep -q 'atlassian-site' <<<"$out" || ! grep -q '#128' <<<"$out"; then bad "#129 AC1 check-site.sh fails with a clear message: '$out'"
+elif ./check-site.sh --value other-site || ./check-site.sh --value 00000000-0000-0000-0000-000000000000; then
+  bad "#129 AC1 check-site.sh rejects a value that isn't a site UUID: accepted 'other-site' or the placeholder"
+else ok "#129 AC1 check-site.sh accepts the site in $P, fails clearly without the ConfigMap, rejects non-UUIDs and the placeholder"; fi
+site_line="$(grep -n '^[^#]*check-site.sh' install.sh | head -1 | cut -d: -f1)"
+if [[ -n "$site_line" && -n "$change_line" ]] && ((site_line < change_line)); then ok "#129 AC1 install.sh checks the site before it applies the manifests"
+else bad "#129 AC1 install.sh checks the site before it applies the manifests: check '${site_line:-none}', change '${change_line:-none}'"; fi
+
+# AC2 (e2e): a call without cloudId and one with another site both reach the stand-in with the
+# ConfigMap's value. Control: the stand-in recorded both calls at all.
+if ! e2e; then echo "SKIP #129 AC2 the stand-in receives the configured cloudId (e2e only; AC3 on the VM)"
+else
+  site="$(k -n $P get configmap atlassian-site -o jsonpath='{.data.cloudId}')"
+  r="$(hex 4)"
+  session "$C"
+  post "$C" "$URL" "$SID" "$(issue_call "CID-$r-none")" >/dev/null
+  post "$C" "$URL" "$SID" "$(issue_call "CID-$r-other" '"cloudId":"other-site",')" >/dev/null
+  got="$(k -n $P exec smoke-mcp-direct -- curl -sS -m 5 "${MOCK_URL%/v2/mcp}/cloudids" 2>&1 | python3 -c 'import json, sys
+try: m = json.load(sys.stdin); print(m.get(sys.argv[1], "-"), m.get(sys.argv[2], "-"))
+except Exception: print("? ?")' "CID-$r-none" "CID-$r-other")"
+  read -r none other <<<"$got"
+  if [[ "$none" == [-?] || "$other" == [-?] ]]; then
+    bad "#129 AC2 the stand-in receives the configured cloudId: it didn't record the calls ('$got')"
+  elif [[ "$got" == "$site $site" ]]; then ok "#129 AC2 calls without cloudId and with cloudId 'other-site' both reach the stand-in with the configured site $site"
+  else bad "#129 AC2 the stand-in receives the configured cloudId: got '$got' (without, with 'other-site'), want '$site $site'"; fi
+fi
+
+# Schemas: tools/list through the gateway shows no cloudId parameter (the stand-in's and Rovo's
+# schemas have it), so models never try to fill it in. Control: tools/list returned tools.
+session "$C"
+out="$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")"
+got="$(printf '%s' "$out" | python3 -c 'import json, sys
+try: t = json.load(sys.stdin)["result"]["tools"]
+except Exception: print("?"); sys.exit()
+has = lambda i: "cloudId" in (i.get("properties") or {}) or "cloudId" in (i.get("required") or [])
+s = t and [x["name"] for x in t if has(x.get("inputSchema") or {})]
+print("?" if not t else " ".join(s) or "none")')"
+if [[ "$got" == "?" ]]; then bad "#129 AC2 tools/list hides cloudId: no tools/list result (control)"
+elif [[ "$got" == none ]]; then ok "#129 AC2 tools/list through the gateway shows no cloudId parameter"
+else bad "#129 AC2 tools/list hides cloudId: still in $got"; fi
+
+# AC3 (VM): one real read through the gateway, without cloudId. Catches a token without scopes,
+# a wrong site or data that isn't loaded (#118 found the first one only by hand).
+if e2e; then echo "SKIP #129 AC3 real getJiraIssue ITS-1 through the gateway (VM only)"
+else
+  session "$C"
+  reply="$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$(issue_call ITS-1)")")"
+  got="$(text "$reply")"
+  if [[ "$(iserr "$reply")" == false && "$got" == *"VPN drops every 10 minutes from home"* ]]; then
+    ok "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture's summary through the gateway"
+  else bad "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture: isError '$(iserr "$reply")', '$(cut -c1-200 <<<"$got")'"; fi
+fi
 
 exit $fail
