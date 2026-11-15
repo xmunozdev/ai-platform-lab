@@ -60,15 +60,16 @@ flux_wait() {
 }
 
 # install.sh of a Flux-managed component <c>: apply its Flux objects (e2e overlay on k3d), then
-# wait until they are Ready at the current revision. Flux objects carry their own namespace.
+# wait up to [seconds] (default 600; match a longer Kustomization timeout) until they are Ready at
+# the current revision. Flux objects carry their own namespace.
 flux_apply() {
-  local c="${1%/}" dir rev out
+  local c="${1%/}" secs="${2:-600}" dir rev out
   dir="$LAB_ROOT_FLUX/$c/flux"; [[ "${LAB_ENV:?}" == e2e ]] && dir+=/e2e
   kubectl kustomize --load-restrictor LoadRestrictionsNone "$dir" |
     kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-flux -f - >/dev/null
   rev="$(flux_expected_rev)"
-  if out="$(flux_wait "$(flux_name "$c")" 600 "$rev")"; then echo "flux: $(flux_name "$c") Ready at $out"
-  else echo "flux: $(flux_name "$c") not Ready at ${rev:-?} in 10m: $out" >&2; return 1; fi
+  if out="$(flux_wait "$(flux_name "$c")" "$secs" "$rev")"; then echo "flux: $(flux_name "$c") Ready at $out"
+  else echo "flux: $(flux_name "$c") not Ready at ${rev:-?} in ${secs}s: $out" >&2; return 1; fi
 }
 
 # smoke.sh of a Flux-managed component <c> (#138 AC6, with AC1-AC4 and AC7 on the live objects):

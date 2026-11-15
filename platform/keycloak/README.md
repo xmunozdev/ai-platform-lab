@@ -79,16 +79,42 @@ image pin afterwards is not a safe rollback: restore the PVC, or wipe it and red
 
 ## Install
 
-`install.sh` (run by `deploy/deploy.sh` on the VM and by `scripts/e2e.sh`):
+Flux applies it (#140, ADR 0021): `flux/sync.yaml` is Kustomization `keycloak` (`dependsOn`
+`infra-k3s`, `agentgateway-crds` = `deps`; path `manifests/`; `wait: true`, `timeout: 12m`, since
+both Deployments are Recreate and Keycloak's first boot is slow; `deletionPolicy: Orphan`). PVC
+`keycloak-postgres` carries `kustomize.toolkit.fluxcd.io/prune: disabled`: deleting it would
+delete every realm and user. `flux/e2e/` only switches the source to the k3d OCI artifact. On the
+VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh` but runs `smoke.sh`.
+
+`install.sh` (e2e, or a VM without Flux-managed keycloak yet):
 
 1. e2e only: applies `e2e/` (fake Secrets, smoke helper policies).
 2. `check-secrets.sh identity`: stops with a pointer to #78 if a Secret or key is missing.
 3. `../agentgateway/check-nodeports.sh`: stops unless kube-proxy binds NodePorts to 127.0.0.1
    only (#51), so NodePort 30081 is never public.
-4. Applies `manifests/` (policies, Postgres, Keycloak, NodePort, realm ConfigMap) and waits for
-   both rollouts.
-5. Sets realm `master`'s frontend URL to `http://localhost:8081` (kcadm in the pod, as the
-   bootstrap admin; idempotent). See Admin console.
+4. `flux_apply platform/keycloak` (up to 13 min): applies the Flux objects and waits until
+   Kustomization `keycloak` is Ready at the current revision.
+
+Flux applies whatever the Secrets and node args are, so `smoke.sh` repeats both preflights.
+
+### Job `keycloak-master-frontend-url` (#140 AC2)
+
+Sets realm `master`'s frontend URL to `http://localhost:8081` (see Admin console), which used to be
+a `kcadm` exec in `install.sh`. A server option can't do it: `KC_HOSTNAME_ADMIN` moves only the
+console and the admin API, and master's endpoints follow the realm's frontend URL, otherwise
+`KC_HOSTNAME` ([hostname docs](https://www.keycloak.org/server/hostname), read while 26.8 was
+current; the page has no versioned copy). `frontendUrl` is
+a realm attribute in Postgres, and `--import-realm` skips master because it already exists.
+
+- `curlimages/curl` (a JVM `kcadm` wouldn't fit the identity quota): waits for Keycloak, signs in
+  as the `keycloak-admin` user (env from the Secret, passed to curl on stdin, never on a command
+  line; the log has status lines only), and PUTs the attribute only if it differs, then reads it back.
+- `kustomize.toolkit.fluxcd.io/force: enabled`: Flux recreates it when its spec changes (Job
+  templates are immutable). No `ttlSecondsAfterFinished`, so it runs once per spec, not on every
+  reconcile, and restarts nothing.
+- It fails if the admin password is wrong, and keeps Kustomization `keycloak` (and what depends on
+  it) not Ready. Fix the Secret, then delete the Job; Flux recreates it within 10 min. Do the same
+  after restoring or wiping the database.
 
 ## Admin console (through the tunnel)
 
@@ -106,7 +132,7 @@ node (`10.42.0.1`), the source the `keycloak` NetworkPolicy admits.
 The console signs in through realm `master`. `KC_HOSTNAME_ADMIN` moves only the console page and
 the admin API; master's own login endpoints would still use `KC_HOSTNAME`. keycloak-js loads its
 third-party-cookie iframe from there, so the console showed "Timeout when waiting for 3rd party
-check iframe message" (#96). `install.sh` therefore gives master the frontend URL
+check iframe message" (#96). Job `keycloak-master-frontend-url` therefore gives master the frontend URL
 `http://localhost:8081`: the whole admin plane (login, tokens, console) lives on the tunnel, and
 master's issuer is `http://localhost:8081/realms/master`. `lab-admin` keeps
 `https://auth.lab.xmunoz.dev`.
@@ -115,8 +141,8 @@ master's issuer is `http://localhost:8081/realms/master`. `lab-admin` keeps
 public route must forward `/realms/lab-admin/` (and the theme resources) only, never `/admin`.
 
 Keycloak 26 calls the bootstrap admin *temporary*. If you replace it with a permanent admin, keep
-Secret `keycloak-admin` pointing at a working master admin: `install.sh` (master's frontend URL)
-and the VM smoke checks sign in with it, so a stale Secret fails every deploy.
+Secret `keycloak-admin` pointing at a working master admin: the frontend-URL Job and the VM smoke
+checks sign in with it, so a stale Secret fails every deploy.
 
 ## Verify
 
@@ -130,6 +156,11 @@ and the VM smoke checks sign in with it, so a stale Secret fails every deploy.
 | 4 | client flags and redirect URI; token request with a fake code: wrong secret → 401 `unauthorized_client` (Keycloak's code for bad credentials of an existing client; `invalid_client` means an unknown client), right secret → 400 `invalid_grant` |
 | 5 | NodePort 30081 → 8080; admin hostname and bootstrap Secret refs; from the node `127.0.0.1:30081/admin/master/console/` → 200 with `http://localhost:8081`; every node InternalIP refuses :30081 |
 | 6 | controls: labelled probe → Keycloak, Keycloak → Postgres; e2e: an unlabelled probe whose egress allows them can't reach Keycloak or Postgres, Keycloak can't reach an open in-cluster target; always: an unlabelled probe can't reach either |
+| #140 1 | `flux_ready` (#138: Ready at the revision, dependsOn = deps, no `lab-*` field manager); timeout ≥ 10m; inventory holds both Deployments and the Job |
+| #140 2 | Job Complete with the force annotation; `install.sh` has no exec; the Job's log has no token or admin password (compared inside the probe); #96 checks above unchanged |
+| #140 3 | `check-secrets.sh identity` passes, fails in `tools` pointing to #78; `check-nodeports.sh` passes |
+| #140 4 | a reconcile at the same revision changes no pod UID, restart count, Deployment generation or Job UID |
+| #140 5 | `scripts/e2e.sh --takeover origin/main platform/keycloak`: `e2e/takeover.sh` creates a lab-admin user the old way; after the switch it has the same id (then is deleted) and every UID, PVC included, is kept |
 
 On the VM, read-only: Actions → Inspect (namespace `identity`).
 
@@ -152,6 +183,7 @@ namespaces ship their own egress rule. Postgres has no egress.
 | keycloak | 500m / 512Mi | 1500m / 1Gi | 251m / 556Mi |
 | wait-for-postgres (init, Keycloak image) | 10m / 16Mi | 50m / 32Mi | — |
 | postgres | 50m / 64Mi | 500m / 256Mi | 16m / 26Mi |
+| frontend-URL Job (runs once, then Completed) | 10m / 16Mi | 100m / 32Mi | — |
 
 1280Mi of the 1536Mi identity quota; the rest fits the smoke probes. Measure on the VM with
 `kubectl top` (Actions → Inspect) and update `docs/architecture.md` §7.
@@ -160,7 +192,7 @@ namespaces ship their own egress rule. Postgres has no egress.
 
 | Secret (ns `identity`) | Keys | Used by |
 |---|---|---|
-| `keycloak-admin` | `username`, `password` | bootstrap admin of the master realm |
+| `keycloak-admin` | `username`, `password` | bootstrap admin of the master realm; Job `keycloak-master-frontend-url` |
 | `keycloak-db` | `password` | Postgres (initdb) and Keycloak |
 | `keycloak-clients` | `opencode-web-client-secret` | client `opencode-web` (same value as `agents/oauth2-proxy` `client-secret`) |
 

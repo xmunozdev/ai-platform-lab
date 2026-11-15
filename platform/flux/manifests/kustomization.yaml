@@ -58,6 +58,9 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --override-manager=lab-rovo-mcp
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-keycloak
   # #139: a ${var} with no value fails the build (Kustomization not Ready, message names it)
   # instead of becoming "" (the default): a lab-settings without its key must never apply.
   - target: {kind: Deployment, name: kustomize-controller}

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # #79 AC1-AC6: Keycloak + its Postgres in identity, realm lab-admin (ADR 0016).
+# #140 AC1-AC4: Flux applies it; Job keycloak-master-frontend-url (no exec) pins master to the
+# tunnel; the preflights are smoke checks; a second reconcile restarts nothing.
 # API checks run from a curl probe labelled lab.ai/keycloak-client=true, the way #80's proxy and
 # #82's oauth2-proxy will call it. The probe gets the Secrets as env vars and uses them only inside
 # the pod's shell: values never reach this script's output. AC5 runs from a hostNetwork pod ("on the
@@ -268,6 +270,62 @@ if ((kc_ok == 0 || pg_ok == 0)); then echo "SKIP #79 AC6 an unlabelled probe can
 elif [[ "$(tcp smoke-none keycloak 8080)" == CLOSED && "$(tcp smoke-none keycloak-postgres 5432)" == CLOSED ]]; then
   ok "#79 AC6 an unlabelled probe can't reach Keycloak or Postgres"
 else bad "#79 AC6 an unlabelled probe can't reach Keycloak or Postgres: one is open"; fi
+
+# ---------------------------------------------------------------- #140 Flux applies it
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+FK=keycloak JOB=keycloak-master-frontend-url
+# AC1: dependsOn = deps and wait: true are flux_ready's (#138); here the timeout and that the
+# inventory (what wait: true waits for) holds both Deployments and the Job.
+got="$(k -n flux-system get kustomization $FK -o json 2>/dev/null | python3 -c 'import json, re, sys
+d = json.load(sys.stdin); t = d["spec"].get("timeout", "")
+m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", t) if t else None
+secs = sum(int(x or 0) * f for x, f in zip(m.groups(), (3600, 60, 1))) if m else 0
+ids = {e["id"] for e in d.get("status", {}).get("inventory", {}).get("entries", [])}
+need = ["identity_keycloak_apps_Deployment", "identity_keycloak-postgres_apps_Deployment", "identity_'"$JOB"'_batch_Job"]
+miss = [n for n in need if n not in ids]
+print("ok" if secs >= 600 and not miss else "timeout %s, not in inventory: %s" % (t or "-", " ".join(miss) or "-"))' 2>&1)"
+if [[ "$got" == ok ]]; then ok "#140 AC1 Kustomization $FK waits (timeout >= 10m) for both Deployments and Job $JOB"
+else bad "#140 AC1 Kustomization $FK waits (timeout >= 10m) for both Deployments and Job $JOB: $got"; fi
+# AC2: the admin URL comes from the Job, not an exec (#96 AC2 above checks its effect).
+got="$(k -n $I get job $JOB -o jsonpath='{.status.conditions[?(@.type=="Complete")].status} {.metadata.annotations.kustomize\.toolkit\.fluxcd\.io/force}' 2>&1)"
+if [[ "$got" == "True enabled" ]]; then ok "#140 AC2 Job $JOB is Complete and carries kustomize.toolkit.fluxcd.io/force: enabled"
+else bad "#140 AC2 Job $JOB is Complete and carries kustomize.toolkit.fluxcd.io/force: enabled: got '$got'"; fi
+if sed 's/#.*//' install.sh | grep -Eqw 'exec|kcadm.sh'; then bad "#140 AC2 install.sh has no exec into Keycloak: found one"
+else ok "#140 AC2 install.sh has no exec into Keycloak"; fi
+# The Job's logs (every attempt's pod) carry no token and not the admin password (compared inside the probe, which has
+# it as KCP: the value never reaches this script).
+# shellcheck disable=SC2016 # expanded by the probe's shell
+got="$(k -n $I logs -l "job-name=$JOB" --tail=-1 --prefix 2>/dev/null | k -n $I exec -i smoke-kc -- sh -c '
+  l="$(cat)"; [ -n "$l" ] || { echo empty; exit; }
+  if printf "%s" "$l" | grep -qF -e "$KCP" -e access_token -e Bearer; then echo leak; else echo clean; fi' 2>&1)"
+if [[ "$got" == clean ]]; then ok "#140 AC2 Job $JOB's log has no token and no admin password"
+else bad "#140 AC2 Job $JOB's log has no token and no admin password: $got"; fi
+# AC3: Flux applies whatever the Secrets and node args: the preflights are smoke checks, with
+# their own messages; the Secret check still fails (pointing to #78) where the Secrets aren't.
+if out="$(./check-secrets.sh $I 2>&1)"; then ok "#140 AC3 the owner's Secrets are present in $I ($out)"
+else bad "#140 AC3 the owner's Secrets are present in $I: $out"; fi
+if out="$(./check-secrets.sh tools 2>&1)"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: passed in tools"
+elif ! grep -q '#78' <<<"$out"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: message doesn't point to #78: $out"
+else ok "#140 AC3 check-secrets.sh fails without the Secrets and points to #78 (control: tools)"; fi
+if out="$(../agentgateway/check-nodeports.sh 2>&1)"; then ok "#140 AC3 every node binds NodePorts (30081) to loopback only"
+else bad "#140 AC3 every node binds NodePorts (30081) to loopback only: $out"; fi
+# AC4 + #138 AC6: flux_ready requests a new reconcile and waits for it at the same revision; it
+# must restart nothing (pods, restarts, Deployment generations, the Job are all the same after).
+state() {
+  {
+    k -n $I get pods -l 'app in (keycloak,keycloak-postgres)' --no-headers \
+      -o custom-columns=N:.metadata.name,U:.metadata.uid,R:.status.containerStatuses[*].restartCount
+    k -n $I get deploy keycloak keycloak-postgres --no-headers -o custom-columns=N:.metadata.name,G:.metadata.generation
+    k -n $I get job $JOB --no-headers -o custom-columns=N:.metadata.name,U:.metadata.uid
+  } 2>&1 | sort
+}
+before="$(state)"
+flux_ready platform/keycloak || fail=1
+after="$(state)"
+if [[ "$(grep -c . <<<"$before")" -lt 5 ]]; then bad "#140 AC4 a reconcile at the same revision restarts nothing: incomplete state: $(xargs <<<"$before")"
+elif [[ "$before" == "$after" ]]; then ok "#140 AC4 a reconcile at the same revision restarts nothing (same pods, restarts, generations, Job)"
+else bad "#140 AC4 a reconcile at the same revision restarts nothing: before '$(xargs <<<"$before")' after '$(xargs <<<"$after")'"; fi
 
 # ---------------------------------------------------------------- AC1 restart test (last)
 # A client created now must survive a Postgres and then a Keycloak pod restart. e2e only (issue

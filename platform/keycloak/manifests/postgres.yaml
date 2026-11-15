@@ -2,7 +2,10 @@
 # /var/lib/postgresql/<major>/, so the volume mounts at /var/lib/postgresql.
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: {name: keycloak-postgres}
+# Never pruned (#140): deleting it deletes every realm and user.
+metadata:
+  name: keycloak-postgres
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: local-path
