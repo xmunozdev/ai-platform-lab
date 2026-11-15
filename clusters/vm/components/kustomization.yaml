@@ -10,3 +10,4 @@ resources:
   - ../../../platform/observability/flux
   - ../../../platform/agentgateway/flux
   - ../../../platform/rovo-mcp/flux
+  - ../../../platform/keycloak/flux

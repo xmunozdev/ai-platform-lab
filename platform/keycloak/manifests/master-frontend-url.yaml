@@ -1,0 +1,83 @@
+# #140 AC2: pins realm master's frontend URL to the tunnel, declaratively (it was a kcadm exec in
+# install.sh). KC_HOSTNAME_ADMIN moves only the console and the admin API; master's own endpoints
+# (login, token, the console's 3p-cookie iframe) follow the realm's frontendUrl, else KC_HOSTNAME
+# (keycloak.org/server/hostname, 26.8, "URL resolution"), and the iframe times out off the tunnel
+# (#96). frontendUrl is a realm attribute in Postgres that no server option sets, and
+# --import-realm skips master (it exists), hence this Job.
+# - curl, not kcadm (a JVM): the identity memory quota has no room for it.
+# - The admin password comes from Secret keycloak-admin as env and stays in the pod's shell; the
+#   log has status lines only. Idempotent: PUT only when the value differs.
+# - force: Flux recreates the Job when its spec changes (Job templates are immutable). It runs
+#   once per spec, not per reconcile: no ttlSecondsAfterFinished, or Flux would recreate it every
+#   interval. To re-run it (e.g. after fixing the Secret, or a wiped database): delete the Job.
+# - Label lab.ai/keycloak-client=true: NetworkPolicies keycloak and keycloak-clients admit it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-master-frontend-url
+  annotations: {kustomize.toolkit.fluxcd.io/force: enabled}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 720 # under the Flux timeout (12m); Keycloak's first boot is slow
+  template:
+    metadata:
+      labels: {app: keycloak-master-frontend-url, lab.ai/keycloak-client: "true"}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: set
+          image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          env:
+            - {name: KC, value: "http://keycloak:8080"}
+            - {name: WANT, value: "http://localhost:8081"}
+            - name: KCU
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+            - name: KCP
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+          command:
+            - sh
+            - -c
+            - |
+              set -u
+              i=0
+              until curl -fsS -m 5 -o /dev/null "$KC/realms/master" 2>/dev/null; do
+                i=$((i + 1)); [ "$i" -ge 220 ] && { echo "Keycloak not up after 11 min"; exit 1; }
+                sleep 3
+              done
+              # A fresh token per call: once frontendUrl changes, master's issuer changes with it.
+              tok() {
+                curl -sS -m 30 -d grant_type=password -d client_id=admin-cli \
+                  --data-urlencode "username=$KCU" --data-urlencode "password=$KCP" \
+                  "$KC/realms/master/protocol/openid-connect/token" |
+                  sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+              }
+              cur() {
+                t="$(tok)"; [ -n "$t" ] || { echo "no admin token (check Secret keycloak-admin)" >&2; return 1; }
+                curl -sS -m 30 -H "Authorization: Bearer $t" "$KC/admin/realms/master" |
+                  grep -o '"frontendUrl":"[^"]*"' || true
+              }
+              want="\"frontendUrl\":\"$WANT\""
+              got="$(cur)" || exit 1
+              if [ "$got" = "$want" ]; then echo "realm master: frontendUrl already $WANT"; exit 0; fi
+              t="$(tok)"; [ -n "$t" ] || { echo "no admin token (check Secret keycloak-admin)"; exit 1; }
+              # Keycloak updates only the attributes sent; every other realm field stays.
+              code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $t" \
+                -H 'content-type: application/json' -d "{\"attributes\":{\"frontendUrl\":\"$WANT\"}}" \
+                "$KC/admin/realms/master")"
+              [ "$code" = 204 ] || { echo "PUT realms/master: HTTP $code"; exit 1; }
+              got="$(cur)" || exit 1
+              [ "$got" = "$want" ] || { echo "realm master: frontendUrl not $WANT after the update"; exit 1; }
+              echo "realm master: frontendUrl set to $WANT (admin console via the tunnel)"
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

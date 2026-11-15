@@ -97,7 +97,7 @@ from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
 - [x] Bootstrap Flux on the VM through the deploy path; owner adds the generated read-only deploy key (#137)
 - [x] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
 - [x] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` from `flux-system/lab-settings` (#139, owner step #152)
-- [ ] Flux applies Keycloak; admin URL set declaratively (#140)
+- [x] Flux applies Keycloak; admin URL set declaratively (#140)
 - [ ] Flux applies public-gateway, oauth2-proxy, open-webui (#141)
 - [ ] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
 - [ ] Install the verify agent and its GitHub token (#143, human-task)

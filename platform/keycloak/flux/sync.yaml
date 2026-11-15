@@ -1,0 +1,18 @@
+# Applies manifests/: Keycloak, its Postgres (PVC never pruned), the realm ConfigMap, the NodePort,
+# NetworkPolicies, the ReferenceGrant and Job keycloak-master-frontend-url (#140 AC2). wait: Ready
+# only once both Deployments are Available and the Job Complete (install.sh waited for the
+# rollouts and ran the kcadm step). 12m: both Deployments are Recreate and Keycloak's first boot
+# re-augments the image (minutes on k3d). Orphan: removing this object deletes nothing.
+# The Secrets keycloak-admin, keycloak-db, keycloak-clients stay the owner's (#78), by name.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: keycloak}
+spec:
+  dependsOn: [{name: infra-k3s}, {name: agentgateway-crds}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/keycloak/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 12m

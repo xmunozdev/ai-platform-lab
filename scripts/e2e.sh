@@ -5,7 +5,9 @@
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base> plus their dependents
 #   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
-#                                      then this tree through Flux: same objects, no duplicates (#138)
+#                                      then this tree through Flux: same objects, no duplicates (#138);
+#                                      a target's e2e/takeover.sh before|after <dir> adds its own
+#                                      data check around the switch (#140)
 #   scripts/e2e.sh --reuse <component> [...]   local inner loop (#153): on the cluster a previous
 #                                      E2E_KEEP=1 run kept, re-push the tree (Flux-managed), reinstall
 #                                      only these, smoke only these. No deps, never in CI.
@@ -233,7 +235,7 @@ fi
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
 # --takeover (#138 AC7): <ref>'s install.sh first, as the VM ran them before Flux.
 snapshot() { # kind namespace name uid of the objects a takeover must keep
-  kubectl --context "$CTX" get namespaces,crd,deployments,networkpolicies,resourcequotas -A --no-headers \
+  kubectl --context "$CTX" get namespaces,crd,deployments,networkpolicies,resourcequotas,persistentvolumeclaims -A --no-headers \
     -o custom-columns=K:.kind,NS:.metadata.namespace,N:.metadata.name,U:.metadata.uid | sort
 }
 if [[ -n "$takeover" ]]; then
@@ -253,6 +255,11 @@ if [[ -n "$takeover" ]]; then
     "$work/old/$c/install.sh"
   done
   snapshot >"$work/before"
+  # Data a target must keep across the switch (#140 AC5): written now, checked after the Flux installs.
+  for c in "${targets[@]}"; do
+    [[ -x "$c/e2e/takeover.sh" ]] || continue
+    log "takeover: $c data before"; "./$c/e2e/takeover.sh" before "$work"
+  done
 fi
 for c in "${installs[@]}"; do
   log "install $c"
@@ -263,12 +270,18 @@ for c in "${order[@]}"; do
   "./$c/install.sh" >/dev/null
 done
 
+if [[ -n "$takeover" ]]; then
+  for c in "${targets[@]}"; do
+    [[ -x "$c/e2e/takeover.sh" ]] || continue
+    "./$c/e2e/takeover.sh" after "$work" || { log "takeover: $c lost data"; exit 1; }
+  done
+fi
 smoke_all || { log "smoke checks failed"; exit 1; }
 if [[ -n "$takeover" ]]; then
   # Same objects (UIDs) as before the takeover, and each Helm release upgraded in place.
   gone="$(comm -23 "$work/before" <(snapshot))"
   if [[ -n "$gone" ]]; then echo "FAIL #138 AC7 objects replaced or deleted by the takeover:"; echo "$gone"; exit 1; fi
-  echo "ok #138 AC7 takeover from $takeover: all $(wc -l <"$work/before") namespaces, CRDs, Deployments, policies, quotas kept (same UIDs)"
+  echo "ok #138 AC7 takeover from $takeover: all $(wc -l <"$work/before") namespaces, CRDs, Deployments, policies, quotas, PVCs kept (same UIDs)"
   for c in "${targets[@]}"; do
     [[ -f "$c/chart.env" ]] || continue
     rel="$(sed -n 's/^RELEASE=//p' "$c/chart.env")" ns="$(sed -n 's/^NAMESPACE=//p' "$c/chart.env")"
