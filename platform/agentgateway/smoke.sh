@@ -1019,8 +1019,11 @@ else bad "#10 AC8 a second install.sh changes nothing: before '$before', after '
 # and the Kustomization's health checks are exactly what install.sh used to wait for.
 hc="$(k -n flux-system get kustomization agentgateway -o jsonpath='{range .spec.healthChecks[*]}{.kind}/{.namespace}/{.name} {end}' 2>&1)"
 want="HelmRelease/flux-system/agentgateway GatewayClass//agentgateway Gateway/platform/lab-gateway Deployment/platform/lab-gateway "
-if [[ "$hc" == "$want" ]]; then ok "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass, Gateway and proxy Deployment"
-else bad "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass, Gateway and proxy Deployment: '$hc'"; fi
+# kstatus calls a GatewayClass/Gateway Current at once: the exprs must ask for Accepted/Programmed.
+ex="$(k -n flux-system get kustomization agentgateway -o jsonpath='{range .spec.healthCheckExprs[*]}{.kind}:{.current};{end}' 2>&1)"
+if [[ "$hc" == "$want" && "$ex" == *"GatewayClass:"*"'Accepted' && c.status == 'True'"*";Gateway:"*"'Programmed' && c.status == 'True'"* ]]; then
+  ok "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass Accepted, Gateway Programmed and proxy Deployment"
+else bad "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass Accepted, Gateway Programmed and proxy Deployment: '$hc' exprs '$ex'"; fi
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
 flux_ready platform/agentgateway || fail=1

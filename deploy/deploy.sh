@@ -48,6 +48,13 @@ want_k3s="$(sed -n 's/^K3S_IMAGE="rancher\/k3s:\(v[^"]*\)".*/\1/p' scripts/e2e.s
 have_k3s="$(sed -n 's/.*"gitVersion": *"\(v[^"]*\)".*/\1/p' <<<"$version_json" | tail -1)"
 [[ "$have_k3s" == "$want_k3s" ]] || log "WARNING: cluster runs k3s ${have_k3s:-unknown}, repo pins $want_k3s"
 
+# #139 AC5 (#51): Flux applies agentgateway's loopback NodePort whatever the node's kube-proxy args.
+# Stop before installing anything (Flux included, on a rebuilt VM) unless every node binds
+# NodePorts to 127.0.0.1: nothing has changed yet, so no rollback. Smoke re-checks it after.
+if printf '%s\n' "${order[@]}" | grep -qx platform/agentgateway; then
+  out="$(platform/agentgateway/check-nodeports.sh 2>&1)" || { log "$out"; exit 1; }
+fi
+
 rollback() {
   local prev
   prev="$(readlink -f "$LAB_HOME/current" 2>/dev/null || true)"

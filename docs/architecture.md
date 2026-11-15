@@ -416,8 +416,10 @@ The only inbound port is SSH. The gateway's NodePort and Keycloak's admin NodePo
 answer on the VM's loopback only (k3s
 kube-proxy `nodeport-addresses=127.0.0.1/32`, #51), so the laptop reaches it through an SSH
 tunnel on the owner's own login. The deploy key is `restrict`ed and can't forward ports. The
-API-server tunnel stays skipped (#7, ADR 0011). `install.sh` refuses to create the NodePort until
-k3s runs with that arg (#52 re-runs the bootstrap), so it is never public, even briefly.
+API-server tunnel stays skipped (#7, ADR 0011). `deploy.sh` stops before installing anything,
+Flux included, until k3s runs with that arg (`check-nodeports.sh`; #52 re-runs the bootstrap).
+Since #139 Flux applies the NodePort itself from `main`, so the arg is the boundary: smoke checks
+it after every deploy and proves every non-loopback address refuses :30080 (#51 AC4).
 
 Public HTTPS (#80, ADR 0016): `public-gateway` is a LoadBalancer on :80/:443, with no NodePorts.
 k3s ServiceLB binds host ports before ufw sees the traffic, so the control is which Service is a

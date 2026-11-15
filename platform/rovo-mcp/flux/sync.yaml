@@ -5,9 +5,10 @@
 # Site binding (#139 AC3, ADR 0020): ${cloudId} in manifests/tenant-binding.yaml comes from
 # ConfigMap lab-settings in flux-system, the owner's ConfigMap for every value Flux writes into
 # manifests (#152; Flux reads substituteFrom only from this namespace). Not optional: without it
-# (or without the key, strict substitution) the build fails and this object is not Ready, with
-# lab-settings in its message. Any other literal ${…} or $var in manifests/ must be written $${…}
-# (check.sh: scripts/lib/flux_check.py compares the substituted build with the plain one).
+# (or without the key: kustomize-controller runs with StrictPostBuildSubstitutions, platform/flux)
+# the build fails and this object is not Ready, naming what is missing. Any other literal ${…}
+# in manifests/ must be written $${…} (check.sh: scripts/lib/flux_check.py compares the
+# substituted build with the plain one).
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: rovo-mcp}
@@ -21,7 +22,8 @@ spec:
   postBuild:
     substituteFrom: [{kind: ConfigMap, name: lab-settings}]
   # kstatus reads no Accepted/ResolvedRefs/Attached condition on these kinds: it would call them
-  # Current at once. A status not written yet is InProgress, not an error.
+  # Current at once. A status without the field yet is InProgress; an object with no status at
+  # all makes the expression error, which the health check retries (Unknown) until timeout.
   healthCheckExprs:
     - apiVersion: agentgateway.dev/v1alpha1
       kind: AgentgatewayBackend

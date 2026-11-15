@@ -80,7 +80,10 @@ SaaS API with a Key Vault-held service credential.
 it, or without the key, Kustomization `rovo-mcp` is not Ready, nothing is applied, and the
 message names `lab-settings`. `check-site.sh` (smoke, and `install.sh` in e2e) reports a missing
 ConfigMap, a value that isn't a UUID, or the nil UUID, with a pointer to #152. e2e uses a fake
-site (`e2e/lab-settings.yaml`).
+site (`e2e/lab-settings.yaml`). kustomize-controller runs with
+`StrictPostBuildSubstitutions`, so a missing key fails the build instead of becoming `''`.
+The old ConfigMap `platform/atlassian-site` (#128) is read by nothing since #139: delete it once
+#152 is done and a deploy is green.
 
 Smoke reports it if the Secret is missing or its value doesn't start
 with `Basic ` (`check-secret.sh`, which prints names only). The controller resolves the Secret

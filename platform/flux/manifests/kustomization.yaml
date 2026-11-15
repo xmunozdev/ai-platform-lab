@@ -58,6 +58,13 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --override-manager=lab-rovo-mcp
+  # #139: a ${var} with no value fails the build (Kustomization not Ready, message names it)
+  # instead of becoming "" (the default): a lab-settings without its key must never apply.
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --feature-gates=StrictPostBuildSubstitutions=true
   # #138: no OCI digest appended to the chart version (1.7.0+f720023a133a). Releases keep the
   # chart version `helm upgrade --install` recorded, so smokes and `helm list` read the pin. Tags
   # are pinned and immutable in practice; a re-pushed tag with the same version is not upgraded.

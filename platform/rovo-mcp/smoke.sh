@@ -38,6 +38,7 @@ e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
   k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
+  e2e && k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -314,30 +315,36 @@ else bad "#139 AC3 the applied rovo-mcp-tenant sets cloudId to lab-settings' val
 # own namespace) must fail its build before applying anything. Control: rovo-mcp itself is Ready.
 if ! e2e; then echo "SKIP #139 AC3 a Kustomization without lab-settings is not Ready and names it (e2e only)"
 else
+  # The copy is the live rovo-mcp spec (postBuild included, so `optional: true` there would fail
+  # this check), moved to tools; dependsOn dropped (those names are in flux-system).
+  nosite() { # prints "<Ready status>|<message>|<inventory>" of the copy once it is not Ready
+    local got="" i
+    k -n $F get kustomization rovo-mcp -o json | python3 -c 'import json, sys
+o = json.load(sys.stdin); s = o["spec"]; s.pop("dependsOn", None)
+s["sourceRef"]["namespace"] = "flux-system"; s["targetNamespace"] = "tools"; s["prune"] = True
+print(json.dumps({"apiVersion": o["apiVersion"], "kind": o["kind"],
+  "metadata": {"name": "smoke-rovo-nosite", "namespace": "tools"}, "spec": s}))' |
+      k apply -f - >/dev/null 2>&1
+    for i in $(seq 1 60); do
+      got="$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
+      [[ "$got" == False\|* ]] && break; sleep 2
+    done
+    echo "$got|$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.inventory.entries}' 2>&1)"
+    k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
+  }
   ready="$(k -n $F get kustomization rovo-mcp -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>&1)"
-  k apply -f - >/dev/null 2>&1 <<EOF
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata: {name: smoke-rovo-nosite, namespace: tools}
-spec:
-  sourceRef: {kind: OCIRepository, name: lab, namespace: $F}
-  path: ./platform/rovo-mcp/manifests
-  targetNamespace: tools
-  prune: true
-  interval: 10m
-  postBuild:
-    substituteFrom: [{kind: ConfigMap, name: lab-settings}]
-EOF
-  got=""
-  for _ in $(seq 1 60); do
-    got="$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
-    [[ "$got" == False\|* ]] && break; sleep 2
-  done
-  inv="$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.inventory.entries}' 2>&1)"
   if [[ "$ready" != True ]]; then bad "#139 AC3 a Kustomization without lab-settings is not Ready: control failed, rovo-mcp is not Ready ($ready)"
-  elif [[ "$got" == False\|*lab-settings* && -z "$inv" ]]; then ok "#139 AC3 a Kustomization without ConfigMap lab-settings is not Ready, applies nothing, and names it: ${got#False|}"
-  else bad "#139 AC3 a Kustomization without lab-settings is not Ready and names it: '$got', inventory '$inv'"; fi
-  k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
+  else
+    got="$(nosite)"
+    if [[ "$got" == False\|*lab-settings*\| ]]; then ok "#139 AC3 without ConfigMap lab-settings the Kustomization is not Ready, applies nothing, and names it: $(cut -d'|' -f2 <<<"$got")"
+    else bad "#139 AC3 without ConfigMap lab-settings the Kustomization is not Ready and names it: '$got'"; fi
+    # A lab-settings without key cloudId fails too (StrictPostBuildSubstitutions), never "".
+    k -n tools create configmap lab-settings --from-literal=otherKey=x >/dev/null 2>&1
+    got="$(nosite)"
+    k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
+    if [[ "$got" == False\|*cloudId*\| ]]; then ok "#139 AC3 with lab-settings lacking key cloudId the Kustomization is not Ready, applies nothing, and names it: $(cut -d'|' -f2 <<<"$got")"
+    else bad "#139 AC3 with lab-settings lacking key cloudId the Kustomization is not Ready and names it: '$got'"; fi
+  fi
 fi
 
 # AC2 (e2e): a call without cloudId and one with another site both reach the stand-in with the

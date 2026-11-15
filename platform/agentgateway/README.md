@@ -295,8 +295,10 @@ localhost NodePorts (it sets `route_localnet=1`); nftables mode doesn't. Re-chec
 kube-proxy masquerades the tunnelled request, so the proxy sees the node's cni0 address
 `10.42.0.1`. Policy `lab-gateway-nodeport` allows exactly that to port 80. Kubernetes always
 admits traffic from a pod's own node, so on this single node the policy states the path rather
-than gating it. The real boundary is the loopback bind plus SSH, which is why `install.sh`
-refuses to create the NodePort on a node without the arg (`check-nodeports.sh`).
+than gating it. The real boundary is the loopback bind plus SSH. Flux applies the NodePort from
+`main` whatever the node args (#139), so `deploy.sh` stops before installing anything (Flux on a
+rebuilt VM included) on a node without the arg, and smoke re-checks it after every deploy
+(`check-nodeports.sh`, #51 AC4).
 
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs),
@@ -329,8 +331,9 @@ On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`.
    revision. The e2e overlay reads OCIRepository `lab`, pulls the chart from the k3d registry and
    points each concrete model's `baseURL` at the mock (`spec.patches`).
 
-On the VM Flux applies whatever the Secrets and node args are. Smoke runs both checks with the
-same messages (#139 AC5), and #51 AC4 proves the NodePort refuses every non-loopback address.
+On the VM Flux applies whatever the Secrets and node args are. `deploy.sh` runs
+`check-nodeports.sh` before installing anything; smoke runs both checks with the same messages
+(#139 AC5), and #51 AC4 proves the NodePort refuses every non-loopback address.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads
