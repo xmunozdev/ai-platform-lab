@@ -3,4 +3,7 @@
 # Kept as an empty list, never deleted: a missing path fails lab-root and prunes nothing.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: []
+resources:
+  - ../../../infra/k3s/flux
+  - ../../../platform/agentgateway-crds/flux
+  - ../../../platform/cert-manager/flux

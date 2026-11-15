@@ -23,7 +23,13 @@ the pipeline holds no cluster credential.
   - drop the upstream Namespace (infra/k3s owns `flux-system`, with the lab baseline);
   - drop the upstream NetworkPolicies: `allow-egress` opens all egress;
   - add `kustomize.toolkit.fluxcd.io/prune: disabled` to the CRDs;
-  - smaller resources (upstream asks 1Gi per controller).
+  - smaller resources (upstream asks 1Gi per controller);
+  - kustomize-controller `--override-manager=lab-<component>` for each Flux-managed component
+    (#138): it takes over the fields that component's `install.sh` applied, so no `lab-*`
+    manager stays a co-owner and keeps a field Git no longer has;
+  - helm-controller `--feature-gates=DisableChartDigestTracking=true` (#138): the chart
+    version stays the pin (`v1.7.0`), not `1.7.0+<digest>`, as `helm upgrade --install`
+    recorded it.
 - The upstream `critical-pods-flux-system` quota stays: the pods use the
   `system-cluster-critical` priority class.
 - Upstream's `priorityClassName: system-cluster-critical` stays on the controllers: under memory
@@ -34,11 +40,13 @@ the pipeline holds no cluster credential.
   - GitRepository `lab`: `main` over SSH, Secret `lab-git`, every 1m.
   - Kustomization `flux-system`: path `./clusters/vm`. Flux manages itself from
     `platform/flux/manifests` plus these sync objects, so changing them needs no re-bootstrap.
-  - Kustomization `lab-root`: path `./clusters/vm/components`, which is empty until #138.
+  - Kustomization `lab-root`: path `./clusters/vm/components`: `infra/k3s`, `agentgateway-crds`
+    and `cert-manager` since #138.
 - `deploy.sh` still installs this component like any other. A component listed in
   `clusters/vm/components` is skipped by `deploy.sh`, but its smoke still runs (`flux_managed`).
-  Between #137 and #138, `deploy.sh` and Flux both apply these same manifests (identical content,
-  `--force-conflicts`); #138 stops `deploy.sh` installing `platform/flux`.
+  `deploy.sh` and Flux both apply these same manifests (identical content, `--force-conflicts`)
+  until #146 removes the SSH push path. This component stays on `deploy.sh` until then: its
+  `install.sh` creates `lab-git` and bootstraps `clusters/vm`.
   The contract is in the `k8s-component` skill, section "Flux".
 
 ## Network (on top of the namespace default-deny + DNS)

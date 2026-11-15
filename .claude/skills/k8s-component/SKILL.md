@@ -88,17 +88,36 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
 `flux-system`: Flux itself + its sync objects) and `clusters/vm/components/` (Kustomization
 `lab-root`). The conversion issues (#138-#141) move components onto it with this contract:
 
-- **Where**: a component's Flux objects live in `<component>/flux/` (a `kustomization.yaml` with
-  its `Kustomization` and/or `HelmRelease`, `HelmRepository`/`OCIRepository`, all in
-  `flux-system`). That folder is the one definition for the VM and e2e; e2e differences go in an
-  overlay (`<component>/flux/e2e/`), VM-only patches in `clusters/vm/components/`. Adding the line
+- **Where**: a component's Flux objects live in `<component>/flux/`, all in `flux-system`:
+  - `kustomization.yaml` + `sync.yaml`: ONE Flux `Kustomization`, named after the component
+    (`infra/k3s` → `infra-k3s`, `platform/x` → `x`);
+  - its path is `manifests/` directly, or `<component>/flux/release/` when there is a chart:
+    `../../manifests` plus `helmrelease.yaml` (chart `OCIRepository` `<name>-chart` at the
+    `chart.env` pin, `HelmRelease`, values from a generated ConfigMap of `values.yaml`).
+  That folder is the one definition for the VM and e2e; e2e differences go in an overlay
+  (`<component>/flux/e2e/`, `resources: [../sync.yaml]`, built with `--load-restrictor
+  LoadRestrictionsNone` like Flux does), VM-only patches in `clusters/vm/components/`. Adding the line
   `- ../../../<component>/flux` to `clusters/vm/components/kustomization.yaml` makes it
   Flux-managed: `deploy.sh` then skips its `install.sh` (`flux_managed` in
   `scripts/lib/components.sh`) but still runs its `smoke.sh`.
-- **Order**: `spec.dependsOn` lists exactly the components in `deps` (by their Flux object name);
-  the reviewer checks they match.
-- **Waits**: `wait: true` or `healthChecks` (and `timeout`) on the Kustomization, and the
-  HelmRelease's own readiness, replace the `rollout status`/`wait` lines of `install.sh`.
+- **Order**: only the top-level Kustomization has `spec.dependsOn`, and it lists exactly the
+  components in `deps` by Flux name. Flux can't depend across kinds (a HelmRelease can't wait for
+  a Kustomization), so nested HelmReleases have none; the parent's `wait: true` holds dependents
+  back until they are Ready. `scripts/lib/flux_check.py` (check.sh) enforces both.
+- **Waits**: `wait: true` (plus `healthCheckExprs` for kinds without conditions, e.g.
+  ResourceQuota) and `timeout` on the Kustomization, and the HelmRelease's own readiness, replace
+  the `rollout status`/`wait` lines of `install.sh`. `deletionPolicy: Orphan`.
+- **HelmRelease**: `releaseName`, `targetNamespace` and `storageNamespace` = `chart.env`'s
+  `RELEASE`/`NAMESPACE` (helm-controller then adopts the existing release; the defaults would
+  install a second one), `upgrade.remediation.strategy: rollback`, `driftDetection.mode: enabled`.
+- **Scripts**: `install.sh` sources `scripts/lib/flux.sh` and calls `flux_apply <component>`
+  (applies the Flux objects, waits until Ready at the current revision); `smoke.sh` keeps its
+  checks and adds `flux_ready <component>` (#138 AC6: Ready at the OCI digest on k3d, at
+  `main@sha1:$LAB_REVISION` on the VM, plus prune annotations, Helm adoption, field managers).
+- **Takeover**: add `--override-manager=lab-<component>` to kustomize-controller
+  (`platform/flux/manifests/kustomization.yaml`), and prove it once with
+  `scripts/e2e.sh --takeover origin/main <components>` (old `install.sh` first, then Flux:
+  same UIDs, Helm release upgraded in place).
 - **Owner values** (site IDs, hostnames): `postBuild.substituteFrom` a ConfigMap the owner
   creates (named in the README), never a value in Git; Secrets stay referenced by name.
 - **Never pruned**: Namespaces and CRDs carry the annotation
@@ -107,7 +126,10 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   (`resources: []`), never delete the folder: a missing path fails and prunes nothing.
 - **e2e**: `scripts/e2e.sh` pushes the working tree to a local registry as OCIRepository `lab`
   (`platform/flux/e2e/push.sh`). Flux objects reference `sourceRef: {kind: GitRepository, name:
-  lab}`; the component's e2e overlay patches only `kind: OCIRepository` (same name, same paths).
+  lab}`; the component's e2e overlay patches only `kind: OCIRepository` (same name, same paths),
+  plus, for charts, a `spec.patches` that points the chart OCIRepository at the k3d registry,
+  where `e2e.sh` mirrors it (sandbox pods have no internet). `e2e.sh` installs `platform/flux`
+  right after `infra/k3s` whenever a Flux-managed component is in the run.
 - **Smoke**: on the VM, `GitRepository lab` SKIPs until the owner adds the deploy key (#137);
   a component's smoke must not depend on Flux having pulled until it is Flux-managed.
 - **Deploy key**: Secret `lab-git` is the one Secret the lab generates itself (`platform/flux/

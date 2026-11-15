@@ -17,6 +17,9 @@ export KUBECONFIG="${KUBECONFIG:-$LAB_HOME/.kube/deployer}"
 export KUBE_CONTEXT="${KUBE_CONTEXT:-lab}"
 export LAB_ENV="${LAB_ENV:-vm}"
 export PATH="$LAB_HOME/bin:$PATH"
+# Flux-managed smokes (#138, scripts/lib/flux.sh) check Flux is Ready at main@sha1:$LAB_REVISION.
+# A rollback re-runs an older release while Flux stays on main: they check lab's revision then.
+if [[ -z "${DEPLOY_IS_ROLLBACK:-}" ]]; then export LAB_REVISION="$SHA"; else unset LAB_REVISION LAB_FLUX_REV; fi
 cd "$REL"
 
 t0=$SECONDS
@@ -27,13 +30,15 @@ INSTALL_ONLY="kubectl helm" BIN_DIR="$LAB_HOME/bin" scripts/install-tools.sh >/d
 
 # shellcheck source=scripts/lib/components.sh
 source scripts/lib/components.sh
+# shellcheck source=scripts/lib/flux.sh
+source scripts/lib/flux.sh
 if [[ -n "${DEPLOY_COMPONENTS:-}" ]]; then
   read -ra wanted <<<"$DEPLOY_COMPONENTS"
 else
   mapfile -t wanted < <(list_components | grep -v '^scripts/tests/')
 fi
 order=()
-((${#wanted[@]})) && mapfile -t order < <(resolve_order "${wanted[@]}")
+((${#wanted[@]})) && mapfile -t order < <(flux_order "${wanted[@]}")
 
 if ! version_json="$(kubectl --context "$KUBE_CONTEXT" version -o json 2>&1)"; then
   log "cannot reach the cluster (context $KUBE_CONTEXT): $(tail -1 <<<"$version_json")"
@@ -62,10 +67,19 @@ rollback() {
 log "components: ${order[*]:-(none yet)}"
 for c in "${order[@]}"; do
   # Flux applies these from main (clusters/vm/components, #136); their smoke still runs below.
-  if flux_managed "$c"; then log "skip install $c (Flux applies it)"; continue; fi
+  # Not before Flux exists (a rebuilt VM): infra/k3s then installs the old way, so platform/flux
+  # (next in flux_order) finds flux-system; the rest waits for Flux and the new deploy key.
+  if flux_managed "$c" && flux_installed; then
+    log "skip install $c (Flux applies it)"; continue
+  fi
   log "install $c"
   "./$c/install.sh" || { log "install FAILED: $c"; rollback; }
 done
+# The revision Flux-managed smokes check, resolved once (waits up to 2 min for lab to reach $SHA).
+if flux_installed; then
+  LAB_FLUX_REV="$(flux_expected_rev)"
+  if [[ -n "$LAB_FLUX_REV" ]]; then export LAB_FLUX_REV; log "Flux revision: $LAB_FLUX_REV"; else log "Flux: lab has no revision yet"; fi
+fi
 failed=0
 for c in "${order[@]}"; do
   log "smoke $c"

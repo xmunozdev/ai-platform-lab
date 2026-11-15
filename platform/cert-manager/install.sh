@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# cert-manager in its own namespace (#80): NetworkPolicies, then the Helm release (CRDs included).
+# cert-manager in its own namespace (#80): NetworkPolicies and the Helm release (CRDs included).
 # Issuers and Certificates live with the component that uses them (platform/public-gateway).
+# Flux applies it (#138): flux/ holds a Kustomization (dependsOn = deps, wait: true) whose path
+# release/ has manifests/ and the HelmRelease. This script applies those Flux objects (the e2e
+# overlay on k3d) and waits until they are Ready at the current revision. On the VM, lab-root
+# applies them and deploy.sh skips this script.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
-# shellcheck disable=SC1091
-source ./chart.env
-# NetworkPolicies first, so the pods start inside them.
-kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-cert-manager -k manifests/
-# OCI chart, so no --repo. --rollback-on-failure is Helm 4's --atomic. --wait includes the
-# startupapicheck Job, which proves the webhook answers.
-helm --kube-context "$KUBE_CONTEXT" upgrade --install "$RELEASE" "$CHART" --version "$CHART_VERSION" \
-  -n "$NAMESPACE" -f values.yaml --rollback-on-failure --wait --timeout 5m
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+flux_installed || { echo "cert-manager: Flux applies it (#138): install platform/flux first" >&2; exit 1; }
+flux_apply platform/cert-manager

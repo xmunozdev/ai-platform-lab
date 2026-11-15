@@ -87,4 +87,9 @@ else
   else bad "#80 AC1 an unlabelled pod in $N can't reach the API server: open"; fi
 fi
 
+# #138 AC6: Flux applies this component; its objects are Ready at the current revision.
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
+flux_ready platform/cert-manager || fail=1
+
 exit $fail

@@ -60,7 +60,9 @@ ConfigMap `atlassian-site` (#129, ADR 0020).
 Flux (source, kustomize and helm controllers, ADR 0021) is installed in `flux-system` (#136):
 egress to the API server, source-controller → public :22/:443, and the two appliers → the
 artifact port only. Its `install.sh` generates the deploy key on the VM and applies `clusters/vm`
-(#137); it pulls `main` once the owner adds the printed public key as a read-only deploy key.
+(#137); it pulls `main` with that read-only deploy key. Since #138 it applies `infra/k3s` and,
+through HelmReleases, `agentgateway-crds` and `cert-manager`, with charts from their OCI
+registries (public :443).
 
 ```mermaid
 flowchart LR
@@ -112,6 +114,7 @@ flowchart LR
     exa["Exa search<br/>mcp.exa.ai"]
     le["Let's Encrypt<br/>ACME"]
     web["Search engines<br/>public :443"]
+    charts["Chart registries (OCI)<br/>quay.io · cr.agentgateway.dev"]
   end
 
   gwc -- "xDS :9978" --> gw
@@ -143,7 +146,10 @@ flowchart LR
   otel -- "scrape :15020 /metrics · 30 s<br/>≤ 1000 series" --> gw
   hr -- "OTLP" --> otel
   otel -- "OTLP/HTTP · basicauth<br/>egress: public :443 only" --> graf
-  flux -. "GitRepository lab · main over SSH :22<br/>read-only deploy key (owner adds it)" .-> gh
+  flux -- "GitRepository lab · main over SSH :22<br/>read-only deploy key" --> gh
+  flux -- "charts · egress: public :443" --> charts
+  flux -- "applies infra/k3s (all namespaces)<br/>HelmRelease agentgateway-crds" --> ns_platform
+  flux -- "HelmRelease cert-manager" --> cm
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -167,16 +173,14 @@ flowchart TD
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
   merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
-  merge -. "once the owner adds<br/>the deploy key" .-> fluxpull["Flux on the VM pulls main<br/>(clusters/vm)"]
-  deploy --> vmrun["install.sh + smoke.sh<br/>per changed component"]
+  merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + Flux-managed components"]
+  deploy --> vmrun["install.sh (non-Flux components)<br/>+ every smoke.sh"]
+  fluxpull -- "smokes check Flux Ready<br/>at main@sha1:&lt;merge&gt;" --> vmrun
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
   rollback --> issue
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
-
-  classDef planned stroke-dasharray: 5 4
-  class fluxpull planned
 ```
 
 Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
@@ -184,7 +188,12 @@ working tree is pushed to a local registry as an OCI artifact and Flux applies a
 On the VM, `platform/flux/install.sh` bootstraps it through this same push path (#137): it
 generates the deploy key on the VM, prints the public key for the owner to add in GitHub, and
 applies `clusters/vm`. `deploy.sh` skips the components listed
-in `clusters/vm/components` (none yet) and still smokes them.
+in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138) and
+still smokes them; their smokes check that Flux is Ready at the commit being deployed. A red
+deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
+for Flux-managed components only a revert PR (or HelmRelease remediation) rolls back (ADR 0021).
+On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
+once the owner adds the new deploy key.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
@@ -198,15 +207,15 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
-| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8) | VM | 1 |
+| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`) | VM | 1 |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
-| agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10) | VM | 2 |
+| agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10); applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
 | public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
 | Flux | GitOps agent (`platform/flux`, #136, ADR 0021): source, kustomize and helm controllers in `flux-system`, the untouched `flux install --export` plus lab patches; VM root `clusters/vm` (GitRepository `lab` over SSH, Kustomizations `flux-system` and `lab-root`) applied by `install.sh` with a deploy key generated on the VM (#137); e2e applies an OCI artifact of the working tree from a local k3d registry | VM | 4b |
-| cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e | VM | 3b |
+| cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e; applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 3b |
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
@@ -480,7 +489,7 @@ flowchart LR
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
 | public-gateway proxy | 0.25 GB limits (64/256Mi requests/limits, like `lab-gateway`); a challenge adds a solver pod (32/64Mi) for seconds (3b) |
-| Flux | 1 GB limits (source 64/256Mi, kustomize 96/384Mi, helm 64/384Mi requests/limits; ~105Mi used on k3d, measure on the VM once components move) (4b) |
+| Flux | 1 GB limits (source 64/256Mi, kustomize 96/384Mi, helm 64/384Mi requests/limits; ~140Mi used on k3d with the three #138 components (helm 54Mi, kustomize 63Mi, source 23Mi); helm-controller renders the charts and runs a drift check every 10m, re-measure on the VM) (4b) |
 | cert-manager | 0.32 GB limits (controller 64/128Mi, cainjector 48/128Mi, webhook 32/64Mi; startupapicheck Job 32/64Mi at install) (3b) |
 | oauth2-proxy | 0.06 GB limits (32/64Mi requests/limits; ~6Mi idle on k3d, measure on the VM) (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |

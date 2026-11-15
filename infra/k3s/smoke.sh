@@ -180,4 +180,9 @@ elif out="$(in_pod tools smoke-client "$INET")"; grep -q REACHED <<<"$out"; then
   bad "#8 AC4 tools can't reach the internet: reached https://example.com"
 else ok "#8 AC4 tools can't reach the internet (a control pod in default can)"; fi
 
+# #138 AC6: Flux applies this component; its objects are Ready at the current revision.
+# shellcheck source=scripts/lib/flux.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/flux.sh"
+flux_ready infra/k3s || fail=1
+
 exit $fail

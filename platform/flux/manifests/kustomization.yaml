@@ -34,6 +34,29 @@ patches:
       - op: add
         path: /metadata/annotations/kustomize.toolkit.fluxcd.io~1prune
         value: disabled
+  # #138: take over the fields install.sh applied under its own manager. kustomize-controller
+  # removes only kubectl's managers by default; a lab-* manager left as co-owner would keep a
+  # field Git no longer has. One flag per component as it moves to Flux (#138-#141); not
+  # lab-flux, which platform/flux/install.sh still applies on every deploy.
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-infra-k3s
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-agentgateway-crds
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-cert-manager
+  # #138: no OCI digest appended to the chart version (1.7.0+f720023a133a). Releases keep the
+  # chart version `helm upgrade --install` recorded, so smokes and `helm list` read the pin. Tags
+  # are pinned and immutable in practice; a re-pushed tag with the same version is not upgraded.
+  - target: {kind: Deployment, name: helm-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --feature-gates=DisableChartDigestTracking=true
   # Upstream asks 1Gi limits per controller; sized from k3d (README: Resources). GOMEMLIMIT
   # follows the limit (upstream env from limits.memory).
   - target: {kind: Deployment, name: source-controller}

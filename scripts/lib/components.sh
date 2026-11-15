@@ -82,3 +82,16 @@ flux_managed() {
   local f="$LAB_ROOT/clusters/vm/components/kustomization.yaml" c="${1%/}"
   [[ -f "$f" ]] && sed 's/#.*//' "$f" | grep -qE "^[[:space:]]*-[[:space:]]*\.\./\.\./\.\./${c//./\\.}/flux/?[[:space:]]*$"
 }
+
+# resolve_order, but when a Flux-managed component is in the set, platform/flux comes right
+# after infra/k3s (#138): Flux must exist before anything it applies, and infra/k3s must exist
+# before Flux (namespace flux-system).
+flux_order() {
+  local c
+  for c in $(resolve_order "$@"); do
+    if flux_managed "$c" && [[ -f "$LAB_ROOT/platform/flux/install.sh" ]]; then
+      resolve_order platform/flux "$@"; return
+    fi
+  done
+  resolve_order "$@"
+}

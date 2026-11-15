@@ -62,6 +62,23 @@ if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
 else echo "$rendered" | tail -20; fail "clusters/vm: kustomize build"; fi
 kubectl kustomize clusters/vm/components >/dev/null || fail "clusters/vm/components: kustomize build"
 
+# Flux-managed components (#138): dependsOn = deps, prune: disabled on Namespaces and CRDs,
+# chart sources = chart pins, e2e overlays (scripts/lib/flux_check.py); their Flux objects
+# against the Flux CRD schemas. Flux builds without load restrictions (release/ reads ../../).
+step "Flux-managed components"
+python3 scripts/lib/flux_check.py || fail "Flux rules (scripts/lib/flux_check.py)"
+for c in $(list_components); do
+  [[ -f "$c/flux/kustomization.yaml" ]] || continue
+  for p in flux flux/e2e flux/release; do
+    [[ -f "$c/$p/kustomization.yaml" ]] || continue
+    if rendered="$(kubectl kustomize --load-restrictor LoadRestrictionsNone "$c/$p" 2>&1)"; then
+      kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
+        -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
+        fail "$c/$p: kubeconform"
+    else echo "$rendered" | tail -5; fail "$c/$p: kustomize build"; fi
+  done
+done
+
 # platform/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI (#136 AC1);
 # lab changes are kustomize patches. The CLI embeds the manifests, so this runs offline.
 step "platform/flux export matches flux $(flux --version 2>/dev/null | awk '{print $3}')"

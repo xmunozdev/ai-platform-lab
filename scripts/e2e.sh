@@ -4,6 +4,8 @@
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base> plus their dependents
 #   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
+#   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
+#                                      then this tree through Flux: same objects, no duplicates (#138)
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
@@ -25,16 +27,25 @@ t0=$SECONDS
 log() { printf '[e2e %3ss] %s\n' "$((SECONDS - t0))" "$*"; }
 
 mode=targets
+takeover=""
+if [[ "${1:-}" == --takeover ]]; then takeover="${2:?--takeover needs a git ref}"; shift 2; fi
 case "${1:-}" in
   --changed) mapfile -t targets < <(changed_components "${2:?--changed needs a base ref}") ;;
   --all) mode=all; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
-  "" | -h | --help) sed -n '2,10p' "$0"; exit 2 ;;
+  "" | -h | --help) sed -n '2,12p' "$0"; exit 2 ;;
   *) targets=("$@") ;;
 esac
 if ((${#targets[@]} == 0)); then log "no components to test"; exit 0; fi
-mapfile -t order < <(resolve_order "${targets[@]}")
+# Flux-managed components (#138, listed in clusters/vm/components) need platform/flux, right
+# after infra/k3s; infra/k3s is installed again once Flux is up, which hands it over to Flux.
+mapfile -t order < <(flux_order "${targets[@]}")
+installs=()
+for c in "${order[@]}"; do
+  installs+=("$c")
+  if [[ "$c" == platform/flux && "${order[0]}" == infra/k3s ]] && flux_managed infra/k3s; then installs+=(infra/k3s); fi
+done
 mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
-log "components (install order): ${order[*]}"
+log "components (install order): ${installs[*]}"
 
 if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi
 smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped dependencies
@@ -50,7 +61,7 @@ smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped depende
 DRY=0
 if [[ "${E2E_DRY_RUN:-}" == 1 ]]; then
   DRY=1
-  for c in "${order[@]}"; do log "install $c"; done
+  for c in "${installs[@]}"; do log "install $c"; done
   for c in "${order[@]}"; do log "install $c again"; done
   smoke_all
   exit 0
@@ -102,6 +113,7 @@ cleanup() {
     k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true
     ((flux)) && { k3d registry delete "$REGISTRY" >/dev/null 2>&1 || true; }
   fi
+  if [[ -n "$takeover" ]]; then git worktree remove --force "$work/old" >/dev/null 2>&1 || true; fi
   rm -rf "$work"
   log "done (exit $rc)"
 }
@@ -130,10 +142,37 @@ log "cluster ready"
 if ((flux)); then
   log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
   log "pushed $(platform/flux/e2e/push.sh)"
+  # The charts of Flux-managed components, mirrored into the registry: pods in a cloud sandbox
+  # can't reach quay.io and co. Their flux/e2e overlay points the chart OCIRepository here.
+  for c in "${order[@]}"; do
+    if [[ ! -f "$c/chart.env" ]] || ! flux_managed "$c"; then continue; fi
+    chart="$(sed -n 's/^CHART=//p' "$c/chart.env")" ver="$(sed -n 's/^CHART_VERSION=//p' "$c/chart.env")"
+    mkdir -p "$work/charts"
+    helm pull "$chart" --version "$ver" -d "$work/charts" >/dev/null 2>&1 || { log "helm pull $chart:$ver failed"; exit 1; }
+    NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" \
+      helm push "$work/charts/$(basename "$chart")-$ver.tgz" "oci://$E2E_REGISTRY/charts" --plain-http >/dev/null 2>&1 ||
+      { log "helm push $chart:$ver to the registry failed"; exit 1; }
+    log "mirrored $chart:$ver"
+  done
 fi
 
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
-for c in "${order[@]}"; do
+# --takeover (#138 AC7): <ref>'s install.sh first, as the VM ran them before Flux.
+snapshot() { # kind namespace name uid of the objects a takeover must keep
+  kubectl --context "$CTX" get namespaces,crd,deployments,networkpolicies,resourcequotas -A --no-headers \
+    -o custom-columns=K:.kind,NS:.metadata.namespace,N:.metadata.name,U:.metadata.uid | sort
+}
+if [[ -n "$takeover" ]]; then
+  git worktree add --detach "$work/old" "$takeover" >/dev/null 2>&1 || { log "git worktree $takeover failed"; exit 1; }
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  mapfile -t old < <(cd "$work/old" && bash -c 'source scripts/lib/components.sh && resolve_order "$@"' _ "${targets[@]}")
+  for c in "${old[@]}"; do
+    log "install $c from $takeover (the old way)"
+    "$work/old/$c/install.sh"
+  done
+  snapshot >"$work/before"
+fi
+for c in "${installs[@]}"; do
   log "install $c"
   "./$c/install.sh"
 done
@@ -143,4 +182,19 @@ for c in "${order[@]}"; do
 done
 
 smoke_all || { log "smoke checks failed"; exit 1; }
+if [[ -n "$takeover" ]]; then
+  # Same objects (UIDs) as before the takeover, and each Helm release upgraded in place.
+  gone="$(comm -23 "$work/before" <(snapshot))"
+  if [[ -n "$gone" ]]; then echo "FAIL #138 AC7 objects replaced or deleted by the takeover:"; echo "$gone"; exit 1; fi
+  echo "ok #138 AC7 takeover from $takeover: all $(wc -l <"$work/before") namespaces, CRDs, Deployments, policies, quotas kept (same UIDs)"
+  for c in "${targets[@]}"; do
+    [[ -f "$c/chart.env" ]] || continue
+    rel="$(sed -n 's/^RELEASE=//p' "$c/chart.env")" ns="$(sed -n 's/^NAMESPACE=//p' "$c/chart.env")"
+    h="$(helm --kube-context "$CTX" -n "$ns" history "$rel" -o json | python3 -c 'import json,sys
+h=json.load(sys.stdin); print(len(h), h[0]["description"], "->", h[-1]["status"], h[-1]["description"])')"
+    if [[ "$h" =~ ^([2-9]|[1-9][0-9]+)\ Install\ complete\ -\>\ deployed\ Upgrade ]]; then
+      echo "ok #138 AC7 Helm release $ns/$rel adopted by helm-controller: $h"
+    else echo "FAIL #138 AC7 Helm release $ns/$rel adopted (upgraded in place): history $h"; exit 1; fi
+  done
+fi
 log "all smoke checks passed"

@@ -40,9 +40,21 @@ and renewal is automatic.
 
 ## Install
 
-`install.sh` applies the NetworkPolicies, then runs `helm upgrade --install --rollback-on-failure
---wait`. `--wait` includes the chart's startupapicheck Job, which proves the webhook answers.
-Re-running it changes nothing.
+Flux applies it (#138, ADR 0021).
+
+- `flux/sync.yaml` is Kustomization `cert-manager`: `dependsOn: infra-k3s, agentgateway-crds`
+  (= `deps`), `wait: true`, `deletionPolicy: Orphan`.
+- Its path `flux/release/` holds:
+  - `manifests/` (the NetworkPolicies);
+  - ConfigMap `cert-manager-values`, generated from `values.yaml` (still the one copy of the
+    values; label `reconcile.fluxcd.io/watch` upgrades the release when it changes);
+  - OCIRepository `cert-manager-chart` at the `chart.env` pin;
+  - HelmRelease `cert-manager`: release `cert-manager` in `cert-manager` as before, so
+    helm-controller adopted the existing release. Upgrade remediation is a rollback, drift
+    detection is on. Its readiness includes the startupapicheck Job, which proves the webhook
+    answers. CRDs: `crds.keep` (values) keeps them on uninstall.
+- `install.sh` applies the Flux objects (`flux/e2e` on k3d) and waits for them. On the VM,
+  `lab-root` applies them from `main` and `deploy.sh` skips it.
 
 The deploy identity is cluster-admin (ADR 0010). The chart's CRDs, ClusterRoles and webhook
 configurations need no new rights.
