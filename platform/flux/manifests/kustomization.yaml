@@ -37,7 +37,8 @@ patches:
   # #138: take over the fields install.sh applied under its own manager. kustomize-controller
   # removes only kubectl's managers by default; a lab-* manager left as co-owner would keep a
   # field Git no longer has. One flag per component as it moves to Flux (#138-#141); not
-  # lab-flux, which platform/flux/install.sh still applies on every deploy.
+  # lab-flux, which platform/flux/install.sh applies with --force-conflicts when it bootstraps
+  # Flux (a new VM, or flux-system not Ready, #141), and e2e's flux_apply uses for Flux objects.
   - target: {kind: Deployment, name: kustomize-controller}
     patch: |-
       - op: add
@@ -61,6 +62,15 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --override-manager=lab-keycloak
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-public-gateway
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-oauth2-proxy
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-open-webui
   # #139: a ${var} with no value fails the build (Kustomization not Ready, message names it)
   # instead of becoming "" (the default): a lab-settings without its key must never apply.
   - target: {kind: Deployment, name: kustomize-controller}

@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Open WebUI (hosted chat) + SearXNG (its web search) in agents (#88, ADR 0018).
+# Flux applies it (#141): flux/ holds a Kustomization (dependsOn = deps, wait for both Deployments)
+# whose path is manifests/. This script applies those Flux objects (the e2e overlay on k3d) and
+# waits until they are Ready at the current revision. On the VM, lab-root applies them and
+# deploy.sh skips this script.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
 NS=agents
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
-apply() { k apply --server-side --field-manager=lab-open-webui -k "$1"; }
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+flux_installed || { echo "open-webui: Flux applies it (#141): install platform/flux first" >&2; exit 1; }
 # e2e: the fake open-webui Secret and the smoke helper policies stand in for the owner's step.
-if [[ "$LAB_ENV" == e2e ]]; then apply e2e/; fi
-# The Secret is the owner's (#87): stop before changing anything if it is missing.
+if [[ "$LAB_ENV" == e2e ]]; then k apply --server-side --field-manager=lab-open-webui -k e2e/ >/dev/null; fi
+# The Secret is the owner's (#87). Flux applies regardless (smoke repeats this check, #141 AC4);
+# fail here first with the message.
 ./check-secret.sh "$NS"
-# NetworkPolicies come in the same apply, so the pods start inside them.
-apply manifests
-k -n "$NS" rollout status deployment/searxng --timeout=180s
-k -n "$NS" rollout status deployment/open-webui --timeout=300s
+flux_apply platform/open-webui

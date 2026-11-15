@@ -1,8 +1,0 @@
-# e2e only (#80): manifests/ with the Certificate issued by the Pebble stand-in instead of Let's
-# Encrypt. install.sh applies this instead of manifests/.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources: [../../manifests]
-patches:
-  - target: {kind: Certificate, name: public-gateway-tls}
-    patch: '[{"op": "replace", "path": "/spec/issuerRef/name", "value": "pebble"}]'

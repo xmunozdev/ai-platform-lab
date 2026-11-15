@@ -78,18 +78,24 @@ No internet egress, and no path to `lab-gateway`, the OTel collector or Postgres
 
 ## Install
 
-`install.sh` applies `manifests/` (NetworkPolicies first). It then waits for the Gateway to be
-Programmed and the proxy to roll out, and finally for the Certificate to be Ready (up to 5 min;
-the first issuance goes through the proxy it just started). Re-running it changes nothing.
+Flux applies it (#141, ADR 0021). `flux/sync.yaml` is Kustomization `public-gateway`
+(`dependsOn` agentgateway, cert-manager, keycloak = `deps`) with path `manifests/`. The controller
+creates the proxy Deployment at runtime, outside the inventory, so the Kustomization has
+`wait: false` and explicit health checks: Gateway Programmed, Deployment `public-gateway`
+Available, Certificate `public-gateway-tls` Ready (timeout 10m; the first issuance goes through
+the proxy). On the VM, `lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e)
+applies the Flux objects and waits until they are Ready at the pushed revision.
 
-**e2e** applies `e2e/` first, then `e2e/overlay`, which is `manifests/` with the Certificate's
-issuer switched to `pebble`. `e2e/` contains:
+**e2e** runs its stand-ins before the Flux objects (#141 AC3); the VM has none of them
+(`flux_check.py` fails if a listed component's `e2e/` object is in the VM build):
 
-- **Pebble**, Let's Encrypt's ACME test server, in `cert-manager`, validating on port 80.
-- After the proxy is up, `install.sh` writes a `coredns-custom` ConfigMap (`public-gateway.server`)
-  in `kube-system` that resolves both names to the LoadBalancer IP, as DNS does on the VM. Pebble
-  and cert-manager's self-check then take the internet's path: node IP, ServiceLB (or kube-proxy),
-  listener.
+- **Pebble**, Let's Encrypt's ACME test server, in `cert-manager`, validating on port 80
+  (`e2e/`). `flux/e2e` patches the Certificate's issuer to `pebble`.
+- A `coredns-custom` ConfigMap (`public-gateway.server`) in `kube-system` that resolves both names
+  to the LoadBalancer IP, as DNS does on the VM. It is written before the Service exists: on the
+  one-node k3d cluster ServiceLB's IP is the node's InternalIP (smoke checks they match). Pebble
+  and cert-manager's self-check then take the internet's path: node IP, ServiceLB (or
+  kube-proxy), listener.
 
 Pebble runs the real HTTP-01 flow through agentgateway, so e2e proves that the solver works with
 the agentgateway class. It doesn't just prove that TLS serving works.

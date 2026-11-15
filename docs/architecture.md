@@ -156,6 +156,9 @@ flowchart LR
   flux -- "HelmRelease otel-collector" --> otel
   flux -- "HelmRelease agentgateway · Gateway, models, policies<br/>rovo-mcp (cloudId from lab-settings)" --> gwc
   flux -- "Keycloak, Postgres<br/>Job: master frontendUrl" --> kc
+  flux -- "Gateway public-gateway · Certificate<br/>ClusterIssuers · auth route" --> pgw
+  flux -- "oauth2-proxy · code route" --> o2p
+  flux -- "Open WebUI (PVC never pruned) · SearXNG" --> owui
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -180,7 +183,7 @@ flowchart TD
   owner --> merge
   merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
   merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + Flux-managed components"]
-  deploy --> vmrun["install.sh (non-Flux components)<br/>+ every smoke.sh"]
+  deploy --> vmrun["every smoke.sh (Flux applies every component, #141)<br/>+ Flux bootstrap if flux-system isn't Ready"]
   fluxpull -- "smokes check Flux Ready<br/>at main@sha1:&lt;merge&gt;" --> vmrun
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
@@ -195,13 +198,16 @@ On the VM, `platform/flux/install.sh` bootstraps it through this same push path 
 generates the deploy key on the VM, prints the public key for the owner to add in GitHub, and
 applies `clusters/vm`. `deploy.sh` skips the components listed
 in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138;
-`observability`, `agentgateway`, `rovo-mcp` since #139, `keycloak` since #140) and still smokes them; their smokes check that Flux is Ready at the commit being deployed. A red
+`observability`, `agentgateway`, `rovo-mcp` since #139, `keycloak` since #140,
+`public-gateway`, `oauth2-proxy`, `open-webui` since #141) and still smokes them; their smokes
+check that Flux is Ready at the commit being deployed. Since #141 every component is on Flux, and
+once Kustomization `flux-system` is Ready (Flux applies itself from `main`) `deploy.sh` skips
+`platform/flux/install.sh` too: a deploy applies nothing, it waits for `flux-system` at the commit
+and runs the smoke checks. A red
 deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
 for Flux-managed components only a revert PR (or HelmRelease remediation) rolls back (ADR 0021).
 On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
-once the owner adds the new deploy key. Components not on Flux yet that depend on one that is
-(`open-webui`, `public-gateway` → `agentgateway`, `keycloak`) can install before Flux has applied it there;
-the next deploy fixes that.
+once the owner adds the new deploy key.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
@@ -221,11 +227,11 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (Python stdlib): `setup` (pinned OpenCode, config from the repo template, web search on, sharing and auto-update off), `tunnel` (SSH control socket, 8080 → gateway, 8081 → Keycloak admin), `doctor` (#83); `setup` links `catalog/agents` and `catalog/skills` into `~/.config/opencode/` and `doctor` sends an MCP `initialize` to `/mcp` (#116); later signs in (P5) and syncs the catalog from the registry (P7). Convenience, not control (ADR 0017) | Laptop | 3b, 5, 7 |
-| public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016) | VM | 3b |
+| public-gateway | Second agentgateway Gateway with its own proxy (`platform/public-gateway`, #80), the lab's only public entry: LoadBalancer :443 terminating TLS for `auth.lab.xmunoz.dev` and `code.lab.xmunoz.dev`, :80 for ACME challenges and a 301 to https; `auth.lab` routes only `/realms/lab-admin` and `/resources` to Keycloak with `X-Forwarded-*` set; proxy egress Keycloak, oauth2-proxy (`code.lab`, #82), solver pods and xDS only (ADR 0016); applied by Flux since #141 (Kustomization with health checks: Gateway Programmed, proxy Available, Certificate Ready) | VM | 3b |
 | Flux | GitOps agent (`platform/flux`, #136, ADR 0021): source, kustomize and helm controllers in `flux-system`, the untouched `flux install --export` plus lab patches; VM root `clusters/vm` (GitRepository `lab` over SSH, Kustomizations `flux-system` and `lab-root`) applied by `install.sh` with a deploy key generated on the VM (#137); e2e applies an OCI artifact of the working tree from a local k3d registry | VM | 4b |
 | cert-manager | Let's Encrypt certificates for `public-gateway` (`platform/cert-manager`, #80): chart in its own namespace, HTTP-01 through the Gateway (`gatewayHTTPRoute` solver; Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble stands in for Let's Encrypt in e2e; applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 3b |
-| oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
-| Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
+| oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode; applied by Flux since #141 (Kustomization, waits for the route's ResolvedRefs) | VM | 3b |
+| Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88); applied by Flux since #141 (Kustomization, PVC never pruned) | VM | 3b |
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
 | OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014); applied by Flux since #139 (Kustomization + HelmRelease, release adopted) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |

@@ -96,21 +96,25 @@ aren't traced at the gateway until search becomes an MCP tool (Phase 6, ADR 0018
 |---|---|---|---|
 | `open-webui` | agents | `secret-key` (signs Open WebUI's session JWTs) | owner, on the VM (#87) |
 
-`install.sh` stops before changing anything if it is missing (`check-secret.sh`, names only).
+`check-secret.sh` (names only) fails with this pointer if it is missing: `install.sh` runs it
+first in e2e, and `smoke.sh` on every deploy, since Flux applies regardless (#141 AC4).
 Rotating it logs everyone out: `kubectl -n agents rollout restart deployment/open-webui` on the
 VM. SearXNG needs no Secret. e2e uses a fake Secret in `e2e/`.
 
 ## Install
 
 Deps: `platform/agentgateway` (and through it `infra/k3s`, `platform/observability`).
-`install.sh` (same on k3d and the VM, `KUBE_CONTEXT` and `LAB_ENV` required):
+Flux applies it (#141, ADR 0021): Kustomization `open-webui` (`flux/sync.yaml`, `dependsOn`
+agentgateway = `deps`) applies `manifests/` (NetworkPolicies, PVC, both Deployments and Services,
+the SearXNG ConfigMap, whose hash suffix restarts SearXNG when settings change) with `wait: true`.
+On the VM, `lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e):
 
-1. e2e only: apply `e2e/` (fake Secret, the smoke helper policies).
+1. Apply `e2e/` (fake Secret, the smoke helper policies).
 2. `check-secret.sh agents`.
-3. Apply `manifests/` (NetworkPolicies, PVC, both Deployments and Services, the SearXNG
-   ConfigMap, whose hash suffix restarts SearXNG when settings change), then wait for both rollouts.
+3. Apply the Flux objects (`flux/e2e`) and wait until they are Ready at the pushed revision.
 
-Re-running changes nothing. The PVC survives redeploys; deleting it deletes the history.
+Re-running changes nothing. The PVC carries `kustomize.toolkit.fluxcd.io/prune: disabled` (#141
+AC7): a commit that drops it doesn't delete the chat history; deleting it by hand does.
 
 ## Verify
 

@@ -74,26 +74,25 @@ are guarded paths (`needs-human`).
 |---|---|---|---|
 | `oauth2-proxy` | agents | `client-secret` (Keycloak client `opencode-web`, same value as `keycloak-clients`), `cookie-secret` (32 bytes, encrypts the session cookie) | owner, on the VM (#78) |
 
-`install.sh` stops before changing anything if it is missing (`check-secret.sh`, names only).
+`check-secret.sh` (names only) fails with this pointer if it is missing: `install.sh` runs it
+first in e2e, and `smoke.sh` on every deploy, since Flux applies regardless (#141 AC4).
 After a rotation: `kubectl -n agents rollout restart deployment/oauth2-proxy` on the VM (a new
 cookie secret logs everyone out). e2e uses a fake Secret in `e2e/`, matching Keycloak's fake one.
 
 ## Install
 
 Deps: `platform/public-gateway` (and through it Keycloak) and `platform/open-webui`.
-`install.sh` (same on k3d and the VM, `KUBE_CONTEXT` and `LAB_ENV` required):
+Flux applies it (#141, ADR 0021): Kustomization `oauth2-proxy` (`flux/sync.yaml`, `dependsOn`
+public-gateway, open-webui = `deps`) applies `manifests/` (NetworkPolicies, Deployment, Service,
+route, ReferenceGrant) with `wait: true` and an HTTPRoute ResolvedRefs health check. On the VM,
+`lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e):
 
-1. e2e only: apply `e2e/` (fake Secret, a smoke helper policy).
+1. Apply `e2e/` (fake Secret, a smoke helper policy).
 2. `check-secret.sh agents`.
-3. Apply `manifests/` (NetworkPolicies first, Deployment, Service, route, ReferenceGrant). Wait
-   for the rollout and for the route's refs to resolve.
+3. Apply the Flux objects (`flux/e2e`) and wait until they are Ready at the pushed revision.
 
-Re-running changes nothing.
-
-**Rollback caveat:** `deploy.sh` doesn't prune. A revert or a rolled-back release leaves the
-route, Deployment, ReferenceGrant and NetworkPolicies in place (still behind the login). To take
-`code.lab` off: `kubectl -n platform delete httproute public-gateway-code` on the VM (then
-`code.lab` answers 404).
+Re-running changes nothing. To take `code.lab` off, empty `manifests/` in a PR (`resources: []`):
+Flux prunes the route and `code.lab` answers 404.
 
 ## Verify
 

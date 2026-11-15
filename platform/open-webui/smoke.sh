@@ -332,4 +332,31 @@ elif e2e && [[ "$(code "$out")" == 404 ]] && grep -q "No results found from web 
   ok "#88 AC8 Open WebUI's web search reaches SearXNG (no internet here, so 'No results found'; URLs are required on the VM)"
 else bad "#88 AC8 a web search via SearXNG returns result URLs: $(code "$out") $(brief "$out")"; fi
 
+# ---------------------------------------------------------------- #141 Flux applies it
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+FK="open-webui"
+# AC2: install.sh's rollouts are the Kustomization's wait: true over both Deployments (dependsOn and
+# the wait shape are flux_ready's, #138).
+got="$(k -n flux-system get kustomization $FK -o json 2>/dev/null | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+ids = {e["id"] for e in d.get("status", {}).get("inventory", {}).get("entries", [])}
+miss = [n for n in ("agents_searxng_apps_Deployment", "agents_open-webui_apps_Deployment") if n not in ids]
+if d["spec"].get("wait") is not True: miss.append("wait: true")
+print("ok" if not miss else "missing: " + " ".join(miss))' 2>&1)"
+if [[ "$got" == ok ]]; then ok "#141 AC2 Kustomization $FK waits for Deployments searxng and open-webui"
+else bad "#141 AC2 Kustomization $FK waits for both Deployments: $got"; fi
+# AC4: Flux applies whatever the Secret: the preflight is a smoke check with its own message, and
+# still fails (pointing to #87) where the Secret isn't.
+if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
+else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
+if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
+elif ! grep -q '#87' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #87: $out"
+else ok "#141 AC4 check-secret.sh fails without the Secret and points to #87 (control: agents)"; fi
+# AC7: chat history survives a commit that drops the PVC: Flux never prunes it.
+got="$(k -n agents get pvc open-webui-data -o jsonpath='{.metadata.annotations.kustomize\.toolkit\.fluxcd\.io/prune}' 2>&1)"
+if [[ "$got" == disabled ]]; then ok "#141 AC7 PVC open-webui-data carries kustomize.toolkit.fluxcd.io/prune: disabled"
+else bad "#141 AC7 PVC open-webui-data carries kustomize.toolkit.fluxcd.io/prune: disabled: got '$got'"; fi
+flux_ready platform/open-webui || fail=1
+
 exit $fail
