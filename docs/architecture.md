@@ -495,7 +495,7 @@ flowchart LR
 | agentgateway | 0.45 GB limits (controller 64/192Mi, proxy 64/256Mi requests/limits; idle ~40Mi on k3d) |
 | Keycloak (+ Postgres) | 1.28 GB limits (Keycloak 512Mi/1Gi, Postgres 64/256Mi requests/limits; ~556Mi and ~26Mi on k3d after start, measure on the VM) (3b) |
 | public-gateway proxy | 0.25 GB limits (64/256Mi requests/limits, like `lab-gateway`); a challenge adds a solver pod (32/64Mi) for seconds (3b) |
-| Flux | 1 GB limits (source 64/256Mi, kustomize 96/384Mi, helm 64/384Mi requests/limits; ~140Mi used on k3d with the three #138 components (helm 54Mi, kustomize 63Mi, source 23Mi); helm-controller renders the charts and runs a drift check every 10m, re-measure on the VM) (4b) |
+| Flux | 1 GB limits (source 64/256Mi, kustomize 96/384Mi, helm 64/384Mi requests/limits; ~140Mi used on k3d with the three #138 components (helm 54Mi, kustomize 63Mi, source 23Mi); ~122Mi after #139 adds three more (helm 30Mi, kustomize 69Mi, source 23Mi; no drift-correction upgrades seen); helm-controller renders the charts and runs a drift check every 10m, re-measure on the VM) (4b) |
 | cert-manager | 0.32 GB limits (controller 64/128Mi, cainjector 48/128Mi, webhook 32/64Mi; startupapicheck Job 32/64Mi at install) (3b) |
 | oauth2-proxy | 0.06 GB limits (32/64Mi requests/limits; ~6Mi idle on k3d, measure on the VM) (3b) |
 | Open WebUI + SearXNG | 0.9 GB limits (Open WebUI 384/640Mi, SearXNG 160/256Mi requests/limits; ~300Mi and ~112Mi in Docker, measure on the VM) (3b) |
