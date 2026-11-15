@@ -105,6 +105,19 @@ Re-running changes nothing.
   2. `push.sh --no-fixture` re-pushes the tree with the fixture emptied, and the ConfigMap is
      pruned.
   3. The tree is re-pushed to restore it.
+- **#145 drift (e2e):** needs Flux-managed oauth2-proxy and observability in the run (CI's
+  `--changed` installs them as dependents); otherwise `SKIP`.
+  1. Labels both Deployments `smoke-flux-drift=manual` with plain `kubectl`, and oauth2-proxy
+     also `smoke-flux-other=manual` with `--field-manager=smoke-flux` (as another tool would).
+  2. `kubectl scale deployment/oauth2-proxy --replicas=0`, then a forced reconcile of
+     Kustomization `oauth2-proxy`: replicas back to 1 within 60 s.
+  3. Edits `otel-collector`'s memory limit, then a forced reconcile of HelmRelease
+     `otel-collector`: helm-controller's drift detection restores it within 60 s.
+  4. After each revert, the labels Flux never set: the collector keeps its `kubectl` label;
+     oauth2-proxy keeps `smoke-flux-other` but loses the `kubectl` one, because kustomize-controller
+     takes over kubectl's field managers. Both asserted, so a Flux upgrade changing it fails.
+  5. Removes the labels, restores anything Flux didn't, waits for the rollouts, and checks both
+     Flux objects are Ready. The drift rule is in `docs/architecture.md` §2.2.
 
 ## Resources
 

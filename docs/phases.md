@@ -102,7 +102,7 @@ from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
 - [ ] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
 - [ ] Install the verify agent and its GitHub token (#143, human-task)
 - [ ] Red `vm-smoke` → revert PR, Automerge merges it (#144)
-- [ ] Drift test on k3d (#145)
+- [x] Drift test on k3d (#145)
 - [ ] Remove the SSH push path; done = `vm-smoke` green (#146)
 - [ ] Remove the deploy key + owner verify (#147, human-task)
 

@@ -177,4 +177,99 @@ if got="$(wait_ready kustomization/lab-fixture 90 "@$digest")" && k -n "$N" get 
   else bad "AC5 restore: fixture back after re-pushing the tree: $(cond kustomization/lab-fixture)"; fi
 else bad "AC5 Kustomization lab-fixture is Ready and applied ConfigMap flux-fixture: $got"; fi
 
+# #145 (e2e): Flux reverts drift on fields it applied and keeps fields it never set, except that
+# kustomize-controller takes over kubectl's own field managers (kubectl, kubectl-label, …), so
+# what plain kubectl added to a Kustomization's object goes too (Flux docs). Needs the
+# Flux-managed oauth2-proxy and observability in this run (`--changed` installs them as dependents
+# of platform/flux); without them, SKIP. Everything it changes is put back (drift_cleanup).
+DRIFT_LABEL=smoke-flux-drift # set with kubectl's default field manager
+OTHER_LABEL=smoke-flux-other # set with field manager smoke-flux (a tool or controller)
+OP_NS=agents OP_DEP=oauth2-proxy OC_NS=observability OC_DEP=otel-collector
+MEM_PATH=/spec/template/spec/containers/0/resources/limits/memory
+oc_mem() { k -n "$OC_NS" get deployment "$OC_DEP" -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}' 2>&1; }
+op_reps() { k -n "$OP_NS" get deployment "$OP_DEP" -o jsonpath='{.spec.replicas}' 2>&1; }
+label() { k -n "$1" get deployment "$2" -o jsonpath="{.metadata.labels.${3:-$DRIFT_LABEL}}" 2>&1; }
+set_mem() { k -n "$OC_NS" patch deployment "$OC_DEP" --type=json -p "[{\"op\":\"replace\",\"path\":\"$MEM_PATH\",\"value\":\"$1\"}]" >/dev/null; }
+# Request a reconcile of a Flux object (kind/name in flux-system), as `flux reconcile` does.
+nudge() { k -n "$N" annotate --overwrite "$1" "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null 2>&1; }
+# Poll up to $3 s until command $1 prints $2; prints the last value.
+until_eq() {
+  local i got
+  for i in $(seq 1 "$3"); do got="$($1)"; [[ "$got" == "$2" ]] && break; sleep 1; done
+  echo "$got"; [[ "$got" == "$2" ]]
+}
+# AC5: no hand-made label, the Git values back (even if Flux didn't restore them), rollouts done.
+# shellcheck disable=SC2329 # also invoked by the EXIT trap
+drift_cleanup() {
+  k -n "$OP_NS" label deployment "$OP_DEP" "$DRIFT_LABEL-" "$OTHER_LABEL-" >/dev/null 2>&1
+  k -n "$OC_NS" label deployment "$OC_DEP" "$DRIFT_LABEL-" >/dev/null 2>&1
+  [[ "$(op_reps)" == 1 ]] || k -n "$OP_NS" scale deployment "$OP_DEP" --replicas=1 >/dev/null 2>&1
+  [[ -z "${oc_want:-}" || "$(oc_mem)" == "$oc_want" ]] || set_mem "$oc_want" 2>/dev/null
+  k -n "$OP_NS" rollout status deployment "$OP_DEP" --timeout=120s >/dev/null 2>&1
+  k -n "$OC_NS" rollout status deployment "$OC_DEP" --timeout=120s >/dev/null 2>&1
+  return 0
+}
+if ! k -n "$N" get kustomization/oauth2-proxy helmrelease/otel-collector >/dev/null 2>&1; then
+  echo "SKIP #145 drift checks: Kustomization oauth2-proxy or HelmRelease otel-collector not in this run"
+else
+  # AC5's restore pushed a new digest. A reconcile only applies once every dependsOn is Ready at
+  # it, so bring the chain there first, in dependency order (as e2e.sh --reuse does); otherwise
+  # each link waits for Flux's 30 s dependency retry and the 60 s budget measures that instead.
+  # shellcheck source=scripts/lib/components.sh
+  source ../../scripts/lib/components.sh
+  # shellcheck source=scripts/lib/flux.sh
+  source ../../scripts/lib/flux.sh
+  rev="$(flux_expected_rev)" chain=ok
+  for c in $(resolve_order platform/oauth2-proxy platform/observability); do
+    flux_managed "$c" || continue
+    out="$(flux_wait "$(flux_name "$c")" 300 "$rev")" || { chain="$(flux_name "$c"): $out"; break; }
+  done
+  [[ "$chain" == ok ]] || bad "#145 setup: oauth2-proxy and observability and their deps Ready at ${rev:-?}: $chain"
+  # The Git value of the limit, read while Flux is Ready (the HelmRelease applied it).
+  oc_want=""
+  wait_ready helmrelease/otel-collector 60 "" >/dev/null && oc_want="$(oc_mem)"
+  trap 'cleanup; drift_cleanup' EXIT
+  drift_cleanup # leftovers of an interrupted run
+  # AC3 setup: labels Flux never set, on both Deployments.
+  k -n "$OP_NS" label --overwrite deployment "$OP_DEP" "$DRIFT_LABEL=manual" >/dev/null
+  k -n "$OP_NS" label --overwrite --field-manager=smoke-flux deployment "$OP_DEP" "$OTHER_LABEL=manual" >/dev/null
+  k -n "$OC_NS" label --overwrite deployment "$OC_DEP" "$DRIFT_LABEL=manual" >/dev/null
+
+  # AC1: kustomize-controller reverts a scale to 0 (replicas: 1 is in manifests/).
+  if [[ "$(op_reps)" != 1 ]]; then bad "#145 AC1 $OP_DEP starts at replicas 1: $(op_reps)"
+  else
+    k -n "$OP_NS" scale deployment "$OP_DEP" --replicas=0 >/dev/null
+    nudge kustomization/oauth2-proxy
+    if got="$(until_eq op_reps 1 60)"; then ok "#145 AC1 Kustomization oauth2-proxy reverts kubectl scale --replicas=0 to 1 within 60 s"
+    else bad "#145 AC1 Kustomization oauth2-proxy reverts the scale within 60 s: replicas=$got; $(cond kustomization/oauth2-proxy)"; fi
+    # Asserted both ways, so a Flux upgrade that changes either shows up.
+    if [[ "$(label "$OP_NS" "$OP_DEP" "$OTHER_LABEL")" == manual ]]; then ok "#145 AC3 a label set by another field manager on $OP_DEP survives the Kustomization reconcile"
+    else bad "#145 AC3 a label set by another field manager on $OP_DEP survives the Kustomization reconcile: gone"; fi
+    if [[ -z "$(label "$OP_NS" "$OP_DEP")" ]]; then ok "#145 AC3 a label added with plain kubectl on $OP_DEP is removed (kustomize-controller takes over kubectl's managers)"
+    else bad "#145 AC3 a label added with plain kubectl on $OP_DEP is removed by the Kustomization reconcile: still there (Flux behaviour changed: update docs/architecture.md §2.2)"; fi
+  fi
+
+  # AC2: helm-controller drift detection (driftDetection.mode: enabled) restores a memory limit.
+  drifted=200Mi; [[ "$oc_want" == "$drifted" ]] && drifted=192Mi
+  if [[ "$oc_want" != *i ]]; then bad "#145 AC2 $OC_DEP has a memory limit while HelmRelease otel-collector is Ready: '$oc_want'"
+  else
+    set_mem "$drifted"
+    nudge helmrelease/otel-collector
+    if got="$(until_eq oc_mem "$oc_want" 60)"; then ok "#145 AC2 HelmRelease otel-collector reverts a hand-edited memory limit ($drifted) to $oc_want within 60 s"
+    else bad "#145 AC2 HelmRelease otel-collector reverts the memory limit within 60 s: $got, want $oc_want; $(cond helmrelease/otel-collector)"; fi
+    if [[ "$(label "$OC_NS" "$OC_DEP")" == manual ]]; then ok "#145 AC3 a label added with plain kubectl on $OC_DEP survives helm-controller's drift correction"
+    else bad "#145 AC3 a label added with plain kubectl on $OC_DEP survives helm-controller's drift correction: gone"; fi
+  fi
+
+  # AC5: put everything back and prove Flux is satisfied with the result.
+  drift_cleanup
+  nudge kustomization/oauth2-proxy; nudge helmrelease/otel-collector
+  sleep 5
+  left="$(label "$OP_NS" "$OP_DEP")$(label "$OP_NS" "$OP_DEP" "$OTHER_LABEL")$(label "$OC_NS" "$OC_DEP")"
+  if [[ -z "$left" && "$(op_reps)" == 1 && "$(oc_mem)" == "$oc_want" ]] &&
+    wait_ready kustomization/oauth2-proxy 60 "" >/dev/null && wait_ready helmrelease/otel-collector 60 "" >/dev/null; then
+    ok "#145 AC5 drift checks cleaned up: no label, replicas 1, limit $oc_want, oauth2-proxy and otel-collector Ready"
+  else bad "#145 AC5 drift checks cleaned up: label='$left' replicas=$(op_reps) limit=$(oc_mem); $(cond kustomization/oauth2-proxy); $(cond helmrelease/otel-collector)"; fi
+fi
+
 exit $fail

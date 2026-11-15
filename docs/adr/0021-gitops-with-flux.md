@@ -41,7 +41,8 @@ roll back Flux-managed components: only a revert PR (or HelmRelease remediation)
 
 ## Consequences
 - CI holds no SSH key or cluster credential; inbound stays SSH (owner) + 80/443.
-- Drift is reverted every 10 min, only for fields in Git (a `kubectl`-added label stays).
+- Drift is reverted every 10 min, for fields in Git. Fields Git never set stay, except what plain
+  `kubectl` adds to a Kustomization's object: kustomize-controller drops it (#145, §2.2).
 - A deploy is "done" when `vm-smoke` is green on the merge commit, minutes after the merge.
 - The VM holds a GitHub token (rotate yearly) that can't push code. A bad commit stays live
   until its revert merges (Helm upgrades roll back at once; plain manifests don't).
