@@ -321,7 +321,7 @@ else
     local got="" i
     k -n $F get kustomization rovo-mcp -o json | python3 -c 'import json, sys
 o = json.load(sys.stdin); s = o["spec"]; s.pop("dependsOn", None)
-s["sourceRef"]["namespace"] = "flux-system"; s["targetNamespace"] = "tools"; s["prune"] = True
+s["sourceRef"]["namespace"] = "flux-system"; s["targetNamespace"] = "tools"; s["prune"] = False
 print(json.dumps({"apiVersion": o["apiVersion"], "kind": o["kind"],
   "metadata": {"name": "smoke-rovo-nosite", "namespace": "tools"}, "spec": s}))' |
       k apply -f - >/dev/null 2>&1
