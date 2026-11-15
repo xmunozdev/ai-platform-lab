@@ -110,6 +110,7 @@ if ((self_managed)) && [[ -n "${LAB_FLUX_REV:-}" ]]; then
   if out="$(flux_wait flux-system 300 "$LAB_FLUX_REV")"; then log "Flux: flux-system Ready at $out"
   else log "Flux: flux-system not Ready at $LAB_FLUX_REV: $out"; failed=1; fi
   for d in source-controller kustomize-controller helm-controller; do
+    ((failed == 0)) || break
     out="$(kubectl --context "$KUBE_CONTEXT" -n flux-system rollout status "deployment/$d" --timeout=180s 2>&1)" ||
       { log "Flux: $d not rolled out: $(tail -1 <<<"$out")"; failed=1; }
   done
