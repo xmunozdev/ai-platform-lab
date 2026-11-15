@@ -164,8 +164,10 @@ snapshot() { # kind namespace name uid of the objects a takeover must keep
 }
 if [[ -n "$takeover" ]]; then
   git worktree add --detach "$work/old" "$takeover" >/dev/null 2>&1 || { log "git worktree $takeover failed"; exit 1; }
+  # <ref>'s own order: flux_order once it has one (#139), so its Flux-managed deps find Flux.
   # shellcheck disable=SC2016 # expanded by the inner bash
-  mapfile -t old < <(cd "$work/old" && bash -c 'source scripts/lib/components.sh && resolve_order "$@"' _ "${targets[@]}")
+  mapfile -t old < <(cd "$work/old" && bash -c 'source scripts/lib/components.sh
+    if declare -F flux_order >/dev/null; then flux_order "$@"; else resolve_order "$@"; fi' _ "${targets[@]}")
   for c in "${old[@]}"; do
     log "install $c from $takeover (the old way)"
     "$work/old/$c/install.sh"
