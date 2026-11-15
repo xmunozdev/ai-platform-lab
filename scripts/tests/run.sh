@@ -60,6 +60,13 @@ mkdir -p "$repo/clusters/vm/components"
 printf 'resources:\n  - ../../../platform/b/flux\n  # - ../../../platform/c/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
 flux_managed platform/b && ! flux_managed platform/c && ! flux_managed platform/d && ! flux_managed platform &&
   pass "flux_managed: listed component yes; commented, unlisted or prefix no" || fail "flux_managed: listed yes, others no"
+# flux_order (#138): platform/flux right after its deps when a Flux-managed component is in the set
+mkdir -p "$repo/platform/flux"; touch "$repo/platform/flux/install.sh"; echo infra/a >"$repo/platform/flux/deps"
+[[ "$(flux_order platform/c | tr '\n' ' ')" == "infra/a platform/flux platform/b platform/c " &&
+  "$(flux_order platform/d | tr '\n' ' ')" == "platform/d " ]] &&
+  pass "flux_order: platform/flux first when needed, absent otherwise" ||
+  fail "flux_order: platform/flux first when needed, absent otherwise" "$(flux_order platform/c | tr '\n' ' ')"
+rm -r "$repo/platform/flux"
 rm -r "$repo/clusters"
 flux_managed platform/b && fail "flux_managed: no clusters/vm -> no" || pass "flux_managed: no clusters/vm -> no"
 
@@ -89,6 +96,39 @@ else fail "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster" "$e2eout
 
 rm "$repo/platform/b/values.yaml"
 [[ -z "$(changed_components "$base")" ]] && pass "no change, no components" || fail "no change, no components"
+
+# e2e (#138): a Flux-managed component pulls in platform/flux right after infra/k3s, and
+# infra/k3s is installed again once Flux is up (that hands it over to Flux).
+mkdir -p "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters/vm/components"
+touch "$repo/infra/k3s/install.sh" "$repo/platform/flux/install.sh"; echo infra/k3s >"$repo/platform/flux/deps"
+printf 'resources:\n  - ../../../infra/k3s/flux\n  - ../../../platform/b/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
+e2eout="$(e2e platform/b)"
+[[ "$(plan_of "$e2eout")" == "install infra/k3s;install platform/flux;install infra/k3s;install infra/a;install platform/b;install infra/k3s again;install platform/flux again;install infra/a again;install platform/b again;skip smoke infra/a (dependency);smoke platform/b;" ]] &&
+  pass "e2e Flux-managed component: platform/flux after infra/k3s, infra/k3s handed over" ||
+  fail "e2e Flux-managed component: platform/flux after infra/k3s, infra/k3s handed over" "$e2eout"
+rm -r "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters"
+
+# --- scripts/lib/flux_check.py (#138 AC1, AC3): dependsOn = deps, prune annotation ---
+fc="$tmp/fc"; mkdir -p "$fc/clusters/vm/components" "$fc/infra/a" "$fc/platform/b/flux" "$fc/platform/b/manifests"
+printf 'resources: [lab-root.yaml]\n' >"$fc/clusters/vm/kustomization.yaml"
+printf 'apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: lab-root, namespace: flux-system}\nspec: {path: ./clusters/vm/components}\n' >"$fc/clusters/vm/lab-root.yaml"
+printf 'resources:\n  - ../../../platform/b/flux\n' >"$fc/clusters/vm/components/kustomization.yaml"
+echo infra/a >"$fc/platform/b/deps"
+printf 'resources: [sync.yaml]\n' >"$fc/platform/b/flux/kustomization.yaml"
+printf 'resources: [ns.yaml]\n' >"$fc/platform/b/manifests/kustomization.yaml"
+sync() { printf 'apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: b, namespace: flux-system}\nspec: {path: ./platform/b/manifests%s}\n' "$1" >"$fc/platform/b/flux/sync.yaml"; }
+ns() { printf 'apiVersion: v1\nkind: Namespace\nmetadata: {name: b%s}\n' "$1" >"$fc/platform/b/manifests/ns.yaml"; }
+sync ', dependsOn: [{name: infra-a}]'; ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: dependsOn = deps, annotated Namespace" ||
+  fail "flux_check: dependsOn = deps, annotated Namespace" "$fco"
+sync ''
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
+[[ $? == 1 && "$fco" == *"dependsOn [] must equal the deps of platform/b"* ]] && pass "flux_check: dependsOn missing a dep fails" ||
+  fail "flux_check: dependsOn missing a dep fails" "$fco"
+sync ', dependsOn: [{name: infra-a}]'; ns ''
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
+[[ $? == 1 && "$fco" == *"Namespace/b (in platform/b/manifests): Namespaces and CRDs need"* ]] &&
+  pass "flux_check: Namespace without prune: disabled fails" || fail "flux_check: Namespace without prune: disabled fails" "$fco"
 
 # --- deploy/k3s-config.sh (#51 AC1): write once, then no change; replace a different file, keep a backup ---
 cfg="$tmp/k3s/config.yaml"

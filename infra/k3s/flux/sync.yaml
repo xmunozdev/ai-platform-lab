@@ -1,0 +1,19 @@
+# Namespaces, LimitRanges, quotas and the network baseline (manifests/). No dependsOn: deps is
+# empty. wait + the quota expression replace install.sh's quota wait: a new quota has no status
+# until its controller fills it, and pods are refused until then. Orphan: removing this object
+# (a line in clusters/vm/components) never deletes the namespaces or their policies.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: infra-k3s}
+spec:
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./infra/k3s/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  healthCheckExprs:
+    - apiVersion: v1
+      kind: ResourceQuota
+      current: has(status.hard)
+  interval: 10m
+  timeout: 3m

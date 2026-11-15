@@ -32,4 +32,9 @@ if grep -q "\"chart\":\"agentgateway-crds-$CHART_VERSION\"" <<<"$got" && grep -q
   ok "AC1 Helm release $RELEASE is chart agentgateway-crds-$CHART_VERSION, deployed"
 else bad "AC1 Helm release $RELEASE is chart agentgateway-crds-$CHART_VERSION, deployed: $got"; fi
 
+# #138 AC6: Flux applies this component; its objects are Ready at the current revision.
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
+flux_ready platform/agentgateway-crds || fail=1
+
 exit $fail

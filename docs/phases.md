@@ -95,7 +95,7 @@ Decisions in ADR 0021 (spec 2026-11-13): verify agent on the VM posts `vm-smoke`
 from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
 - [x] Flux controllers in the repo (`platform/flux`, `clusters/vm`), proven on k3d (#136)
 - [x] Bootstrap Flux on the VM through the deploy path; owner adds the generated read-only deploy key (#137)
-- [ ] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
+- [x] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
 - [ ] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` (#139)
 - [ ] Flux applies Keycloak; admin URL set declaratively (#140)
 - [ ] Flux applies public-gateway, oauth2-proxy, open-webui (#141)

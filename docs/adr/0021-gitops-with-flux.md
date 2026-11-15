@@ -32,6 +32,13 @@ upgrade and detect drift. Namespaces and CRDs are never pruned.
 the push path: `platform/flux/install.sh` generates the deploy key on the VM (only the public key
 is printed) and applies `clusters/vm`; the owner adds the key in GitHub settings.
 
+**Amendment (2026-11-15, #138):** `dependsOn` can't cross kinds, so each component has one
+top-level Kustomization (`dependsOn` = `deps`, `wait: true`) that applies its HelmRelease; Helm
+releases are adopted in place (same name and storage namespace), kustomize-controller takes
+over `lab-<component>` field managers (`--override-manager`), and helm-controller keeps the
+pinned chart version (`DisableChartDigestTracking`). Until #146, a `deploy.sh` rollback can't
+roll back Flux-managed components: only a revert PR (or HelmRelease remediation) does.
+
 ## Consequences
 - CI holds no SSH key or cluster credential; inbound stays SSH (owner) + 80/443.
 - Drift is reverted every 10 min, only for fields in Git (a `kubectl`-added label stays).

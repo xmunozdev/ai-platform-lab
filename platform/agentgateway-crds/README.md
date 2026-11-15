@@ -17,9 +17,20 @@ Gateway API is the standard Kubernetes ingress API, so the same objects carry LL
 MCP/JWT/CEL policy in Phases 5–6 (ADR 0002, ADR 0012).
 
 ## Install
-`install.sh`: server-side apply of `manifests/` (the CRDs are too big for client-side apply),
-then `helm upgrade --install` of the chart (OCI, so no `--repo`; `--rollback-on-failure` is Helm
-4's `--atomic`), then waits until every CRD is `Established`. Deps: `infra/k3s`.
+Flux applies it (#138, ADR 0021). Deps: `infra/k3s`.
+
+- `flux/sync.yaml` is Kustomization `agentgateway-crds`: `dependsOn: infra-k3s`, `wait: true`
+  (every CRD Established, the HelmRelease Ready), `deletionPolicy: Orphan`.
+- Its path `flux/release/` holds `manifests/` (the vendored Gateway API CRDs; a patch adds
+  `kustomize.toolkit.fluxcd.io/prune: disabled`) and `helmrelease.yaml`:
+  - OCIRepository `agentgateway-crds-chart`: the chart at the `chart.env` pin;
+  - HelmRelease `agentgateway-crds`: release name and namespace as before (`platform`), so
+    helm-controller adopted the release that `helm upgrade --install` made;
+  - upgrade remediation is a rollback, drift detection is on;
+  - a post-renderer adds `helm.sh/resource-policy: keep` to the chart's CRDs. They live in
+    `templates/`, so the HelmRelease `crds` policies don't apply.
+- `install.sh` applies the Flux objects (`flux/e2e` on k3d) and waits for them. On the VM,
+  `lab-root` applies them from `main` and `deploy.sh` skips it.
 
 **Lifecycle (read before changing):**
 - Never `helm uninstall agentgateway-crds`: it deletes the CRDs and every object of those kinds.

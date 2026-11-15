@@ -23,10 +23,27 @@ reviewed policy allows it.
 
 ## Install
 
-`install.sh` runs `kubectl apply --server-side --field-manager=lab-infra-k3s -k manifests/`,
-then waits until every quota reports its status. Re-running it changes nothing.
+Flux applies it (#138, ADR 0021). `flux/sync.yaml` is Kustomization `infra-k3s`:
 
-It uses its own field manager because the `e2e-hello` test fixture applies `tools` without
+- path `./infra/k3s/manifests`, no `dependsOn` (no deps), prune on, `deletionPolicy: Orphan`;
+- `wait: true` plus a CEL health check (`has(status.hard)`) on every ResourceQuota, which
+  replaces the old quota wait. A new quota has no status until its controller fills it, and
+  pods are refused until then.
+
+Every Namespace carries `kustomize.toolkit.fluxcd.io/prune: disabled` (a patch in
+`manifests/kustomization.yaml`), so Flux never deletes one. On the VM, `lab-root` applies
+`flux/` from `main` and `deploy.sh` skips `install.sh`.
+
+`install.sh` has two paths:
+
+- **Flux installed:** it applies the Flux objects (`flux/e2e` on k3d) and waits until they are
+  Ready at the current revision (`scripts/lib/flux.sh`).
+- **Before Flux exists** (a fresh k3d, where `platform/flux` needs `flux-system` first): it
+  applies `manifests/` itself with field manager `lab-infra-k3s`, then waits for the quotas.
+  `scripts/e2e.sh` re-runs it once Flux is up, which hands the objects over to Flux.
+  kustomize-controller takes over the `lab-infra-k3s` fields (`--override-manager`).
+
+The own field manager exists because the `e2e-hello` test fixture applies `tools` without
 labels under kubectl's default manager. If both used the same manager, the fixture's apply
 would delete the Pod Security labels.
 

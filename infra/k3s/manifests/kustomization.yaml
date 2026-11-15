@@ -3,3 +3,10 @@ kind: Kustomization
 # No `namespace:` here: each file sets its own namespace.
 resources: [platform.yaml, identity.yaml, agents.yaml, tools.yaml, observability.yaml,
   cert-manager.yaml, flux-system.yaml, network-policies.yaml]
+patches:
+  # #138: Flux never prunes a namespace (deleting one deletes everything in it).
+  - target: {kind: Namespace}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value: {kustomize.toolkit.fluxcd.io/prune: disabled}
