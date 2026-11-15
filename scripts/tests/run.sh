@@ -100,12 +100,12 @@ rm -f "$repo/stub-calls"
 printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n[ -e "%s/kept" ]\n' "$repo" "$repo" >"$repo/stubbin/k3d"
 cp "$repo/stubbin/k3d" "$repo/stubbin/kubectl"
 touch "$repo/kept"
-e2eout="$(e2e --reuse platform/c/)"
+e2eout="$(GITHUB_ACTIONS='' e2e --reuse platform/c/)" # a local run, also when the self-tests run in CI
 [[ "$(plan_of "$e2eout")" == "install platform/c;smoke platform/c;" ]] && ! grep -q 'cluster create\|registry create' "$repo/stub-calls" &&
   pass "#153 AC1 e2e --reuse: no cluster, no deps; installs and smokes only the target" ||
   fail "#153 AC1 e2e --reuse: no cluster, no deps; installs and smokes only the target" "$e2eout"
 rm "$repo/kept"; s0=$SECONDS
-if e2eout="$(DRY='' e2e --reuse platform/c)"; then fail "#153 AC3 e2e --reuse without a kept cluster fails" "$e2eout"
+if e2eout="$(GITHUB_ACTIONS='' DRY='' e2e --reuse platform/c)"; then fail "#153 AC3 e2e --reuse without a kept cluster fails" "$e2eout"
 elif [[ "$e2eout" == *"E2E_KEEP=1"* && -z "$(plan_of "$e2eout")" ]] && ((SECONDS - s0 < 5)); then
   pass "#153 AC3 e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1"
 else fail "#153 AC3 e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1" "$e2eout"; fi
