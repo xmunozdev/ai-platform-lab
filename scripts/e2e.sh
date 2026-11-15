@@ -6,6 +6,9 @@
 #   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
 #                                      then this tree through Flux: same objects, no duplicates (#138)
+#   scripts/e2e.sh --reuse <component> [...]   local inner loop (#153): on the cluster a previous
+#                                      E2E_KEEP=1 run kept, re-push the tree (Flux-managed), reinstall
+#                                      only these, smoke only these. No deps, never in CI.
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
@@ -28,14 +31,119 @@ log() { printf '[e2e %3ss] %s\n' "$((SECONDS - t0))" "$*"; }
 
 mode=targets
 takeover=""
+reuse=0
 if [[ "${1:-}" == --takeover ]]; then takeover="${2:?--takeover needs a git ref}"; shift 2; fi
+if [[ "${1:-}" == --reuse ]]; then
+  # #153 AC4: CI always pays for a fresh cluster; it is the gate, reuse is only for local retries.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "FAIL --reuse is for local runs only: CI runs the full e2e"; exit 2; fi
+  [[ -z "$takeover" ]] || { echo "--reuse and --takeover don't combine: a takeover needs a fresh cluster"; exit 2; }
+  reuse=1; shift
+  [[ $# -gt 0 && "$1" != -* ]] || { echo "--reuse needs component paths"; exit 2; }
+fi
 case "${1:-}" in
   --changed) mapfile -t targets < <(changed_components "${2:?--changed needs a base ref}") ;;
   --all) mode=all; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
-  "" | -h | --help) sed -n '2,12p' "$0"; exit 2 ;;
+  "" | -h | --help) sed -n '2,/^set -/{/^set -/!p}' "$0"; exit 2 ;;
   *) targets=("$@") ;;
 esac
 if ((${#targets[@]} == 0)); then log "no components to test"; exit 0; fi
+targets=("${targets[@]%/}")
+smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped dependencies
+  local line c failed=0
+  for line in "${plan[@]}"; do
+    c="${line#* }"
+    if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
+    log "smoke $c"
+    ((DRY)) || "./$c/smoke.sh" || failed=1
+  done
+  return "$failed"
+}
+DRY=0
+[[ "${E2E_DRY_RUN:-}" == 1 ]] && DRY=1
+mirror_charts() { # <dir> <component>...: the charts of the Flux-managed ones into the k3d registry
+  local dir="$1" c chart ver
+  shift
+  # Pods in a cloud sandbox can't reach quay.io and co. Their flux/e2e overlay points the chart
+  # OCIRepository here.
+  for c in "$@"; do
+    if [[ ! -f "$c/chart.env" ]] || ! flux_managed "$c"; then continue; fi
+    chart="$(sed -n 's/^CHART=//p' "$c/chart.env")" ver="$(sed -n 's/^CHART_VERSION=//p' "$c/chart.env")"
+    mkdir -p "$dir"
+    helm pull "$chart" --version "$ver" -d "$dir" >/dev/null 2>&1 || { log "helm pull $chart:$ver failed"; return 1; }
+    NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" \
+      helm push "$dir/$(basename "$chart")-$ver.tgz" "oci://$E2E_REGISTRY/charts" --plain-http >/dev/null 2>&1 ||
+      { log "helm push $chart:$ver to the registry failed"; return 1; }
+    log "mirrored $chart:$ver"
+  done
+}
+dump_state() { # what a failed run leaves behind: pods, warning events, logs of unhealthy pods
+  echo; log "FAILED - cluster state:"
+  kubectl --context "$CTX" get pods -A -o wide 2>/dev/null || true
+  echo "--- recent warning events"
+  kubectl --context "$CTX" get events -A --field-selector type=Warning \
+    --sort-by=.lastTimestamp 2>/dev/null | tail -25 || true
+  kubectl --context "$CTX" get pods -A --no-headers 2>/dev/null |
+    awk '$4 != "Running" && $4 != "Completed" {print $1, $2}' | head -5 |
+    while read -r ns pod; do
+      echo "--- logs $ns/$pod"
+      kubectl --context "$CTX" -n "$ns" logs "$pod" --all-containers --tail=40 2>&1 || true
+    done
+}
+
+if ((reuse)); then
+  # #153: the targets only, in install order; no cluster, no registry, no deps.
+  mapfile -t order < <(flux_order "${targets[@]}")
+  installs=()
+  for c in "${order[@]}"; do [[ " ${targets[*]} " == *" $c "* ]] && installs+=("$c"); done
+  plan=(); for c in "${installs[@]}"; do plan+=("smoke $c"); done
+  flux=0; for c in "${installs[@]}"; do flux_managed "$c" && flux=1; done
+  # AC3: fail fast (a few seconds) when there is nothing to reuse.
+  if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1 ||
+    ! kubectl --context "$CTX" get --raw=/readyz --request-timeout=3s >/dev/null 2>&1; then
+    echo "FAIL --reuse: no kept cluster $CTX. Create it once with: E2E_KEEP=1 scripts/e2e.sh ${targets[*]}"
+    exit 1
+  fi
+  log "reusing $CTX (no new cluster, no deps): ${installs[*]}"
+  if ((DRY)); then
+    ((flux)) && log "push the working tree to oci://$E2E_REGISTRY/lab:e2e"
+    for c in "${installs[@]}"; do log "install $c"; done
+    smoke_all; exit 0
+  fi
+  work="$(mktemp -d)"
+  trap 'rc=$?; ((rc != 0)) && dump_state; rm -rf "$work"
+    log "kept cluster $CTX (delete with: k3d cluster delete $CLUSTER)"; log "done (exit $rc)"' EXIT
+  export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
+  if ((flux)); then
+    # AC2: the tree as it is now, so flux_apply/flux_ready wait for this digest.
+    kubectl --context "$CTX" get crd kustomizations.kustomize.toolkit.fluxcd.io >/dev/null 2>&1 ||
+      { echo "FAIL --reuse: platform/flux is not on $CTX; run E2E_KEEP=1 scripts/e2e.sh ${targets[*]} first"; exit 1; }
+    log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
+    log "pushed $(platform/flux/e2e/push.sh)"
+    kubectl --context "$CTX" -n flux-system annotate --overwrite ocirepository/lab \
+      "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null
+    mirror_charts "$work/charts" "${installs[@]}" || exit 1
+    # A target's dependsOn waits for its deps to be Ready at the new revision too. Flux applies the
+    # deps from the same source anyway; reconcile them now in dependency order (not install.sh),
+    # or each link of the chain waits for Flux's 30 s dependency retry.
+    # shellcheck source=scripts/lib/flux.sh
+    source scripts/lib/flux.sh
+    rev="$(flux_expected_rev)"
+    for c in "${order[@]}"; do
+      [[ " ${targets[*]} " == *" $c "* ]] && continue
+      flux_managed "$c" || continue
+      out="$(flux_wait "$(flux_name "$c")" 300 "$rev")" || { echo "FAIL --reuse: $(flux_name "$c") not Ready at $rev: $out"; exit 1; }
+      log "dependency $(flux_name "$c") reconciled at ${out##*@}"
+    done
+  fi
+  for c in "${installs[@]}"; do
+    log "install $c"
+    "./$c/install.sh"
+  done
+  smoke_all || { log "smoke checks failed"; exit 1; }
+  log "all smoke checks passed"
+  exit 0
+fi
+
 # Flux-managed components (#138, listed in clusters/vm/components) need platform/flux, right
 # after infra/k3s; infra/k3s is installed again once Flux is up, which hands it over to Flux.
 mapfile -t order < <(flux_order "${targets[@]}")
@@ -48,19 +156,7 @@ mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
 log "components (install order): ${installs[*]}"
 
 if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi
-smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped dependencies
-  local line c failed=0
-  for line in "${plan[@]}"; do
-    c="${line#* }"
-    if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
-    log "smoke $c"
-    ((DRY)) || "./$c/smoke.sh" || failed=1
-  done
-  return "$failed"
-}
-DRY=0
-if [[ "${E2E_DRY_RUN:-}" == 1 ]]; then
-  DRY=1
+if ((DRY)); then
   for c in "${installs[@]}"; do log "install $c"; done
   for c in "${order[@]}"; do log "install $c again"; done
   smoke_all
@@ -94,19 +190,7 @@ for c in "${order[@]}"; do [[ "$c" == platform/flux ]] && flux=1; done
 
 cleanup() {
   local rc=$?
-  if ((rc != 0)); then
-    echo; log "FAILED - cluster state:"
-    kubectl --context "$CTX" get pods -A -o wide 2>/dev/null || true
-    echo "--- recent warning events"
-    kubectl --context "$CTX" get events -A --field-selector type=Warning \
-      --sort-by=.lastTimestamp 2>/dev/null | tail -25 || true
-    kubectl --context "$CTX" get pods -A --no-headers 2>/dev/null |
-      awk '$4 != "Running" && $4 != "Completed" {print $1, $2}' | head -5 |
-      while read -r ns pod; do
-        echo "--- logs $ns/$pod"
-        kubectl --context "$CTX" -n "$ns" logs "$pod" --all-containers --tail=40 2>&1 || true
-      done
-  fi
+  ((rc != 0)) && dump_state
   if [[ "${E2E_KEEP:-}" == 1 ]]; then
     log "kept cluster: kubectl --context $CTX ... ; delete with: k3d cluster delete $CLUSTER"
   else
@@ -142,18 +226,8 @@ log "cluster ready"
 if ((flux)); then
   log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
   log "pushed $(platform/flux/e2e/push.sh)"
-  # The charts of Flux-managed components, mirrored into the registry: pods in a cloud sandbox
-  # can't reach quay.io and co. Their flux/e2e overlay points the chart OCIRepository here.
-  for c in "${order[@]}"; do
-    if [[ ! -f "$c/chart.env" ]] || ! flux_managed "$c"; then continue; fi
-    chart="$(sed -n 's/^CHART=//p' "$c/chart.env")" ver="$(sed -n 's/^CHART_VERSION=//p' "$c/chart.env")"
-    mkdir -p "$work/charts"
-    helm pull "$chart" --version "$ver" -d "$work/charts" >/dev/null 2>&1 || { log "helm pull $chart:$ver failed"; exit 1; }
-    NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" \
-      helm push "$work/charts/$(basename "$chart")-$ver.tgz" "oci://$E2E_REGISTRY/charts" --plain-http >/dev/null 2>&1 ||
-      { log "helm push $chart:$ver to the registry failed"; exit 1; }
-    log "mirrored $chart:$ver"
-  done
+  # The charts of Flux-managed components, mirrored into the registry.
+  mirror_charts "$work/charts" "${order[@]}" || exit 1
 fi
 
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
