@@ -19,7 +19,9 @@ any site the token can see. A future agent-builder UI should only let makers pic
 
 ## Decision
 Option 3. The site comes from ConfigMap `atlassian-site` (non-secret), rendered into the gateway
-policy at install. The credential stays in Secret `atlassian-mcp`. The gateway **overwrites** the
+policy at install. *Update (#139):* Flux substitutes it from ConfigMap `flux-system/lab-settings`,
+the owner's one ConfigMap for values written into manifests (Flux reads only its own namespace).
+The credential stays in Secret `atlassian-mcp`. The gateway **overwrites** the
 client's value. Several sites later = one MCP target per site, each with its own credential and
 tenant rule, with tool names prefixed per target.
 

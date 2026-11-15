@@ -7,3 +7,6 @@ resources:
   - ../../../infra/k3s/flux
   - ../../../platform/agentgateway-crds/flux
   - ../../../platform/cert-manager/flux
+  - ../../../platform/observability/flux
+  - ../../../platform/agentgateway/flux
+  - ../../../platform/rovo-mcp/flux

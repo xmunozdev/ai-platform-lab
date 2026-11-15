@@ -9,8 +9,15 @@ Walks what Flux applies on the VM, from clusters/vm through every Kustomization 
   - every Namespace and CRD carries kustomize.toolkit.fluxcd.io/prune: disabled;
   - a component's chart OCIRepository has the url and tag of its chart pin (CHART, CHART_VERSION);
   - every <c>/flux folder is listed, and its e2e overlay changes only the source kind (plus
-    spec.patches, for chart mirrors).
+    spec.patches, for chart mirrors);
+  - a component's top-level Kustomization has wait: true, or wait: false with explicit
+    healthChecks (#139: objects a controller creates at runtime are in no inventory);
+  - postBuild substitution (#139 AC4): for a Kustomization with postBuild, each object it applies,
+    run through `flux envsubst --strict` with every ${var} it names set, equals the object with
+    only those ${var} replaced. So no other `$` form ($$, a CEL or Helm ${…}) is mangled, and a
+    literal one must be escaped as $${…}. Objects with substitute: disabled are skipped.
 """
+import os
 import pathlib
 import re
 import subprocess
@@ -62,7 +69,7 @@ for line in comp_file.read_text().splitlines():
 top = {flux_name(c): c for c in listed}
 
 # Walk: path -> objects, following each Flux Kustomization's spec.path.
-seen, queue = set(), ["clusters/vm"]
+seen, queue, substituted = set(), ["clusters/vm"], []
 while queue:
     path = queue.pop(0)
     if path in seen:
@@ -76,6 +83,11 @@ while queue:
                 err(f"{ref}: Namespaces and CRDs need the annotation kustomize.toolkit.fluxcd.io/prune: disabled")
         if kind == "Kustomization" and o.get("apiVersion", "").startswith("kustomize.toolkit.fluxcd.io/"):
             queue.append(spec.get("path", "").removeprefix("./").rstrip("/"))
+            if spec.get("postBuild"):
+                substituted.append((meta.get("name"), spec.get("path", "").removeprefix("./").rstrip("/")))
+            if path == "clusters/vm/components" and meta.get("name") in top:
+                if spec.get("wait") is not True and not (spec.get("wait") is False and spec.get("healthChecks")):
+                    err(f"{ref}: needs wait: true, or wait: false with healthChecks")
         if kind in ("Kustomization", "HelmRelease") and "toolkit.fluxcd.io" in o.get("apiVersion", ""):
             got = sorted(d["name"] for d in spec.get("dependsOn", []))
             name = meta.get("name")
@@ -123,6 +135,26 @@ for d in sorted(root.glob("*/**/flux/kustomization.yaml")):
                 s["patches"] = b["spec"]["patches"]
         if s != b.get("spec"):
             err(f"{c}/flux/e2e: {o['kind']}/{o['metadata']['name']} differs from {c}/flux beyond the source")
+
+VAR = re.compile(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+for name, path in substituted:
+    for o in build(path):
+        meta = o.get("metadata", {})
+        marks = {**(meta.get("annotations") or {}), **(meta.get("labels") or {})}
+        if marks.get("kustomize.toolkit.fluxcd.io/substitute") == "disabled":
+            continue
+        text = yaml.safe_dump(o, sort_keys=True)
+        names = sorted(set(VAR.findall(text)))
+        env = {"PATH": os.environ.get("PATH", "")} | {n: f"SUBST-{n}-SUBST" for n in names}
+        r = subprocess.run(["flux", "envsubst", "--strict"], input=text, env=env, capture_output=True, text=True)
+        # $${…} is the documented escape: it becomes a literal ${…}. Any other $$ is mangled.
+        want = VAR.sub(lambda m: env[m.group(1)], text).replace("$${", "${")
+        ref = f"{o.get('kind')}/{meta.get('name')} (Kustomization {name}, postBuild)"
+        if r.returncode:
+            err(f"{ref}: flux envsubst --strict failed: {r.stderr.strip()[-200:]}")
+        elif r.stdout != want:
+            diff = [f"{a.strip()!r} -> {b.strip()!r}" for a, b in zip(want.splitlines(), r.stdout.splitlines()) if a != b]
+            err(f"{ref}: substitution changes more than its ${{var}}s (escape literal $ forms as $${{…}}): {diff[:3]}")
 
 for e in errors:
     print(f"error: {e}")

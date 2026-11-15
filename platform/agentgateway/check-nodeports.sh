@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails unless every node's k3s runs kube-proxy with nodeport-addresses=127.0.0.1/32 (#51, ADR
 # 0012). Without it, NodePort lab-gateway-nodeport would answer on the VM's public IP, and ufw
-# can't stop that. install.sh runs this before applying anything. Reads the k3s.io/node-args
+# can't stop that. deploy/deploy.sh runs it before installing anything (#139: Flux applies the
+# NodePort), install.sh in e2e, smoke after every deploy. Reads the k3s.io/node-args
 # annotation (k3s records CLI and config.yaml args there at start).
 # Tests: NODE_ARGS="<node> <json args>" lines replace the cluster lookup.
 set -euo pipefail

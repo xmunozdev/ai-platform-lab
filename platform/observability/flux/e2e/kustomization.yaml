@@ -1,0 +1,25 @@
+# e2e: source OCIRepository `lab` (the pushed tree), the chart from the k3d registry (scripts/e2e.sh
+# mirrors it: pods in a cloud sandbox can't reach the internet), and values-e2e.yaml on top of
+# values.yaml (#71: metrics to a debug exporter, the Jaeger stand-in stores traces only).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: observability}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: OCIRepository, name: otel-collector-chart}
+            patch: |-
+              - {op: replace, path: /spec/url, value: "oci://k3d-lab-e2e-registry:5000/charts/opentelemetry-collector"}
+              - {op: add, path: /spec/insecure, value: true}
+          - target: {kind: HelmRelease, name: otel-collector}
+            patch: |-
+              - {op: add, path: /spec/valuesFrom/-, value: {kind: ConfigMap, name: otel-collector-values, valuesKey: values-e2e.yaml}}

@@ -12,6 +12,7 @@ ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 # shellcheck disable=SC1091
 source ./chart.env
+CHART_NAME="${CHART##*/}" # oci://.../opentelemetry-collector -> the name helm list shows
 O=observability
 SEL=app.kubernetes.io/name=opentelemetry-collector,app.kubernetes.io/instance=otel-collector
 IMAGE_WANT=otel/opentelemetry-collector-k8s:0.163.2
@@ -34,9 +35,9 @@ pod="$(k -n $O get pods -l "$SEL" --field-selector=status.phase=Running -o jsonp
 
 # AC1: chart and image pins, one replica in a Deployment, no cluster-wide RBAC.
 got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
-if grep -q "\"chart\":\"$CHART-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
-  ok "#13 AC1 Helm release $RELEASE is chart $CHART-$CHART_VERSION, deployed"
-else bad "#13 AC1 Helm release $RELEASE is chart $CHART-$CHART_VERSION, deployed: $got"; fi
+if grep -q "\"chart\":\"$CHART_NAME-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
+  ok "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed"
+else bad "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed: $got"; fi
 imgs="$(k -n $O get pods -l "$SEL" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
 if [[ "$imgs" == "$IMAGE_WANT" ]]; then ok "#13 AC1 collector runs $IMAGE_WANT"
 else bad "#13 AC1 collector runs $IMAGE_WANT: got '$imgs'"; fi
@@ -189,13 +190,10 @@ if ! out="$(./check-secret.sh $O 2>&1)"; then bad "#13 AC6 check-secret.sh fails
 elif out="$(./check-secret.sh tools 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: passed in tools"
 elif grep -q 'grafana-cloud-otlp' <<<"$out" && grep -q '#70' <<<"$out"; then ok "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing"
 else bad "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
-# Install order: the Secret check comes before the manifests and the chart (in e2e only the fake
-# Secret, the owner's step, is applied before it).
-check_line="$(grep -n '^[^#]*check-secret.sh' install.sh | head -1 | cut -d: -f1)"
-change_line="$(grep -nE '^[^#]*(apply manifests|helm )' install.sh | head -1 | cut -d: -f1)"
-if [[ -n "$check_line" && -n "$change_line" ]] && ((check_line < change_line)); then
-  ok "#13 AC6 install.sh checks the Secret before it applies the manifests or the chart"
-else bad "#13 AC6 install.sh checks the Secret before it applies the manifests or the chart: check '${check_line:-none}', change '${change_line:-none}'"; fi
+# #139 AC5: Flux applies the release whatever the Secret; the preflight is now this smoke check,
+# with check-secret.sh's own message.
+if out="$(./check-secret.sh $O 2>&1)"; then ok "#139 AC5 Secret grafana-cloud-otlp is present in $O ($out)"
+else bad "#139 AC5 Secret grafana-cloud-otlp is present in $O: $out"; fi
 envs="$(k -n $O get deployment otel-collector -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.valueFrom.secretKeyRef.name}/{.valueFrom.secretKeyRef.key}{" "}{end}' 2>&1)"
 cm="$(k -n $O get configmap otel-collector -o jsonpath='{.data.relay}' 2>&1)"
 if [[ "$envs" == *"GRAFANA_OTLP_ENDPOINT=grafana-cloud-otlp/endpoint"* && "$envs" == *"GRAFANA_OTLP_USERNAME=grafana-cloud-otlp/username"* \
@@ -225,5 +223,10 @@ if ! e2e; then echo "SKIP #13 AC7 a second install.sh changes nothing (checked i
 elif before="$(snap)"; ! out="$(./install.sh 2>&1)"; then bad "#13 AC7 a second install.sh changes nothing: install failed: $(tail -3 <<<"$out")"
 elif after="$(snap)"; [[ "$before" == "$after" ]]; then ok "#13 AC7 a second install.sh changes nothing"
 else bad "#13 AC7 a second install.sh changes nothing: before '$before', after '$after'"; fi
+
+# #139 AC1/AC7: Flux applies this component; its objects are Ready at the current revision.
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
+flux_ready platform/observability || fail=1
 
 exit $fail
