@@ -1,0 +1,22 @@
+# e2e: source OCIRepository `lab` (the pushed tree), and the Rovo target pointed at the stand-in
+# (plain HTTP on 8080). Path, credential and prefix mode stay exactly as on the VM.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: rovo-mcp}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: AgentgatewayBackend, name: lab-mcp}
+            patch: |-
+              - {op: replace, path: /spec/mcp/targets/0/static/host, value: rovo-mcp-mock.platform.svc.cluster.local}
+              - {op: replace, path: /spec/mcp/targets/0/static/port, value: 8080}
+              - {op: remove, path: /spec/mcp/targets/0/static/policies/tls}

@@ -5,8 +5,11 @@
 # (e2e/mock.js) answers 401 unless Authorization is the Secret's value. With LAB_ENV=vm, AC1,
 # AC3 and AC5 call the real Rovo MCP (initialize + tools/list, twice per run).
 # #115 AC1-AC4: the gateway lists and allows only the read tools of manifests/tool-allowlist.yaml.
-# #129 AC1-AC3: the gateway sets every call's cloudId from ConfigMap atlassian-site (ADR 0020);
+# #129 AC1-AC3: the gateway sets every call's cloudId from ConfigMap lab-settings (ADR 0020);
 # clients never send it. With LAB_ENV=vm, AC3 makes one real read (getJiraIssue ITS-1).
+# #139 AC2/AC3/AC5: Flux applies it, health-checks it and substitutes the site from ConfigMap
+# flux-system/lab-settings; the preflights are smoke checks. e2e also proves a Kustomization
+# without the ConfigMap is not Ready and names it (throwaway smoke-rovo-nosite in tools).
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -28,12 +31,13 @@ ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW=
 CANARY="CANARY-ARG-4711"
 ERR_CANARY="CANARY-ERR-4712"
 CLIENT_AUTH='Basic Zm9vOmJhcg==' # foo:bar
-FAKE_SITE="$(sed -n 's/.*cloudId: *\([0-9a-f-]*\).*/\1/p' e2e/atlassian-site.yaml)" # fake e2e site id
+FAKE_SITE="$(sed -n 's/.*cloudId: *\([0-9a-f-]*\).*/\1/p' e2e/lab-settings.yaml)" # fake e2e site id
 FAKE_AUTH="$(sed -n 's/.*authorization: "Basic \(.*\)".*/\1/p' e2e/secrets.yaml)" # fake e2e credential
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
+  k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -167,19 +171,15 @@ else
   else bad "#114 AC3 a client's Authorization doesn't reach Rovo: $(tr '\n' ' ' <<<"$out" | cut -c1-200)"; fi
 fi
 
-# AC4: install.sh stops before changing anything when Secret atlassian-mcp is missing.
+# AC4: check-secret.sh reports a missing Secret atlassian-mcp with a pointer to #111.
 if ! out="$(./check-secret.sh $P 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: control failed, the Secret in $P isn't seen ($out)"
 elif out="$(./check-secret.sh tools 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: passed in tools"
 elif grep -q 'atlassian-mcp' <<<"$out" && grep -q '#111' <<<"$out"; then ok "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing"
 else bad "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
-# Install order: the Secret check comes before the component's manifests (in e2e only the fake
-# Secret and the stand-in, the owner's step and Rovo, are applied before it).
-check_line="$(grep -n '^[^#]*check-secret.sh' install.sh | head -1 | cut -d: -f1)"
-# shellcheck disable=SC2016 # a literal $manifests
-change_line="$(grep -n '^[^#]*apply "\$manifests"' install.sh | head -1 | cut -d: -f1)"
-if [[ -n "$check_line" && -n "$change_line" ]] && ((check_line < change_line)); then
-  ok "#114 AC4 install.sh checks the Secret before it applies the manifests"
-else bad "#114 AC4 install.sh checks the Secret before it applies the manifests: check '${check_line:-none}', change '${change_line:-none}'"; fi
+# #139 AC5: Flux applies the backend whatever the Secret; the preflight is now this smoke check,
+# with check-secret.sh's own message.
+if out="$(./check-secret.sh $P 2>&1)"; then ok "#139 AC5 Secret atlassian-mcp is present in $P ($out)"
+else bad "#139 AC5 Secret atlassian-mcp is present in $P: $out"; fi
 
 # AC5 (VM): Rovo's tools/list through the gateway includes searchJiraIssuesUsingJql.
 if e2e; then echo "SKIP #114 AC5 Rovo's tools include searchJiraIssuesUsingJql (VM only)"
@@ -289,23 +289,61 @@ elif extra="$(comm -23 <(tr ' ' '\n' <<<"$listed") <(tr ' ' '\n' <<<"$ALLOW"))";
   ok "#115 AC4 Rovo's tools/list through the gateway has only allowlisted tools: $listed"
 else bad "#115 AC4 Rovo's tools/list has tools outside the allowlist: $(tr '\n' ' ' <<<"$extra")"; fi
 
-# #129: the gateway binds every Rovo call to the site in ConfigMap atlassian-site (ADR 0020).
-# AC1: install.sh stops before changing anything when the ConfigMap is missing or isn't a UUID.
-if ! out="$(./check-site.sh $P 2>&1)"; then bad "#129 AC1 check-site.sh fails without a valid site: control failed, ConfigMap atlassian-site in $P isn't accepted ($out)"
+# #129: the gateway binds every Rovo call to the site in ConfigMap lab-settings (ADR 0020).
+# AC1 / #139 AC5: check-site.sh accepts the owner's site and fails clearly when the ConfigMap is
+# missing (tools has none) or isn't a UUID.
+F=flux-system
+if ! out="$(./check-site.sh $F 2>&1)"; then bad "#129 AC1 #139 AC5 check-site.sh accepts the site: ConfigMap lab-settings in $F isn't accepted ($out)"
 elif out="$(./check-site.sh tools 2>&1)"; then bad "#129 AC1 check-site.sh fails when the ConfigMap is missing: passed in tools"
-elif ! grep -q 'atlassian-site' <<<"$out" || ! grep -q '#128' <<<"$out"; then bad "#129 AC1 check-site.sh fails with a clear message: '$out'"
+elif ! grep -q 'lab-settings' <<<"$out" || ! grep -q '#152' <<<"$out"; then bad "#129 AC1 check-site.sh fails with a clear message: '$out'"
 elif ./check-site.sh --value other-site || ./check-site.sh --value 00000000-0000-0000-0000-000000000000; then
-  bad "#129 AC1 check-site.sh rejects a value that isn't a site UUID: accepted 'other-site' or the placeholder"
-else ok "#129 AC1 check-site.sh accepts the site in $P, fails clearly without the ConfigMap, rejects non-UUIDs and the placeholder"; fi
-site_line="$(grep -n '^[^#]*check-site.sh' install.sh | head -1 | cut -d: -f1)"
-if [[ -n "$site_line" && -n "$change_line" ]] && ((site_line < change_line)); then ok "#129 AC1 install.sh checks the site before it applies the manifests"
-else bad "#129 AC1 install.sh checks the site before it applies the manifests: check '${site_line:-none}', change '${change_line:-none}'"; fi
+  bad "#129 AC1 check-site.sh rejects a value that isn't a site UUID: accepted 'other-site' or the nil UUID"
+else ok "#129 AC1 #139 AC5 check-site.sh accepts the site in $F, fails clearly without the ConfigMap, rejects non-UUIDs and the nil UUID"; fi
+site="$(k -n $F get configmap lab-settings -o jsonpath='{.data.cloudId}' 2>&1)"
+
+# #139 AC3: Flux substituted ${cloudId}: the applied rovo-mcp-tenant holds lab-settings' value,
+# a valid site, and no ${ is left.
+tr_expr="$(k -n $P get agentgatewaypolicy rovo-mcp-tenant -o jsonpath='{.spec.backend.mcp.guardrails.processors[0].expression.transform}' 2>&1)"
+# shellcheck disable=SC2016 # the literal text ${ must be gone
+if ./check-site.sh --value "$site" && [[ "$tr_expr" == *"'cloudId': '$site'"* && "$tr_expr" != *'${'* ]]; then
+  ok "#139 AC3 the applied rovo-mcp-tenant sets cloudId to lab-settings' value $site"
+else bad "#139 AC3 the applied rovo-mcp-tenant sets cloudId to lab-settings' value '$site': $(tr -s ' \n' ' ' <<<"$tr_expr" | cut -c1-200)"; fi
+
+# #139 AC3 (e2e): without the ConfigMap the Kustomization is not Ready and names it. A throwaway
+# copy of rovo-mcp in tools (no lab-settings there; Flux reads substituteFrom from the object's
+# own namespace) must fail its build before applying anything. Control: rovo-mcp itself is Ready.
+if ! e2e; then echo "SKIP #139 AC3 a Kustomization without lab-settings is not Ready and names it (e2e only)"
+else
+  ready="$(k -n $F get kustomization rovo-mcp -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>&1)"
+  k apply -f - >/dev/null 2>&1 <<EOF
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: smoke-rovo-nosite, namespace: tools}
+spec:
+  sourceRef: {kind: OCIRepository, name: lab, namespace: $F}
+  path: ./platform/rovo-mcp/manifests
+  targetNamespace: tools
+  prune: true
+  interval: 10m
+  postBuild:
+    substituteFrom: [{kind: ConfigMap, name: lab-settings}]
+EOF
+  got=""
+  for _ in $(seq 1 60); do
+    got="$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
+    [[ "$got" == False\|* ]] && break; sleep 2
+  done
+  inv="$(k -n tools get kustomization smoke-rovo-nosite -o jsonpath='{.status.inventory.entries}' 2>&1)"
+  if [[ "$ready" != True ]]; then bad "#139 AC3 a Kustomization without lab-settings is not Ready: control failed, rovo-mcp is not Ready ($ready)"
+  elif [[ "$got" == False\|*lab-settings* && -z "$inv" ]]; then ok "#139 AC3 a Kustomization without ConfigMap lab-settings is not Ready, applies nothing, and names it: ${got#False|}"
+  else bad "#139 AC3 a Kustomization without lab-settings is not Ready and names it: '$got', inventory '$inv'"; fi
+  k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
+fi
 
 # AC2 (e2e): a call without cloudId and one with another site both reach the stand-in with the
 # ConfigMap's value. Control: the stand-in recorded both calls at all.
 if ! e2e; then echo "SKIP #129 AC2 the stand-in receives the configured cloudId (e2e only; AC3 on the VM)"
 else
-  site="$(k -n $P get configmap atlassian-site -o jsonpath='{.data.cloudId}')"
   r="$(hex 4)"
   session "$C"
   post "$C" "$URL" "$SID" "$(issue_call "CID-$r-none")" >/dev/null
@@ -345,5 +383,20 @@ else
     ok "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture's summary through the gateway"
   else bad "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture: isError '$(iserr "$reply")', '$(cut -c1-200 <<<"$got")'"; fi
 fi
+
+# #139 AC2: Kustomization rovo-mcp is Ready only once the backend is Accepted, the route has
+# ResolvedRefs and both policies are Attached (healthCheckExprs; kstatus reads none of these).
+# The policies are also checked here directly.
+exprs="$(k -n flux-system get kustomization rovo-mcp -o jsonpath='{range .spec.healthCheckExprs[*]}{.kind} {end}' 2>&1)"
+att=""
+for pol in rovo-mcp-read-tools rovo-mcp-tenant; do
+  att+="$(k -n $P get agentgatewaypolicy $pol -o jsonpath='{.status.ancestors[*].conditions[?(@.type=="Attached")].status}' 2>&1) "
+done
+if [[ "$exprs" == "AgentgatewayBackend HTTPRoute AgentgatewayPolicy " && "$att" == "True True " ]]; then
+  ok "#139 AC2 Kustomization rovo-mcp health-checks lab-mcp Accepted, HTTPRoute ResolvedRefs, policies Attached (both Attached now)"
+else bad "#139 AC2 Kustomization rovo-mcp health-checks backend, route and policies: exprs '$exprs', Attached '$att'"; fi
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
+flux_ready platform/rovo-mcp || fail=1
 
 exit $fail

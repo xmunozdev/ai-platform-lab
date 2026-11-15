@@ -56,13 +56,15 @@ Atlassian Rovo MCP is live behind `lab-gateway` at `/mcp` (#114, ADR 0019): the 
 read-only token from Secret `atlassian-mcp` over its existing public-443 egress, and clients
 hold no Atlassian credential. The gateway lists and allows only six read tools (#115, a CEL
 MCP authorization rule on `mcp.tool.name`), and sets the site (`cloudId`) on every call from
-ConfigMap `atlassian-site` (#129, ADR 0020).
+the owner's ConfigMap `flux-system/lab-settings`, substituted by Flux (#129, #139, ADR 0020).
 Flux (source, kustomize and helm controllers, ADR 0021) is installed in `flux-system` (#136):
 egress to the API server, source-controller → public :22/:443, and the two appliers → the
 artifact port only. Its `install.sh` generates the deploy key on the VM and applies `clusters/vm`
 (#137); it pulls `main` with that read-only deploy key. Since #138 it applies `infra/k3s` and,
-through HelmReleases, `agentgateway-crds` and `cert-manager`, with charts from their OCI
-registries (public :443).
+through HelmReleases, `agentgateway-crds` and `cert-manager`; since #139 also `observability`
+(HelmRelease `otel-collector`), `agentgateway` (HelmRelease plus Gateway, models and policies)
+and `rovo-mcp`, with charts from their OCI registries (public :443). Owner values that Flux
+writes into manifests come from one ConfigMap, `flux-system/lab-settings` (#139, #152).
 
 ```mermaid
 flowchart LR
@@ -114,7 +116,7 @@ flowchart LR
     exa["Exa search<br/>mcp.exa.ai"]
     le["Let's Encrypt<br/>ACME"]
     web["Search engines<br/>public :443"]
-    charts["Chart registries (OCI)<br/>quay.io · cr.agentgateway.dev"]
+    charts["Chart registries (OCI)<br/>quay.io · cr.agentgateway.dev · ghcr.io"]
   end
 
   gwc -- "xDS :9978" --> gw
@@ -150,6 +152,8 @@ flowchart LR
   flux -- "charts · egress: public :443" --> charts
   flux -- "applies infra/k3s (all namespaces)<br/>HelmRelease agentgateway-crds" --> ns_platform
   flux -- "HelmRelease cert-manager" --> cm
+  flux -- "HelmRelease otel-collector" --> otel
+  flux -- "HelmRelease agentgateway · Gateway, models, policies<br/>rovo-mcp (cloudId from lab-settings)" --> gwc
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -188,12 +192,14 @@ working tree is pushed to a local registry as an OCI artifact and Flux applies a
 On the VM, `platform/flux/install.sh` bootstraps it through this same push path (#137): it
 generates the deploy key on the VM, prints the public key for the owner to add in GitHub, and
 applies `clusters/vm`. `deploy.sh` skips the components listed
-in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138) and
-still smokes them; their smokes check that Flux is Ready at the commit being deployed. A red
+in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138;
+`observability`, `agentgateway`, `rovo-mcp` since #139) and still smokes them; their smokes check that Flux is Ready at the commit being deployed. A red
 deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
 for Flux-managed components only a revert PR (or HelmRelease remediation) rolls back (ADR 0021).
 On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
-once the owner adds the new deploy key.
+once the owner adds the new deploy key. Components not on Flux yet that depend on one that is
+(`open-webui`, `public-gateway` → `agentgateway`) can install before Flux has applied it there;
+the next deploy fixes that.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
@@ -208,7 +214,7 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
 | k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`) | VM | 1 |
-| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71) | VM | 2, 5, 6 |
+| agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71); applied by Flux since #139 (Kustomization with health checks + HelmRelease, release adopted) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10); applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime (coding + info agents; `jira-scout`: read-only over `lab-tools`, #18) | Laptop | 2, 4 |
@@ -219,10 +225,10 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | oauth2-proxy | Login in front of Open WebUI at `code.lab.xmunoz.dev` (`platform/oauth2-proxy`, #82): provider `keycloak-oidc`, realm `lab-admin` (password + TOTP), client `opencode-web`, PKCE S256, cookie `Secure`/`HttpOnly`/`SameSite=Lax` on `code.lab` for ≤ 12 h; sets `X-Forwarded-Email` from the session and strips a client's copy; token and JWKS from Keycloak's Service; ingress the `public-gateway` proxy only, egress Keycloak + Open WebUI. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat for the phone (`platform/open-webui`): the gateway aliases, web search via SearXNG, no code execution or plugins, history on a 1Gi PVC; trusts only oauth2-proxy's `X-Forwarded-Email`, admin `owner@lab.xmunoz.dev`; egress lab-gateway + SearXNG only (ADR 0018, #88) | VM | 3b |
 | SearXNG | Keyless metasearch for Open WebUI's web search, in `platform/open-webui`; the only `agents` pod with internet egress (public 443) | VM | 3b |
-| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014) | VM | 3 |
+| OTel collector | Receives OTLP traces and metrics from pods labelled `lab.ai/otel-client=true` and the gateway proxy (4317 only, #14), scrapes the proxy's metrics on 15020 every 30 s with drop rules (#71), and exports them to Grafana Cloud with the token from Secret `grafana-cloud-otlp`; egress public 443 only (#13). Upstream chart in `observability`, no logs, metadata only (ADR 0014); applied by Flux since #139 (Kustomization + HelmRelease, release adopted) | VM | 3 |
 | Grafana Cloud (free) | Trace/metrics backend | SaaS | 3 |
-| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. `AgentgatewayPolicy rovo-mcp-read-tools` (#115) lists and allows only six read tools; `rovo-mcp-tenant` (#129, ADR 0020) sets every call's `cloudId` from ConfigMap `atlassian-site` and hides it from tool schemas. Config on the proxy, no pods (ADR 0019) | VM | 4 |
-| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (live, #115: `rovo-mcp-read-tools`, CEL on `mcp.tool.name`); site set by the gateway from ConfigMap `atlassian-site` (#129, ADR 0020) (ADR 0019) | SaaS | 4 |
+| rovo-mcp | Atlassian Rovo MCP behind `lab-gateway` at `/mcp` (`platform/rovo-mcp`, #114): `AgentgatewayBackend lab-mcp` (MCP target `https://mcp.atlassian.com/v2/mcp`, `prefixMode: Never`) + HTTPRoute; the proxy writes `Authorization` from Secret `atlassian-mcp` as-is, overriding the client's; traced, metadata only. `AgentgatewayPolicy rovo-mcp-read-tools` (#115) lists and allows only six read tools; `rovo-mcp-tenant` (#129, ADR 0020) sets every call's `cloudId` from ConfigMap `flux-system/lab-settings` (Flux `postBuild.substituteFrom`, #139) and hides it from tool schemas. Config on the proxy, no pods (ADR 0019); applied by Flux since #139 (Kustomization with health checks) | VM | 4 |
+| Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", fixtures in `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through `lab-gateway` `/mcp` with a read-only scoped token from Secret `atlassian-mcp` (live, #114); read tools allowlisted at the gateway (live, #115: `rovo-mcp-read-tools`, CEL on `mcp.tool.name`); site set by the gateway from ConfigMap `lab-settings` (#129, #139, ADR 0020) (ADR 0019) | SaaS | 4 |
 | Keycloak | Identity provider, one issuer `https://auth.lab.xmunoz.dev`, own Postgres (`platform/keycloak`, #79): realm `lab-admin` (owner, TOTP, client `opencode-web`) in 3b; admin console via the tunnel only (NodePort 30081); realm `contoso`, roles, RFC 8693 token exchange in 5 | VM | 3b, 5 |
 | contoso-hr MCP | Our own MCP server to test OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
@@ -308,7 +314,7 @@ the six allowlisted tools (agent file, convenience); the gateway enforces them. 
 Atlassian credential: the gateway injects a read-only scoped token (overriding any
 `Authorization` the client sends) and lists and allows only read tools: other tools are dropped
 from `tools/list`, and a `tools/call` of one is denied before it reaches Rovo. The gateway also
-sets the Atlassian site (`cloudId`) on every call from ConfigMap `atlassian-site` (#129, ADR 0020):
+sets the Atlassian site (`cloudId`) on every call from ConfigMap `lab-settings` (#129, ADR 0020):
 agents never know it and can't choose another.
 
 ```mermaid
@@ -321,7 +327,7 @@ sequenceDiagram
   U->>JS: "my open VPN tickets?"
   JS->>GW: model call (alias coder, via SSH tunnel)
   JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
-  GW->>GW: guardrail sets cloudId from ConfigMap atlassian-site (#129)
+  GW->>GW: guardrail sets cloudId (Flux put lab-settings' value in the policy, #129, #139)
   GW->>GW: CEL allowlist on tool name: read tools only (#115)
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)
@@ -536,7 +542,7 @@ with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requeste
 | Provider models | Groq `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `qwen/qwen3.8-27b`; Gemini `gemini-3.6-flash`, `gemini-3.5-flash-lite`; OpenRouter `google/gemma-4-31b-it:free` (`platform/agentgateway/manifests/models.yaml`) | 2 |
 | Test images (e2e/smoke only) | `busybox:1.37`, `curlimages/curl:8.22.0`, `nginxinc/nginx-unprivileged:1.30.6-alpine` (agentgateway `llm-mock`, rovo-mcp stand-in), `nginxinc/nginx-unprivileged:1.29-alpine` (`infra/k3s` smoke), `jaegertracing/jaeger:2.23.0` (observability trace stand-in) | 1, 2, 3 |
 | OpenCode | 1.19.5 (`clients/opencode/VERSION`, read by `lab setup` and `lab doctor`) | 0 |
-| OTel collector | chart `opentelemetry-collector` 0.178.2 (`https://open-telemetry.github.io/opentelemetry-helm-charts`), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
+| OTel collector | chart `opentelemetry-collector` 0.178.2 (`oci://ghcr.io/open-telemetry/opentelemetry-helm-charts/opentelemetry-collector` since #139, same chart as the HTTP repo), image `otel/opentelemetry-collector-k8s:0.163.2` | 3 |
 | Keycloak | `quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41`; its Postgres `postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b` | 3b |
 | cert-manager | chart + images v1.21.3 (`oci://quay.io/jetstack/charts/cert-manager`, `quay.io/jetstack/cert-manager-{controller,cainjector,webhook,startupapicheck,acmesolver}:v1.21.3`); e2e ACME stand-in `ghcr.io/letsencrypt/pebble:2.10.2@sha256:ef457163cc618d6a7ab44914b01127dc2800b7257a28dadbc6ddc1aa6ecdfbfb` | 3b |
 | oauth2-proxy | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` | 3b |

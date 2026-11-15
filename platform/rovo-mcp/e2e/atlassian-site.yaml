@@ -1,5 +1,0 @@
-# e2e only (#129): a fake site id; on the VM the owner creates this ConfigMap (#128).
-apiVersion: v1
-kind: ConfigMap
-metadata: {name: atlassian-site}
-data: {cloudId: fa4e0000-0000-4000-8000-0000000000e2}

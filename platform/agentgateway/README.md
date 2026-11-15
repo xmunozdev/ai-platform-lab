@@ -301,17 +301,36 @@ refuses to create the NodePort on a node without the arg (`check-nodeports.sh`).
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs),
 `platform/observability` (the collector the traces go to, #14).
-`install.sh`:
+
+**Flux applies it** (#139, ADR 0021). `flux/sync.yaml` is Kustomization `agentgateway`
+(`dependsOn` = deps, `deletionPolicy: Orphan`). Its path `flux/release/` holds:
+
+- `manifests/`: NetworkPolicies, `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`,
+  the models, the NodePort;
+- OCIRepository `agentgateway-chart` (`oci://cr.agentgateway.dev/charts/agentgateway` v1.7.0);
+- HelmRelease `agentgateway`: release `agentgateway` in `platform` (adopted), rollback on a
+  failed upgrade, drift detection on, values from ConfigMap `agentgateway-values` (`values.yaml`).
+
+The controller creates the proxy Deployment `lab-gateway` and the GatewayClass status at
+runtime, so they are in no Flux inventory, and `wait: true` checks only the inventory. So this
+Kustomization has `wait: false` plus explicit `healthChecks`: HelmRelease `agentgateway`,
+GatewayClass `agentgateway` Accepted, Gateway `lab-gateway` Programmed (both through
+`healthCheckExprs`; kstatus reads neither condition), Deployment `lab-gateway` Available. These
+replace `install.sh`'s waits. Dependents (`rovo-mcp`) wait for it to be Ready.
+
+On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`. `install.sh`
+(k3d):
 1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
 2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
 3. `check-nodeports.sh`: stop with a pointer to #52 unless every node's `k3s.io/node-args`
    carries kube-proxy `nodeport-addresses=127.0.0.1/32`. Without that arg, the NodePort would
    answer on the public IP.
-4. Server-side apply `manifests/` (e2e: `e2e/overlay/`): NetworkPolicies,
-   `AgentgatewayParameters lab-gateway`, `Gateway lab-gateway`, the models, the NodePort.
-5. `helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway --version
-   v1.7.0 -f values.yaml --rollback-on-failure --wait`.
-6. Waits for GatewayClass `agentgateway` Accepted, Gateway Programmed, proxy rolled out.
+4. Apply `flux/e2e/` and wait until Kustomization `agentgateway` is Ready at the pushed
+   revision. The e2e overlay reads OCIRepository `lab`, pulls the chart from the k3d registry and
+   points each concrete model's `baseURL` at the mock (`spec.patches`).
+
+On the VM Flux applies whatever the Secrets and node args are. Smoke runs both checks with the
+same messages (#139 AC5), and #51 AC4 proves the NodePort refuses every non-loopback address.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads
@@ -427,7 +446,7 @@ IPv4 and a public IPv6. AC1's config file logic is tested in `scripts/tests/run.
 
 **e2e stand-in** (`e2e/`): `llm-mock` (nginx with fixed OpenAI and Gemini replies, 401 unless the
 key contains `fake`), fake Secrets with the real names, and helper policies (proxy → mock, a
-private 443 target and its control). `e2e/overlay` patches only `baseURL` of the concrete models,
+private 443 target and its control). `flux/e2e` patches only `baseURL` of the concrete models,
 so providers, Secrets and aliases are exactly what the VM runs.
 
 ```bash

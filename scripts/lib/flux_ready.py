@@ -3,7 +3,7 @@
 usage: flux_ready.py <component> <kustomization name>   (env KUBE_CONTEXT)
 Prints `ok`/`FAIL` lines; exit 1 if any failed. Reads the Kustomization's inventory, so it checks
 exactly the objects Flux applied:
-  AC1/AC2  dependsOn = the component's deps, wait: true;
+  AC1/AC2  dependsOn = the component's deps, wait: true (or wait: false + healthChecks, #139);
   AC2      CRDs Established, quotas have a status, HelmReleases Ready on their current spec;
   AC3      Namespaces and CRDs carry kustomize.toolkit.fluxcd.io/prune: disabled;
   AC4      HelmReleases: one Helm release of that name, in its own namespace, rollback, drift;
@@ -54,10 +54,15 @@ if deps_file.exists():
     deps = [l.split("#")[0].strip() for l in deps_file.read_text().splitlines()]
 want = sorted(flux_name(d) for d in deps if d)
 got = sorted(d["name"] for d in ks["spec"].get("dependsOn", []))
-if got == want and ks["spec"].get("wait") is True:
-    ok(f"AC1 Kustomization {name}: dependsOn {got} = deps, wait: true")
+# wait: true, or (#139) wait: false with explicit healthChecks for objects in no inventory.
+hcs = ks["spec"].get("healthChecks") or []
+waits = ks["spec"].get("wait") is True or (ks["spec"].get("wait") is False and hcs)
+how = "wait: true" if ks["spec"].get("wait") else f"{len(hcs)} healthChecks"
+if got == want and waits:
+    ok(f"AC1 Kustomization {name}: dependsOn {got} = deps, {how}")
 else:
-    bad(f"AC1 Kustomization {name}: dependsOn {got} = deps {want}, wait: true: wait={ks['spec'].get('wait')}")
+    bad(f"AC1 Kustomization {name}: dependsOn {got} = deps {want}, wait: true or healthChecks: "
+        f"wait={ks['spec'].get('wait')} healthChecks={len(hcs)}")
 
 # Inventory ids: <namespace>_<name>_<group>_<Kind>.
 by_ns = {}

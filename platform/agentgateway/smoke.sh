@@ -29,7 +29,6 @@ PROXY_SEL=gateway.networking.k8s.io/gateway-name=lab-gateway
 CTRL_IMAGE=cr.agentgateway.dev/controller:v1.7.0
 PROXY_IMAGE=cr.agentgateway.dev/agentgateway:v1.7.0
 IMAGE=busybox:1.37
-grant=../observability/manifests/reference-grants.yaml # #14
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
@@ -37,8 +36,15 @@ cleanup() {
   k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
   [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-* /tmp/hang-*' >/dev/null 2>&1
   # #14 AC1 deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
-  [[ "${LAB_ENV:-}" == e2e ]] && k apply --server-side --field-manager=lab-observability -f "$grant" >/dev/null 2>&1
+  [[ "${LAB_ENV:-}" == e2e ]] && restore_grant
   return 0
+}
+# Flux owns the grant (#139): ask Kustomization observability to re-apply it, so no lab-* field
+# manager is left on it (#138 AC7), and wait until it is back.
+restore_grant() {
+  k -n flux-system annotate --overwrite kustomization/observability "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null 2>&1
+  for _ in $(seq 1 60); do k -n observability get referencegrant agentgateway-tracing >/dev/null 2>&1 && return 0; sleep 1; done
+  return 1
 }
 trap cleanup EXIT
 cleanup # leftovers of an interrupted run
@@ -283,18 +289,16 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   else bad "#50 AC6 the mock served Gemini and Groq requests: $(tail -3 <<<"$log" | tr '\n' ' ')"; fi
 fi
 
-# AC7: missing provider Secrets stop install.sh with a pointer to #9. Read-only: the check runs
-# against tools (which has none) with platform as the control, and install.sh runs it first.
+# AC7: missing provider Secrets are reported with a pointer to #9. Read-only: the check runs
+# against tools (which has none) with platform as the control.
 if ! ./check-secrets.sh $P >/dev/null 2>&1; then bad "#50 AC7 check-secrets.sh fails without the Secrets: control failed, it fails in $P too"
 elif out="$(./check-secrets.sh tools 2>&1)"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: passed in tools"
 elif ! grep -q '#9' <<<"$out"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: message doesn't point to #9: $out"
 else ok "#50 AC7 check-secrets.sh fails without the Secrets and points to #9 (passes in $P)"; fi
-first_check="$(grep -n '^\./check-secrets.sh' install.sh | head -1 | cut -d: -f1)"
-# shellcheck disable=SC2016 # the literal text $manifests in install.sh
-first_apply="$(grep -n '^apply "$manifests"' install.sh | head -1 | cut -d: -f1)"
-if [[ -n "$first_check" && -n "$first_apply" ]] && ((first_check < first_apply)); then
-  ok "#50 AC7 install.sh checks the Secrets before applying the models"
-else bad "#50 AC7 install.sh checks the Secrets before applying the models: check line '${first_check}', apply line '${first_apply}'"; fi
+# #139 AC5: Flux applies the models whatever the Secrets; the preflight is now this smoke check,
+# with check-secrets.sh's own message.
+if out="$(./check-secrets.sh $P 2>&1)"; then ok "#139 AC5 the provider Secrets are present in $P ($out)"
+else bad "#139 AC5 the provider Secrets are present in $P: $out"; fi
 
 # ---------------------------------------------------------------- #51 loopback NodePort
 # AC1 (kube-proxy nodeport-addresses=127.0.0.1/32 on k3d and the VM) is what AC3 + AC4 observe;
@@ -339,14 +343,12 @@ else
   done
 fi
 
-# AC1/AC2 gate: install.sh refuses to apply anything unless every node binds NodePorts to loopback,
-# so the NodePort is never public (e.g. a deploy before #52's bootstrap). Unit-tested in
-# scripts/tests/run.sh; here: it passes on this cluster and runs before the first apply.
-if out="$(./check-nodeports.sh 2>&1)"; then ok "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32 (k3s.io/node-args)"
-else bad "#51 AC1 every node runs kube-proxy nodeport-addresses=127.0.0.1/32: $out"; fi
-gate="$(grep -n '^\./check-nodeports.sh' install.sh | head -1 | cut -d: -f1)"
-if [[ -n "$gate" && -n "$first_apply" ]] && ((gate < first_apply)); then ok "#51 AC2 install.sh checks loopback NodePorts before applying the Service"
-else bad "#51 AC2 install.sh checks loopback NodePorts before applying the Service: check line '${gate}', apply line '${first_apply}'"; fi
+# AC1 gate: every node binds NodePorts to loopback, so the NodePort is never public (e.g. a deploy
+# before #52's bootstrap). Unit-tested in scripts/tests/run.sh. #139 AC5: Flux applies the Service
+# whatever the node args, so this preflight is a smoke check with check-nodeports.sh's message;
+# AC4 above proves the port refuses every non-loopback address.
+if out="$(./check-nodeports.sh 2>&1)"; then ok "#51 AC1 #139 AC5 every node runs kube-proxy nodeport-addresses=127.0.0.1/32 (k3s.io/node-args)"
+else bad "#51 AC1 #139 AC5 every node runs kube-proxy nodeport-addresses=127.0.0.1/32: $out"; fi
 
 # ---------------------------------------------------------------- #65 Gemini tool schemas
 # post: POST the JSON on stdin as the gateway client (stdin, not argv: bodies over 128 KB);
@@ -861,7 +863,7 @@ else
     k -n $O delete referencegrant agentgateway-tracing --wait >/dev/null 2>&1; sleep 15
     TID="$(hex 16)"; neg="$(code "$(tchat judge "$TID" "$(hex 8)" "Reply with one word: ok")")"
     gone="$(llmspan "$(jtrace "$TID" 5)" x)"
-    k apply --server-side --field-manager=lab-observability -f "$grant" >/dev/null 2>&1
+    restore_grant
     back=""
     for _ in $(seq 1 6); do
       TID="$(hex 16)"; tchat judge "$TID" "$(hex 8)" "Reply with one word: ok" >/dev/null
@@ -1012,5 +1014,15 @@ if [[ "${LAB_ENV:-}" != e2e ]]; then
 elif before="$(snap)"; ! out="$(./install.sh 2>&1)"; then bad "#10 AC8 a second install.sh changes nothing: install failed: $(tail -3 <<<"$out")"
 elif after="$(snap)"; [[ "$before" == "$after" ]]; then ok "#10 AC8 a second install.sh changes nothing"
 else bad "#10 AC8 a second install.sh changes nothing: before '$before', after '$after'"; fi
+
+# #139 AC1/AC2/AC7: Flux applies this component; its objects are Ready at the current revision,
+# and the Kustomization's health checks are exactly what install.sh used to wait for.
+hc="$(k -n flux-system get kustomization agentgateway -o jsonpath='{range .spec.healthChecks[*]}{.kind}/{.namespace}/{.name} {end}' 2>&1)"
+want="HelmRelease/flux-system/agentgateway GatewayClass//agentgateway Gateway/platform/lab-gateway Deployment/platform/lab-gateway "
+if [[ "$hc" == "$want" ]]; then ok "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass, Gateway and proxy Deployment"
+else bad "#139 AC2 Kustomization agentgateway health-checks the controller release, GatewayClass, Gateway and proxy Deployment: '$hc'"; fi
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
+flux_ready platform/agentgateway || fail=1
 
 exit $fail

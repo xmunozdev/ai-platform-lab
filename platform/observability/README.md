@@ -52,25 +52,41 @@ the backend is a collector change, not a change to every component.
 Only `username` and `password` are secret. The endpoint is not a credential: it shows up in the
 collector's self-metric labels (`server_address`) and in export-error logs.
 
-`install.sh` stops before changing anything if the Secret or one of its keys is missing
-(`check-secret.sh`, names only). The values are read when the pod starts, so after rotating the token
+Smoke reports it, with a pointer to #70, if the Secret or one of its keys is missing
+(`check-secret.sh`, names only; `install.sh` runs it too in e2e). The values are read when the pod starts, so after rotating the token
 run `kubectl -n observability rollout restart deployment/otel-collector` on the VM. e2e uses a fake
 Secret in `e2e/` that points at the Jaeger stand-in.
 
 ## Install
 
 Deps: `infra/k3s`, `platform/agentgateway-crds` (the Gateway API CRDs provide ReferenceGrant).
-`install.sh` (same on k3d and the VM, `KUBE_CONTEXT` and `LAB_ENV` required):
+**Flux applies it** (#139, ADR 0021): `flux/sync.yaml` is Kustomization `observability`
+(`dependsOn` infra-k3s and agentgateway-crds, `wait: true`, `deletionPolicy: Orphan`). Its path
+`flux/release/` holds:
+
+- `manifests/`: the NetworkPolicies and the ReferenceGrant;
+- OCIRepository `otel-collector-chart`: the chart pin in `chart.env`, from
+  `oci://ghcr.io/open-telemetry/opentelemetry-helm-charts` since #139 (same chart and version as
+  the HTTP repo; `helm template` output is identical);
+- HelmRelease `otel-collector`: release `otel-collector` in `observability`, so helm-controller
+  adopted the release `helm upgrade --install` made; rollback on a failed upgrade, drift
+  detection on. Values come from ConfigMap `otel-collector-values`, generated from `values.yaml`
+  and `values-e2e.yaml` (one copy each). The ConfigMap carries `substitute: disabled`, so the
+  collector's `${env:…}` references can never be touched by a Flux substitution.
+
+On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`. `install.sh`
+(k3d, `KUBE_CONTEXT` and `LAB_ENV` required):
 
 1. e2e only: apply `e2e/` (fake Secret, Jaeger v2 in-memory stand-in, helper policies).
 2. `check-secret.sh observability`: stop with a pointer to #70 if the Secret is missing.
-3. Apply `manifests/`: NetworkPolicies first, so the pod starts inside them, and the ReferenceGrant.
-4. `helm upgrade --install otel-collector` with `values.yaml` (plus `values-e2e.yaml` in e2e),
-   `--rollback-on-failure --wait`. `values-e2e.yaml` sends the `metrics` pipeline to a `debug`
-   exporter, because the Jaeger stand-in stores traces only.
+3. Apply `flux/e2e/` and wait until Kustomization `observability` is Ready at the pushed
+   revision. The e2e overlay reads OCIRepository `lab`, pulls the chart from the k3d registry and
+   adds `values-e2e.yaml` (the `metrics` pipeline goes to a `debug` exporter, because the Jaeger
+   stand-in stores traces only).
 
-Re-running changes nothing: objects keep their generation and resourceVersion, and the pod keeps
-its UID. Helm 4 still records a revision.
+On the VM nothing checks the Secret before Flux applies: without it the collector pod can't
+start, the upgrade times out and rolls back, and the HelmRelease is not Ready. Smoke runs
+`check-secret.sh` with the same message (#139 AC5). Re-running `install.sh` changes nothing.
 
 ## Verify
 

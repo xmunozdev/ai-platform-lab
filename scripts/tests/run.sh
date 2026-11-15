@@ -118,17 +118,48 @@ printf 'resources: [sync.yaml]\n' >"$fc/platform/b/flux/kustomization.yaml"
 printf 'resources: [ns.yaml]\n' >"$fc/platform/b/manifests/kustomization.yaml"
 sync() { printf 'apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: b, namespace: flux-system}\nspec: {path: ./platform/b/manifests%s}\n' "$1" >"$fc/platform/b/flux/sync.yaml"; }
 ns() { printf 'apiVersion: v1\nkind: Namespace\nmetadata: {name: b%s}\n' "$1" >"$fc/platform/b/manifests/ns.yaml"; }
-sync ', dependsOn: [{name: infra-a}]'; ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
+sync ', dependsOn: [{name: infra-a}], wait: true'; ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: dependsOn = deps, annotated Namespace" ||
   fail "flux_check: dependsOn = deps, annotated Namespace" "$fco"
-sync ''
+sync ', wait: true'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"dependsOn [] must equal the deps of platform/b"* ]] && pass "flux_check: dependsOn missing a dep fails" ||
   fail "flux_check: dependsOn missing a dep fails" "$fco"
-sync ', dependsOn: [{name: infra-a}]'; ns ''
+sync ', dependsOn: [{name: infra-a}], wait: true'; ns ''
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"Namespace/b (in platform/b/manifests): Namespaces and CRDs need"* ]] &&
   pass "flux_check: Namespace without prune: disabled fails" || fail "flux_check: Namespace without prune: disabled fails" "$fco"
+ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
+# #139: wait: false only with healthChecks.
+sync ', dependsOn: [{name: infra-a}], wait: false'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
+[[ $? == 1 && "$fco" == *"needs wait: true, or wait: false with healthChecks"* ]] &&
+  pass "flux_check: wait: false without healthChecks fails" || fail "flux_check: wait: false without healthChecks fails" "$fco"
+sync ', dependsOn: [{name: infra-a}], wait: false, healthChecks: [{kind: Deployment, name: x, namespace: b}]'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: wait: false with healthChecks passes" ||
+  fail "flux_check: wait: false with healthChecks passes" "$fco"
+# #139 AC4: postBuild substitutes only its ${var}s; $$ (mangled to $) fails, $${…} and disabled pass.
+sync ', dependsOn: [{name: infra-a}], wait: true, postBuild: {substituteFrom: [{kind: ConfigMap, name: s}]}'
+printf 'resources: [ns.yaml, cm.yaml]\n' >"$fc/platform/b/manifests/kustomization.yaml"
+cm() { printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c%s}\ndata: {v: "%s"}\n' "$1" "$2" >"$fc/platform/b/manifests/cm.yaml"; }
+# shellcheck disable=SC2016 # literal $ forms are the test data
+cm '' 'site ${site} cel $${env:X} bare $foo'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: postBuild with \${var}, \$\${…} and bare \$foo passes" ||
+  fail "flux_check: postBuild with \${var}, \$\${…} and bare \$foo passes" "$fco"
+# shellcheck disable=SC2016 # literal $ forms are the test data
+cm '' 'price $$5'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
+[[ $? == 1 && "$fco" == *"ConfigMap/c (Kustomization b, postBuild): substitution changes more"* ]] &&
+  pass "flux_check: postBuild mangling \$\$ fails" || fail "flux_check: postBuild mangling \$\$ fails" "$fco"
+# shellcheck disable=SC2016 # literal $ forms are the test data
+cm '' 'collector ${env:X}'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
+[[ $? == 1 && "$fco" == *"flux envsubst --strict failed"* ]] &&
+  pass "flux_check: postBuild with an unescaped \${env:X} fails" || fail "flux_check: postBuild with an unescaped \${env:X} fails" "$fco"
+# shellcheck disable=SC2016 # literal $ forms are the test data
+cm ', annotations: {kustomize.toolkit.fluxcd.io/substitute: disabled}' 'collector ${env:X} $$'
+fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: substitute: disabled objects are skipped" ||
+  fail "flux_check: substitute: disabled objects are skipped" "$fco"
 
 # --- deploy/k3s-config.sh (#51 AC1): write once, then no change; replace a different file, keep a backup ---
 cfg="$tmp/k3s/config.yaml"

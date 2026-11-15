@@ -1,5 +1,5 @@
 # Tenant binding for lab-mcp's Atlassian target (#129, ADR 0020): the gateway sets every Rovo
-# tools/call's cloudId from ConfigMap atlassian-site, so agents never know the site and can't
+# tools/call's cloudId from ConfigMap lab-settings, so agents never know the site and can't
 # pick another one (merge: the right side wins, a client's cloudId is overwritten).
 #
 # agentgateway v1.7.0 MCP guardrails (spec.backend.mcp.guardrails):
@@ -10,8 +10,9 @@
 #  - a CEL error fails the call closed, hence the has() guards;
 #  - trace attributes are captured before the transform: the site never reaches a trace.
 #
-# The nil UUID below is a placeholder: install.sh replaces it with the ConfigMap's value
-# (check-site.sh) and refuses to apply a render that still contains it.
+# ${cloudId} below is substituted by Flux from ConfigMap flux-system/lab-settings, key cloudId
+# (#139, #152; platform/rovo-mcp/flux/sync.yaml). Without it the Flux build fails: nothing applies.
+# It is the only ${…} allowed in manifests/; a literal one would be written $${…}.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: rovo-mcp-tenant}
@@ -28,7 +29,7 @@ spec:
               transform: >-
                 mcp.params.with(p, p.merge({
                   'arguments': (has(p.arguments) ? p.arguments : {}).merge({
-                    'cloudId': '00000000-0000-0000-0000-000000000000'
+                    'cloudId': '${cloudId}'
                   })
                 }))
           # Hide cloudId from the tool schemas: the model never sees the parameter.

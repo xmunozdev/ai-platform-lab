@@ -104,9 +104,13 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   components in `deps` by Flux name. Flux can't depend across kinds (a HelmRelease can't wait for
   a Kustomization), so nested HelmReleases have none; the parent's `wait: true` holds dependents
   back until they are Ready. `scripts/lib/flux_check.py` (check.sh) enforces both.
-- **Waits**: `wait: true` (plus `healthCheckExprs` for kinds without conditions, e.g.
-  ResourceQuota) and `timeout` on the Kustomization, and the HelmRelease's own readiness, replace
-  the `rollout status`/`wait` lines of `install.sh`. `deletionPolicy: Orphan`.
+- **Waits**: `wait: true` (plus `healthCheckExprs` for kinds kstatus can't read, e.g.
+  ResourceQuota, or Gateway API/agentgateway conditions like Accepted, Programmed, Attached) and
+  `timeout` on the Kustomization, and the HelmRelease's own readiness, replace the `rollout
+  status`/`wait` lines of `install.sh`. `deletionPolicy: Orphan`. Objects a controller creates at
+  runtime (the agentgateway proxy Deployment) are in no inventory, and `wait: true` ignores
+  `healthChecks`: then `wait: false` with an explicit `healthChecks` list (#139, agentgateway).
+  `flux_check.py` allows only these two shapes.
 - **HelmRelease**: `releaseName`, `targetNamespace` and `storageNamespace` = `chart.env`'s
   `RELEASE`/`NAMESPACE` (helm-controller then adopts the existing release; the defaults would
   install a second one), `upgrade.remediation.strategy: rollback`, `driftDetection.mode: enabled`.
@@ -118,8 +122,15 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   (`platform/flux/manifests/kustomization.yaml`), and prove it once with
   `scripts/e2e.sh --takeover origin/main <components>` (old `install.sh` first, then Flux:
   same UIDs, Helm release upgraded in place).
-- **Owner values** (site IDs, hostnames): `postBuild.substituteFrom` a ConfigMap the owner
-  creates (named in the README), never a value in Git; Secrets stay referenced by name.
+- **Owner values** (site IDs, hostnames): `postBuild.substituteFrom: [{kind: ConfigMap, name:
+  lab-settings}]`, the owner's ONE ConfigMap in `flux-system` (Flux reads it only from the
+  Kustomization's namespace; #139, #152). A new value is a new key there (owner step in a
+  `human-task`), never a value in Git; e2e applies a fake copy. Secrets stay referenced by name
+  where they are. In a substituted path write any literal `${…}` as `$${…}`; `flux_check.py`
+  fails if the substituted build changes more than the `${var}`s. Generated values ConfigMaps
+  carry `kustomize.toolkit.fluxcd.io/substitute: disabled`.
+- **Preflights** (`check-secret.sh`, …): on the VM Flux applies without them, so `smoke.sh` runs
+  them with the same message; `install.sh` still runs them in e2e.
 - **Never pruned**: Namespaces and CRDs carry the annotation
   `kustomize.toolkit.fluxcd.io/prune: disabled` (deleting them deletes everything inside).
 - **Deleting**: to remove everything a Kustomization applied, empty its path
