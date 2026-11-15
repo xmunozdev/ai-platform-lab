@@ -5,7 +5,7 @@ Prints `ok`/`FAIL` lines; exit 1 if any failed. Reads the Kustomization's invent
 exactly the objects Flux applied:
   AC1/AC2  dependsOn = the component's deps, wait: true (or wait: false + healthChecks, #139);
   AC2      CRDs Established, quotas have a status, HelmReleases Ready on their current spec;
-  AC3      Namespaces and CRDs carry kustomize.toolkit.fluxcd.io/prune: disabled;
+  AC3      Namespaces, CRDs and PVCs (#141 AC7) carry kustomize.toolkit.fluxcd.io/prune: disabled;
   AC4      HelmReleases: one Helm release of that name, in its own namespace, rollback, drift;
   AC7      no object keeps a lab-* field manager (install.sh's) next to kustomize-controller.
 """
@@ -85,7 +85,7 @@ notready, unannotated, managers, quotas, crds = [], [], [], 0, 0
 for o in objs:
     kind, meta = o["kind"], o["metadata"]
     ref = f"{kind}/{meta.get('namespace', '') + '/' if meta.get('namespace') else ''}{meta['name']}"
-    if kind in ("Namespace", "CustomResourceDefinition"):
+    if kind in ("Namespace", "CustomResourceDefinition", "PersistentVolumeClaim"):
         if meta.get("annotations", {}).get("kustomize.toolkit.fluxcd.io/prune") != "disabled":
             unannotated.append(ref)
     if kind == "CustomResourceDefinition":
@@ -110,9 +110,9 @@ if notready:
 else:
     ok(f"AC2 {name}: {crds} CRDs Established, {quotas} quotas with status, {len(hrs)} HelmReleases Ready")
 if unannotated:
-    bad(f"AC3 {name}: Namespaces and CRDs carry prune: disabled: missing on {' '.join(unannotated)}")
+    bad(f"AC3 {name}: Namespaces, CRDs and PVCs carry prune: disabled: missing on {' '.join(unannotated)}")
 else:
-    ok(f"AC3 {name}: every Namespace and CRD it applies carries prune: disabled")
+    ok(f"AC3 {name}: every Namespace, CRD and PVC it applies carries prune: disabled")
 if managers:
     bad(f"AC7 {name}: no lab-* field manager left: {' '.join(managers)}")
 else:

@@ -1,0 +1,16 @@
+# Applies manifests/: Open WebUI (its PVC never pruned, #141 AC7), SearXNG and its settings, and the
+# NetworkPolicies (#141 AC2). wait: Ready only once both Deployments are Available (install.sh
+# waited for both rollouts).
+# Orphan: removing this object deletes nothing. The Secret open-webui stays the owner's (#87).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: open-webui}
+spec:
+  dependsOn: [{name: agentgateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/open-webui/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 8m

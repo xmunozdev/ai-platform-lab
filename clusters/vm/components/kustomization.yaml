@@ -11,3 +11,6 @@ resources:
   - ../../../platform/agentgateway/flux
   - ../../../platform/rovo-mcp/flux
   - ../../../platform/keycloak/flux
+  - ../../../platform/open-webui/flux
+  - ../../../platform/public-gateway/flux
+  - ../../../platform/oauth2-proxy/flux

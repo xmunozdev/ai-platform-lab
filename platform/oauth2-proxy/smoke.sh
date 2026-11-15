@@ -374,4 +374,29 @@ else
   else bad "#82 AC4 a wrong TOTP gets no session: no OTP page after the password: $(brief "$r")"; fi
 fi
 
+# ---------------------------------------------------------------- #141 Flux applies it
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+FK=oauth2-proxy
+# AC2: install.sh's waits are the Kustomization's (dependsOn and the wait shape are flux_ready's,
+# #138): wait: true over the Deployment, and the route's ResolvedRefs, which kstatus can't read.
+got="$(k -n flux-system get kustomization $FK -o json 2>/dev/null | python3 -c 'import json, sys
+d = json.load(sys.stdin); s = d["spec"]
+ids = {e["id"] for e in d.get("status", {}).get("inventory", {}).get("entries", [])}
+miss = [n for n in ("agents_oauth2-proxy_apps_Deployment", "platform_public-gateway-code_gateway.networking.k8s.io_HTTPRoute") if n not in ids]
+ex = {e["kind"]: e.get("current", "") for e in s.get("healthCheckExprs") or []}
+if "'"'"'ResolvedRefs'"'"'" not in ex.get("HTTPRoute", ""): miss.append("HTTPRoute ResolvedRefs expression")
+if s.get("wait") is not True: miss.append("wait: true")
+print("ok" if not miss else "missing: " + " ".join(miss))' 2>&1)"
+if [[ "$got" == ok ]]; then ok "#141 AC2 Kustomization $FK waits for Deployment oauth2-proxy and HTTPRoute public-gateway-code ResolvedRefs"
+else bad "#141 AC2 Kustomization $FK waits for the Deployment and the route's ResolvedRefs: $got"; fi
+# AC4: Flux applies whatever the Secret: the preflight is a smoke check with its own message, and
+# still fails (pointing to #78) where the Secret isn't.
+if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
+else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
+if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
+elif ! grep -q '#78' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #78: $out"
+else ok "#141 AC4 check-secret.sh fails without the Secret and points to #78 (control: agents)"; fi
+flux_ready platform/oauth2-proxy || fail=1
+
 exit $fail

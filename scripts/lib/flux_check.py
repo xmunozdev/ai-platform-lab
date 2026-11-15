@@ -6,10 +6,13 @@ Walks what Flux applies on the VM, from clusters/vm through every Kustomization 
     (infra/k3s -> infra-k3s, platform/x -> x) whose dependsOn equals its deps file;
   - no other Kustomization or HelmRelease has dependsOn (Flux can't depend across kinds, so the
     order lives on the top-level Kustomization only);
-  - every Namespace and CRD carries kustomize.toolkit.fluxcd.io/prune: disabled;
+  - every Namespace, CRD and PersistentVolumeClaim carries kustomize.toolkit.fluxcd.io/prune:
+    disabled (#141 AC7: deleting one deletes the data);
+  - the VM has no e2e objects (#141 AC3): no object Flux applies there is also built by a listed
+    component's e2e/ folder (stand-ins, fake Secrets, smoke helpers);
   - a component's chart OCIRepository has the url and tag of its chart pin (CHART, CHART_VERSION);
   - every <c>/flux folder is listed, and its e2e overlay changes only the source kind (plus
-    spec.patches, for chart mirrors);
+    spec.patches: chart mirrors, stand-in endpoints, the e2e issuer);
   - a component's top-level Kustomization has wait: true, or wait: false with explicit
     healthChecks (#139: objects a controller creates at runtime are in no inventory);
   - postBuild substitution (#139 AC4): for a Kustomization with postBuild, each object it applies,
@@ -69,7 +72,7 @@ for line in comp_file.read_text().splitlines():
 top = {flux_name(c): c for c in listed}
 
 # Walk: path -> objects, following each Flux Kustomization's spec.path.
-seen, queue, substituted = set(), ["clusters/vm"], []
+seen, queue, substituted, vm_objs = set(), ["clusters/vm"], [], {}
 while queue:
     path = queue.pop(0)
     if path in seen:
@@ -78,9 +81,11 @@ while queue:
     for o in build(path):
         kind, meta, spec = o.get("kind"), o.get("metadata", {}), o.get("spec", {}) or {}
         ref = f"{kind}/{meta.get('name')} (in {path})"
-        if kind in ("Namespace", "CustomResourceDefinition"):
+        vm_objs.setdefault((kind, meta.get("namespace"), meta.get("name")), ref)
+        vm_objs.setdefault((kind, None, meta.get("name")), ref)  # e2e objects without a namespace
+        if kind in ("Namespace", "CustomResourceDefinition", "PersistentVolumeClaim"):
             if (meta.get("annotations") or {}).get("kustomize.toolkit.fluxcd.io/prune") != "disabled":
-                err(f"{ref}: Namespaces and CRDs need the annotation kustomize.toolkit.fluxcd.io/prune: disabled")
+                err(f"{ref}: Namespaces, CRDs and PVCs need the annotation kustomize.toolkit.fluxcd.io/prune: disabled")
         if kind == "Kustomization" and o.get("apiVersion", "").startswith("kustomize.toolkit.fluxcd.io/"):
             queue.append(spec.get("path", "").removeprefix("./").rstrip("/"))
             if spec.get("postBuild"):
@@ -103,6 +108,14 @@ while queue:
             got = (spec.get("url"), (spec.get("ref") or {}).get("tag"))
             if pin is None or got != pin:
                 err(f"{ref}: url/tag {got} must equal the chart pin of {c}: {pin}")
+
+for c in listed:
+    if (root / c / "e2e/kustomization.yaml").exists():
+        for o in build(f"{c}/e2e"):
+            m = o.get("metadata", {})
+            hit = vm_objs.get((o.get("kind"), m.get("namespace"), m.get("name")))
+            if hit:
+                err(f"{hit}: is an e2e object of {c}/e2e; the VM must not apply it")
 
 found = {o["metadata"]["name"] for p in ["clusters/vm/components"] for o in build(p)
          if o.get("kind") == "Kustomization"}

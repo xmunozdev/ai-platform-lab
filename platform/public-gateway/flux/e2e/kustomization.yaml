@@ -1,0 +1,19 @@
+# e2e: source OCIRepository `lab` (the pushed tree), and the Certificate issued by the Pebble
+# stand-in (e2e/pebble.yaml, applied by install.sh before this) instead of Let's Encrypt.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: public-gateway}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: Certificate, name: public-gateway-tls}
+            patch: '[{"op": "replace", "path": "/spec/issuerRef/name", "value": "pebble"}]'

@@ -2,9 +2,10 @@
 # Runs ON THE VM as the deploy user, from an unpacked release (ADR 0008):
 #   <LAB_HOME>/releases/<sha>/deploy/deploy.sh <sha>
 # Installs every component in dependency order with its own install.sh (LAB_ENV=vm), except those
-# Flux applies (scripts/lib/components.sh flux_managed, #136), runs every
-# smoke.sh, then points <LAB_HOME>/current at this release. On any failure it re-runs the previous
-# release's deploy.sh (Helm releases also roll back on their own with --atomic) and exits 1.
+# Flux applies (scripts/lib/components.sh flux_managed, #136; and platform/flux once Flux applies
+# itself, #141: then nothing is installed), runs every smoke.sh, then points <LAB_HOME>/current
+# at this release. On any failure it re-runs the previous release's deploy.sh (Helm releases also
+# roll back on their own with --atomic) and exits 1.
 # Plain manifests removed or renamed in the failed release are not pruned by the rollback.
 #
 # Env (tests override these): LAB_HOME, KUBECONFIG, KUBE_CONTEXT, LAB_ENV, DEPLOY_COMPONENTS.
@@ -71,13 +72,26 @@ rollback() {
   exit 1
 }
 
+# Flux applies itself from main once Kustomization flux-system is Ready (#137: platform/flux/manifests
+# and clusters/vm); platform/flux/install.sh is then only the bootstrap of a new or broken VM.
+flux_self_managed() {
+  [[ "$(kubectl --context "$KUBE_CONTEXT" -n flux-system get kustomization flux-system \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" == True ]]
+}
+
 log "components: ${order[*]:-(none yet)}"
+self_managed=0
+flux_installed && flux_self_managed && self_managed=1
 for c in "${order[@]}"; do
   # Flux applies these from main (clusters/vm/components, #136); their smoke still runs below.
   # Not before Flux exists (a rebuilt VM): infra/k3s then installs the old way, so platform/flux
   # (next in flux_order) finds flux-system; the rest waits for Flux and the new deploy key.
+  # With every component Flux-managed (#141 AC6) a deploy applies nothing: it only smokes.
   if flux_managed "$c" && flux_installed; then
     log "skip install $c (Flux applies it)"; continue
+  fi
+  if [[ "$c" == platform/flux ]] && ((self_managed)); then
+    log "skip install $c (Flux applies itself)"; continue
   fi
   log "install $c"
   "./$c/install.sh" || { log "install FAILED: $c"; rollback; }
@@ -88,6 +102,18 @@ if flux_installed; then
   if [[ -n "$LAB_FLUX_REV" ]]; then export LAB_FLUX_REV; log "Flux revision: $LAB_FLUX_REV"; else log "Flux: lab has no revision yet"; fi
 fi
 failed=0
+# Flux's own objects (controllers, sync) come from main too: wait until flux-system applied this
+# revision, then until the controllers it changed have rolled out (read-only; install.sh waited for
+# them). Only then do the smokes' reconcile requests reach controllers with this commit's flags
+# (e.g. a new --override-manager), and a controller that never gets Ready fails the deploy.
+if ((self_managed)) && [[ -n "${LAB_FLUX_REV:-}" ]]; then
+  if out="$(flux_wait flux-system 300 "$LAB_FLUX_REV")"; then log "Flux: flux-system Ready at $out"
+  else log "Flux: flux-system not Ready at $LAB_FLUX_REV: $out"; failed=1; fi
+  for d in source-controller kustomize-controller helm-controller; do
+    out="$(kubectl --context "$KUBE_CONTEXT" -n flux-system rollout status "deployment/$d" --timeout=180s 2>&1)" ||
+      { log "Flux: $d not rolled out: $(tail -1 <<<"$out")"; failed=1; }
+  done
+fi
 for c in "${order[@]}"; do
   log "smoke $c"
   "./$c/smoke.sh" || failed=1

@@ -3,7 +3,10 @@
 # changes last until the next restart.
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: {name: open-webui-data}
+# Never pruned (#141 AC7): chat history survives a bad commit that drops it.
+metadata:
+  name: open-webui-data
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: local-path

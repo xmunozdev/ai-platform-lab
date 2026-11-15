@@ -220,4 +220,38 @@ if [[ "$nodeok" != OPEN ]]; then
 elif [[ "$(tcp smoke-pgw "$INET")" == CLOSED ]]; then ok "#80 AC6 the proxy has no internet egress (the node reaches ${INET// /:}, the proxy can't)"
 else bad "#80 AC6 the proxy has no internet egress: reached ${INET// /:}"; fi
 
+# ---------------------------------------------------------------- #141 Flux applies it
+# shellcheck source=scripts/lib/flux.sh
+source ../../scripts/lib/flux.sh
+FK=public-gateway
+# AC2: install.sh's waits are the Kustomization's health checks (dependsOn and the wait shape are
+# flux_ready's, #138): Gateway Programmed, the proxy Deployment, Certificate Ready, timeout >= 5m.
+got="$(k -n flux-system get kustomization $FK -o json 2>/dev/null | python3 -c 'import json, re, sys
+s = json.load(sys.stdin)["spec"]; t = s.get("timeout", "")
+m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", t) if t else None
+secs = sum(int(x or 0) * f for x, f in zip(m.groups(), (3600, 60, 1))) if m else 0
+hc = {(h["kind"], h.get("namespace"), h["name"]) for h in s.get("healthChecks") or []}
+want = {("Gateway", "platform", "public-gateway"), ("Deployment", "platform", "public-gateway"), ("Certificate", "platform", "public-gateway-tls")}
+ex = {e["kind"]: e.get("current", "") for e in s.get("healthCheckExprs") or []}
+miss = [f"{k}/{n}" for k, _, n in sorted(want - hc)]
+miss += [k for k, c in (("Gateway", "Programmed"), ("Certificate", "Ready")) if "'"'"'%s'"'"'" % c not in ex.get(k, "")]
+print("ok" if secs >= 300 and not miss else "timeout %s, missing: %s" % (t or "-", " ".join(miss) or "-"))' 2>&1)"
+if [[ "$got" == ok ]]; then ok "#141 AC2 Kustomization $FK waits (timeout >= 5m) for Gateway Programmed, Deployment $FK, Certificate Ready"
+else bad "#141 AC2 Kustomization $FK waits for Gateway Programmed, the proxy and Certificate Ready: $got"; fi
+# AC3: nothing of e2e/ (Pebble and its policies) is in what Flux applies; in e2e the stand-ins came
+# first, and the CoreDNS entry written before Flux holds the LoadBalancer IP the proxy got.
+inv="$(k -n flux-system get kustomization $FK -o jsonpath='{range .status.inventory.entries[*]}{.id}{"\n"}{end}' 2>&1)"
+e2eobjs="$(kubectl kustomize e2e 2>/dev/null | sed -n 's/^  name: //p' | sort -u | xargs)"
+hit=""; for n in $e2eobjs; do grep -q "_${n}_" <<<"$inv" && hit+=" $n"; done
+if [[ -z "$inv" || -z "$e2eobjs" ]]; then bad "#141 AC3 no e2e object in Kustomization $FK: inventory or e2e/ empty"
+elif [[ -n "$hit" ]]; then bad "#141 AC3 no e2e object in Kustomization $FK: found$hit"
+else ok "#141 AC3 Kustomization $FK applies none of e2e/ ($e2eobjs)"; fi
+if e2e; then
+  lb="$(k -n $P get svc public-gateway -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>&1)"
+  dns="$(k -n kube-system get configmap coredns-custom -o jsonpath='{.data.public-gateway\.server}' 2>&1)"
+  if [[ -n "$lb" ]] && grep -qF "$lb $AUTH $CODE" <<<"$dns"; then ok "#141 AC3 CoreDNS maps $AUTH and $CODE to the LoadBalancer IP $lb"
+  else bad "#141 AC3 CoreDNS maps the public names to the LoadBalancer IP '$lb': $(xargs <<<"$dns")"; fi
+fi
+flux_ready platform/public-gateway || fail=1
+
 exit $fail
