@@ -293,10 +293,10 @@ if [[ "$got" == "True enabled" ]]; then ok "#140 AC2 Job $JOB is Complete and ca
 else bad "#140 AC2 Job $JOB is Complete and carries kustomize.toolkit.fluxcd.io/force: enabled: got '$got'"; fi
 if sed 's/#.*//' install.sh | grep -Eqw 'exec|kcadm.sh'; then bad "#140 AC2 install.sh has no exec into Keycloak: found one"
 else ok "#140 AC2 install.sh has no exec into Keycloak"; fi
-# The Job's log carries no token and not the admin password (compared inside the probe, which has
+# The Job's logs (every attempt's pod) carry no token and not the admin password (compared inside the probe, which has
 # it as KCP: the value never reaches this script).
 # shellcheck disable=SC2016 # expanded by the probe's shell
-got="$(k -n $I logs "job/$JOB" 2>/dev/null | k -n $I exec -i smoke-kc -- sh -c '
+got="$(k -n $I logs -l "job-name=$JOB" --tail=-1 --prefix 2>/dev/null | k -n $I exec -i smoke-kc -- sh -c '
   l="$(cat)"; [ -n "$l" ] || { echo empty; exit; }
   if printf "%s" "$l" | grep -qF -e "$KCP" -e access_token -e Bearer; then echo leak; else echo clean; fi' 2>&1)"
 if [[ "$got" == clean ]]; then ok "#140 AC2 Job $JOB's log has no token and no admin password"

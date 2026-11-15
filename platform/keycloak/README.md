@@ -102,12 +102,13 @@ Flux applies whatever the Secrets and node args are, so `smoke.sh` repeats both 
 Sets realm `master`'s frontend URL to `http://localhost:8081` (see Admin console), which used to be
 a `kcadm` exec in `install.sh`. A server option can't do it: `KC_HOSTNAME_ADMIN` moves only the
 console and the admin API, and master's endpoints follow the realm's frontend URL, otherwise
-`KC_HOSTNAME` ([hostname docs, 26.8](https://www.keycloak.org/server/hostname)). `frontendUrl` is
+`KC_HOSTNAME` ([hostname docs](https://www.keycloak.org/server/hostname), read while 26.8 was
+current; the page has no versioned copy). `frontendUrl` is
 a realm attribute in Postgres, and `--import-realm` skips master because it already exists.
 
 - `curlimages/curl` (a JVM `kcadm` wouldn't fit the identity quota): waits for Keycloak, signs in
-  as the `keycloak-admin` user (env from the Secret, used only inside the pod's shell; the log has
-  status lines only), and PUTs the attribute only if it differs, then reads it back.
+  as the `keycloak-admin` user (env from the Secret, passed to curl on stdin, never on a command
+  line; the log has status lines only), and PUTs the attribute only if it differs, then reads it back.
 - `kustomize.toolkit.fluxcd.io/force: enabled`: Flux recreates it when its spec changes (Job
   templates are immutable). No `ttlSecondsAfterFinished`, so it runs once per spec, not on every
   reconcile, and restarts nothing.
