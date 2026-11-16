@@ -11,7 +11,7 @@ set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/smoke.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }

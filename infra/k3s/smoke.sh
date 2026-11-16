@@ -225,7 +225,7 @@ if [[ "$(probe_try "" "")" != pod/smoke-k3s-vap ]]; then
 else
   ok "#142 AC4 lab-smoke may start a restricted hostNetwork probe in $L (control)"
   denied=""
-  for c in 'hostPath|"volumes":[{"name":"h","hostPath":{"path":"/"}}],|' 'privileged||,"privileged":true' \
+  for c in 'hostPath|"volumes":[{"name":"h","hostPath":{"path":"/"}}],|' 'added capability||,"capabilities":{"drop":["ALL"],"add":["NET_ADMIN"]}' \
     'Secret env||' 'hostPID|"hostPID":true,|' 'token|"automountServiceAccountToken":true,|'; do
     IFS='|' read -r what pod ctr <<<"$c"
     env=""; [[ "$what" == "Secret env" ]] && env='"env":[{"name":"X","valueFrom":{"secretKeyRef":{"name":"x","key":"x"}}}],'
@@ -235,7 +235,7 @@ else
     else out="$(probe_try "$pod" "$env" "$ctr")"; fi
     [[ "$out" == *lab-smoke-probes* && "$out" == *denied* ]] || denied+=" $what: $(tail -1 <<<"$out")"
   done
-  if [[ -z "$denied" ]]; then ok "#142 AC4 VAP lab-smoke-probes denies hostPath, privileged, Secret env, hostPID and a token in $L"
+  if [[ -z "$denied" ]]; then ok "#142 AC4 VAP lab-smoke-probes denies hostPath, an added capability, Secret env, hostPID and a token in $L"
   else bad "#142 AC4 VAP lab-smoke-probes denies:$denied"; fi
 fi
 
