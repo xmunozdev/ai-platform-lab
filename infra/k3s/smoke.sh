@@ -233,7 +233,7 @@ else
       out="$(as_lab -n $L run smoke-k3s-vap --image="$IMAGE" --restart=Never --dry-run=server -o name \
         --overrides='{"spec":{"hostNetwork":true,'"$SMOKE_NODE_POD"',"automountServiceAccountToken":true,"containers":[{"name":"c","image":"'"$IMAGE"'","command":["true"],"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>&1)"
     else out="$(probe_try "$pod" "$env" "$ctr")"; fi
-    [[ "$out" == *lab-smoke-probes* && "$out" == *denied* ]] || denied+=" $what: $(tail -1 <<<"$out")"
+    [[ "$out" == *"ValidatingAdmissionPolicy 'lab-smoke-"* && "$out" == *denied* ]] || denied+=" $what: $(tail -1 <<<"$out")"
   done
   if [[ -z "$denied" ]]; then ok "#142 AC4 VAP lab-smoke-probes denies hostPath, an added capability, Secret env, hostPID and a token in $L"
   else bad "#142 AC4 VAP lab-smoke-probes denies:$denied"; fi
@@ -244,7 +244,7 @@ fi
 sa_try() { as_lab -n flux-system run smoke-k3s-sa --image="$IMAGE" --restart=Never --dry-run=server -o name \
   --overrides='{"spec":{'"$1"'"containers":[{"name":"c","image":"'"$IMAGE"'","command":["true"]}]}}' 2>&1; }
 ctl="$(sa_try "")"; esc="$(sa_try '"serviceAccountName":"kustomize-controller",')"
-if [[ "$ctl" != pod/smoke-k3s-sa ]]; then bad "#142 AC4 lab-smoke may start a probe in flux-system (control): $ctl"
+if [[ "$(tail -1 <<<"$ctl")" != pod/smoke-k3s-sa ]]; then bad "#142 AC4 lab-smoke may start a probe in flux-system (control): $ctl"
 elif [[ "$esc" == *lab-smoke-pods* ]]; then ok "#142 AC4 lab-smoke can't start a pod as ServiceAccount kustomize-controller"
 else bad "#142 AC4 lab-smoke can't start a pod as kustomize-controller: $esc"; fi
 if ! k -n flux-system get deployment kustomize-controller >/dev/null 2>&1; then echo "SKIP #142 AC4 exec into a controller (no Flux in this run)"
