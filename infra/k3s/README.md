@@ -93,10 +93,10 @@ like `lab-inspector`. It runs every component's `smoke.sh`, so it gets exactly w
 | get `pods/proxy`, `services/proxy` | `platform`, `observability` | metrics and the gateway's answer through the API server |
 | patch Kustomizations, GitRepositories | `flux-system` | reconcile requests (`flux_ready`) |
 | create Certificates | `cert-manager` | the webhook check, as dry runs only |
-| create SubjectAccessReviews | cluster | "can X do Y?" checks without impersonation |
+| create SubjectAccessReviews | cluster | "can X do Y?" checks without impersonation (it can read anyone's rights: information only) |
 
 Nothing in `kube-system` or `default`, no Secrets, no Deployments, no NetworkPolicies, no RBAC.
-RBAC can't limit fields, so two ValidatingAdmissionPolicies narrow it:
+RBAC can't limit fields, so four ValidatingAdmissionPolicies narrow it:
 
 - **`lab-smoke-probes`** (namespace `lab-smoke`): the node-side probes ("on the VM": loopback
   NodePorts, the internet's and the browser's path) need `hostNetwork`, which the lab
@@ -104,12 +104,18 @@ RBAC can't limit fields, so two ValidatingAdmissionPolicies narrow it:
   NetworkPolicy: `hostNetwork` pods bypass them, and the #8 internet control needs open egress),
   and the policy admits only `hostNetwork`: no privileged, host PID/IPC, host paths or other
   volumes than emptyDir, Secret env, ports or service-account token; non-root, drop ALL.
+- **`lab-smoke-pods`** and **`lab-smoke-exec`** (requests by `lab-smoke`, every namespace): its
+  pods run as ServiceAccount `default` with no Secret or host volumes (Secret env only in
+  `identity`), and it may `exec` only into `smoke-*` probes (app pods only in `identity`,
+  `agents`). Otherwise a pod as, or an exec into, e.g. kustomize-controller would hand it a
+  cluster-admin token.
 - **`lab-smoke-writes`** (requests by `lab-smoke`): on Flux objects only the
-  `reconcile.fluxcd.io/requestedAt` annotation may change (a `spec.patches` edit would make the
+  `reconcile.fluxcd.io/requestedAt` annotation may change (a `spec.patches` or `ownerReferences` edit would make the
   cluster-admin reconciler apply anything); Certificates only as server dry runs.
 
 Smoke checks that read Secret values (`check-secret*.sh`, `lab-git`, the public certificate's
-Secret) print `SKIP` when `auth can-i get secrets` says no; Flux and their consumers' readiness
+Secret, `helm get values/manifest`) print `SKIP` when `auth can-i get secrets` says no
+(`helm_list` reads the HelmRelease status instead); Flux and their consumers' readiness
 cover them. Known limit: a pod `lab-smoke` starts in a lab namespace could mount that
 namespace's Secrets, so this stops direct reads, not reads through a pod.
 

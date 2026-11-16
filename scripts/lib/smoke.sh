@@ -38,3 +38,20 @@ as_lab() {
   if [[ "$(smoke_whoami)" == "$SMOKE_LAB_SA" ]]; then kubectl --context "$KUBE_CONTEXT" "$@"
   else kubectl --context "$KUBE_CONTEXT" --as="$SMOKE_LAB_SA" "$@"; fi
 }
+
+# Helm keeps releases in Secrets, which lab-smoke can't read. helm_list <ns> <release> prints what
+# `helm list -o json` would, from helm-controller's record (HelmRelease status.history) instead.
+# Checks of `helm get values/manifest` SKIP with $SMOKE_NO_HELM (e2e runs them; Flux applies Git).
+SMOKE_NO_HELM="this identity (VM verify, lab-smoke) can't read Helm's release Secrets; e2e checks them"
+helm_list() {
+  if secrets_readable "$1"; then helm --kube-context "$KUBE_CONTEXT" -n "$1" list --filter "^$2\$" -o json 2>&1; return; fi
+  kubectl --context "$KUBE_CONTEXT" get helmreleases.helm.toolkit.fluxcd.io -A -o json 2>&1 | python3 -c 'import json, sys
+ns, rel = sys.argv[1:3]
+out = []
+for o in json.load(sys.stdin)["items"]:
+    s = o["spec"]
+    if s.get("releaseName", o["metadata"]["name"]) == rel and s.get("targetNamespace", o["metadata"]["namespace"]) == ns:
+        h = (o.get("status", {}).get("history") or [{}])[0]
+        out.append({"name": rel, "namespace": ns, "chart": "%s-%s" % (h.get("chartName"), h.get("chartVersion")), "status": h.get("status")})
+print(json.dumps(out, separators=(",", ":")))' "$1" "$2"
+}

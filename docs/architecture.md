@@ -167,7 +167,7 @@ flowchart LR
   verifyag -- "commit status vm-smoke · fix: issue" --> gh
 
   classDef planned stroke-dasharray: 5 4
-  class reg,pg,hr,ka planned
+  class reg,pg,hr,ka,verifyag planned
 ```
 
 ### 2.2 Delivery: how a change reaches the VM (ADRs 0007–0009)
@@ -509,6 +509,8 @@ flowchart LR
   slb -- "policy public-gateway-proxy" --> pgw
   pgw -- "/realms/lab-admin · /resources only<br/>(keycloak-client label)" --> kc
   pgw -- "code.lab · policy oauth2-proxy" --> o2p
+  classDef planned stroke-dasharray: 5 4
+  class verify planned
 ```
 
 ## 6. Identity and access (target state)
@@ -530,11 +532,14 @@ flowchart LR
 
 **Platform identities (Kubernetes).** `lab-deployer` (cluster-admin, the Deploy workflow, until
 #146), `lab-inspector` (`view`, no Secrets) and `lab-smoke` (#142, the verify agent; rights in
-`infra/k3s/manifests/lab-smoke.yaml`). RBAC can't limit fields, so two ValidatingAdmissionPolicies
+`infra/k3s/manifests/lab-smoke.yaml`). RBAC can't limit fields, so four ValidatingAdmissionPolicies
 narrow `lab-smoke` further:
 
 - `lab-smoke-probes`: namespace `lab-smoke` is PSA `privileged` for the node-side probes, but
   admits only `hostNetwork` pods with no privilege, host paths, Secrets, tokens or ports.
+- `lab-smoke-pods`, `lab-smoke-exec`: its pods run as the `default` ServiceAccount without Secret
+  volumes, and it may exec only into `smoke-*` probes (app pods in `identity`, `agents`), so it
+  can't borrow a controller's token.
 - `lab-smoke-writes`: on Flux objects it may only set `reconcile.fluxcd.io/requestedAt` (a spec
   patch would make the cluster-admin reconciler apply anything); Certificates only as dry runs.
 

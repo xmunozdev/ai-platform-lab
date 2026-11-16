@@ -30,7 +30,7 @@ if [[ "$got" == baseline && "$pols" == 2 && "$quota" == resourcequota/memory ]];
 else bad "#80 AC1 namespace $N has the infra/k3s baseline: enforce=$got netpols=$pols quota=$quota"; fi
 
 # Release pinned, Deployments up, images on the chart's version.
-rel="$(helm --kube-context "$KUBE_CONTEXT" -n "$N" list -f "^$RELEASE\$" -o json 2>&1 |
+rel="$(helm_list "$N" "$RELEASE" |
   python3 -c 'import json,sys; r=json.load(sys.stdin); print(r[0]["chart"], r[0]["status"]) if r else print("none")' 2>&1)"
 if [[ "$rel" == "cert-manager-$CHART_VERSION deployed" ]]; then ok "#80 AC1 Helm release $RELEASE is cert-manager-$CHART_VERSION, deployed"
 else bad "#80 AC1 Helm release $RELEASE is cert-manager-$CHART_VERSION, deployed: $rel"; fi

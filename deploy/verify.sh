@@ -14,7 +14,8 @@
 # is something to report, and reaches curl on stdin, never on a command line or in a log.
 #
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
-#   VERIFY_BUDGET (seconds for one run), VERIFY_ARTIFACT_HOST (host:port of source-controller).
+#   VERIFY_BUDGET (seconds for one run), VERIFY_ARTIFACT_HOST (host:port of source-controller),
+#   SMOKE_LOCK (shared with deploy.sh, so the two never run the smokes at the same time).
 set -euo pipefail
 
 VERIFY_HOME="${VERIFY_HOME:-/var/lib/lab-verify}"
@@ -24,6 +25,7 @@ GITHUB_REPO="${GITHUB_REPO:-xmunozdev/ai-platform-lab}"
 READY_TIMEOUT="${VERIFY_READY_TIMEOUT:-900}"
 BUDGET="${VERIFY_BUDGET:-840}" # 14 min: the unit's TimeoutStartSec is 15 min
 STATE="$VERIFY_HOME/state"
+SMOKE_LOCK="${SMOKE_LOCK:-/var/lib/ai-platform-lab-smoke.lock}"
 CONTEXT=vm-smoke
 INSPECT_NS="platform identity tools agents observability cert-manager flux-system"
 export KUBECONFIG="$VERIFY_HOME/.kube/smoke" KUBE_CONTEXT=lab LAB_ENV=vm
@@ -56,9 +58,10 @@ token() {
 }
 # gh <method> <path> [json-body-file]: prints the response body; fails on HTTP >= 300.
 gh() {
-  local out code args=(-sS -m 30 --retry 2 -X "$1" -H 'Accept: application/vnd.github+json'
+  local out code args=(-sS -m 30 -X "$1" -H 'Accept: application/vnd.github+json'
     -H 'X-GitHub-Api-Version: 2022-11-28' -w '\n%{http_code}')
   [[ -n "${3:-}" ]] && args+=(-H 'Content-Type: application/json' --data-binary "@$3")
+  [[ "$1" == GET ]] && args+=(--retry 2) # never retry a POST: a retried issue would be a duplicate
   token
   out="$(curl "${args[@]}" -K - "$GITHUB_API$2" <<<"header = \"Authorization: Bearer $TOKEN\"")" || { log "GitHub $1 $2: curl failed"; return 1; }
   code="${out##*$'\n'}"
@@ -77,10 +80,11 @@ trap 'rm -rf "$work"' EXIT
 
 if [[ "$sha" != "$pending" ]]; then
   [[ -n "$pending" ]] && status "$pending" error "not verified: main moved on to ${sha:0:7} first" || true
-  pending="$sha" since="$(date +%s)"
-  save_state
   status "$sha" pending "waiting for Flux to be Ready at ${sha:0:7}"
+  pending="$sha" since="$(date +%s)" # saved only once pending is posted, so a failed post is retried
+  save_state
 fi
+waited=$(($(date +%s) - since))
 
 # ---------------------------------------------------------------- Flux readiness
 # Prints one line per Kustomization/HelmRelease that isn't Ready at $rev (nothing when all are).
@@ -138,6 +142,9 @@ fail() {
     log "gitleaks flagged the report (or could not run): withheld"
     printf '%s\n\n%s\n' "$(head -3 "$2")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Run Actions → Inspect for the namespaces involved." >"$2"
   fi
+  if (($(wc -c <"$2") > 60000)); then # GitHub refuses bodies over 65536 characters
+    { head -c 60000 "$2"; printf '\n```\n\n(truncated at 60000 characters)\n'; } >"$2.cut" && mv "$2.cut" "$2"
+  fi
   n="$(gh GET "/repos/$GITHUB_REPO/issues?state=open&labels=bug&per_page=100" |
     python3 -c 'import json, sys; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1]), ""))' "$title")"
   if [[ -n "$n" ]]; then
@@ -152,8 +159,8 @@ fail() {
 }
 done_with() { verified="$sha" pending="" since=0; save_state; }
 
+# A red is final for this commit: state first, so a failing report never re-runs the smokes.
 if [[ -n "$nr" ]]; then
-  waited=$(($(date +%s) - since))
   ((waited < READY_TIMEOUT)) && exit 0
   {
     echo "The VM verify agent (deploy/verify.sh) found Flux not Ready at \`$rev\` after ${waited}s; no smoke ran."
@@ -162,22 +169,33 @@ if [[ -n "$nr" ]]; then
       for ns in $(namespaces_of "$ks"); do echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'; done
     done
   } >"$work/body.md"
+  done_with
   fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(head -1 <<<"$nr" | cut -d: -f1)" "$work/body.md"
-  done_with; exit 0
+  exit 0
 fi
 
 # ---------------------------------------------------------------- smoke
 host="${VERIFY_ARTIFACT_HOST:-$(k -n flux-system get service source-controller -o jsonpath='{.spec.clusterIP}')}"
 path="/${url#*://*/}"
-if ! curl -fsS --noproxy '*' -m 120 -o "$work/artifact.tgz" "http://$host$path"; then
-  log "cannot fetch the artifact from source-controller ($host$path); retrying next minute"; exit 1
-fi
+# fetch_failed <why>: retry next minute; red once the commit has waited READY_TIMEOUT.
+fetch_failed() {
+  log "$1; retrying next minute"
+  ((waited < READY_TIMEOUT)) && exit 1
+  printf 'The VM verify agent (deploy/verify.sh) could not get the tree of %s after %ss: %s\n' "\`$rev\`" "$waited" "$1" >"$work/body.md"
+  done_with; fail "no smoke: $1" "$work/body.md"; exit 0
+}
+curl -fsS --noproxy '*' -m 120 -o "$work/artifact.tgz" "http://$host$path" || fetch_failed "cannot fetch the artifact from source-controller"
 got="sha256:$(sha256sum "$work/artifact.tgz" | cut -d' ' -f1)"
-[[ "$got" == "$digest" ]] || { log "artifact digest $got != GitRepository's $digest; retrying next minute"; exit 1; }
+[[ "$got" == "$digest" ]] || fetch_failed "artifact digest $got is not the GitRepository's $digest"
 mkdir "$work/tree" && tar -xzf "$work/artifact.tgz" --no-same-owner -C "$work/tree"
 find "$work/tree" -name '*.sh' -exec chmod +x {} + # the artifact may not keep file modes
 cd "$work/tree"
-INSTALL_ONLY="kubectl helm gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools.sh >/dev/null
+INSTALL_ONLY="kubectl helm gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools.sh >/dev/null ||
+  fetch_failed "installing the pinned kubectl/helm/gitleaks failed"
+if [[ -r "$SMOKE_LOCK" ]]; then # deploy.sh holds it while it smokes (until #146 removes Deploy)
+  exec 8<"$SMOKE_LOCK"
+  flock -n 8 || { log "deploy.sh is running the smokes; next minute"; exit 0; }
+fi
 # shellcheck source=scripts/lib/components.sh
 source scripts/lib/components.sh
 # shellcheck disable=SC2046 # one component path per word
@@ -196,8 +214,9 @@ for c in "${order[@]}"; do
   fi
 done
 if [[ -z "$first" ]]; then
+  done_with
   status "$sha" success "all ${#order[@]} components passed their smoke checks"
-  done_with; exit 0
+  exit 0
 fi
 {
   echo "The VM verify agent (deploy/verify.sh) ran the smoke checks of \`$rev\` as lab-smoke: ${#failed[@]} of ${#order[@]} failed."
@@ -210,5 +229,5 @@ fi
     echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'
   done
 } >"$work/body.md"
-fail "$first failed its smoke checks on ${sha:0:7}" "$work/body.md"
 done_with
+fail "$first failed its smoke checks on ${sha:0:7}" "$work/body.md"

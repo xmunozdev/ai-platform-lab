@@ -115,6 +115,12 @@ if ((self_managed)) && [[ -n "${LAB_FLUX_REV:-}" ]]; then
       { log "Flux: $d not rolled out: $(tail -1 <<<"$out")"; failed=1; }
   done
 fi
+# The VM verify agent (deploy/verify.sh, #142) runs the same smokes; never both at once.
+SMOKE_LOCK="${SMOKE_LOCK:-/var/lib/ai-platform-lab-smoke.lock}"
+if [[ -r "$SMOKE_LOCK" ]]; then
+  exec 8<"$SMOKE_LOCK"
+  flock -w 900 8 || log "WARNING: the verify agent still holds $SMOKE_LOCK after 15 min; smoking anyway"
+fi
 for c in "${order[@]}"; do
   log "smoke $c"
   "./$c/smoke.sh" || failed=1

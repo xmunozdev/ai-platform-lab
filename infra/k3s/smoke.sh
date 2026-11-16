@@ -186,9 +186,9 @@ else ok "#8 AC4 tools can't reach the internet (a control pod in $SMOKE_NODE_NS 
 # --- #142 the VM verify identity lab-smoke and namespace lab-smoke ---
 L=$SMOKE_NODE_NS
 got="$(k get namespace $L -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>&1)"
-pols="$(k get validatingadmissionpolicybinding lab-smoke-probes lab-smoke-writes -o name 2>&1 | wc -l)"
-if [[ "$got" == privileged && "$pols" == 2 ]]; then ok "#142 AC4 namespace $L is PSA privileged and VAPs lab-smoke-probes, lab-smoke-writes are bound"
-else bad "#142 AC4 namespace $L is PSA privileged with both VAPs bound: enforce='$got', bindings=$pols"; fi
+pols="$(k get validatingadmissionpolicybinding lab-smoke-probes lab-smoke-writes lab-smoke-pods lab-smoke-exec -o name 2>&1 | wc -l)"
+if [[ "$got" == privileged && "$pols" == 4 ]]; then ok "#142 AC4 namespace $L is PSA privileged and the 4 lab-smoke VAPs are bound"
+else bad "#142 AC4 namespace $L is PSA privileged with the 4 VAPs bound: enforce='$got', bindings=$pols"; fi
 
 # AC4: what lab-smoke may and may not do (SubjectAccessReviews: they work as any identity here,
 # including lab-smoke itself on the VM). verb resource namespace group subresource -> want.
@@ -239,15 +239,31 @@ else
   else bad "#142 AC4 VAP lab-smoke-probes denies:$denied"; fi
 fi
 
+# AC4: VAPs lab-smoke-pods/-exec: no pod as a powerful ServiceAccount, no exec into app pods outside
+# identity/agents (a controller's token would be a way around RBAC). Control: the default SA.
+sa_try() { as_lab -n flux-system run smoke-k3s-sa --image="$IMAGE" --restart=Never --dry-run=server -o name \
+  --overrides='{"spec":{'"$1"'"containers":[{"name":"c","image":"'"$IMAGE"'","command":["true"]}]}}' 2>&1; }
+ctl="$(sa_try "")"; esc="$(sa_try '"serviceAccountName":"kustomize-controller",')"
+if [[ "$ctl" != pod/smoke-k3s-sa ]]; then bad "#142 AC4 lab-smoke may start a probe in flux-system (control): $ctl"
+elif [[ "$esc" == *lab-smoke-pods* ]]; then ok "#142 AC4 lab-smoke can't start a pod as ServiceAccount kustomize-controller"
+else bad "#142 AC4 lab-smoke can't start a pod as kustomize-controller: $esc"; fi
+if ! k -n flux-system get deployment kustomize-controller >/dev/null 2>&1; then echo "SKIP #142 AC4 exec into a controller (no Flux in this run)"
+else
+  out="$(as_lab -n flux-system exec deploy/kustomize-controller -- true 2>&1)"
+  if [[ "$out" == *lab-smoke-exec* ]]; then ok "#142 AC4 lab-smoke can't exec into kustomize-controller"
+  else bad "#142 AC4 lab-smoke can't exec into kustomize-controller: $out"; fi
+fi
+
 # AC4: VAP lab-smoke-writes: lab-smoke may request a reconcile, never change a Flux object's spec.
 if ! k -n flux-system get kustomization infra-k3s >/dev/null 2>&1; then
   echo "SKIP #142 AC4 VAP lab-smoke-writes (no Kustomization infra-k3s: Flux isn't applying this run)"
 else
   req="$(as_lab -n flux-system annotate --overwrite --dry-run=server kustomization/infra-k3s "reconcile.fluxcd.io/requestedAt=smoke-$(date +%s)" 2>&1)"
   spec="$(as_lab -n flux-system patch --dry-run=server kustomization/infra-k3s --type=merge -p '{"spec":{"suspend":true}}' 2>&1)"
+  own="$(as_lab -n flux-system patch --dry-run=server kustomization/infra-k3s --type=merge -p '{"metadata":{"ownerReferences":[{"apiVersion":"v1","kind":"ConfigMap","name":"x","uid":"00000000-0000-0000-0000-000000000000"}]}}' 2>&1)"
   if [[ "$req" != *annotated* ]]; then bad "#142 AC4 lab-smoke may request a reconcile (control): $req"
-  elif [[ "$spec" == *lab-smoke-writes* && "$spec" == *denied* ]]; then ok "#142 AC4 lab-smoke may request a reconcile but not change a Kustomization's spec"
-  else bad "#142 AC4 lab-smoke can't change a Kustomization's spec: $spec"; fi
+  elif [[ "$spec" == *lab-smoke-writes* && "$own" == *lab-smoke-writes* ]]; then ok "#142 AC4 lab-smoke may request a reconcile but not change a Kustomization's spec or owners"
+  else bad "#142 AC4 lab-smoke can't change a Kustomization's spec or owners: $spec / $own"; fi
 fi
 
 # #138 AC6: Flux applies this component; its objects are Ready at the current revision.

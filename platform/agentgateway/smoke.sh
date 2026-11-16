@@ -104,7 +104,7 @@ else bad "#10 AC5 memory limits total <= 512Mi: got '${sum}' (Mi; ? = a unit oth
 imgs="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1) | $(k -n $P get pods -l "$PROXY_SEL" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
 if [[ "$imgs" == "$CTRL_IMAGE | $PROXY_IMAGE" ]]; then ok "#10 AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE"
 else bad "#10 AC6 controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE: got $imgs"; fi
-got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
+got="$(helm_list "$NAMESPACE" "$RELEASE")"
 if grep -q "\"chart\":\"agentgateway-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
   ok "#10 AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed"
 else bad "#10 AC6 Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed: $got"; fi
@@ -904,7 +904,7 @@ tokens_by_model() {
   grep '^agentgateway_gen_ai_client_token_usage_count{' <<<"$1" |
     sed -E 's/.*gen_ai_request_model="([^"]*)".* ([0-9.e+]+)$/\1 \2/' | awk '{s[$1] += $2} END {for (m in s) print m, s[m]}' | LC_ALL=C sort
 }
-cvals="$(helm --kube-context "$KUBE_CONTEXT" -n $O get values otel-collector --all -o json 2>&1)"
+cvals=""; secrets_readable $O && cvals="$(helm --kube-context "$KUBE_CONTEXT" -n $O get values otel-collector --all -o json 2>&1)"
 
 # AC1: one static scrape job every 30 s (no service discovery, so no RBAC), in the metrics
 # pipeline; Service lab-gateway-metrics exposes the proxy's metrics port 15020.
@@ -918,6 +918,7 @@ print(len(jobs), *(jobs[0].get(k) for k in ("job_name", "scrape_interval")),
       "pipeline=" + ",".join(c["service"]["pipelines"]["metrics"]["receivers"]))' "$cvals" 2>&1 | tail -1)"
 if [[ "$got" == "1 agentgateway 30s $TARGET sd= pipeline=otlp,prometheus" ]]; then
   ok "#71 AC1 the collector scrapes $TARGET every 30 s (static, no service discovery), metrics pipeline"
+elif [[ -z "$cvals" ]]; then echo "SKIP #71 AC1 scrape job from the collector's Helm values ($SMOKE_NO_HELM)"
 else bad "#71 AC1 one static scrape job every 30s to $TARGET in the metrics pipeline: got '$got'"; fi
 got="$(k -n $P get service $MSVC -o jsonpath='{.spec.type} {.spec.ports[*].port}->{.spec.ports[*].targetPort}' 2>&1)"
 eps="$(k -n $P get endpointslices -l kubernetes.io/service-name=$MSVC -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>&1 | tr ' ' '\n' | sort | xargs)"
@@ -980,6 +981,7 @@ print(len(kept), len(names), len(rules))' "$cvals" <<<"$after" 2>&1 | tail -1)"
 read -r kept raw nrules <<<"$got"
 if [[ "$kept" =~ ^[0-9]+$ ]] && ((raw > 0 && kept <= 1000)); then
   ok "#71 AC4 $kept series kept from the gateway (<= 1000; $raw on /metrics, $nrules drop rules)"
+elif [[ -z "$cvals" ]]; then echo "SKIP #71 AC4 series count against the Helm values' drop rules ($SMOKE_NO_HELM)"
 else bad "#71 AC4 at most 1000 series kept from the gateway: got '$got'"; fi
 
 # AC5: only the collector reaches the metrics port. The proxy admits 15020 from the collector

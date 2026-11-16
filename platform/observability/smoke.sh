@@ -36,7 +36,7 @@ cleanup # leftovers of an interrupted run
 pod="$(k -n $O get pods -l "$SEL" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
 
 # AC1: chart and image pins, one replica in a Deployment, no cluster-wide RBAC.
-got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
+got="$(helm_list "$NAMESPACE" "$RELEASE")"
 if grep -q "\"chart\":\"$CHART_NAME-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
   ok "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed"
 else bad "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed: $got"; fi
@@ -47,9 +47,10 @@ reps="$(k -n $O get deployment otel-collector -o jsonpath='{.spec.replicas}' 2>&
 ds="$(k -n $O get daemonset,statefulset -l "$SEL" -o name 2>&1)"
 if [[ "$reps" == 1 && -z "$ds" ]]; then ok "#13 AC1 mode deployment with 1 replica"
 else bad "#13 AC1 mode deployment with 1 replica: replicas='$reps', other workloads '$ds'"; fi
-manifest="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get manifest "$RELEASE" 2>&1)"
+manifest=""; secrets_readable "$NAMESPACE" && manifest="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get manifest "$RELEASE" 2>&1)"
 crb="$(k get clusterrole,clusterrolebinding -l app.kubernetes.io/instance=otel-collector -o name 2>&1)"
-if grep -q "^kind: Deployment$" <<<"$manifest" && ! grep -qE '^kind: ClusterRole(Binding)?$' <<<"$manifest" && [[ -z "$crb" ]]; then
+# Without Helm's manifest (lab-smoke), the live ClusterRole(Binding)s by label decide alone.
+if { [[ -z "$manifest" ]] || { grep -q "^kind: Deployment$" <<<"$manifest" && ! grep -qE '^kind: ClusterRole(Binding)?$' <<<"$manifest"; }; } && [[ -z "$crb" ]]; then
   ok "#13 AC1 the release creates no ClusterRole or ClusterRoleBinding"
 else bad "#13 AC1 the release creates no ClusterRole or ClusterRoleBinding: $(grep -E '^kind: ClusterRole' <<<"$manifest" | sort -u | xargs) $crb"; fi
 
@@ -68,7 +69,7 @@ else bad "#13 AC2 runAsNonRoot, no privilege escalation, all capabilities droppe
 # Helm's computed values (chart defaults merged with values.yaml, i.e. the config the collector
 # runs) as JSON, so no PyYAML is needed on the VM.
 limit="$(awk '{print $4}' <<<"$res")"
-vals="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get values "$RELEASE" --all -o json 2>&1)"
+vals=""; secrets_readable "$NAMESPACE" && vals="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get values "$RELEASE" --all -o json 2>&1)"
 got="$(python3 -c '
 import json, sys
 v = json.loads(sys.argv[1]); lim = sys.argv[2]
@@ -84,6 +85,7 @@ for k in names:
 print("limit_mib %s of %s; traces, metrics: memory_limiter, batch" % (ml["limit_mib"], lim))
 ' "$vals" "$limit" 2>&1 | tail -1)"
 if [[ "$got" == limit_mib* ]]; then ok "#13 AC2 $got"
+elif [[ -z "$vals" ]]; then echo "SKIP #13 AC2 memory_limiter and batch from the Helm values ($SMOKE_NO_HELM)"
 else bad "#13 AC2 pipelines use memory_limiter (sized to the limit) and batch: $got"; fi
 
 # Probe pods, up for $SETTLE s before use: a fresh pod is open until the policy controller
