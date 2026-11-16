@@ -6,6 +6,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -16,6 +18,7 @@ CONTROLLERS=(source-controller kustomize-controller helm-controller)
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=flux --ignore-not-found --timeout=60s >/dev/null 2>&1
+  # Left by an older run (before #142 the outside probe needed a temporary egress policy).
   k -n agents delete networkpolicy smoke-flux-egress --ignore-not-found >/dev/null 2>&1
   return 0
 }
@@ -52,30 +55,19 @@ if [[ "$got" == baseline && "$quota" == resourcequota/memory && "$pols" == "$wan
   ok "AC2 $N has PSA baseline, quota memory, default-deny + DNS and only the Flux policies"
 else bad "AC2 $N baseline: enforce=$got quota=$quota netpols=[$pols]"; fi
 
-# AC2: a pod in agents can't reach source-controller's artifact server; a pod with the
+# AC2: a pod in another namespace can't reach source-controller's artifact server; a pod with the
 # kustomize-controller labels can (control). Long-lived probes, programmed for $SETTLE s first.
-# The agents probe gets a temporary egress allow to flux-system :9090 (deleted on exit), so what
-# blocks it is flux-system's ingress rule, not agents' own default-deny.
-k apply -f - >/dev/null <<'YAML'
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: smoke-flux-egress, namespace: agents}
-spec:
-  podSelector: {matchLabels: {smoke: flux}}
-  policyTypes: [Egress]
-  egress:
-    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: flux-system}}}]
-      ports: [{port: 9090, protocol: TCP}]
-YAML
+# The outside probe runs in lab-smoke, which has no NetworkPolicy (its egress is open), so what
+# blocks it is flux-system's ingress rule (#142: no temporary NetworkPolicy, lab-smoke can't make one).
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 probe() { # namespace name labels
   k -n "$1" run "$2" --image="$IMAGE" --restart=Never --labels="smoke=flux${3:+,$3}" \
-    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$IMAGE"'","command":["sleep","300"],'"$spec"'}]}}' >/dev/null 2>&1
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$IMAGE"'","command":["sleep","300"],'"$spec"'}]}}' >/dev/null 2>&1
 }
 probe "$N" smoke-flux-kc "app=kustomize-controller"
-probe agents smoke-flux-agents ""
+probe "$SMOKE_NODE_NS" smoke-flux-outside ""
 k -n "$N" wait pod/smoke-flux-kc --for=condition=Ready --timeout=120s >/dev/null 2>&1
-k -n agents wait pod/smoke-flux-agents --for=condition=Ready --timeout=120s >/dev/null 2>&1
+k -n "$SMOKE_NODE_NS" wait pod/smoke-flux-outside --for=condition=Ready --timeout=120s >/dev/null 2>&1
 sleep "$SETTLE"
 # The TCP connect to the Service decides (an HTTP error status would still mean "reachable");
 # fetch() only adds wget's error to a failure message.
@@ -83,11 +75,11 @@ fetch() { k -n "$1" exec "$2" -- sh -c 'wget -q -T 5 -O /dev/null http://source-
 reach() { k -n "$1" exec "$2" -- sh -c 'nc -z -w 5 source-controller.flux-system.svc.cluster.local. 80 && echo OPEN || echo CLOSED' 2>&1 | tail -1; }
 if [[ "$(reach "$N" smoke-flux-kc)" != OPEN ]]; then
   bad "AC2 a pod with the kustomize-controller labels reaches source-controller (control): $(fetch "$N" smoke-flux-kc)"
-  echo "SKIP AC2 a pod in agents can't reach source-controller (control failed)"
+  echo "SKIP AC2 a pod in $SMOKE_NODE_NS (open egress) can't reach source-controller (control failed)"
 else
   ok "AC2 a pod with the kustomize-controller labels reaches source-controller (control)"
-  if [[ "$(reach agents smoke-flux-agents)" == CLOSED ]]; then ok "AC2 a pod in agents can't reach source-controller"
-  else bad "AC2 a pod in agents can't reach source-controller: open"; fi
+  if [[ "$(reach "$SMOKE_NODE_NS" smoke-flux-outside)" == CLOSED ]]; then ok "AC2 a pod in $SMOKE_NODE_NS (open egress) can't reach source-controller"
+  else bad "AC2 a pod in $SMOKE_NODE_NS (open egress) can't reach source-controller: open"; fi
 fi
 
 # AC3: controllers Available, Flux CRDs Established.
@@ -120,12 +112,16 @@ wait_ready() {
 
 # #137: Secret lab-git (deploy key) has its three keys and the pinned GitHub host key. Values are
 # never printed; only the public key, which the owner adds in GitHub.
-keys="$(k -n "$N" get secret lab-git -o jsonpath='{.data}' 2>&1 | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)"
-pub="$(k -n "$N" get secret lab-git -o jsonpath='{.data.identity\.pub}' 2>/dev/null | base64 -d 2>/dev/null)"
-kh="$(k -n "$N" get secret lab-git -o jsonpath='{.data.known_hosts}' 2>/dev/null | base64 -d 2>/dev/null)"
-if [[ "$keys" == "identity identity.pub known_hosts" && "$pub" == ssh-ed25519\ * && "$kh" == "$(grep -v '^#' github-known-hosts)" ]]; then
-  ok "#137 AC1 Secret lab-git has an ed25519 deploy key and GitHub's pinned host key"
-else bad "#137 AC1 Secret lab-git has identity, identity.pub (ed25519), known_hosts (pinned): keys=[$keys] pub=${pub:0:12}"; fi
+pub=""
+if ! secrets_readable "$N"; then echo "SKIP #137 AC1 Secret lab-git keys ($SMOKE_NO_SECRETS; AC4 GitRepository lab Ready proves the key works)"
+else
+  keys="$(k -n "$N" get secret lab-git -o jsonpath='{.data}' 2>&1 | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)"
+  pub="$(k -n "$N" get secret lab-git -o jsonpath='{.data.identity\.pub}' 2>/dev/null | base64 -d 2>/dev/null)"
+  kh="$(k -n "$N" get secret lab-git -o jsonpath='{.data.known_hosts}' 2>/dev/null | base64 -d 2>/dev/null)"
+  if [[ "$keys" == "identity identity.pub known_hosts" && "$pub" == ssh-ed25519\ * && "$kh" == "$(grep -v '^#' github-known-hosts)" ]]; then
+    ok "#137 AC1 Secret lab-git has an ed25519 deploy key and GitHub's pinned host key"
+  else bad "#137 AC1 Secret lab-git has identity, identity.pub (ed25519), known_hosts (pinned): keys=[$keys] pub=${pub:0:12}"; fi
+fi
 
 if [[ "$LAB_ENV" != e2e ]]; then
   # VM: GitRepository lab pulls main with the deploy key. Until the owner adds the key in GitHub,

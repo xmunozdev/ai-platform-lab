@@ -5,6 +5,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -27,7 +29,7 @@ if ((${#gw[@]} == 10 && ${#wrong[@]} == 0)); then
   ok "AC1 the 10 Gateway API CRDs are installed from $GWAPI standard channel"
 else bad "AC1 the 10 Gateway API CRDs are installed from $GWAPI standard channel: ${#gw[@]} in file, wrong: ${wrong[*]:-none}"; fi
 
-got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
+got="$(helm_list "$NAMESPACE" "$RELEASE")"
 if grep -q "\"chart\":\"agentgateway-crds-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
   ok "AC1 Helm release $RELEASE is chart agentgateway-crds-$CHART_VERSION, deployed"
 else bad "AC1 Helm release $RELEASE is chart agentgateway-crds-$CHART_VERSION, deployed: $got"; fi

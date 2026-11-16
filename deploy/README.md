@@ -4,11 +4,12 @@ How merged changes reach the VM (ADRs 0008, 0010).
 
 | File | Runs | What |
 |---|---|---|
-| `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labdeploy` user, deploy key |
+| `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labdeploy` user, deploy key, `labverify` user + `lab-verify.timer` |
 | `firewall.sh` | from `bootstrap-vm.sh` | ufw: inbound only SSH + pod/service networks; retries, exits non-zero unless active with default deny |
 | `k3s-config.sh` | from `bootstrap-vm.sh` | writes `/etc/rancher/k3s/config.yaml` (kube-proxy `nodeport-addresses=127.0.0.1/32`), prints `changed`/`unchanged` |
 | `ssh-entry.sh` | on every SSH call with the deploy key | installed root-owned as `/usr/local/lib/ai-platform-lab/ssh-entry`; allows only `deploy <sha>`, `inspect <ns>`, `status` |
 | `deploy.sh` | on every deploy, as `labdeploy` | installs all components in dependency order, runs every `smoke.sh`, rolls back to the previous release on failure |
+| `verify.sh` | every minute, as `labverify` (`lab-verify.timer` + `.service`) | installed root-owned as `/usr/local/lib/ai-platform-lab/verify`; Flux Ready at a new commit → every `smoke.sh` as `lab-smoke` → commit status `vm-smoke`, `fix:` issue on red (#142) |
 
 ```mermaid
 sequenceDiagram
@@ -84,3 +85,52 @@ firewall stayed off. If you see that message, run `ufw --force enable` and re-ru
 
 Actions → Inspect → pick the namespace: pods, warning events, describe + logs of unhealthy pods,
 resource usage. Read-only; never shows Secrets.
+
+## Verify agent (#142, ADR 0021)
+
+`verify.sh` replaces "the Deploy workflow runs the smokes" with "the VM checks itself and reports
+to GitHub". Nothing connects in, and CI holds no credential for it.
+
+```mermaid
+sequenceDiagram
+  participant T as lab-verify.timer (every minute)
+  participant V as verify.sh (labverify)
+  participant K as k3s / Flux
+  participant G as GitHub API
+  T->>V: start (lock: one run at a time)
+  V->>K: GitRepository lab revision (lab-smoke)
+  alt same as the last verified commit
+    V-->>T: exit, no API call
+  else new commit
+    V->>G: status vm-smoke pending
+    V->>K: every Kustomization + HelmRelease Ready at it?
+    alt not yet, < 15 min since first seen
+      V-->>T: exit, look again next minute
+    else not Ready after 15 min
+      V->>G: failure + issue (Flux messages, inspect)
+    else Ready
+      V->>K: fetch Flux's artifact (sha256 = GitRepository status)
+      V->>K: every smoke.sh, dependency order, LAB_ENV=vm, ≤ 14 min
+      V->>G: success, or failure (first failed component) + issue
+    end
+  end
+```
+
+- **State**: `/var/lib/lab-verify/state` holds the last verified commit, the pending one and when
+  it was first seen. Delete it to verify the current commit again. A second red on the same commit
+  comments on the open issue `fix: VM smoke failed on <sha7>` instead of opening another.
+- **Identities**: `~labverify/.kube/smoke` (ServiceAccount `lab-smoke`: reads all but Secrets,
+  probe pods and exec in the lab namespaces, reconcile requests; `infra/k3s/README.md`) and
+  `~labverify/.kube/inspector` (`lab-inspector`, for the issue's inspect output).
+- **Token** (owner step, #143): a fine-grained PAT for this repository only, permissions
+  **Commit statuses: read and write** and **Issues: read and write**, nothing else (the commit comes
+  from source-controller, so no Contents access). Put it in `/etc/ai-platform-lab/verify-token`,
+  owned `root:labverify`, mode `0640`; the bootstrap fixes owner and mode when the file exists.
+  It reaches curl on stdin, never a command line or the journal. Rotate it yearly.
+- **Secrets in reports**: the issue body goes through `gitleaks stdin` first; if anything is
+  flagged (or gitleaks can't run) only the summary is posted, with a note.
+- **Logs**: `journalctl -u lab-verify` (one line per smoke; the outputs go only into the issue).
+  Status: `systemctl list-timers lab-verify.timer`.
+- **Trust**: the smokes come from `main` and run as `labverify`, which can read the token file, so
+  the token is as safe as `main`'s review rules. It can't push code.
+- Until #146 removes it, the Deploy workflow keeps running the smokes too.

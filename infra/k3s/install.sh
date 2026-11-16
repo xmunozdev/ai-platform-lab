@@ -14,7 +14,7 @@ if flux_installed; then flux_apply infra/k3s; exit 0; fi
 kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-infra-k3s -k manifests/
 # A new quota has no status until its controller fills it, and pods are refused until then
 # ("status unknown for quota"), so components installed right after this would flake.
-for ns in platform identity tools agents observability cert-manager flux-system; do
+for ns in platform identity tools agents observability cert-manager flux-system lab-smoke; do
   kubectl --context "$KUBE_CONTEXT" -n "$ns" wait resourcequota/memory \
     --for=jsonpath='{.status.hard}' --timeout=60s >/dev/null
 done

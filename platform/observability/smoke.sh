@@ -7,6 +7,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -34,7 +36,7 @@ cleanup # leftovers of an interrupted run
 pod="$(k -n $O get pods -l "$SEL" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
 
 # AC1: chart and image pins, one replica in a Deployment, no cluster-wide RBAC.
-got="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" list --filter "^$RELEASE\$" -o json 2>&1)"
+got="$(helm_list "$NAMESPACE" "$RELEASE")"
 if grep -q "\"chart\":\"$CHART_NAME-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
   ok "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed"
 else bad "#13 AC1 Helm release $RELEASE is chart $CHART_NAME-$CHART_VERSION, deployed: $got"; fi
@@ -45,9 +47,10 @@ reps="$(k -n $O get deployment otel-collector -o jsonpath='{.spec.replicas}' 2>&
 ds="$(k -n $O get daemonset,statefulset -l "$SEL" -o name 2>&1)"
 if [[ "$reps" == 1 && -z "$ds" ]]; then ok "#13 AC1 mode deployment with 1 replica"
 else bad "#13 AC1 mode deployment with 1 replica: replicas='$reps', other workloads '$ds'"; fi
-manifest="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get manifest "$RELEASE" 2>&1)"
+manifest=""; secrets_readable "$NAMESPACE" && manifest="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get manifest "$RELEASE" 2>&1)"
 crb="$(k get clusterrole,clusterrolebinding -l app.kubernetes.io/instance=otel-collector -o name 2>&1)"
-if grep -q "^kind: Deployment$" <<<"$manifest" && ! grep -qE '^kind: ClusterRole(Binding)?$' <<<"$manifest" && [[ -z "$crb" ]]; then
+# Without Helm's manifest (lab-smoke), the live ClusterRole(Binding)s by label decide alone.
+if { [[ -z "$manifest" ]] || { grep -q "^kind: Deployment$" <<<"$manifest" && ! grep -qE '^kind: ClusterRole(Binding)?$' <<<"$manifest"; }; } && [[ -z "$crb" ]]; then
   ok "#13 AC1 the release creates no ClusterRole or ClusterRoleBinding"
 else bad "#13 AC1 the release creates no ClusterRole or ClusterRoleBinding: $(grep -E '^kind: ClusterRole' <<<"$manifest" | sort -u | xargs) $crb"; fi
 
@@ -66,7 +69,7 @@ else bad "#13 AC2 runAsNonRoot, no privilege escalation, all capabilities droppe
 # Helm's computed values (chart defaults merged with values.yaml, i.e. the config the collector
 # runs) as JSON, so no PyYAML is needed on the VM.
 limit="$(awk '{print $4}' <<<"$res")"
-vals="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get values "$RELEASE" --all -o json 2>&1)"
+vals=""; secrets_readable "$NAMESPACE" && vals="$(helm --kube-context "$KUBE_CONTEXT" -n "$NAMESPACE" get values "$RELEASE" --all -o json 2>&1)"
 got="$(python3 -c '
 import json, sys
 v = json.loads(sys.argv[1]); lim = sys.argv[2]
@@ -82,6 +85,7 @@ for k in names:
 print("limit_mib %s of %s; traces, metrics: memory_limiter, batch" % (ml["limit_mib"], lim))
 ' "$vals" "$limit" 2>&1 | tail -1)"
 if [[ "$got" == limit_mib* ]]; then ok "#13 AC2 $got"
+elif [[ -z "$vals" ]]; then echo "SKIP #13 AC2 memory_limiter and batch from the Helm values ($SMOKE_NO_HELM)"
 else bad "#13 AC2 pipelines use memory_limiter (sized to the limit) and batch: $got"; fi
 
 # Probe pods, up for $SETTLE s before use: a fresh pod is open until the policy controller
@@ -186,14 +190,17 @@ else
 fi
 
 # AC6: the credential comes from Secret grafana-cloud-otlp via env vars and basicauth.
-if ! out="$(./check-secret.sh $O 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: control failed, the Secret in $O isn't seen ($out)"
-elif out="$(./check-secret.sh tools 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: passed in tools"
-elif grep -q 'grafana-cloud-otlp' <<<"$out" && grep -q '#70' <<<"$out"; then ok "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing"
-else bad "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
-# #139 AC5: Flux applies the release whatever the Secret; the preflight is now this smoke check,
-# with check-secret.sh's own message.
-if out="$(./check-secret.sh $O 2>&1)"; then ok "#139 AC5 Secret grafana-cloud-otlp is present in $O ($out)"
-else bad "#139 AC5 Secret grafana-cloud-otlp is present in $O: $out"; fi
+if ! secrets_readable $O; then echo "SKIP #13 AC6, #139 AC5 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if ! out="$(./check-secret.sh $O 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: control failed, the Secret in $O isn't seen ($out)"
+  elif out="$(./check-secret.sh tools 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: passed in tools"
+  elif grep -q 'grafana-cloud-otlp' <<<"$out" && grep -q '#70' <<<"$out"; then ok "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing"
+  else bad "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
+  # #139 AC5: Flux applies the release whatever the Secret; the preflight is now this smoke check,
+  # with check-secret.sh's own message.
+  if out="$(./check-secret.sh $O 2>&1)"; then ok "#139 AC5 Secret grafana-cloud-otlp is present in $O ($out)"
+  else bad "#139 AC5 Secret grafana-cloud-otlp is present in $O: $out"; fi
+fi
 envs="$(k -n $O get deployment otel-collector -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.valueFrom.secretKeyRef.name}/{.valueFrom.secretKeyRef.key}{" "}{end}' 2>&1)"
 cm="$(k -n $O get configmap otel-collector -o jsonpath='{.data.relay}' 2>&1)"
 if [[ "$envs" == *"GRAFANA_OTLP_ENDPOINT=grafana-cloud-otlp/endpoint"* && "$envs" == *"GRAFANA_OTLP_USERNAME=grafana-cloud-otlp/username"* \

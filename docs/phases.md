@@ -99,7 +99,7 @@ from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
 - [x] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` from `flux-system/lab-settings` (#139, owner step #152)
 - [x] Flux applies Keycloak; admin URL set declaratively (#140)
 - [x] Flux applies public-gateway, oauth2-proxy, open-webui; deploy.sh applies nothing (#141)
-- [ ] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
+- [x] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
 - [ ] Install the verify agent and its GitHub token (#143, human-task)
 - [ ] Red `vm-smoke` → revert PR, Automerge merges it (#144)
 - [x] Drift test on k3d (#145)

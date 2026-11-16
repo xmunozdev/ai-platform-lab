@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # #82 AC1-AC6: oauth2-proxy in agents, the Keycloak login in front of Open WebUI at
 # code.lab.xmunoz.dev (ADRs 0016, 0018).
-# "The browser" is a hostNetwork curl pod (kube-system, as in platform/public-gateway) that calls
+# "The browser" is a hostNetwork curl pod (namespace lab-smoke, as in platform/public-gateway) that calls
 # the LoadBalancer IP with --resolve, so requests take the internet's path: ServiceLB, listener,
 # route, oauth2-proxy; its cookie jars stay in the pod. HTML forms and TOTP are handled here in
 # python3; cookie values are never printed. In e2e it trusts Pebble's intermediate (from the public
@@ -13,6 +13,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -55,7 +57,7 @@ kc() {
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   if ((USER_CREATED)); then kc delete >/dev/null 2>&1; fi
-  for ns in $A $P kube-system; do k -n "$ns" delete pod -l smoke=oauth2-proxy --ignore-not-found --timeout=60s >/dev/null 2>&1; done
+  for ns in $A $P $SMOKE_NODE_NS; do k -n "$ns" delete pod -l smoke=oauth2-proxy --ignore-not-found --timeout=60s >/dev/null 2>&1; done
   return 0
 }
 trap cleanup EXIT
@@ -66,15 +68,15 @@ if e2e; then kc delete >/dev/null 2>&1; fi # a user left by a killed run
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 probe() { # namespace name labels image [hostNetwork]
   k -n "$1" run "$2" --image="$4" --restart=Never --labels="smoke=oauth2-proxy,$3" \
-    --overrides='{"spec":{"hostNetwork":'"${5:-false}"',"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$4"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
+    --overrides='{"spec":{"hostNetwork":'"${5:-false}"',"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$4"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
 }
-probe kube-system $NODE "role=browser" "$CURL_IMAGE" true
+probe $SMOKE_NODE_NS $NODE "role=browser" "$CURL_IMAGE" true
 # oauth2-proxy's policy labels, without `app`, so Service oauth2-proxy doesn't select it.
 probe $A smoke-o2p "app.kubernetes.io/name=oauth2-proxy,lab.ai/keycloak-client=true,lab.ai/chat-client=true" "$IMAGE"
 probe $A smoke-o2p-none "role=other" "$IMAGE"
 # The public-gateway proxy's policy label, without the ones its Service selects.
 probe $P smoke-o2p-edge "gateway.networking.k8s.io/gateway-name=public-gateway" "$IMAGE"
-probes=("kube-system/$NODE" "$A/smoke-o2p" "$A/smoke-o2p-none" "$P/smoke-o2p-edge")
+probes=("$SMOKE_NODE_NS/$NODE" "$A/smoke-o2p" "$A/smoke-o2p-none" "$P/smoke-o2p-edge")
 if e2e; then probe $A smoke-o2p-ctl "smoke-role=egress-control" "$IMAGE"; probes+=("$A/smoke-o2p-ctl"); fi
 for p in "${probes[@]}"; do k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
 sleep "$SETTLE"
@@ -84,7 +86,7 @@ CA=()
 if e2e; then
   # Pebble's intermediate, the second certificate of the public chain (never tls.key).
   k -n $P get secret public-gateway-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d 2>/dev/null |
-    awk '/BEGIN CERT/{n++} n==2' | k -n kube-system exec -i $NODE -- sh -c 'cat > /tmp/ca.pem' 2>/dev/null
+    awk '/BEGIN CERT/{n++} n==2' | k -n $SMOKE_NODE_NS exec -i $NODE -- sh -c 'cat > /tmp/ca.pem' 2>/dev/null
   CA=(--cacert /tmp/ca.pem)
 fi
 
@@ -93,10 +95,10 @@ fi
 # (-i), then the HTTP status on the last line. No -L: each hop is checked.
 bc() {
   local jar="$1"; shift
-  k -n kube-system exec $NODE -- curl -sS -i -m 30 "${RES[@]}" "${CA[@]}" -b "/tmp/$jar" -c "/tmp/$jar" \
+  k -n $SMOKE_NODE_NS exec $NODE -- curl -sS -i -m 30 "${RES[@]}" "${CA[@]}" -b "/tmp/$jar" -c "/tmp/$jar" \
     -w '\n%{http_code}' "$@" 2>&1
 }
-newjar() { k -n kube-system exec $NODE -- sh -c ": > /tmp/$1" >/dev/null 2>&1; }
+newjar() { k -n $SMOKE_NODE_NS exec $NODE -- sh -c ": > /tmp/$1" >/dev/null 2>&1; }
 code() { tail -1 <<<"$1"; }
 # Parses a bc answer. `hp <python expr>` sees st (status), H (headers), SC (Set-Cookie values),
 # B (body), J() (body as JSON), loc, q (loc's query), form(field), cookie_check(regex, max_lifetime_s). `hp fields
@@ -255,7 +257,7 @@ done
 if [[ -z "$missing" ]]; then ok "#82 AC5 token and JWKS from keycloak.identity.svc:8080; issuer and browser login stay on https://$AUTH"
 else bad "#82 AC5 in-cluster token/JWKS URLs, public issuer: missing$missing"; fi
 # No hairpin: oauth2-proxy's policy can't reach the public entry. Control: the node reaches it.
-nodelb="$(k -n kube-system exec $NODE -- sh -c "nc -z -w 5 $LB 443 && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
+nodelb="$(k -n $SMOKE_NODE_NS exec $NODE -- sh -c "nc -z -w 5 $LB 443 && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
 if [[ -z "$LB" || "$nodelb" != OPEN ]]; then echo "SKIP #82 AC5 oauth2-proxy can't take the public path (control: the node got '$nodelb' from ${LB:-no LB IP}:443)"
 elif ! k -n $A exec smoke-o2p -- nslookup "$AUTH" >/dev/null 2>&1; then
   bad "#82 AC5 a pod with oauth2-proxy's policy can't reach the public entry: $AUTH doesn't resolve in the probe, so the check can't run"
@@ -279,7 +281,7 @@ else
   else bad "#82 AC6 oauth2-proxy's egress is Keycloak and Open WebUI only: open$open"; fi
 fi
 INET='1.1.1.1 443'
-nodeok="$(k -n kube-system exec $NODE -- sh -c "nc -z -w 5 $INET && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
+nodeok="$(k -n $SMOKE_NODE_NS exec $NODE -- sh -c "nc -z -w 5 $INET && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
 if [[ "$nodeok" != OPEN ]]; then
   if strict; then bad "#82 AC6 oauth2-proxy has no internet egress: control: the node can't reach ${INET// /:}"
   else echo "SKIP #82 AC6 oauth2-proxy has no internet egress (control: no direct internet here)"; fi
@@ -392,11 +394,14 @@ if [[ "$got" == ok ]]; then ok "#141 AC2 Kustomization $FK waits for Deployment 
 else bad "#141 AC2 Kustomization $FK waits for the Deployment and the route's ResolvedRefs: $got"; fi
 # AC4: Flux applies whatever the Secret: the preflight is a smoke check with its own message, and
 # still fails (pointing to #78) where the Secret isn't.
-if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
-else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
-if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
-elif ! grep -q '#78' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #78: $out"
-else ok "#141 AC4 check-secret.sh fails without the Secret and points to #78 (control: agents)"; fi
+if ! secrets_readable agents; then echo "SKIP #141 AC4 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
+  else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
+  if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
+  elif ! grep -q '#78' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #78: $out"
+  else ok "#141 AC4 check-secret.sh fails without the Secret and points to #78 (control: agents)"; fi
+fi
 flux_ready platform/oauth2-proxy || fail=1
 
 exit $fail

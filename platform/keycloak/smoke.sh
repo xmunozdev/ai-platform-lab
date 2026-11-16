@@ -10,6 +10,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -27,7 +29,7 @@ PERSIST_CREATED=0
 cleanup() {
   if ((PERSIST_CREATED)); then delete_persist >/dev/null 2>&1; fi
   k -n $I delete pod -l smoke=keycloak --ignore-not-found --timeout=60s >/dev/null 2>&1
-  k -n kube-system delete pod -l smoke=keycloak --ignore-not-found --timeout=60s >/dev/null 2>&1
+  k -n $SMOKE_NODE_NS delete pod -l smoke=keycloak --ignore-not-found --timeout=60s >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -52,10 +54,10 @@ if e2e; then
   probes+=("$I/smoke-target" "$I/smoke-egress-ctl")
 fi
 # A curl pod in the node's network namespace, i.e. "on the VM" (as #51). hostNetwork needs
-# kube-system (privileged PSA; the lab namespaces enforce baseline).
-k -n kube-system run smoke-kc-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=keycloak" \
-  --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
-probes+=(kube-system/smoke-kc-node)
+# lab-smoke (PSA privileged, hostNetwork-only VAP; the lab namespaces enforce baseline).
+k -n $SMOKE_NODE_NS run smoke-kc-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=keycloak" \
+  --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
+probes+=("$SMOKE_NODE_NS/smoke-kc-node")
 for p in "${probes[@]}"; do k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
 sleep "$SETTLE"
 
@@ -208,7 +210,7 @@ if [[ "$got" == "http://localhost:8081 keycloak-admin/username keycloak-admin/pa
   ok "#79 AC5 admin hostname http://localhost:8081; bootstrap admin from Secret keycloak-admin"
 else bad "#79 AC5 admin hostname http://localhost:8081; bootstrap admin from Secret keycloak-admin: got '$got'"; fi
 lo_ok=0
-out="$(k -n kube-system exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/admin/master/console/ 2>&1)"
+out="$(k -n $SMOKE_NODE_NS exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/admin/master/console/ 2>&1)"
 if [[ "$(code "$out")" == 200 ]]; then ok "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console"; lo_ok=1
 else bad "#79 AC5 from the node, 127.0.0.1:30081 serves the admin console: $(code "$out") $(brief "$out")"; fi
 # #96: every URL the console hands the browser is on the tunnel. keycloak-js loads its 3p-cookie
@@ -218,7 +220,7 @@ want='authServerUrl:http://localhost:8081 authUrl:http://localhost:8081 adminBas
 want="$(tr ' ' '\n' <<<"$want" | sort | xargs)"
 if [[ "$urls" == "$want" ]]; then ok "#96 AC2 the console's authUrl, authServerUrl, serverBaseUrl and adminBaseUrl are http://localhost:8081"
 else bad "#96 AC2 the console's auth/server/admin URLs are http://localhost:8081: got '$urls'"; fi
-out="$(k -n kube-system exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/realms/master/.well-known/openid-configuration 2>&1)"
+out="$(k -n $SMOKE_NODE_NS exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/realms/master/.well-known/openid-configuration 2>&1)"
 got="$(py 'd["issuer"] + " " + d["authorization_endpoint"]' <<<"$out")"
 if [[ "$got" == "http://localhost:8081/realms/master http://localhost:8081/realms/master/protocol/openid-connect/auth" ]]; then
   ok "#96 AC2 master realm (admin login) is on the tunnel: issuer http://localhost:8081/realms/master"
@@ -230,7 +232,7 @@ else
   for ip in $node_ips; do
     host="$ip"; [[ "$ip" == *:* ]] && host="[$ip]"
     if [[ "$ip" == 127.* || "$ip" == ::1 ]]; then bad "#79 AC5 the node's InternalIP $ip:30081 is refused: InternalIP is loopback"; continue; fi
-    out="$(k -n kube-system exec smoke-kc-node -- sh -c "curl -gs -m 5 -o /dev/null http://$host:30081/admin/ 2>/dev/null; echo \" rc=\$?\"" 2>&1)"
+    out="$(k -n $SMOKE_NODE_NS exec smoke-kc-node -- sh -c "curl -gs -m 5 -o /dev/null http://$host:30081/admin/ 2>/dev/null; echo \" rc=\$?\"" 2>&1)"
     if [[ "$out" == *" rc=7" ]]; then ok "#79 AC5 the node's InternalIP $host:30081 refuses the connection (127.0.0.1 answers)"
     else bad "#79 AC5 the node's InternalIP $host:30081 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
   done
@@ -303,11 +305,14 @@ if [[ "$got" == clean ]]; then ok "#140 AC2 Job $JOB's log has no token and no a
 else bad "#140 AC2 Job $JOB's log has no token and no admin password: $got"; fi
 # AC3: Flux applies whatever the Secrets and node args: the preflights are smoke checks, with
 # their own messages; the Secret check still fails (pointing to #78) where the Secrets aren't.
-if out="$(./check-secrets.sh $I 2>&1)"; then ok "#140 AC3 the owner's Secrets are present in $I ($out)"
-else bad "#140 AC3 the owner's Secrets are present in $I: $out"; fi
-if out="$(./check-secrets.sh tools 2>&1)"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: passed in tools"
-elif ! grep -q '#78' <<<"$out"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: message doesn't point to #78: $out"
-else ok "#140 AC3 check-secrets.sh fails without the Secrets and points to #78 (control: tools)"; fi
+if ! secrets_readable $I; then echo "SKIP #140 AC3 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if out="$(./check-secrets.sh $I 2>&1)"; then ok "#140 AC3 the owner's Secrets are present in $I ($out)"
+  else bad "#140 AC3 the owner's Secrets are present in $I: $out"; fi
+  if out="$(./check-secrets.sh tools 2>&1)"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: passed in tools"
+  elif ! grep -q '#78' <<<"$out"; then bad "#140 AC3 check-secrets.sh fails without the Secrets: message doesn't point to #78: $out"
+  else ok "#140 AC3 check-secrets.sh fails without the Secrets and points to #78 (control: tools)"; fi
+fi
 if out="$(../agentgateway/check-nodeports.sh 2>&1)"; then ok "#140 AC3 every node binds NodePorts (30081) to loopback only"
 else bad "#140 AC3 every node binds NodePorts (30081) to loopback only: $out"; fi
 # AC4 + #138 AC6: flux_ready requests a new reconcile and waits for it at the same revision; it

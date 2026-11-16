@@ -56,13 +56,21 @@ platform/<name>/
   `platform/public-gateway/smoke.sh` does for `code.lab`. A rollback re-runs the old release's
   install and smoke on top of the new objects (plain manifests aren't pruned), so an old smoke
   that demands absence fails the rollback itself (#108).
+- **On the VM the smokes run as `lab-smoke`** (`deploy/verify.sh`, #142; `infra/k3s/README.md`):
+  reads everything but Secrets, creates/deletes/execs Pods only in the lab namespaces and
+  `lab-smoke`, may only annotate Flux objects with a reconcile request. Use `scripts/lib/smoke.sh`:
+  `hostNetwork` probes go in `$SMOKE_NODE_NS` with `$SMOKE_NODE_POD` (no token) and a restricted
+  container; a check that reads a Secret's values SKIPs unless `secrets_readable <ns>`; "can X
+  do Y" uses `can_as` (a SubjectAccessReview), not `--as`. No Deployment patches, no
+  NetworkPolicies or other objects created by the smoke (delete a pod instead of `rollout restart`).
 - Checks that need real SaaS (providers, Atlassian, Grafana Cloud) run only when
   `LAB_ENV=vm`; in e2e, assert against the stand-in instead (e.g. mock LLM returns 429 → failover).
 
 ## Rules every component follows
 
 - **Namespaces**: `platform`, `identity`, `tools`, `agents`, `observability` only, plus
-  `cert-manager` for cert-manager itself (#80) and `flux-system` for Flux itself (#136).
+  `cert-manager` for cert-manager itself (#80), `flux-system` for Flux itself (#136) and
+  `lab-smoke` for smoke probes only (#142).
 - **Resources**: every container (init and sidecars too) has CPU/memory requests and limits.
   Add or update its row in `docs/architecture.md` §7; size from `kubectl top` on the VM, not k3d.
 - **Pinning**: chart `--version` and image tags are exact (never `latest` or floating tags). Add

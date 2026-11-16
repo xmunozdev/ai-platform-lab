@@ -6,6 +6,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source ../../scripts/lib/smoke.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -28,7 +30,7 @@ if [[ "$got" == baseline && "$pols" == 2 && "$quota" == resourcequota/memory ]];
 else bad "#80 AC1 namespace $N has the infra/k3s baseline: enforce=$got netpols=$pols quota=$quota"; fi
 
 # Release pinned, Deployments up, images on the chart's version.
-rel="$(helm --kube-context "$KUBE_CONTEXT" -n "$N" list -f "^$RELEASE\$" -o json 2>&1 |
+rel="$(helm_list "$N" "$RELEASE" |
   python3 -c 'import json,sys; r=json.load(sys.stdin); print(r[0]["chart"], r[0]["status"]) if r else print("none")' 2>&1)"
 if [[ "$rel" == "cert-manager-$CHART_VERSION deployed" ]]; then ok "#80 AC1 Helm release $RELEASE is cert-manager-$CHART_VERSION, deployed"
 else bad "#80 AC1 Helm release $RELEASE is cert-manager-$CHART_VERSION, deployed: $rel"; fi
@@ -65,6 +67,16 @@ if [[ "$good" != *created* ]]; then bad "#80 AC1 the webhook admits a valid Cert
 elif [[ "$badc" == *'webhook.cert-manager.io'* && "$badc" == *denied* ]]; then
   ok "#80 AC1 the webhook admits a valid Certificate and denies an invalid one"
 else bad "#80 AC1 the webhook denies an invalid Certificate: $badc"; fi
+# #142 AC4: the VM verify identity may only dry-run Certificates (VAP lab-smoke-writes, infra/k3s):
+# a real request would make cert-manager ask Let's Encrypt for one. Control: its dry run passes.
+dry="$(cert 'issuerRef: {name: x, kind: Issuer}' | as_lab create --dry-run=server -f - 2>&1)"
+real="$(cert 'issuerRef: {name: x, kind: Issuer}' | as_lab create -f - 2>&1)"
+if [[ "$dry" != *created* ]]; then bad "#142 AC4 lab-smoke may dry-run a Certificate (control): $dry"
+elif [[ "$real" == *lab-smoke-writes* && "$real" == *denied* ]]; then ok "#142 AC4 lab-smoke may dry-run a Certificate but not create one"
+else
+  bad "#142 AC4 lab-smoke can't create a real Certificate: $real"
+  k -n "$N" delete certificate smoke --ignore-not-found >/dev/null 2>&1
+fi
 
 # Network: a pod with cert-manager's label reaches the API server; an unlabelled one can't.
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'

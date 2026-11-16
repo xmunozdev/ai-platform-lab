@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# #142 AC8: deploy/verify.sh against a fake kubectl, a stub GitHub API (which also serves the Flux
+# artifact) and a fake two-component tree (infra/a <- platform/b; b's smoke fails on demand).
+# Run by scripts/tests/run.sh; prints ok/FAIL lines, exits 1 on any failure.
+# pass/fail always return 0, so `cond && pass || fail` is a safe if/else here.
+# shellcheck disable=SC2015
+set -uo pipefail
+cd "$(dirname "$0")/../.." || exit 1
+fails=0
+pass() { echo "ok   verify: $1"; }
+fail() { echo "FAIL verify: $1${2:+: $2}"; fails=$((fails + 1)); }
+
+tmp="$(mktemp -d)"
+server=""
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() { [[ -n "$server" ]] && kill "$server" 2>/dev/null; rm -rf "$tmp"; }
+trap cleanup EXIT
+export FAKE="$tmp/fake"
+mkdir -p "$FAKE" "$tmp/bin" "$tmp/home/.kube" "$tmp/tree/scripts/lib" "$tmp/tree/infra/a" "$tmp/tree/platform/b"
+
+# --- the fake tree Flux would have fetched
+cp scripts/lib/components.sh "$tmp/tree/scripts/lib/"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/tree/scripts/install-tools.sh"
+for c in infra/a platform/b; do printf '#!/bin/sh\nexit 0\n' >"$tmp/tree/$c/install.sh"; done
+echo infra/a >"$tmp/tree/platform/b/deps"
+printf '#!/bin/sh\necho "ok AC1 a"\n' >"$tmp/tree/infra/a/smoke.sh"
+# shellcheck disable=SC2016 # expanded by the fake smoke
+printf '#!/bin/sh\nif [ -f "$FAKE/fail-b" ]; then echo "FAIL AC1 b broke"; cat "$FAKE/fail-b"; exit 1; fi\necho "ok AC1 b"\n' >"$tmp/tree/platform/b/smoke.sh"
+# No exec bits, as in a Flux artifact that drops file modes: verify.sh sets them.
+chmod -x "$tmp/tree"/*/*/*.sh "$tmp/tree/scripts/install-tools.sh"
+tar -czf "$FAKE/lab.tar.gz" -C "$tmp/tree" .
+echo "sha256:$(sha256sum "$FAKE/lab.tar.gz" | cut -d' ' -f1)" >"$FAKE/digest"
+
+# --- fake kubectl: Flux objects from $FAKE, inspect output is canned; every call is logged
+cat >"$tmp/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE/kubectl.log"
+case "$*" in
+  *"get gitrepository lab"*) echo "main@sha1:$(cat "$FAKE/sha") $(cat "$FAKE/digest") http://source-controller.flux-system.svc.cluster.local./artifact/lab.tar.gz" ;;
+  *"get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases"*) cat "$FAKE/flux.json" ;;
+  *"get kustomization "*) echo '{"status":{"inventory":{"entries":[{"id":"platform_b_apps_Deployment","v":"v1"},{"id":"kube-system_x_apps_Deployment","v":"v1"}]}}}' ;;
+  *"--kubeconfig"*"get pods --no-headers"*) echo "b-1 0/1 CrashLoopBackOff 3 1m" ;;
+  *"--kubeconfig"*) echo "fake-inspect: $*" ;;
+  *) echo "fake kubectl: unexpected $*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/bin/kubectl"
+# gitleaks: the pinned one when installed (CI, cloud sessions), else a stand-in for its github-pat rule.
+if ! command -v gitleaks >/dev/null; then
+  printf '#!/bin/sh\n! grep -qE "ghp_[0-9A-Za-z]{36}"\n' >"$tmp/bin/gitleaks"; chmod +x "$tmp/bin/gitleaks"
+fi
+# flux.json <ready True|False> [message]: one Kustomization at main@sha1:$(cat $FAKE/sha).
+flux_json() {
+  python3 -c 'import json, sys
+print(json.dumps({"items": [{"kind": "Kustomization", "metadata": {"name": "b", "namespace": "flux-system", "generation": 1},
+  "spec": {"sourceRef": {"kind": "GitRepository", "name": "lab"}},
+  "status": {"observedGeneration": 1, "lastAppliedRevision": "main@sha1:" + sys.argv[3],
+             "conditions": [{"type": "Ready", "status": sys.argv[1], "message": sys.argv[2]}]}}]}))' \
+    "$1" "${2:-Applied}" "$(cat "$FAKE/sha")" >"$FAKE/flux.json"
+}
+
+# --- stub GitHub API (+ the artifact): logs "METHOD path body" per request to $FAKE/api.log
+cat >"$tmp/stub.py" <<'EOF'
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+F = os.environ["FAKE"]
+issues = []
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def note(self, body=""):
+        with open(F + "/api.log", "a") as f:
+            f.write(f"{self.command} {self.path} {body}\n")
+    def do_GET(self):
+        if self.path == "/artifact/lab.tar.gz":
+            with open(F + "/artifact.log", "a") as f: f.write("fetched\n")
+            return self.reply(200, open(F + "/lab.tar.gz", "rb").read(), "application/gzip")
+        self.note()
+        if self.headers.get("Authorization") != "Bearer fake-token": return self.reply(401, {})
+        if self.path.startswith("/repos/o/r/issues?"):
+            return self.reply(200, [i for i in issues if i["state"] == "open"])
+        self.reply(404, {})
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.note(body)
+        if self.headers.get("Authorization") != "Bearer fake-token": return self.reply(401, {})
+        if self.path == "/repos/o/r/issues":
+            d = json.loads(body); d.update(number=100 + len(issues), state="open"); issues.append(d)
+            return self.reply(201, d)
+        self.reply(201, {})
+s = HTTPServer(("127.0.0.1", 0), H)
+open(F + "/port", "w").write(str(s.server_port))
+s.serve_forever()
+EOF
+python3 "$tmp/stub.py" & server=$!
+for _ in $(seq 1 50); do [[ -s "$FAKE/port" ]] && break; sleep 0.1; done
+port="$(cat "$FAKE/port")"
+echo fake-token >"$tmp/token"
+
+run() { # runs deploy/verify.sh; output in $FAKE/out
+  : >"$FAKE/api.log"; : >"$FAKE/kubectl.log"; : >"$FAKE/artifact.log"
+  PATH="$tmp/bin:$PATH" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 VERIFY_HOME="$tmp/home" \
+    VERIFY_TOKEN_FILE="$tmp/token" GITHUB_API="http://127.0.0.1:$port" GITHUB_REPO=o/r \
+    VERIFY_ARTIFACT_HOST="127.0.0.1:$port" "${@}" deploy/verify.sh >"$FAKE/out" 2>&1
+}
+calls() { grep -oE '^(GET|POST) [^ ]*' "$FAKE/api.log" | sed -E 's/\?.*//; s/[0-9a-f]{40}/SHA/' | tr '\n' ';'; }
+states() { grep -oE '"state": "[a-z]+"' "$FAKE/api.log" | cut -d'"' -f4 | tr '\n' ' '; }
+sha1=1111111111111111111111111111111111111111
+sha2=2222222222222222222222222222222222222222
+sha3=3333333333333333333333333333333333333333
+sha4=4444444444444444444444444444444444444444
+
+# 1. Flux Ready at a new commit -> pending, smoke (a then b), success.
+echo $sha1 >"$FAKE/sha"; flux_json True
+run env; rc=$?
+[[ $rc == 0 && "$(states)" == "pending success " && "$(calls)" == "POST /repos/o/r/statuses/SHA;POST /repos/o/r/statuses/SHA;" ]] &&
+  grep -q "ok infra/a" "$FAKE/out" && grep -q "ok platform/b" "$FAKE/out" && grep -q '"context": "vm-smoke"' "$FAKE/api.log" &&
+  pass "Ready -> smoke in dependency order -> pending, success" || fail "Ready -> smoke -> success" "rc=$rc $(calls) $(states) $(tail -3 "$FAKE/out")"
+
+# 2. Same commit again -> nothing, not even the Flux objects or the token.
+run env VERIFY_TOKEN_FILE=/nonexistent; rc=$?
+[[ $rc == 0 && ! -s "$FAKE/api.log" && "$(wc -l <"$FAKE/kubectl.log")" == 1 ]] &&
+  pass "no new revision -> no API call" || fail "no new revision -> no API call" "rc=$rc $(calls) $(cat "$FAKE/kubectl.log")"
+
+# 3. New commit, b's smoke fails -> failure naming platform/b, issue with the tail and inspect output.
+echo $sha2 >"$FAKE/sha"; flux_json True; echo "detail line 42" >"$FAKE/fail-b"
+run env; rc=$?
+body="$(grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | cut -d' ' -f3-)"
+title="$(python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(d["title"], sorted(d["labels"]))' "$body" 2>&1)"
+[[ $rc == 0 && "$(states)" == "pending failure " && "$(calls)" == "POST /repos/o/r/statuses/SHA;POST /repos/o/r/statuses/SHA;GET /repos/o/r/issues;POST /repos/o/r/issues;" ]] &&
+  grep -q '"description": "platform/b failed' "$FAKE/api.log" && [[ "$title" == "fix: VM smoke failed on 2222222 ['bug', 'priority:high', 'ready']" ]] &&
+  [[ "$body" == *"detail line 42"* && "$body" == *"### Inspect: platform"* && "$body" == *"== describe b-1"* && "$body" != *"Inspect: kube-system"* ]] &&
+  pass "smoke red -> failure naming platform/b + issue (labels, smoke tail, inspect of platform only)" ||
+  fail "smoke red -> failure + issue" "rc=$rc $(calls) $(states) title=$title body=${body:0:900}"
+
+# 4. The same commit red again (state lost or re-run) -> a comment on that issue, no new issue.
+rm "$tmp/home/state"
+run env; rc=$?
+[[ $rc == 0 && "$(calls)" == "POST /repos/o/r/statuses/SHA;POST /repos/o/r/statuses/SHA;GET /repos/o/r/issues;POST /repos/o/r/issues/100/comments;" ]] &&
+  pass "second red on the same commit -> comment on #100, no new issue" || fail "second red on the same commit -> comment" "rc=$rc $(calls)"
+rm "$FAKE/fail-b"
+
+# 5. Flux not Ready: no smoke, pending only; after the timeout, failure + issue with Flux's message.
+echo $sha3 >"$FAKE/sha"; flux_json False "kustomize build failed: boom"
+run env; rc=$?
+[[ $rc == 0 && "$(states)" == "pending " && ! -s "$FAKE/artifact.log" ]] && ! grep -q "ok infra/a" "$FAKE/out" &&
+  pass "Flux not Ready yet -> pending, no smoke" || fail "Flux not Ready yet -> pending, no smoke" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
+run env VERIFY_READY_TIMEOUT=0; rc=$?
+body="$(grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | cut -d' ' -f3-)"
+[[ $rc == 0 && "$(states)" == "failure " && ! -s "$FAKE/artifact.log" && "$body" == *"kustomize build failed: boom"* && "$body" == *"fix: VM smoke failed on 3333333"* ]] &&
+  grep -q '"description": "Flux not Ready at 3333333' "$FAKE/api.log" &&
+  pass "Flux not Ready after the timeout -> failure + issue with Flux's message, no smoke" ||
+  fail "Flux not Ready after the timeout -> failure + issue" "rc=$rc $(calls) $(states) $(tail -2 "$FAKE/out")"
+
+# 6. A report with something secret-shaped is withheld (gitleaks), the status still says why.
+echo $sha4 >"$FAKE/sha"; flux_json True; echo "token ghp_$(printf 'aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5')" >"$FAKE/fail-b"
+run env; rc=$?
+body="$(grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | cut -d' ' -f3-)"
+[[ $rc == 0 && "$body" == *withheld* && "$body" != *ghp_* ]] && grep -q '"state": "failure"' "$FAKE/api.log" &&
+  pass "a report gitleaks flags is withheld" || fail "a report gitleaks flags is withheld" "rc=$rc $(calls) ${body:0:300}"
+rm "$FAKE/fail-b"
+
+# 7. A run while another holds the lock leaves at once.
+echo $sha1 >"$FAKE/sha"
+flock "$tmp/home/lock" sleep 3 & holder=$!
+sleep 0.5
+run env; rc=$?
+wait "$holder"
+[[ $rc == 0 && ! -s "$FAKE/api.log" && ! -s "$FAKE/kubectl.log" ]] && pass "at most one run at a time (lock)" || fail "lock" "rc=$rc $(calls)"
+
+# 8. The token never reaches a command line or the output.
+grep -q fake-token "$FAKE/out" && fail "token not in the output" || pass "token not in the output"
+# shellcheck disable=SC2016 # literal text of deploy/verify.sh
+grep -q -- '-K - "$GITHUB_API$2" <<<"header = ' deploy/verify.sh &&
+  pass "token goes to curl on stdin (-K -), never in argv" || fail "token goes to curl on stdin"
+
+exit $((fails > 0))

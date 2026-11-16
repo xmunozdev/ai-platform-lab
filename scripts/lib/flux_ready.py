@@ -118,17 +118,30 @@ if managers:
 else:
     ok(f"AC7 {name}: {len(objs)} objects, no lab-* field manager left (kustomize-controller owns them)")
 
+def secrets_listable():
+    """Helm keeps releases in Secrets; the VM verify identity lab-smoke can't list them (#142)."""
+    r = subprocess.run(["kubectl", "--context", ctx, "auth", "can-i", "list", "secrets", "-A"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() == "yes"
+
+
+helm_readable = secrets_listable() if hrs else True
 for hr in hrs:
     s, n = hr["spec"], hr["metadata"]["name"]
     rel, ns = s.get("releaseName"), s.get("targetNamespace")
-    r = subprocess.run(["helm", "--kube-context", ctx, "list", "-A", "-f", f"^{rel}$", "-o", "json"],
-                       capture_output=True, text=True)
-    where = [(x["namespace"], x["status"]) for x in json.loads(r.stdout)] if r.returncode == 0 else r.stderr.strip()
+    if helm_readable:
+        r = subprocess.run(["helm", "--kube-context", ctx, "list", "-A", "-f", f"^{rel}$", "-o", "json"],
+                           capture_output=True, text=True)
+        where = [(x["namespace"], x["status"]) for x in json.loads(r.stdout)] if r.returncode == 0 else r.stderr.strip()
+    else:  # helm-controller's record of the latest release (it can't show a stray second one)
+        last = (hr.get("status", {}).get("history") or [{}])[0]
+        where = [(last.get("namespace"), last.get("status"))] if last.get("name") == rel else [("?", f"history: {last}")]
     spec_ok = (s.get("storageNamespace") == ns and
                s.get("upgrade", {}).get("remediation", {}).get("strategy") == "rollback" and
                s.get("driftDetection", {}).get("mode") == "enabled")
     if spec_ok and where == [(ns, "deployed")]:
-        ok(f"AC4 HelmRelease {n}: one Helm release {rel} in {ns}, deployed; upgrade rollback, drift detection on")
+        how = "" if helm_readable else " (from HelmRelease status: this identity can't read Helm's release Secrets)"
+        ok(f"AC4 HelmRelease {n}: one Helm release {rel} in {ns}, deployed; upgrade rollback, drift detection on{how}")
     else:
         bad(f"AC4 HelmRelease {n}: one release {rel} in {ns} with rollback and drift: releases {where} "
             f"storage={s.get('storageNamespace')} upgrade={s.get('upgrade')} drift={s.get('driftDetection')}")

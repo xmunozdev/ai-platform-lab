@@ -383,6 +383,16 @@ if evout="$(python3 -m unittest discover -s evals/jira-scout -p 'test_*.py' 2>&1
   pass "jira-scout evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
 else fail "jira-scout evals" "$evout"; fi
 
+# --- deploy/verify.sh (#142 AC8): fake kubectl, stub GitHub API + artifact, fake tree ---
+if vout="$(scripts/tests/verify.sh 2>&1)"; then pass "verify agent ($(grep -c '^ok' <<<"$vout") checks)"
+else fail "verify agent" "$(grep '^FAIL' <<<"$vout")"; fi
+# #142 AC1: the timer runs every minute as labverify, the run is bounded, bootstrap installs both.
+grep -qx 'OnCalendar=minutely' deploy/lab-verify.timer && grep -qx 'User=labverify' deploy/lab-verify.service &&
+  grep -qx 'TimeoutStartSec=15min' deploy/lab-verify.service && grep -q 'lab-verify.timer' deploy/bootstrap-vm.sh &&
+  grep -q 'flock -n' deploy/verify.sh &&
+  pass "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap" ||
+  fail "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap"
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
