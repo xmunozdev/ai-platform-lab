@@ -105,8 +105,10 @@ Re-running changes nothing.
   2. `push.sh --no-fixture` re-pushes the tree with the fixture emptied, and the ConfigMap is
      pruned.
   3. The tree is re-pushed to restore it.
-- **#145 drift (e2e):** needs Flux-managed oauth2-proxy and observability in the run (CI's
-  `--changed` installs them as dependents); otherwise `SKIP`.
+- **#145 drift (e2e):** needs Flux-managed oauth2-proxy and observability in the run, otherwise
+  `SKIP`. Nightly `--all` has them. A PR changing only `platform/flux` doesn't (`--changed` adds
+  components whose `deps` list it, and these don't), so run
+  `scripts/e2e.sh platform/flux platform/oauth2-proxy platform/observability` locally.
   1. Labels both Deployments `smoke-flux-drift=manual` with plain `kubectl`, and oauth2-proxy
      also `smoke-flux-other=manual` with `--field-manager=smoke-flux` (as another tool would).
   2. `kubectl scale deployment/oauth2-proxy --replicas=0`, then a forced reconcile of

@@ -180,8 +180,9 @@ else bad "AC5 Kustomization lab-fixture is Ready and applied ConfigMap flux-fixt
 # #145 (e2e): Flux reverts drift on fields it applied and keeps fields it never set, except that
 # kustomize-controller takes over kubectl's own field managers (kubectl, kubectl-label, …), so
 # what plain kubectl added to a Kustomization's object goes too (Flux docs). Needs the
-# Flux-managed oauth2-proxy and observability in this run (`--changed` installs them as dependents
-# of platform/flux); without them, SKIP. Everything it changes is put back (drift_cleanup).
+# Flux-managed oauth2-proxy and observability in this run: nightly `--all`, or name them with
+# platform/flux. A PR's `--changed` run of platform/flux alone doesn't install them (they don't list
+# it in deps), so there it SKIPs. Everything it changes is put back (drift_cleanup).
 DRIFT_LABEL=smoke-flux-drift # set with kubectl's default field manager
 OTHER_LABEL=smoke-flux-other # set with field manager smoke-flux (a tool or controller)
 OP_NS=agents OP_DEP=oauth2-proxy OC_NS=observability OC_DEP=otel-collector
