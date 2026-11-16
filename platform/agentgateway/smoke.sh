@@ -18,6 +18,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -75,8 +77,9 @@ if ((n_ctrl >= 1 && n_proxy >= 1)) && ! grep -qv "^$P\$" <<<"$elsewhere"; then
   ok "#10 AC4 controller and proxy pods run in $P only"
 else bad "#10 AC4 controller and proxy pods run in $P only: controller=$n_ctrl proxy=$n_proxy, namespaces: $(sort -u <<<"$elsewhere" | tr '\n' ' ')"; fi
 SA=system:serviceaccount:$P:agentgateway
-mine="$(k auth can-i create deployments -n $P --as="$SA" 2>&1)"
-other="$(k auth can-i create deployments -n tools --as="$SA" 2>&1)"
+# A SubjectAccessReview, not `auth can-i --as`: the VM verify identity can't impersonate (#142).
+mine="$(can_as "$SA" create deployments $P apps)"
+other="$(can_as "$SA" create deployments tools apps)"
 if [[ "$mine" != yes ]]; then bad "#10 AC4 controller can't create Deployments outside $P: control failed, can't in $P either ($mine)"
 elif [[ "$other" == no ]]; then ok "#10 AC4 controller can create Deployments in $P but not in tools"
 else bad "#10 AC4 controller can't create Deployments outside $P: tools says '$other'"; fi
@@ -125,10 +128,10 @@ start_probe tools smoke-client "role=client"
 start_probe $P smoke-gw-client "lab.ai/gateway-client=true" "$CURL_IMAGE"
 probes=("$P/smoke-ctrl" "$P/smoke-proxy" "$P/smoke-none" tools/smoke-client "$P/smoke-gw-client")
 # #51: a curl pod in the node's network namespace, i.e. "on the VM" (where sshd lands the tunnel).
-# hostNetwork needs kube-system (unlabelled, privileged PSA; the lab namespaces enforce baseline).
-k -n kube-system run smoke-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=agentgateway" \
-  --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
-probes+=(kube-system/smoke-node)
+# hostNetwork needs a privileged namespace (the lab ones enforce baseline): lab-smoke (scripts/lib/smoke.sh).
+k -n $SMOKE_NODE_NS run smoke-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=agentgateway" \
+  --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
+probes+=("$SMOKE_NODE_NS/smoke-node")
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   start_probe $P smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
     '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
@@ -291,14 +294,17 @@ fi
 
 # AC7: missing provider Secrets are reported with a pointer to #9. Read-only: the check runs
 # against tools (which has none) with platform as the control.
-if ! ./check-secrets.sh $P >/dev/null 2>&1; then bad "#50 AC7 check-secrets.sh fails without the Secrets: control failed, it fails in $P too"
-elif out="$(./check-secrets.sh tools 2>&1)"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: passed in tools"
-elif ! grep -q '#9' <<<"$out"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: message doesn't point to #9: $out"
-else ok "#50 AC7 check-secrets.sh fails without the Secrets and points to #9 (passes in $P)"; fi
-# #139 AC5: Flux applies the models whatever the Secrets; the preflight is now this smoke check,
-# with check-secrets.sh's own message.
-if out="$(./check-secrets.sh $P 2>&1)"; then ok "#139 AC5 the provider Secrets are present in $P ($out)"
-else bad "#139 AC5 the provider Secrets are present in $P: $out"; fi
+if ! secrets_readable $P; then echo "SKIP #50 AC7, #139 AC5 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if ! ./check-secrets.sh $P >/dev/null 2>&1; then bad "#50 AC7 check-secrets.sh fails without the Secrets: control failed, it fails in $P too"
+  elif out="$(./check-secrets.sh tools 2>&1)"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: passed in tools"
+  elif ! grep -q '#9' <<<"$out"; then bad "#50 AC7 check-secrets.sh fails without the Secrets: message doesn't point to #9: $out"
+  else ok "#50 AC7 check-secrets.sh fails without the Secrets and points to #9 (passes in $P)"; fi
+  # #139 AC5: Flux applies the models whatever the Secrets; the preflight is now this smoke check,
+  # with check-secrets.sh's own message.
+  if out="$(./check-secrets.sh $P 2>&1)"; then ok "#139 AC5 the provider Secrets are present in $P ($out)"
+  else bad "#139 AC5 the provider Secrets are present in $P: $out"; fi
+fi
 
 # ---------------------------------------------------------------- #51 loopback NodePort
 # AC1 (kube-proxy nodeport-addresses=127.0.0.1/32 on k3d and the VM) is what AC3 + AC4 observe;
@@ -322,7 +328,7 @@ else bad "#51 AC2 NetworkPolicy $NP allows the node (10.42.0.1) to the proxy's p
 
 # AC3: from the node, 127.0.0.1:30080 answers model fast with 200.
 lo_ok=0
-out="$(chat fast kube-system/smoke-node http://127.0.0.1:30080)"; c="$(content "$out")"
+out="$(chat fast $SMOKE_NODE_NS/smoke-node http://127.0.0.1:30080)"; c="$(content "$out")"
 if [[ "$(code "$out")" == 200 && -n "$c" ]]; then ok "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200 ('$c')"; lo_ok=1
 else bad "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200: $(code "$out") $(brief "$out")"; fi
 
@@ -335,7 +341,7 @@ else
   for ip in $node_ips; do
     host="$ip"; [[ "$ip" == *:* ]] && host="[$ip]"
     if [[ "$ip" == 127.* || "$ip" == ::1 ]]; then bad "#51 AC4 the node's InternalIP $ip:30080 is refused: InternalIP is loopback"; continue; fi
-    out="$(k -n kube-system exec smoke-node -- sh -c "curl -gsS -m 5 -o /dev/null -w '%{http_code}' \
+    out="$(k -n $SMOKE_NODE_NS exec smoke-node -- sh -c "curl -gsS -m 5 -o /dev/null -w '%{http_code}' \
       -H 'content-type: application/json' -d '{\"model\":\"fast\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}' \
       'http://$host:30080/v1/chat/completions'; echo \" rc=\$?\"" 2>&1)"
     if [[ "$out" == *" rc=7" ]]; then ok "#51 AC4 the node's InternalIP $host:30080 refuses the connection (127.0.0.1 answers)"

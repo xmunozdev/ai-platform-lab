@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # #80 AC2-AC6: Gateway public-gateway in platform, the lab's only public entry (ADR 0016). AC1 is
 # in platform/cert-manager; AC7 (checks from the internet) runs in the Deploy workflow.
-# "The internet" is a hostNetwork curl pod (kube-system, as in platform/keycloak) that calls the
+# "The internet" is a hostNetwork curl pod (namespace lab-smoke, as in platform/keycloak) that calls the
 # LoadBalancer IP with --resolve, so requests take the public path: ServiceLB, listener, route.
 # The AC6 probes in platform carry the proxy's labels or none. Probes carry smoke=public-gateway.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -24,7 +26,7 @@ strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k -n $P delete pod -l smoke=public-gateway --ignore-not-found --timeout=60s >/dev/null 2>&1
-  k -n kube-system delete pod -l smoke=public-gateway --ignore-not-found --timeout=60s >/dev/null 2>&1
+  k -n $SMOKE_NODE_NS delete pod -l smoke=public-gateway --ignore-not-found --timeout=60s >/dev/null 2>&1
   return 0
 }
 trap cleanup EXIT
@@ -35,17 +37,17 @@ cond() { k "$@" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 probe() { # namespace name labels image command-json [hostNetwork]
   k -n "$1" run "$2" --image="$4" --restart=Never --labels="smoke=public-gateway,$3" \
-    --overrides='{"spec":{"hostNetwork":'"${6:-false}"',"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$4"'","command":'"$5"','"$spec"'}]}}' >/dev/null 2>&1
+    --overrides='{"spec":{"hostNetwork":'"${6:-false}"',"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$4"'","command":'"$5"','"$spec"'}]}}' >/dev/null 2>&1
 }
 SLEEP='["sleep","900"]'
-probe kube-system smoke-pgw-node "role=internet" "$CURL_IMAGE" "$SLEEP" true
+probe $SMOKE_NODE_NS smoke-pgw-node "role=internet" "$CURL_IMAGE" "$SLEEP" true
 # The proxy's labels, without app.kubernetes.io/name, so Service public-gateway doesn't select it.
 probe $P smoke-pgw "gateway.networking.k8s.io/gateway-name=public-gateway,gateway.networking.k8s.io/gateway-class-name=agentgateway,lab.ai/keycloak-client=true" "$IMAGE" "$SLEEP"
 probe $P smoke-solver "acme.cert-manager.io/http01-solver=true" "$IMAGE" '["httpd","-f","-p","8089","-h","/tmp"]'
 probe $P smoke-none "role=other" "$IMAGE" "$SLEEP"
 # The proxy's egress policy applies, but without lab.ai/keycloak-client: Keycloak must refuse it.
 probe $P smoke-pgw-nolabel "gateway.networking.k8s.io/gateway-name=public-gateway" "$IMAGE" "$SLEEP"
-for p in kube-system/smoke-pgw-node $P/smoke-pgw $P/smoke-solver $P/smoke-none $P/smoke-pgw-nolabel; do
+for p in $SMOKE_NODE_NS/smoke-pgw-node $P/smoke-pgw $P/smoke-solver $P/smoke-none $P/smoke-pgw-nolabel; do
   k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1
 done
 sleep "$SETTLE"
@@ -53,7 +55,7 @@ LB="$(k -n $P get svc public-gateway -o jsonpath='{.status.loadBalancer.ingress[
 RES=(--resolve "$AUTH:80:$LB" --resolve "$AUTH:443:$LB" --resolve "$CODE:80:$LB" --resolve "$CODE:443:$LB")
 # pcurl <curl args>: from "the internet"; prints the body, then the HTTP status on the last line.
 # -k: AC3 checks the certificate itself (Pebble and the runner's trust store vary; Deploy verifies the prod chain from the internet).
-pcurl() { k -n kube-system exec smoke-pgw-node -- curl -sSk -m 20 "${RES[@]}" -w '\n%{http_code}' "$@" 2>&1; }
+pcurl() { k -n $SMOKE_NODE_NS exec smoke-pgw-node -- curl -sSk -m 20 "${RES[@]}" -w '\n%{http_code}' "$@" 2>&1; }
 code() { tail -1 <<<"$1"; }
 # tcp <pod> "<host> <port>": OPEN or CLOSED, from that pod in platform.
 tcp() { k -n $P exec "$1" -- sh -c "nc -z -w 5 $2 && echo OPEN || echo CLOSED" 2>&1 | tail -1; }
@@ -79,7 +81,7 @@ if [[ "${ready:-0}" -ge 1 && "$got" == "$want" ]]; then ok "#80 AC2 proxy Deploy
 else bad "#80 AC2 proxy Deployment public-gateway is ready, sized like lab-gateway: ready=${ready:-0} $got vs $want"; fi
 # 301 to https, path and query kept, no port in the Location. Plain HTTP serves nothing else.
 for u in "http://$AUTH/x?y=1" "http://$AUTH/realms/lab-admin/.well-known/openid-configuration" "http://$CODE/"; do
-  got="$(k -n kube-system exec smoke-pgw-node -- curl -sS -m 20 "${RES[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$u" 2>&1)"
+  got="$(k -n $SMOKE_NODE_NS exec smoke-pgw-node -- curl -sS -m 20 "${RES[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$u" 2>&1)"
   want="https://${u#http://}"
   if [[ "$got" == "301 $want" ]]; then ok "#80 AC2 $u -> 301 $want"
   else bad "#80 AC2 $u -> 301 $want: $got"; fi
@@ -96,17 +98,22 @@ if [[ " $got" == *" Ready=True "* ]]; then ok "#80 AC3 ClusterIssuer $issuer is 
 else bad "#80 AC3 ClusterIssuer $issuer is Ready: $got"; fi
 if e2e; then want_issuer="Pebble"; else want_issuer="Let's Encrypt"; fi
 # The public certificate only (tls.crt), never tls.key; compared, not printed.
-secret_crt="$(k -n $P get secret public-gateway-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d 2>/dev/null |
-  sed -n '1,/-----END CERTIFICATE-----/p' | tr -d ' \n')"
+# lab-smoke (VM verify) can't read the Secret: it checks issuer and names only, and says so.
+secret_crt="" compare=1 same_how="serves Secret public-gateway-tls's certificate"
+if secrets_readable $P; then
+  secret_crt="$(k -n $P get secret public-gateway-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d 2>/dev/null |
+    sed -n '1,/-----END CERTIFICATE-----/p' | tr -d ' \n')"
+else compare=0 same_how="serves a certificate (not compared with the Secret: $SMOKE_NO_SECRETS)"; fi
+same() { [[ -n "$served" ]] && { ((compare == 0)) || [[ "$served" == "$secret_crt" ]]; }; }
 for host in $AUTH $CODE; do
-  info="$(k -n kube-system exec smoke-pgw-node -- curl -sk -m 20 "${RES[@]}" -o /dev/null -w '%{certs}' "https://$host/" 2>&1)"
+  info="$(k -n $SMOKE_NODE_NS exec smoke-pgw-node -- curl -sk -m 20 "${RES[@]}" -o /dev/null -w '%{certs}' "https://$host/" 2>&1)"
   leaf="$(sed -n '1,/-----END CERTIFICATE-----/p' <<<"$info")"
   served="$(sed -n '/-----BEGIN/,/-----END/p' <<<"$leaf" | tr -d ' \n')"
   iss="$(grep -m1 '^Issuer:' <<<"$leaf")"
   san="$(grep -m1 '^X509v3 Subject Alternative Name:' <<<"$leaf")"
-  if [[ -n "$served" && "$served" == "$secret_crt" && "$iss" == *"$want_issuer"* && "$san" == *"DNS:$AUTH"* && "$san" == *"DNS:$CODE"* ]]; then
-    ok "#80 AC3 https://$host serves Secret public-gateway-tls's certificate, issued by $want_issuer, for both names"
-  else bad "#80 AC3 https://$host serves Secret public-gateway-tls's certificate from $want_issuer: same=$([[ -n "$served" && "$served" == "$secret_crt" ]] && echo yes || echo no) $iss $san"; fi
+  if same && [[ "$iss" == *"$want_issuer"* && "$san" == *"DNS:$AUTH"* && "$san" == *"DNS:$CODE"* ]]; then
+    ok "#80 AC3 https://$host $same_how, issued by $want_issuer, for both names"
+  else bad "#80 AC3 https://$host $same_how from $want_issuer: same=$(same && echo yes || echo no) $iss $san"; fi
 done
 
 # ---------------------------------------------------------------- AC4 auth.lab.xmunoz.dev
@@ -166,7 +173,7 @@ else bad "#80 AC4 $CODE doesn't serve Keycloak (want $want_code): $c"; fi
 # ---------------------------------------------------------------- AC5 model API not public
 # Control: the same calls answer on lab-gateway through its loopback NodePort (from the node).
 BODY='{"model":"fast","messages":[{"role":"user","content":"hi"}],"max_tokens":1}'
-ctl="$(k -n kube-system exec smoke-pgw-node -- curl -sS -m 30 -o /dev/null -w '%{http_code}' http://127.0.0.1:30080/v1/models 2>&1)"
+ctl="$(k -n $SMOKE_NODE_NS exec smoke-pgw-node -- curl -sS -m 30 -o /dev/null -w '%{http_code}' http://127.0.0.1:30080/v1/models 2>&1)"
 if [[ "$ctl" != 200 ]]; then bad "#80 AC5 control: /v1/models answers on lab-gateway's loopback NodePort: $ctl"
   echo "SKIP #80 AC5 /v1/* through public-gateway return 404 (control failed)"
 else
@@ -213,7 +220,7 @@ else bad "#80 AC6 a pod with the proxy's labels uses its egress paths: failed$ct
 fi
 # No internet egress. Control: the node reaches the same address.
 INET='1.1.1.1 443'
-nodeok="$(k -n kube-system exec smoke-pgw-node -- sh -c "nc -z -w 5 $INET && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
+nodeok="$(k -n $SMOKE_NODE_NS exec smoke-pgw-node -- sh -c "nc -z -w 5 $INET && echo OPEN || echo CLOSED" 2>&1 | tail -1)"
 if [[ "$nodeok" != OPEN ]]; then
   if strict; then bad "#80 AC6 the proxy has no internet egress: control: the node can't reach ${INET// /:}"
   else echo "SKIP #80 AC6 the proxy has no internet egress (control: no direct internet here)"; fi

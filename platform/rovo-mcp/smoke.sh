@@ -15,6 +15,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -37,7 +39,7 @@ e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
-  k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
+  e2e && k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
   e2e && k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
   return 0
 }
@@ -173,14 +175,17 @@ else
 fi
 
 # AC4: check-secret.sh reports a missing Secret atlassian-mcp with a pointer to #111.
-if ! out="$(./check-secret.sh $P 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: control failed, the Secret in $P isn't seen ($out)"
-elif out="$(./check-secret.sh tools 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: passed in tools"
-elif grep -q 'atlassian-mcp' <<<"$out" && grep -q '#111' <<<"$out"; then ok "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing"
-else bad "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
-# #139 AC5: Flux applies the backend whatever the Secret; the preflight is now this smoke check,
-# with check-secret.sh's own message.
-if out="$(./check-secret.sh $P 2>&1)"; then ok "#139 AC5 Secret atlassian-mcp is present in $P ($out)"
-else bad "#139 AC5 Secret atlassian-mcp is present in $P: $out"; fi
+if ! secrets_readable $P; then echo "SKIP #114 AC4, #139 AC5 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if ! out="$(./check-secret.sh $P 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: control failed, the Secret in $P isn't seen ($out)"
+  elif out="$(./check-secret.sh tools 2>&1)"; then bad "#114 AC4 check-secret.sh fails when the Secret is missing: passed in tools"
+  elif grep -q 'atlassian-mcp' <<<"$out" && grep -q '#111' <<<"$out"; then ok "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing"
+  else bad "#114 AC4 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
+  # #139 AC5: Flux applies the backend whatever the Secret; the preflight is now this smoke check,
+  # with check-secret.sh's own message.
+  if out="$(./check-secret.sh $P 2>&1)"; then ok "#139 AC5 Secret atlassian-mcp is present in $P ($out)"
+  else bad "#139 AC5 Secret atlassian-mcp is present in $P: $out"; fi
+fi
 
 # AC5 (VM): Rovo's tools/list through the gateway includes searchJiraIssuesUsingJql.
 if e2e; then echo "SKIP #114 AC5 Rovo's tools include searchJiraIssuesUsingJql (VM only)"

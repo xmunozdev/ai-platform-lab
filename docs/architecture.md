@@ -98,6 +98,10 @@ flowchart LR
       owui["Open WebUI · hosted chat<br/>aliases only · no code execution<br/>history on 1Gi PVC"]
       sx["SearXNG<br/>keyless metasearch"]
     end
+    subgraph ns_smoke["ns: lab-smoke · quota 256Mi · PSA privileged, hostNetwork-only VAP"]
+      probes["smoke probes<br/>only while a smoke runs"]
+    end
+    verifyag["lab-verify · systemd timer (#142)<br/>Flux Ready → smokes → vm-smoke"]
     subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
     end
@@ -159,6 +163,8 @@ flowchart LR
   flux -- "Gateway public-gateway · Certificate<br/>ClusterIssuers · auth route" --> pgw
   flux -- "oauth2-proxy · code route" --> o2p
   flux -- "Open WebUI (PVC never pruned) · SearXNG" --> owui
+  verifyag -- "every smoke.sh as lab-smoke<br/>(no Secrets, probe pods)" --> probes
+  verifyag -- "commit status vm-smoke · fix: issue" --> gh
 
   classDef planned stroke-dasharray: 5 4
   class reg,pg,hr,ka planned
@@ -190,6 +196,9 @@ flowchart TD
   rollback --> issue
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
+  fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM (#142; runs once<br/>#143 adds the token): every smoke.sh as lab-smoke"]
+  verify -- "vm-smoke success" --> done
+  verify -- "vm-smoke failure → fix: VM smoke failed<br/>(Flux messages · smoke tail · inspect)" --> bug
 ```
 
 Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
@@ -224,6 +233,16 @@ once the owner adds the new deploy key.
 
 So "Git is the only way in" holds for what Git says, not for what it leaves out.
 
+**Verify agent** (#142, ADR 0021). `deploy/verify.sh` runs every minute on the VM
+(`lab-verify.timer`, user `labverify`, outbound only). When GitRepository `lab` reaches a new commit
+it posts commit status `vm-smoke` `pending`, waits (up to 15 min) until every Kustomization and
+HelmRelease is Ready at it, fetches Flux's artifact of that commit from source-controller (sha256
+checked), and runs every `smoke.sh` in dependency order as ServiceAccount `lab-smoke`: `success`,
+or `failure` naming the first failed component plus an issue `fix: VM smoke failed on <sha7>`
+(gitleaks-scanned). `lab-smoke` reads everything but Secrets and may only start and exec into
+probe pods in the lab namespaces; node-side probes run in namespace `lab-smoke` (§6). It runs
+next to the Deploy workflow's smokes until #146 removes those.
+
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
 and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fails (#94).
@@ -236,7 +255,8 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
-| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`) | VM | 1 |
+| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`); namespace `lab-smoke` and the verify identity's RBAC + admission policies (#142) | VM | 1 |
+| Verify agent | `deploy/verify.sh` on a systemd timer (#142): Flux Ready at a new commit → every smoke as `lab-smoke` → commit status `vm-smoke`, `fix:` issue on red | VM | 4b |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71); applied by Flux since #139 (Kustomization with health checks + HelmRelease, release adopted) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10); applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
@@ -454,6 +474,7 @@ redirects, `/admin/` is 404 and the certificate covers both names.
 flowchart LR
   subgraph internet["Internet"]
     gha["GitHub Actions<br/>Deploy · Inspect"]
+    ghapi["GitHub API<br/>commit statuses · issues"]
     lap["Owner laptop<br/>OpenCode → localhost:8080"]
     br["Browser · phone<br/>auth.lab · code.lab"]
     le["Let's Encrypt<br/>HTTP-01 validation"]
@@ -469,9 +490,14 @@ flowchart LR
     slb["ServiceLB<br/>host :80 · :443"]
     pgw["agentgateway proxy<br/>public-gateway (ns platform)"]
     o2p["oauth2-proxy :4180<br/>(ns agents)"]
+    verify["lab-verify timer<br/>(user labverify, #142)"]
+    sc["source-controller<br/>artifact (ns flux-system)"]
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
+  verify -- "lab-smoke (probes, no Secrets)<br/>lab-inspector (view)" --> api
+  verify -- "ClusterIP, sha256 checked" --> sc
+  verify -- "HTTPS out: fine-grained token<br/>statuses + issues, this repo" --> ghapi
   lap -- "ssh -N -L 8080:127.0.0.1:30080<br/>(owner's SSH login)" --> sshd
   sshd -- "tunnel to loopback" --> np
   np -- "kube-proxy DNAT · policy lab-gateway-nodeport" --> gw
@@ -501,6 +527,19 @@ flowchart LR
   second layer.
 - Atlassian stays outside Keycloak OBO: the gateway holds one read-only service token for it
   (ADR 0019), so every caller acts as that account → illustrates the "token broker" problem.
+
+**Platform identities (Kubernetes).** `lab-deployer` (cluster-admin, the Deploy workflow, until
+#146), `lab-inspector` (`view`, no Secrets) and `lab-smoke` (#142, the verify agent; rights in
+`infra/k3s/manifests/lab-smoke.yaml`). RBAC can't limit fields, so two ValidatingAdmissionPolicies
+narrow `lab-smoke` further:
+
+- `lab-smoke-probes`: namespace `lab-smoke` is PSA `privileged` for the node-side probes, but
+  admits only `hostNetwork` pods with no privilege, host paths, Secrets, tokens or ports.
+- `lab-smoke-writes`: on Flux objects it may only set `reconcile.fluxcd.io/requestedAt` (a spec
+  patch would make the cluster-admin reconciler apply anything); Certificates only as dry runs.
+
+Known limit: a pod it starts in a lab namespace could mount that namespace's Secrets, so "no
+Secrets" stops direct reads, not reads through a pod (the keycloak smoke's probes get env vars).
 
 ```mermaid
 flowchart LR
@@ -545,8 +584,9 @@ Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps i
 | observability | 512Mi | OTel collector |
 | cert-manager | 768Mi | cert-manager (320Mi limits + the install Job; rolling upgrades need room for a second pod) |
 | flux-system | 1.5Gi | Flux controllers (1Gi limits; rolling upgrades need room for a second pod) |
+| lab-smoke | 256Mi, 10 pods | smoke probes only (#142), while a smoke runs: defaults 10m/16Mi, 200m/64Mi |
 
-The quotas add up to 7.75Gi. That is a ceiling per namespace, not a reservation, so
+The quotas add up to 8Gi. That is a ceiling per namespace, not a reservation, so
 sizing each component is the real cap. A quota is raised in the PR that adds or grows a component, together
 with this table and `kubectl top` numbers. Container defaults: 50m/64Mi requested,
 500m/256Mi limit, at most 2Gi memory.

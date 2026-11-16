@@ -10,6 +10,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -217,14 +219,21 @@ CHAT_ID="$(py 'd["id"]' <<<"$out")"
 if [[ "$(code "$out")" != 200 || -z "$CHAT_ID" || "$CHAT_ID" == "<"* ]]; then
   bad "#88 AC5 a chat survives a restart: creating it failed: $(code "$out") $(brief "$out")"; CHAT_ID=""
 else
-  k -n $A rollout restart deployment/open-webui >/dev/null 2>&1
-  k -n $A rollout status deployment/open-webui --timeout=300s >/dev/null 2>&1
+  # Delete the pod (Recreate: the ReplicaSet starts a new one on the same PVC) rather than
+  # `rollout restart`, which patches the Deployment: the VM verify identity may only touch pods (#142).
+  old_pod="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
+  k -n $A delete pod -l app=open-webui --wait=true --timeout=120s >/dev/null 2>&1
+  for _ in $(seq 1 60); do
+    new_pod="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
+    [[ -n "$new_pod" && "$new_pod" != "$old_pod" ]] && break; sleep 2
+  done
+  k -n $A wait pod -l app=open-webui --for=condition=Ready --timeout=300s >/dev/null 2>&1
   sleep "$SETTLE"
   read -r role TOKEN rest <<<"$(signin "$ADMIN")"
   list="$(api GET /api/v1/chats/ "$TOKEN")"
   if [[ "$(code "$list")" == 200 ]] && py '[c["id"] for c in d]' <<<"$list" | grep -qF "\"$CHAT_ID\""; then
-    ok "#88 AC5 chat '$title' is still listed after a rollout restart"
-  else bad "#88 AC5 chat '$title' is still listed after a rollout restart: $(code "$list") $(brief "$list")"; fi
+    ok "#88 AC5 chat '$title' is still listed after its pod is replaced"
+  else bad "#88 AC5 chat '$title' is still listed after its pod is replaced: $(code "$list") $(brief "$list")"; fi
 fi
 
 # ---------------------------------------------------------------- AC6 + AC9 pod hardening
@@ -348,11 +357,14 @@ if [[ "$got" == ok ]]; then ok "#141 AC2 Kustomization $FK waits for Deployments
 else bad "#141 AC2 Kustomization $FK waits for both Deployments: $got"; fi
 # AC4: Flux applies whatever the Secret: the preflight is a smoke check with its own message, and
 # still fails (pointing to #87) where the Secret isn't.
-if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
-else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
-if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
-elif ! grep -q '#87' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #87: $out"
-else ok "#141 AC4 check-secret.sh fails without the Secret and points to #87 (control: agents)"; fi
+if ! secrets_readable agents; then echo "SKIP #141 AC4 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if out="$(./check-secret.sh agents 2>&1)"; then ok "#141 AC4 the owner's Secret is present in agents ($out)"
+  else bad "#141 AC4 the owner's Secret is present in agents: $out"; fi
+  if out="$(./check-secret.sh tools 2>&1)"; then bad "#141 AC4 check-secret.sh fails without the Secret: passed in tools"
+  elif ! grep -q '#87' <<<"$out"; then bad "#141 AC4 check-secret.sh fails without the Secret: message doesn't point to #87: $out"
+  else ok "#141 AC4 check-secret.sh fails without the Secret and points to #87 (control: agents)"; fi
+fi
 # AC7: chat history survives a commit that drops the PVC: Flux never prunes it.
 got="$(k -n agents get pvc open-webui-data -o jsonpath='{.metadata.annotations.kustomize\.toolkit\.fluxcd\.io/prune}' 2>&1)"
 if [[ "$got" == disabled ]]; then ok "#141 AC7 PVC open-webui-data carries kustomize.toolkit.fluxcd.io/prune: disabled"

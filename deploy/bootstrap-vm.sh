@@ -12,9 +12,12 @@
 #   2. firewall (firewall.sh, fails closed): only SSH from outside; the k3s API (6443) and kubelet
 #      are NOT reachable from the internet. Pods/services keep working. fail2ban for SSH.
 #      80/443 are public through ServiceLB (public-gateway, ADR 0016), not through ufw.
-#   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys) and lab-inspector (read-only)
+#   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys), lab-inspector (read-only) and
+#      lab-smoke (the verify agent; its rights are in infra/k3s, applied by Flux)
 #   4. user `labdeploy` whose SSH key can only run the root-owned ssh-entry (deploy/inspect/status)
-#   5. prints the GitHub secrets to paste
+#   5. user `labverify` + lab-verify.timer: the verify agent (verify.sh, #142), outbound only; it
+#      reads its GitHub token from /etc/ai-platform-lab/verify-token (root:labverify 0640, owner step)
+#   6. prints the GitHub secrets to paste
 set -euo pipefail
 
 K3S_VERSION="v1.36.5+k3s1" # keep in sync with scripts/e2e.sh and docs/architecture.md §9
@@ -22,6 +25,9 @@ K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fb
 K3S_BIN_SHA256=d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313     # k3s (amd64) of that release
 LAB_HOME=/srv/ai-platform-lab
 LAB_USER=labdeploy
+VERIFY_USER=labverify
+VERIFY_HOME=/var/lib/lab-verify
+VERIFY_TOKEN=/etc/ai-platform-lab/verify-token
 ENTRY=/usr/local/lib/ai-platform-lab/ssh-entry
 POD_CIDR=10.42.0.0/16
 SVC_CIDR=10.43.0.0/16
@@ -56,7 +62,7 @@ k3s_settle() {
 [[ "$(uname -m)" == x86_64 ]] || die "Pinned binaries are x86_64; this VM is $(uname -m)."
 command -v systemctl >/dev/null || die "systemd is required."
 command -v apt-get >/dev/null || die "This script supports Debian/Ubuntu (apt)."
-for f in ssh-entry.sh k3s-config.sh firewall.sh; do
+for f in ssh-entry.sh k3s-config.sh firewall.sh verify.sh lab-verify.service lab-verify.timer; do
   [[ -f "$HERE/$f" ]] || die "Copy the whole deploy/ folder: $HERE/$f is missing."
 done
 # shellcheck disable=SC1091
@@ -64,7 +70,7 @@ done
 c_info "OS: $PRETTY_NAME, $(nproc) vCPU, $(free -g | awk '/^Mem:/{print $2}') GB RAM"
 
 need=()
-for pkg in curl ca-certificates tar gzip openssh-server; do dpkg -s "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
+for pkg in curl ca-certificates tar gzip openssh-server python3; do dpkg -s "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
 $FIREWALL && for pkg in ufw fail2ban; do dpkg -s "$pkg" >/dev/null 2>&1 || need+=("$pkg"); done
 if ((${#need[@]})); then
   c_info "Installing: ${need[*]}"
@@ -148,6 +154,16 @@ apiVersion: v1
 kind: ServiceAccount
 metadata: {name: lab-inspector, namespace: kube-system}
 ---
+# The verify agent's identity (#142): every right it has is in infra/k3s/manifests/lab-smoke.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: lab-smoke, namespace: kube-system}
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata: {name: lab-smoke-token, namespace: kube-system, annotations: {kubernetes.io/service-account.name: lab-smoke}}
+---
 apiVersion: v1
 kind: Secret
 type: kubernetes.io/service-account-token
@@ -184,7 +200,7 @@ metadata: {name: lab-inspector}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-inspector}
 subjects: [{kind: ServiceAccount, name: lab-inspector, namespace: kube-system}]
 EOF
-  c_ok "ServiceAccounts lab-deployer (cluster-admin) and lab-inspector (view, no Secrets)"
+  c_ok "ServiceAccounts lab-deployer (cluster-admin), lab-inspector (view, no Secrets), lab-smoke (probes, no Secrets)"
 fi
 
 # ---------------------------------------------------------------- 4. deploy user + entry point
@@ -196,30 +212,6 @@ install -d -o root -g root -m 755 "$(dirname "$ENTRY")"
 install -o root -g root -m 755 "$HERE/ssh-entry.sh" "$ENTRY"
 c_ok "Entry point $ENTRY (root-owned)"
 
-if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
-  ca="$(base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt)"
-  for who in deployer inspector; do
-    token=""
-    for _ in $(seq 1 30); do
-      token="$(kubectl -n kube-system get secret "lab-$who-token" -o jsonpath='{.data.token}' 2>/dev/null | base64 -d)"
-      [[ -n "$token" ]] && break; sleep 1
-    done
-    [[ -n "$token" ]] || die "token for lab-$who was not issued"
-    umask 077
-    cat >"$LAB_HOME/.kube/$who" <<EOF
-apiVersion: v1
-kind: Config
-clusters: [{name: lab, cluster: {server: "https://127.0.0.1:6443", certificate-authority-data: "$ca"}}]
-users: [{name: lab-$who, user: {token: "$token"}}]
-contexts: [{name: lab, context: {cluster: lab, user: lab-$who}}]
-current-context: lab
-EOF
-    umask 022
-    chown "$LAB_USER:$LAB_USER" "$LAB_HOME/.kube/$who" && chmod 600 "$LAB_HOME/.kube/$who"
-  done
-  unset token
-  c_ok "Kubeconfigs in $LAB_HOME/.kube (deployer, inspector)"
-fi
 
 AUTH="$LAB_HOME/.ssh/authorized_keys"
 KEY_TMP=""
@@ -237,7 +229,53 @@ if allow="$(sshd -T 2>/dev/null | awk '/^allowusers /{$1=""; print}')" && [[ -n 
   c_warn "sshd has 'AllowUsers$allow'. Add $LAB_USER there and reload ssh, or deploys can't log in."
 fi
 
-# ---------------------------------------------------------------- 5. summary
+# ---------------------------------------------------------------- 5. verify agent (#142)
+id "$VERIFY_USER" >/dev/null 2>&1 || { useradd --system --create-home --home-dir "$VERIFY_HOME" --shell /usr/sbin/nologin "$VERIFY_USER"; c_ok "Created user $VERIFY_USER"; }
+install -d -o "$VERIFY_USER" -g "$VERIFY_USER" -m 700 "$VERIFY_HOME" "$VERIFY_HOME/.kube" "$VERIFY_HOME/bin"
+install -d -o root -g "$VERIFY_USER" -m 750 "$(dirname "$VERIFY_TOKEN")"
+install -o root -g root -m 755 "$HERE/verify.sh" "$(dirname "$ENTRY")/verify"
+
+if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
+  ca="$(base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt)"
+  # kubeconfig <who> <file> <owner>: ServiceAccount lab-<who>'s token, for the local API only.
+  kubeconfig() {
+    local token=""
+    for _ in $(seq 1 30); do
+      token="$(kubectl -n kube-system get secret "lab-$1-token" -o jsonpath='{.data.token}' 2>/dev/null | base64 -d)"
+      [[ -n "$token" ]] && break; sleep 1
+    done
+    [[ -n "$token" ]] || die "token for lab-$1 was not issued"
+    umask 077
+    cat >"$2" <<EOF
+apiVersion: v1
+kind: Config
+clusters: [{name: lab, cluster: {server: "https://127.0.0.1:6443", certificate-authority-data: "$ca"}}]
+users: [{name: lab-$1, user: {token: "$token"}}]
+contexts: [{name: lab, context: {cluster: lab, user: lab-$1}}]
+current-context: lab
+EOF
+    umask 022
+    chown "$3:$3" "$2" && chmod 600 "$2"
+  }
+  kubeconfig deployer "$LAB_HOME/.kube/deployer" "$LAB_USER"
+  kubeconfig inspector "$LAB_HOME/.kube/inspector" "$LAB_USER"
+  kubeconfig smoke "$VERIFY_HOME/.kube/smoke" "$VERIFY_USER"
+  kubeconfig inspector "$VERIFY_HOME/.kube/inspector" "$VERIFY_USER"
+  c_ok "Kubeconfigs in $LAB_HOME/.kube (deployer, inspector) and $VERIFY_HOME/.kube (smoke, inspector)"
+fi
+
+if [[ -f "$VERIFY_TOKEN" ]]; then
+  chown root:"$VERIFY_USER" "$VERIFY_TOKEN" && chmod 640 "$VERIFY_TOKEN"
+  c_ok "GitHub token for the verify agent: $VERIFY_TOKEN (root:$VERIFY_USER 0640)"
+else
+  c_warn "No $VERIFY_TOKEN yet: lab-verify logs 'token file missing' until the owner adds it (deploy/README.md)"
+fi
+install -o root -g root -m 644 "$HERE/lab-verify.service" "$HERE/lab-verify.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now lab-verify.timer >/dev/null 2>&1 || c_warn "lab-verify.timer did not start; check 'systemctl status lab-verify.timer'"
+c_ok "Verify agent: lab-verify.timer every minute as $VERIFY_USER (journalctl -u lab-verify)"
+
+# ---------------------------------------------------------------- 6. summary
 PUBLIC_IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null ||
   ip -4 route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}')"
 if [[ "$SSH_PORT" == 22 ]]; then host_tag="$PUBLIC_IP"; else host_tag="[$PUBLIC_IP]:$SSH_PORT"; fi

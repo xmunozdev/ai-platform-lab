@@ -6,6 +6,8 @@
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -105,7 +107,7 @@ spec_of() {
 # Start a long-lived test pod: namespace, name, image, command (JSON array), memory limit, uid.
 start_pod() {
   k -n "$1" run "$2" --image="$3" --restart=Never --labels=smoke=k3s-net \
-    --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"'"$3"'","command":'"$4"','"$(spec_of "$5" "$6")"'}]}}' \
+    --overrides='{"spec":{"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$3"'","command":'"$4"','"$(spec_of "$5" "$6")"'}]}}' \
     >/dev/null 2>"$tmp/$1-$2.err"
 }
 # Run shell command $3 in pod $2 of namespace $1; prints its output (stderr included).
@@ -126,17 +128,18 @@ for ns in "${NAMESPACES[@]}"; do
   else bad "#8 AC1 $ns allow-dns: egress UDP/TCP 53 to kube-dns in kube-system only: got '$got'"; fi
 done
 
-# Test pods: a client in tools, web servers in platform and tools, a control client in default.
+# Test pods: a client in tools, web servers in platform and tools, a control client in lab-smoke
+# (no NetworkPolicy there; the VM verify identity can't start pods in default, #142).
 # Probes run from pods that have been up for $SETTLE s, never from fresh `kubectl run --rm` pods:
 # the policy controller programs a new pod a moment after it starts, and until then it is open.
 SLEEP='["sleep","600"]'
 start_pod tools smoke-client "$IMAGE" "$SLEEP" 32Mi 65534
-start_pod default smoke-control "$IMAGE" "$SLEEP" 32Mi 65534
+start_pod "$SMOKE_NODE_NS" smoke-control "$IMAGE" "$SLEEP" 32Mi 65534
 start_pod platform smoke-web "$NGINX" '["nginx","-g","daemon off;"]' 64Mi 101
 start_pod tools smoke-web "$NGINX" '["nginx","-g","daemon off;"]' 64Mi 101
 ready() { k -n "$1" wait "pod/$2" --for=condition=Ready --timeout=120s >/dev/null 2>>"$tmp/$1-$2.err"; }
 client=0; ready tools smoke-client && client=1
-control=0; ready default smoke-control && control=1
+control=0; ready "$SMOKE_NODE_NS" smoke-control && control=1
 web_ip() { ready "$1" smoke-web && k -n "$1" get pod smoke-web -o jsonpath='{.status.podIP}'; }
 declare -A WEB_IP=([platform]="$(web_ip platform)" [tools]="$(web_ip tools)")
 sleep "$SETTLE"
@@ -167,18 +170,85 @@ for ns in platform tools; do
   else ok "#8 AC3 tools can't reach a web server in $ns"; fi
 done
 
-# AC4: no internet from tools. The control pod in default (no policies) must get through, or the
+# AC4: no internet from tools. The control pod in lab-smoke (no policies) must get through, or the
 # check proves nothing. A sandbox without direct internet SKIPs; CI runners and the VM must not.
 INET='wget -q -T 10 -O /dev/null https://example.com && echo REACHED'
-out=""; ((control == 1)) && out="$(in_pod default smoke-control "$INET")"
+out=""; ((control == 1)) && out="$(in_pod "$SMOKE_NODE_NS" smoke-control "$INET")"
 if ! grep -q REACHED <<<"$out"; then
   if strict; then
-    bad "#8 AC4 tools can't reach the internet: control pod in default can't reach https://example.com either: $(tail -1 <<<"$out")"
+    bad "#8 AC4 tools can't reach the internet: control pod in $SMOKE_NODE_NS can't reach https://example.com either: $(tail -1 <<<"$out")"
   else echo "SKIP #8 AC4 tools can't reach the internet (control: no direct internet here)"; fi
 elif ((client == 0)); then bad "#8 AC4 tools can't reach the internet: client pod not ready"
 elif out="$(in_pod tools smoke-client "$INET")"; grep -q REACHED <<<"$out"; then
   bad "#8 AC4 tools can't reach the internet: reached https://example.com"
-else ok "#8 AC4 tools can't reach the internet (a control pod in default can)"; fi
+else ok "#8 AC4 tools can't reach the internet (a control pod in $SMOKE_NODE_NS can)"; fi
+
+# --- #142 the VM verify identity lab-smoke and namespace lab-smoke ---
+L=$SMOKE_NODE_NS
+got="$(k get namespace $L -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>&1)"
+pols="$(k get validatingadmissionpolicybinding lab-smoke-probes lab-smoke-writes -o name 2>&1 | wc -l)"
+if [[ "$got" == privileged && "$pols" == 2 ]]; then ok "#142 AC4 namespace $L is PSA privileged and VAPs lab-smoke-probes, lab-smoke-writes are bound"
+else bad "#142 AC4 namespace $L is PSA privileged with both VAPs bound: enforce='$got', bindings=$pols"; fi
+
+# AC4: what lab-smoke may and may not do (SubjectAccessReviews: they work as any identity here,
+# including lab-smoke itself on the VM). verb resource namespace group subresource -> want.
+matrix=(
+  "create pods platform - - yes" "create pods lab-smoke - - yes" "create pods agents - exec yes"
+  "get pods observability - proxy yes" "list kustomizations - kustomize.toolkit.fluxcd.io - yes"
+  "patch kustomizations flux-system kustomize.toolkit.fluxcd.io - yes" "get configmaps kube-system - - yes"
+  "get secrets platform - - no" "get secrets identity - - no" "get secrets flux-system - - no"
+  "get secrets kube-system - - no" "get secrets lab-smoke - - no" "list secrets - - - no"
+  "delete deployments platform apps - no" "delete deployments agents apps - no"
+  "patch deployments agents apps - no" "create networkpolicies agents networking.k8s.io - no"
+  "create pods kube-system - - no" "create pods kube-system - exec no" "delete pods kube-system - - no"
+  "create pods default - - no" "create rolebindings platform rbac.authorization.k8s.io - no"
+  "impersonate serviceaccounts - - - no" "patch kustomizations flux-system kustomize.toolkit.fluxcd.io status no"
+)
+wrong=""
+for m in "${matrix[@]}"; do
+  read -r verb res ns grp sub want <<<"$m"
+  [[ "$ns" == - ]] && ns=""; [[ "$grp" == - ]] && grp=""; [[ "$sub" == - ]] && sub=""
+  got="$(can_as "$SMOKE_LAB_SA" "$verb" "$res" "$ns" "$grp" "$sub")"
+  [[ "$got" == "$want" ]] || wrong+=" [$verb $res${sub:+/$sub} ${ns:-cluster}: $got, want $want]"
+done
+if [[ -z "$wrong" ]]; then ok "#142 AC4 lab-smoke: probe pods + exec in lab namespaces, reads, reconcile requests; no Secrets, no Deployment changes, nothing in kube-system (${#matrix[@]} checks)"
+else bad "#142 AC4 lab-smoke can-i matrix:$wrong"; fi
+
+# AC4: VAP lab-smoke-probes, as lab-smoke (server dry runs: admission runs, nothing is stored).
+probe_try() { # extra pod-spec JSON, extra container JSON -> admission output
+  as_lab -n $L run smoke-k3s-vap --image="$IMAGE" --restart=Never --dry-run=server -o name \
+    --overrides='{"spec":{"hostNetwork":true,'"$SMOKE_NODE_POD"','"$1"'"containers":[{"name":"c","image":"'"$IMAGE"'","command":["true"],'"$2"'"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}'"${3:-}"'}}]}}' 2>&1
+}
+if [[ "$(probe_try "" "")" != pod/smoke-k3s-vap ]]; then
+  bad "#142 AC4 lab-smoke may start a hostNetwork probe in $L (control): $(probe_try "" "" | tail -1)"
+  echo "SKIP #142 AC4 VAP lab-smoke-probes denials (control failed)"
+else
+  ok "#142 AC4 lab-smoke may start a restricted hostNetwork probe in $L (control)"
+  denied=""
+  for c in 'hostPath|"volumes":[{"name":"h","hostPath":{"path":"/"}}],|' 'privileged||,"privileged":true' \
+    'Secret env||' 'hostPID|"hostPID":true,|' 'token|"automountServiceAccountToken":true,|'; do
+    IFS='|' read -r what pod ctr <<<"$c"
+    env=""; [[ "$what" == "Secret env" ]] && env='"env":[{"name":"X","valueFrom":{"secretKeyRef":{"name":"x","key":"x"}}}],'
+    if [[ "$what" == token ]]; then # a later key wins in the JSON object
+      out="$(as_lab -n $L run smoke-k3s-vap --image="$IMAGE" --restart=Never --dry-run=server -o name \
+        --overrides='{"spec":{"hostNetwork":true,'"$SMOKE_NODE_POD"',"automountServiceAccountToken":true,"containers":[{"name":"c","image":"'"$IMAGE"'","command":["true"],"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' 2>&1)"
+    else out="$(probe_try "$pod" "$env" "$ctr")"; fi
+    [[ "$out" == *lab-smoke-probes* && "$out" == *denied* ]] || denied+=" $what: $(tail -1 <<<"$out")"
+  done
+  if [[ -z "$denied" ]]; then ok "#142 AC4 VAP lab-smoke-probes denies hostPath, privileged, Secret env, hostPID and a token in $L"
+  else bad "#142 AC4 VAP lab-smoke-probes denies:$denied"; fi
+fi
+
+# AC4: VAP lab-smoke-writes: lab-smoke may request a reconcile, never change a Flux object's spec.
+if ! k -n flux-system get kustomization infra-k3s >/dev/null 2>&1; then
+  echo "SKIP #142 AC4 VAP lab-smoke-writes (no Kustomization infra-k3s: Flux isn't applying this run)"
+else
+  req="$(as_lab -n flux-system annotate --overwrite --dry-run=server kustomization/infra-k3s "reconcile.fluxcd.io/requestedAt=smoke-$(date +%s)" 2>&1)"
+  spec="$(as_lab -n flux-system patch --dry-run=server kustomization/infra-k3s --type=merge -p '{"spec":{"suspend":true}}' 2>&1)"
+  if [[ "$req" != *annotated* ]]; then bad "#142 AC4 lab-smoke may request a reconcile (control): $req"
+  elif [[ "$spec" == *lab-smoke-writes* && "$spec" == *denied* ]]; then ok "#142 AC4 lab-smoke may request a reconcile but not change a Kustomization's spec"
+  else bad "#142 AC4 lab-smoke can't change a Kustomization's spec: $spec"; fi
+fi
 
 # #138 AC6: Flux applies this component; its objects are Ready at the current revision.
 # shellcheck source=scripts/lib/flux.sh

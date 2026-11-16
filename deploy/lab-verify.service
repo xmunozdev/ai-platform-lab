@@ -1,0 +1,23 @@
+# VM verify agent (#142): see deploy/verify.sh. Installed by bootstrap-vm.sh; started by lab-verify.timer.
+[Unit]
+Description=AI Platform Lab: verify the Flux-applied commit and report vm-smoke to GitHub
+After=network-online.target k3s.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=labverify
+Group=labverify
+ExecStart=/usr/local/lib/ai-platform-lab/verify
+# verify.sh stops starting smokes after 14 min; this is the backstop.
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/lab-verify
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

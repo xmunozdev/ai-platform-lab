@@ -1,0 +1,275 @@
+# The VM verify agent's identity (#142, ADR 0021): ServiceAccount kube-system/lab-smoke runs every
+# smoke.sh. Its SA, token and kubeconfig come from deploy/bootstrap-vm.sh (like lab-inspector);
+# what it may do lives here, so e2e proves it. It reads everything except Secrets, starts and
+# execs into probe pods in the lab namespaces, and nothing in kube-system.
+#
+# Namespace lab-smoke holds only smoke probes. The node-side probes need hostNetwork, which the
+# lab namespaces' PSA baseline forbids, so it is PSA privileged; VAP lab-smoke-probes then admits
+# hostNetwork and nothing else (no privileged, host paths, Secrets or tokens). No NetworkPolicy:
+# hostNetwork pods bypass them, and the internet controls need an open egress.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-smoke
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: container-defaults, namespace: lab-smoke}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 10m, memory: 16Mi}
+      default: {cpu: 200m, memory: 64Mi}
+      max: {memory: 256Mi}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: memory, namespace: lab-smoke}
+spec:
+  hard: {requests.memory: 256Mi, limits.memory: 256Mi, pods: "10"}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: lab-smoke-probes}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: psc
+      expression: "has(object.spec.securityContext) ? object.spec.securityContext : {}"
+    - name: containers
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+  validations:
+    - expression: >-
+        (!has(object.spec.hostPID) || !object.spec.hostPID) &&
+        (!has(object.spec.hostIPC) || !object.spec.hostIPC) &&
+        (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0)
+      message: "lab-smoke probes: only hostNetwork; no hostPID, hostIPC or ephemeral containers"
+    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir))"
+      message: "lab-smoke probes: emptyDir volumes only (no hostPath, Secret, projected or PVC)"
+    - expression: "has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken"
+      message: "lab-smoke probes: set automountServiceAccountToken: false"
+    - expression: "!has(variables.psc.sysctls) && !(has(variables.psc.seccompProfile) && variables.psc.seccompProfile.type == 'Unconfined')"
+      message: "lab-smoke probes: no sysctls, no Unconfined seccomp"
+    - expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+          has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+          (!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+          'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
+          !(has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'Unconfined') &&
+          ((has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot) ||
+            (has(variables.psc.runAsNonRoot) && variables.psc.runAsNonRoot)))
+      message: "lab-smoke probes: every container sets allowPrivilegeEscalation: false, drops ALL, runs as non-root, is not privileged"
+    - expression: >-
+        variables.containers.all(c, (!has(c.ports) || size(c.ports) == 0) &&
+          (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef))) &&
+          (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef))))
+      message: "lab-smoke probes: no ports (hostNetwork would bind them on the node) and no Secret env"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: lab-smoke-probes}
+spec:
+  policyName: lab-smoke-probes
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lab-smoke}}
+---
+# RBAC can't limit fields. Patching a Kustomization's spec (e.g. spec.patches) would make the
+# cluster-admin kustomize-controller apply anything, so lab-smoke may only change the reconcile
+# request annotation, as `flux reconcile` does. Certificates: server-side dry runs only (the
+# cert-manager webhook check), never a real certificate request.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: lab-smoke-writes}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [kustomize.toolkit.fluxcd.io, source.toolkit.fluxcd.io]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [kustomizations, gitrepositories]
+      - apiGroups: [cert-manager.io]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [certificates]
+  matchConditions:
+    - name: lab-smoke-only
+      expression: "request.userInfo.username == 'system:serviceaccount:kube-system:lab-smoke'"
+  variables:
+    - name: na
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: oa
+      expression: "oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+  validations:
+    - expression: "request.kind.kind != 'Certificate' || request.dryRun"
+      message: "lab-smoke may only dry-run Certificates"
+    - expression: >-
+        request.kind.kind == 'Certificate' || (
+          object.spec == oldObject.spec &&
+          (has(object.metadata.labels) ? object.metadata.labels : {}) == (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+          (has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) &&
+          variables.na.all(k, k == 'reconcile.fluxcd.io/requestedAt' || (k in variables.oa && variables.oa[k] == variables.na[k])) &&
+          variables.oa.all(k, k in variables.na))
+      message: "lab-smoke may only set reconcile.fluxcd.io/requestedAt on Flux objects"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: lab-smoke-writes}
+spec:
+  policyName: lab-smoke-writes
+  validationActions: [Deny]
+---
+# Reads: everything the smokes and flux_ready.py look at, except Secrets (RBAC has no deny, so
+# the core group is listed by resource; the other groups hold no Secret data).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: lab-smoke-read}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, configmaps, namespaces, nodes, events,
+      serviceaccounts, persistentvolumeclaims, persistentvolumes, limitranges, resourcequotas,
+      replicationcontrollers]
+    verbs: [get, list, watch]
+  - apiGroups: [apps, batch, autoscaling, policy, networking.k8s.io, discovery.k8s.io,
+      events.k8s.io, rbac.authorization.k8s.io, apiextensions.k8s.io, admissionregistration.k8s.io,
+      storage.k8s.io, scheduling.k8s.io, node.k8s.io, coordination.k8s.io, apiregistration.k8s.io,
+      metrics.k8s.io, gateway.networking.k8s.io, agentgateway.dev, cert-manager.io,
+      acme.cert-manager.io, source.toolkit.fluxcd.io, kustomize.toolkit.fluxcd.io,
+      helm.toolkit.fluxcd.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+  # "Can X do Y?" checks (agentgateway #10 AC4, infra/k3s #142 AC4) without impersonation.
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: lab-smoke-read}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-read}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+# Probe pods: bound per namespace below (the lab namespaces and lab-smoke, never kube-system).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: lab-smoke-probe}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [get, create]
+---
+# Metrics and the gateway's own answer through the API server's proxy (platform, observability).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: lab-smoke-proxy}
+rules:
+  - apiGroups: [""]
+    resources: [pods/proxy, services/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: lab-smoke-flux, namespace: flux-system}
+rules:
+  # Reconcile requests only (VAP lab-smoke-writes).
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [patch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-flux, namespace: flux-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: lab-smoke-flux}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: lab-smoke-cert, namespace: cert-manager}
+rules:
+  # Dry runs only (VAP lab-smoke-writes): the webhook check of platform/cert-manager.
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-cert, namespace: cert-manager}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: lab-smoke-cert}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: identity}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: tools}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: agents}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: observability}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: cert-manager}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: flux-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-probe, namespace: lab-smoke}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-probe}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-proxy, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-proxy}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-smoke-proxy, namespace: observability}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-smoke-proxy}
+subjects: [{kind: ServiceAccount, name: lab-smoke, namespace: kube-system}]

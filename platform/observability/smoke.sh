@@ -7,6 +7,8 @@ set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+# shellcheck source=scripts/lib/smoke.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/smoke.sh"
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -186,14 +188,17 @@ else
 fi
 
 # AC6: the credential comes from Secret grafana-cloud-otlp via env vars and basicauth.
-if ! out="$(./check-secret.sh $O 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: control failed, the Secret in $O isn't seen ($out)"
-elif out="$(./check-secret.sh tools 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: passed in tools"
-elif grep -q 'grafana-cloud-otlp' <<<"$out" && grep -q '#70' <<<"$out"; then ok "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing"
-else bad "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
-# #139 AC5: Flux applies the release whatever the Secret; the preflight is now this smoke check,
-# with check-secret.sh's own message.
-if out="$(./check-secret.sh $O 2>&1)"; then ok "#139 AC5 Secret grafana-cloud-otlp is present in $O ($out)"
-else bad "#139 AC5 Secret grafana-cloud-otlp is present in $O: $out"; fi
+if ! secrets_readable $O; then echo "SKIP #13 AC6, #139 AC5 the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if ! out="$(./check-secret.sh $O 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: control failed, the Secret in $O isn't seen ($out)"
+  elif out="$(./check-secret.sh tools 2>&1)"; then bad "#13 AC6 check-secret.sh fails when the Secret is missing: passed in tools"
+  elif grep -q 'grafana-cloud-otlp' <<<"$out" && grep -q '#70' <<<"$out"; then ok "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing"
+  else bad "#13 AC6 check-secret.sh fails with a clear message when the Secret is missing: '$out'"; fi
+  # #139 AC5: Flux applies the release whatever the Secret; the preflight is now this smoke check,
+  # with check-secret.sh's own message.
+  if out="$(./check-secret.sh $O 2>&1)"; then ok "#139 AC5 Secret grafana-cloud-otlp is present in $O ($out)"
+  else bad "#139 AC5 Secret grafana-cloud-otlp is present in $O: $out"; fi
+fi
 envs="$(k -n $O get deployment otel-collector -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.valueFrom.secretKeyRef.name}/{.valueFrom.secretKeyRef.key}{" "}{end}' 2>&1)"
 cm="$(k -n $O get configmap otel-collector -o jsonpath='{.data.relay}' 2>&1)"
 if [[ "$envs" == *"GRAFANA_OTLP_ENDPOINT=grafana-cloud-otlp/endpoint"* && "$envs" == *"GRAFANA_OTLP_USERNAME=grafana-cloud-otlp/username"* \

@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # No `namespace:` here: each file sets its own namespace.
 resources: [platform.yaml, identity.yaml, agents.yaml, tools.yaml, observability.yaml,
-  cert-manager.yaml, flux-system.yaml, network-policies.yaml]
+  cert-manager.yaml, flux-system.yaml, network-policies.yaml, lab-smoke.yaml]
 patches:
   # #138: Flux never prunes a namespace (deleting one deletes everything in it).
   - target: {kind: Namespace}
