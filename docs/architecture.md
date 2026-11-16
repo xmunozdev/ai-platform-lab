@@ -209,6 +209,21 @@ for Flux-managed components only a revert PR (or HelmRelease remediation) rolls 
 On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
 once the owner adds the new deploy key.
 
+**Drift rule** (#145, proven on k3d by `platform/flux/smoke.sh`). A hand-made `kubectl` change is:
+
+- **reverted** within the 10 min interval (or at once on a forced reconcile) when Flux applied
+  that field: kustomize-controller re-applies it, helm-controller's drift detection
+  (`driftDetection.mode: enabled`) restores the release's value. e2e: a scale to 0 and an edited
+  memory limit both come back.
+- **kept** when Flux never set the field: a label added by another tool or controller stays,
+  and so does any hand-added label on a Helm-managed object.
+  - Exception: kustomize-controller takes over `kubectl`'s own field managers (`kubectl edit`,
+    `label`, `patch`, …), so what plain `kubectl` adds to an object a Kustomization applies is
+    dropped too (Flux's documented behaviour). e2e asserts both, so an upgrade changing it shows.
+- **re-created** when the whole object is deleted.
+
+So "Git is the only way in" holds for what Git says, not for what it leaves out.
+
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
 and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fails (#94).
