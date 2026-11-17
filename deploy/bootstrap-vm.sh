@@ -200,7 +200,7 @@ metadata: {name: lab-inspector}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-inspector}
 subjects: [{kind: ServiceAccount, name: lab-inspector, namespace: kube-system}]
 EOF
-  c_ok "ServiceAccounts lab-deployer (cluster-admin), lab-inspector (view, no Secrets), lab-smoke (probes, no Secrets)"
+  c_ok "ServiceAccounts lab-deployer (cluster-admin), lab-inspector (view, no Secrets), lab-smoke (reads, no Secrets)"
 fi
 
 # ---------------------------------------------------------------- 4. deploy user + entry point
@@ -234,8 +234,6 @@ id "$VERIFY_USER" >/dev/null 2>&1 || { useradd --system --create-home --home-dir
 install -d -o "$VERIFY_USER" -g "$VERIFY_USER" -m 700 "$VERIFY_HOME" "$VERIFY_HOME/.kube" "$VERIFY_HOME/bin"
 install -d -o root -g "$VERIFY_USER" -m 750 "$(dirname "$VERIFY_TOKEN")"
 install -o root -g root -m 755 "$HERE/verify.sh" "$(dirname "$ENTRY")/verify"
-# deploy.sh (labdeploy) and verify.sh (labverify) flock it read-only: one smoke run at a time.
-[[ -f /var/lib/ai-platform-lab-smoke.lock ]] || install -o root -g root -m 644 /dev/null /var/lib/ai-platform-lab-smoke.lock
 
 if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   ca="$(base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt)"

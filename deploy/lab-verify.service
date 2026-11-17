@@ -9,7 +9,7 @@ Type=oneshot
 User=labverify
 Group=labverify
 ExecStart=/usr/local/lib/ai-platform-lab/verify
-# verify.sh stops starting smokes after 14 min; this is the backstop.
+# A run only reads Flux objects, fetches one artifact and posts to GitHub; this is the backstop.
 TimeoutStartSec=15min
 NoNewPrivileges=yes
 PrivateTmp=yes

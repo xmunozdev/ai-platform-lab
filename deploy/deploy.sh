@@ -3,9 +3,10 @@
 #   <LAB_HOME>/releases/<sha>/deploy/deploy.sh <sha>
 # Installs every component in dependency order with its own install.sh (LAB_ENV=vm), except those
 # Flux applies (scripts/lib/components.sh flux_managed, #136; and platform/flux once Flux applies
-# itself, #141: then nothing is installed), runs every smoke.sh, then points <LAB_HOME>/current
-# at this release. On any failure it re-runs the previous release's deploy.sh (Helm releases also
-# roll back on their own with --atomic) and exits 1.
+# itself, #141: then nothing is installed), waits until Flux applied this commit, then points
+# <LAB_HOME>/current at this release. It runs no smoke.sh: smokes run on k3d only, and the verify
+# agent reports Flux health as `vm-smoke` (ADR 0022). On any failure it re-runs the previous
+# release's deploy.sh (Helm releases also roll back on their own with --atomic) and exits 1.
 # Plain manifests removed or renamed in the failed release are not pruned by the rollback.
 #
 # Env (tests override these): LAB_HOME, KUBECONFIG, KUBE_CONTEXT, LAB_ENV, DEPLOY_COMPONENTS.
@@ -18,8 +19,8 @@ export KUBECONFIG="${KUBECONFIG:-$LAB_HOME/.kube/deployer}"
 export KUBE_CONTEXT="${KUBE_CONTEXT:-lab}"
 export LAB_ENV="${LAB_ENV:-vm}"
 export PATH="$LAB_HOME/bin:$PATH"
-# Flux-managed smokes (#138, scripts/lib/flux.sh) check Flux is Ready at main@sha1:$LAB_REVISION.
-# A rollback re-runs an older release while Flux stays on main: they check lab's revision then.
+# The Flux wait below (scripts/lib/flux.sh) checks Flux is Ready at main@sha1:$LAB_REVISION.
+# A rollback re-runs an older release while Flux stays on main: it checks lab's revision then.
 if [[ -z "${DEPLOY_IS_ROLLBACK:-}" ]]; then export LAB_REVISION="$SHA"; else unset LAB_REVISION LAB_FLUX_REV; fi
 cd "$REL"
 
@@ -51,7 +52,7 @@ have_k3s="$(sed -n 's/.*"gitVersion": *"\(v[^"]*\)".*/\1/p' <<<"$version_json" |
 
 # #139 AC5 (#51): Flux applies agentgateway's loopback NodePort whatever the node's kube-proxy args.
 # Stop before installing anything (Flux included, on a rebuilt VM) unless every node binds
-# NodePorts to 127.0.0.1: nothing has changed yet, so no rollback. Smoke re-checks it after.
+# NodePorts to 127.0.0.1: nothing has changed yet, so no rollback.
 if printf '%s\n' "${order[@]}" | grep -qx platform/agentgateway; then
   out="$(platform/agentgateway/check-nodeports.sh 2>&1)" || { log "$out"; exit 1; }
 fi
@@ -83,10 +84,10 @@ log "components: ${order[*]:-(none yet)}"
 self_managed=0
 flux_installed && flux_self_managed && self_managed=1
 for c in "${order[@]}"; do
-  # Flux applies these from main (clusters/vm/components, #136); their smoke still runs below.
+  # Flux applies these from main (clusters/vm/components, #136).
   # Not before Flux exists (a rebuilt VM): infra/k3s then installs the old way, so platform/flux
   # (next in flux_order) finds flux-system; the rest waits for Flux and the new deploy key.
-  # With every component Flux-managed (#141 AC6) a deploy applies nothing: it only smokes.
+  # With every component Flux-managed (#141 AC6) a deploy applies nothing: it only waits for Flux.
   if flux_managed "$c" && flux_installed; then
     log "skip install $c (Flux applies it)"; continue
   fi
@@ -96,7 +97,7 @@ for c in "${order[@]}"; do
   log "install $c"
   "./$c/install.sh" || { log "install FAILED: $c"; rollback; }
 done
-# The revision Flux-managed smokes check, resolved once (waits up to 2 min for lab to reach $SHA).
+# The revision Flux must reach, resolved once (waits up to 2 min for lab to reach $SHA).
 if flux_installed; then
   LAB_FLUX_REV="$(flux_expected_rev)"
   if [[ -n "$LAB_FLUX_REV" ]]; then export LAB_FLUX_REV; log "Flux revision: $LAB_FLUX_REV"; else log "Flux: lab has no revision yet"; fi
@@ -104,8 +105,7 @@ fi
 failed=0
 # Flux's own objects (controllers, sync) come from main too: wait until flux-system applied this
 # revision, then until the controllers it changed have rolled out (read-only; install.sh waited for
-# them). Only then do the smokes' reconcile requests reach controllers with this commit's flags
-# (e.g. a new --override-manager), and a controller that never gets Ready fails the deploy.
+# them). A controller that never gets Ready fails the deploy.
 if ((self_managed)) && [[ -n "${LAB_FLUX_REV:-}" ]]; then
   if out="$(flux_wait flux-system 300 "$LAB_FLUX_REV")"; then log "Flux: flux-system Ready at $out"
   else log "Flux: flux-system not Ready at $LAB_FLUX_REV: $out"; failed=1; fi
@@ -115,17 +115,7 @@ if ((self_managed)) && [[ -n "${LAB_FLUX_REV:-}" ]]; then
       { log "Flux: $d not rolled out: $(tail -1 <<<"$out")"; failed=1; }
   done
 fi
-# The VM verify agent (deploy/verify.sh, #142) runs the same smokes; never both at once.
-SMOKE_LOCK="${SMOKE_LOCK:-/var/lib/ai-platform-lab-smoke.lock}"
-if [[ -r "$SMOKE_LOCK" ]]; then
-  exec 8<"$SMOKE_LOCK"
-  flock -w 900 8 || log "WARNING: the verify agent still holds $SMOKE_LOCK after 15 min; smoking anyway"
-fi
-for c in "${order[@]}"; do
-  log "smoke $c"
-  "./$c/smoke.sh" || failed=1
-done
-((failed == 0)) || { log "smoke checks FAILED"; rollback; }
+((failed == 0)) || { log "Flux checks FAILED"; rollback; }
 
 if [[ -z "${DEPLOY_IS_ROLLBACK:-}" ]]; then
   ln -sfn "$REL" "$LAB_HOME/current"

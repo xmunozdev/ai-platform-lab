@@ -85,8 +85,8 @@ e2eout="$(e2e platform/c/)"; [[ "$(plan_of "$e2eout")" == "$want_c" ]] &&
   pass "e2e <component/>: trailing slash is the same target" || fail "e2e <component/>: trailing slash is the same target" "$e2eout"
 e2eout="$(e2e platform/b platform/c)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;smoke platform/c;" ]] &&
   pass "e2e two targets: both smoked, dep skipped" || fail "e2e two targets: both smoked, dep skipped" "$e2eout"
-e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;smoke platform/c;" ]] &&
-  pass "e2e --changed: changed + dependents smoked, dep skipped, unrelated absent" || fail "e2e --changed: changed + dependents smoked, dep skipped, unrelated absent" "$e2eout"
+e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;skip smoke platform/c (dependent: deployed, not smoked on PRs; nightly --all smokes it);" ]] &&
+  pass "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" || fail "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" "$e2eout"
 e2eout="$(e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
   pass "e2e --all: every component smoked" || fail "e2e --all: every component smoked" "$e2eout"
 [[ ! -e "$repo/stub-calls" ]] && pass "e2e dry run never touches k3d/kubectl" || fail "e2e dry run never touches k3d/kubectl" "$(cat "$repo/stub-calls")"
@@ -291,15 +291,14 @@ deploy_run() { # <flux-system Ready status>: runs the release's deploy.sh; outpu
     FLUX_SYSTEM_READY="$1" NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' \
     "$rel/deploy/deploy.sh" 0123456 >"$dp/out" 2>&1
 }
-smoked="$(printf 'smoke %s\n' "${dcomps[@]}" | sort)"
 if ! deploy_run True; then fail "#141 AC6 deploy.sh with Flux applying everything succeeds" "$(tail -5 "$dp/out")"
 elif grep -E '^(install |kubectl .*(apply|create|patch|replace|delete|edit|scale|rollout restart)|helm .*(install|upgrade|uninstall|rollback))' "$dp/calls"; then
   fail "#141 AC6 deploy.sh applies nothing: it did (calls above)"
-elif [[ "$(grep '^smoke ' "$dp/calls" | sort)" != "$smoked" ]]; then
-  fail "#141 AC6 deploy.sh still runs every smoke.sh" "$(grep '^smoke ' "$dp/calls" | xargs)"
+elif grep -q '^smoke ' "$dp/calls"; then
+  fail "deploy.sh runs no smoke.sh on the VM (ADR 0022)" "$(grep '^smoke ' "$dp/calls" | xargs)"
 elif [[ "$(grep -c 'rollout status deployment/.*-controller' "$dp/calls")" != 3 ]]; then
   fail "#141 AC6 deploy.sh waits for the three Flux controllers to roll out" "$(grep rollout "$dp/calls")"
-else pass "#141 AC6 deploy.sh with every component Flux-managed applies nothing (no install.sh, kubectl apply, helm upgrade), waits for the Flux controllers, runs all ${#dcomps[@]} smokes"; fi
+else pass "#141 AC6 deploy.sh with every component Flux-managed applies nothing (no install.sh, kubectl apply, helm upgrade), waits for the Flux controllers, runs no smoke.sh"; fi
 # Control: until Flux applies itself (flux-system not Ready, e.g. no deploy key yet), deploy.sh
 # still bootstraps it with platform/flux/install.sh and nothing else.
 if deploy_run False && [[ "$(grep '^install ' "$dp/calls")" == "install platform/flux" ]]; then

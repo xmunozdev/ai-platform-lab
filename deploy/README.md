@@ -8,8 +8,8 @@ How merged changes reach the VM (ADRs 0008, 0010).
 | `firewall.sh` | from `bootstrap-vm.sh` | ufw: inbound only SSH + pod/service networks; retries, exits non-zero unless active with default deny |
 | `k3s-config.sh` | from `bootstrap-vm.sh` | writes `/etc/rancher/k3s/config.yaml` (kube-proxy `nodeport-addresses=127.0.0.1/32`), prints `changed`/`unchanged` |
 | `ssh-entry.sh` | on every SSH call with the deploy key | installed root-owned as `/usr/local/lib/ai-platform-lab/ssh-entry`; allows only `deploy <sha>`, `inspect <ns>`, `status` |
-| `deploy.sh` | on every deploy, as `labdeploy` | installs all components in dependency order, runs every `smoke.sh`, rolls back to the previous release on failure |
-| `verify.sh` | every minute, as `labverify` (`lab-verify.timer` + `.service`) | installed root-owned as `/usr/local/lib/ai-platform-lab/verify`; Flux Ready at a new commit → every `smoke.sh` as `lab-smoke` → commit status `vm-smoke`, `fix:` issue on red (#142) |
+| `deploy.sh` | on every deploy, as `labdeploy` | installs the components Flux doesn't apply yet, waits until Flux is Ready at the commit, rolls back to the previous release on failure; runs no smoke (ADR 0022) |
+| `verify.sh` | every minute, as `labverify` (`lab-verify.timer` + `.service`) | installed root-owned as `/usr/local/lib/ai-platform-lab/verify`; Flux Ready at a new commit → commit status `vm-smoke`, `fix:` issue on red (#142; Flux health only, ADR 0022) |
 
 ```mermaid
 sequenceDiagram
@@ -21,7 +21,7 @@ sequenceDiagram
   SE->>SE: unpack to releases/<sha>
   SE->>D: exec releases/<sha>/deploy/deploy.sh
   D->>K: install.sh per component (helm --atomic / apply)
-  D->>K: smoke.sh per component
+  D->>K: wait for Flux Ready at <sha>
   alt all green
     D->>D: current -> releases/<sha>, keep 5 releases
   else failure
@@ -88,8 +88,9 @@ resource usage. Read-only; never shows Secrets.
 
 ## Verify agent (#142, ADR 0021)
 
-`verify.sh` replaces "the Deploy workflow runs the smokes" with "the VM checks itself and reports
-to GitHub". Nothing connects in, and CI holds no credential for it.
+`verify.sh` reports from the VM to GitHub whether Flux applied a commit: `vm-smoke` green = every
+Kustomization and HelmRelease is Ready at it. It runs no smoke (smokes run on k3d, ADR 0022).
+Nothing connects in, and CI holds no credential for it.
 
 ```mermaid
 sequenceDiagram
@@ -110,17 +111,18 @@ sequenceDiagram
       V->>G: failure + issue (Flux messages, inspect)
     else Ready
       V->>K: fetch Flux's artifact (sha256 = GitRepository status)
-      V->>K: every smoke.sh, dependency order, LAB_ENV=vm, ≤ 14 min
-      V->>G: success, or failure (first failed component) + issue
+      V->>V: install pinned kubectl + gitleaks from it
+      V->>G: success
     end
   end
 ```
 
 - **State**: `/var/lib/lab-verify/state` holds the last verified commit, the pending one and when
   it was first seen. Delete it to verify the current commit again. A second red on the same commit
-  comments on the open issue `fix: VM smoke failed on <sha7>` instead of opening another.
-- **Identities**: `~labverify/.kube/smoke` (ServiceAccount `lab-smoke`: reads all but Secrets,
-  probe pods and exec in the lab namespaces, reconcile requests; `infra/k3s/README.md`) and
+  comments on the open issue `fix: VM smoke failed on <sha7>` instead of opening another. A commit
+  is saved as verified only after its report is posted, so a failed GitHub call is retried next minute.
+- **Identities**: `~labverify/.kube/smoke` (ServiceAccount `lab-smoke`: reads all but Secrets;
+  `infra/k3s/README.md`) and
   `~labverify/.kube/inspector` (`lab-inspector`, for the issue's inspect output).
 - **Token** (owner step, #143): a fine-grained PAT for this repository only, permissions
   **Commit statuses: read and write** and **Issues: read and write**, nothing else (the commit comes
@@ -129,8 +131,7 @@ sequenceDiagram
   It reaches curl on stdin, never a command line or the journal. Rotate it yearly.
 - **Secrets in reports**: the issue body goes through `gitleaks stdin` first; if anything is
   flagged (or gitleaks can't run) only the summary is posted, with a note.
-- **Logs**: `journalctl -u lab-verify` (one line per smoke; the outputs go only into the issue).
+- **Logs**: `journalctl -u lab-verify` (one line per status or issue posted).
   Status: `systemctl list-timers lab-verify.timer`.
-- **Trust**: the smokes come from `main` and run as `labverify`, which can read the token file, so
-  the token is as safe as `main`'s review rules. It can't push code.
-- Until #146 removes it, the Deploy workflow keeps running the smokes too.
+- **Trust**: the pinned tool installer comes from `main` and runs as `labverify`, which can read the
+  token file, so the token is as safe as `main`'s review rules. It can't push code.

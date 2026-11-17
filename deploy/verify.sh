@@ -6,16 +6,16 @@
 #   2. Every Kustomization and HelmRelease Ready at that commit? If not, exit and look again next
 #      minute; still not Ready 15 min after the commit was first seen -> `failure` + issue.
 #   3. Fetch Flux's artifact of that commit from source-controller (sha256 checked against the
-#      GitRepository status), run every smoke.sh in dependency order as lab-smoke (LAB_ENV=vm) within
-#      the run budget -> `success`, or `failure` naming the first failed component + issue.
-# Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects, the failed
-# smoke's tail and inspect output (lab-inspector) for its namespaces, scanned by gitleaks first.
+#      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
+# It runs no smoke.sh: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
+# Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
+# output (lab-inspector) for their namespaces, scanned by gitleaks first.
+# A commit is saved as verified only after its report is posted: a failed POST is retried next minute.
 # The token (commit statuses + issues, this repo only) is read from VERIFY_TOKEN_FILE only when there
 # is something to report, and reaches curl on stdin, never on a command line or in a log.
 #
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
-#   VERIFY_BUDGET (seconds for one run), VERIFY_ARTIFACT_HOST (host:port of source-controller),
-#   SMOKE_LOCK (shared with deploy.sh, so the two never run the smokes at the same time).
+#   VERIFY_ARTIFACT_HOST (host:port of source-controller).
 set -euo pipefail
 
 VERIFY_HOME="${VERIFY_HOME:-/var/lib/lab-verify}"
@@ -23,12 +23,10 @@ TOKEN_FILE="${VERIFY_TOKEN_FILE:-/etc/ai-platform-lab/verify-token}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
 GITHUB_REPO="${GITHUB_REPO:-xmunozdev/ai-platform-lab}"
 READY_TIMEOUT="${VERIFY_READY_TIMEOUT:-900}"
-BUDGET="${VERIFY_BUDGET:-840}" # 14 min: the unit's TimeoutStartSec is 15 min
 STATE="$VERIFY_HOME/state"
-SMOKE_LOCK="${SMOKE_LOCK:-/var/lib/ai-platform-lab-smoke.lock}"
 CONTEXT=vm-smoke
 INSPECT_NS="platform identity tools agents observability cert-manager flux-system"
-export KUBECONFIG="$VERIFY_HOME/.kube/smoke" KUBE_CONTEXT=lab LAB_ENV=vm
+export KUBECONFIG="$VERIFY_HOME/.kube/smoke" KUBE_CONTEXT=lab
 export PATH="$VERIFY_HOME/bin:$PATH"
 
 log() { echo "verify: $*"; }
@@ -71,7 +69,7 @@ gh() {
 json() { python3 -c 'import json, sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "$@"; }
 status() { # sha state description
   json state "$2" context "$CONTEXT" description "${3:0:139}" >"$work/status.json"
-  gh POST "/repos/$GITHUB_REPO/statuses/$1" "$work/status.json" >/dev/null
+  gh POST "/repos/$GITHUB_REPO/statuses/$1" "$work/status.json" >/dev/null || return 1
   log "status $CONTEXT $2 on ${1:0:7}: $3"
 }
 
@@ -134,10 +132,11 @@ inspect() {
       "${ki[@]}" logs "$pod" --all-containers --tail=60 2>&1 || true
     done
 }
-# fail <description> <body-file>: status failure, then open the issue or comment on it.
+# fail <description> <body-file>: status failure, then open the issue or comment on it. Returns 1
+# if any GitHub call failed (explicitly: callers may run it where set -e is off).
 fail() {
   local title="fix: VM smoke failed on ${sha:0:7}" n
-  status "$sha" failure "$1"
+  status "$sha" failure "$1" || return 1
   if ! gitleaks stdin --no-banner --redact --exit-code 1 <"$2" >/dev/null 2>&1; then
     log "gitleaks flagged the report (or could not run): withheld"
     printf '%s\n\n%s\n' "$(head -3 "$2")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Run Actions → Inspect for the namespaces involved." >"$2"
@@ -146,35 +145,39 @@ fail() {
     { head -c 60000 "$2"; printf '\n```\n\n(truncated at 60000 characters)\n'; } >"$2.cut" && mv "$2.cut" "$2"
   fi
   n="$(gh GET "/repos/$GITHUB_REPO/issues?state=open&labels=bug&per_page=100" |
-    python3 -c 'import json, sys; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1]), ""))' "$title")"
+    python3 -c 'import json, sys; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1]), ""))' "$title")" ||
+    return 1
   if [[ -n "$n" ]]; then
     python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$2" >"$work/issue.json"
-    gh POST "/repos/$GITHUB_REPO/issues/$n/comments" "$work/issue.json" >/dev/null && log "commented on issue #$n"
+    gh POST "/repos/$GITHUB_REPO/issues/$n/comments" "$work/issue.json" >/dev/null || return 1
+    log "commented on issue #$n"
   else
     python3 -c 'import json, sys; print(json.dumps({"title": sys.argv[2], "body": open(sys.argv[1]).read(),
       "labels": ["bug", "ready", "priority:high"]}))' "$2" "$title" >"$work/issue.json"
-    n="$(gh POST "/repos/$GITHUB_REPO/issues" "$work/issue.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["number"])')"
+    n="$(gh POST "/repos/$GITHUB_REPO/issues" "$work/issue.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["number"])')" ||
+      return 1
     log "opened issue #$n"
   fi
 }
 done_with() { verified="$sha" pending="" since=0; save_state; }
 
-# A red is final for this commit: state first, so a failing report never re-runs the smokes.
+# Report first, then save the commit as verified: a report that fails is retried next minute, and a
+# repeated red comments on the open issue (found by title) instead of opening another.
 if [[ -n "$nr" ]]; then
   ((waited < READY_TIMEOUT)) && exit 0
   {
-    echo "The VM verify agent (deploy/verify.sh) found Flux not Ready at \`$rev\` after ${waited}s; no smoke ran."
+    echo "The VM verify agent (deploy/verify.sh) found Flux not Ready at \`$rev\` after ${waited}s."
     echo; echo "### Flux objects not Ready"; echo '```'; echo "$nr"; echo '```'
     for ks in $(sed -n 's|^Kustomization/flux-system/\([^:]*\):.*|\1|p' <<<"$nr" | head -3); do
       for ns in $(namespaces_of "$ks"); do echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'; done
     done
   } >"$work/body.md"
+  fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(head -1 <<<"$nr" | cut -d: -f1)" "$work/body.md" || exit 1
   done_with
-  fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(head -1 <<<"$nr" | cut -d: -f1)" "$work/body.md"
   exit 0
 fi
 
-# ---------------------------------------------------------------- smoke
+# ---------------------------------------------------------------- pinned tools
 host="${VERIFY_ARTIFACT_HOST:-$(k -n flux-system get service source-controller -o jsonpath='{.spec.clusterIP}')}"
 path="/${url#*://*/}"
 # fetch_failed <why>: retry next minute; red once the commit has waited READY_TIMEOUT.
@@ -182,7 +185,8 @@ fetch_failed() {
   log "$1; retrying next minute"
   ((waited < READY_TIMEOUT)) && exit 1
   printf 'The VM verify agent (deploy/verify.sh) could not get the tree of %s after %ss: %s\n' "\`$rev\`" "$waited" "$1" >"$work/body.md"
-  done_with; fail "no smoke: $1" "$work/body.md"; exit 0
+  fail "not verified: $1" "$work/body.md" || exit 1
+  done_with; exit 0
 }
 curl -fsS --noproxy '*' -m 120 -o "$work/artifact.tgz" "http://$host$path" || fetch_failed "cannot fetch the artifact from source-controller"
 got="sha256:$(sha256sum "$work/artifact.tgz" | cut -d' ' -f1)"
@@ -190,44 +194,7 @@ got="sha256:$(sha256sum "$work/artifact.tgz" | cut -d' ' -f1)"
 mkdir "$work/tree" && tar -xzf "$work/artifact.tgz" --no-same-owner -C "$work/tree"
 find "$work/tree" -name '*.sh' -exec chmod +x {} + # the artifact may not keep file modes
 cd "$work/tree"
-INSTALL_ONLY="kubectl helm gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools.sh >/dev/null ||
-  fetch_failed "installing the pinned kubectl/helm/gitleaks failed"
-if [[ -r "$SMOKE_LOCK" ]]; then # deploy.sh holds it while it smokes (until #146 removes Deploy)
-  exec 8<"$SMOKE_LOCK"
-  flock -n 8 || { log "deploy.sh is running the smokes; next minute"; exit 0; }
-fi
-# shellcheck source=scripts/lib/components.sh
-source scripts/lib/components.sh
-# shellcheck disable=SC2046 # one component path per word
-mapfile -t order < <(flux_order $(list_components | grep -v '^scripts/tests/'))
-export LAB_REVISION="$sha" LAB_FLUX_REV="$rev"
-log "smoke ${sha:0:7}: ${order[*]}"
-first="" failed=()
-for c in "${order[@]}"; do
-  left=$((BUDGET - SECONDS))
-  if ((left <= 0)); then failed+=("$c (not run: budget used)"); first="${first:-$c}"; continue; fi
-  t=$SECONDS
-  if timeout --kill-after=10 "$left" "./$c/smoke.sh" >"$work/smoke-${c//\//_}.log" 2>&1; then
-    log "ok $c ($((SECONDS - t))s)"
-  else
-    log "FAIL $c ($((SECONDS - t))s)"; failed+=("$c"); first="${first:-$c}"
-  fi
-done
-if [[ -z "$first" ]]; then
-  done_with
-  status "$sha" success "all ${#order[@]} components passed their smoke checks"
-  exit 0
-fi
-{
-  echo "The VM verify agent (deploy/verify.sh) ran the smoke checks of \`$rev\` as lab-smoke: ${#failed[@]} of ${#order[@]} failed."
-  echo; printf -- '- %s\n' "${failed[@]}"
-  echo; echo "### Flux objects not Ready"; echo '```'; { not_ready 2>&1 || true; } | grep . || echo "(none)"; echo '```'
-  echo; echo "### Smoke output: $first (last 80 lines)"; echo '```'
-  tail -80 "$work/smoke-${first//\//_}.log" 2>/dev/null || echo "(not run: budget used)"; echo '```'
-  fk="${first#platform/}"
-  for ns in $(namespaces_of "${fk//\//-}"); do
-    echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'
-  done
-} >"$work/body.md"
+INSTALL_ONLY="kubectl gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools.sh >/dev/null ||
+  fetch_failed "installing the pinned kubectl/gitleaks failed"
+status "$sha" success "Flux applied ${sha:0:7}: every Kustomization and HelmRelease is Ready" || exit 1
 done_with
-fail "$first failed its smoke checks on ${sha:0:7}" "$work/body.md"

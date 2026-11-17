@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Plans one ai-platform-lab issue before any change is made - reads the issue, architecture, phases, ADRs, the k8s-component contract, the pinned product docs and the components it touches, and returns files to change, the smoke check for each acceptance criterion, risks and edge cases. Read-only. Use in step 2 of the implement skill.
+description: Plans one ai-platform-lab issue before any change is made - reads the issue, architecture, phases, ADRs, the k8s-component contract, the pinned product docs and the components it touches, and returns files to change, the few outcome checks to add, risks and edge cases. Read-only. Use in step 2 of the implement skill.
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
 model: opus
 effort: medium
@@ -21,9 +21,11 @@ Decide:
 
 1. **Files** to add or change, each with one line on what changes. Follow the component
    contract; prefer extending existing components over new ones.
-2. **Smoke checks per AC**: the `smoke.sh` check name (`AC<n>`), what it runs inside the cluster,
-   and what proves it. Name the e2e stand-in when the real dependency is SaaS.
-3. **Order** of work (failing smoke check first, smallest working install first).
+2. **Checks**: the 1–3 `smoke.sh` checks to add under the k8s-component contract (ADR 0022; at
+   most 5): the happy path, plus a denial with a control for each new security boundary. For
+   each: what it runs inside the cluster and what proves it. Name the e2e stand-in when the real
+   dependency is SaaS. Nothing that restates Git or tests an upstream product.
+3. **Order** of work (smallest working install first).
 4. **Risks and edge cases**: RAM budget on the 8 GB VM, CRDs/cluster-scoped resources and the
    deploy identity's rights, NetworkPolicies (DNS egress, cross-namespace), Secrets the owner
    must create (→ a `human-task`), startup ordering, upgrade/rollback behaviour, differences
@@ -38,7 +40,7 @@ CONFLICTS: none | <question with 2-3 options and a recommendation>
 ## Plan
 **Versions & docs** ...
 **Files** ...
-**Smoke checks per AC** ...
+**Checks** ...
 **Order** ...
 **Risks** ...
 **Owner steps** none | <human-task needed: what and why>

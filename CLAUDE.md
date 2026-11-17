@@ -12,8 +12,11 @@ task = issue). Decisions: `docs/adr/`. How we work: ADRs 0007–0009.
 
 1. **Git is the only way into the cluster.** Claude never runs `kubectl apply/delete` or
    `helm install/upgrade` against the VM. Merged changes reach it through the Deploy workflow.
-2. **Prove it before merge.** Static checks plus the throwaway k3s cluster (`scripts/e2e.sh`)
-   for every change to a component; every acceptance criterion has a smoke check or test.
+2. **Prove what matters before merge.** Static checks plus the throwaway k3s cluster
+   (`scripts/e2e.sh`). A change ships with the few checks that prove its outcome: the happy
+   path, and each security boundary it adds (a denial with a control). Don't test what Git
+   already says, what an upstream product documents, or prose in docs. Nothing smoke-tests the
+   VM: Flux health is the deploy signal (ADR 0022).
 3. **Every pod has requests and limits** (8 GB VM). Size them from `kubectl top` on the VM.
 4. **Pin everything** (k3s, charts, images, CLIs) and record it in `docs/architecture.md` →
    Versions. agentgateway, agentregistry, kagent and OpenCode change fast (several are 0.x):
@@ -81,7 +84,7 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 | Install pinned CLIs                                | `scripts/install-tools.sh`                  |
 | Static checks (CI job `check`)                     | `scripts/check.sh`                          |
 | Throwaway k3s + install + smoke (CI job `e2e`)     | `scripts/e2e.sh <component paths>`          |
-| e2e: smoke changed + dependents / everything (nightly) | `scripts/e2e.sh --changed origin/main`, `--all` |
+| e2e: smoke changed (dependents installed) / everything (nightly) | `scripts/e2e.sh --changed origin/main`, `--all` |
 | Keep the e2e cluster to debug (`k3d-lab-e2e`)      | `E2E_KEEP=1 scripts/e2e.sh …`               |
 | Retry on the kept cluster: reinstall + smoke only these (local) | `scripts/e2e.sh --reuse <component paths>` |
 | Render one component without a cluster             | `scripts/render.sh <component> [vm\|e2e]`   |

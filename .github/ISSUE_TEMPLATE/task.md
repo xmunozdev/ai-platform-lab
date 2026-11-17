@@ -14,7 +14,7 @@ labels: spec-review
 
 ## Acceptance criteria
 
-<!-- Numbered, each checkable by a smoke.sh check on k3d or the VM. -->
+<!-- 2–4 outcomes a user or an attacker would notice. -->
 
 1.
 2.
@@ -23,9 +23,10 @@ labels: spec-review
 
 -
 
-## Test notes
+## Checks
 
-<!-- What runs on the throwaway cluster vs only on the VM; stand-ins needed (mock LLM, trace receiver). -->
+<!-- The 1–3 smoke.sh checks this adds (happy path, denial + control per boundary); stand-ins
+needed (mock LLM, trace receiver). -->
 
 ## Owner steps
 

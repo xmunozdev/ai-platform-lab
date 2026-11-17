@@ -43,7 +43,7 @@ the pipeline holds no cluster credential.
   - Kustomization `lab-root`: path `./clusters/vm/components`: `infra/k3s`, `agentgateway-crds`
     and `cert-manager` since #138.
 - `deploy.sh` still installs this component like any other. A component listed in
-  `clusters/vm/components` is skipped by `deploy.sh`, but its smoke still runs (`flux_managed`).
+  `clusters/vm/components` is skipped by `deploy.sh` (`flux_managed`); no smoke runs on the VM (ADR 0022).
   `deploy.sh` and Flux both apply these same manifests (identical content, `--force-conflicts`)
   until #146 removes the SSH push path. This component stays on `deploy.sh` until then: its
   `install.sh` creates `lab-git` and bootstraps `clusters/vm`.
@@ -72,8 +72,6 @@ Metrics (8080) are not scraped yet, so there is no rule for them.
    `github-known-hosts`, after checking GitHub's published fingerprint. It never changes an
    existing Secret, and it prints only the public key (the deploy log shows it on every run).
    Needs `ssh-keygen` on the VM (Ubuntu's `openssh-client`, an OS package, not pinned here).
-   While the key isn't added, a rollback of a failed deploy also reports FAILED: the #136 smoke
-   it re-runs demands `lab` Ready once it exists. Check `GitRepository lab` before believing it.
 4. On the VM it applies `clusters/vm`; in e2e only, it then applies `e2e/` (OCIRepository `lab`, the fixture Kustomization, the
    registry egress). This happens after the CRDs, not first as the contract says, because these
    are Flux objects.
