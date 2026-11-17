@@ -87,6 +87,9 @@ platform/<name>/
   `policy.py` rejects dangerous RBAC (`cluster-admin` bindings, `escalate`/`bind`/`impersonate`,
   `*` on built-in groups, cluster-wide Secret reads). A real need → a `policy-exemptions` line
   `<rule> <Kind>/<name>  # reason`; that file is guarded, so the owner approves it (ADR 0023).
+  It also rejects host access (privileged, hostPath, host network/PID/IPC), a ServiceAccount the
+  component doesn't define, admission webhooks/policies, and namespaces without PSA baseline or
+  `default-deny`. A component's `flux/` folder is guarded: Flux applies it as cluster-admin.
 
 ## Flux (ADR 0021, Phase 4b)
 

@@ -68,6 +68,13 @@ kubectl kustomize clusters/vm/components >/dev/null || fail "clusters/vm/compone
 # against the Flux CRD schemas. Flux builds without load restrictions (release/ reads ../../).
 step "Flux-managed components"
 python3 scripts/lib/flux_check.py || fail "Flux rules (scripts/lib/flux_check.py)"
+# An unlisted component's install.sh would run on the VM as the cluster-admin deploy identity,
+# where policy.py never sees what it applies (ADR 0023). Every component goes through Flux.
+for c in $(list_components); do
+  [[ "$c" == platform/flux || "$c" == scripts/tests/fixtures/* ]] && continue
+  grep -qxF "  - ../../../$c/flux" clusters/vm/components/kustomization.yaml ||
+    fail "$c: not in clusters/vm/components (deploy.sh would run its install.sh on the VM)"
+done
 for c in $(list_components); do
   [[ -f "$c/flux/kustomization.yaml" ]] || continue
   for p in flux flux/e2e flux/release; do

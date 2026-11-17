@@ -6,3 +6,5 @@ rbac ClusterRole/cert-manager-controller-certificates  # upstream chart: writes 
 rbac ClusterRole/cert-manager-controller-orders  # upstream chart: reads ACME keys to place orders
 rbac ClusterRole/cert-manager-controller-challenges  # upstream chart: reads ACME keys to solve challenges
 netpol NetworkPolicy/cert-manager-controller  # :80 out is the HTTP-01 self-check before Let's Encrypt validates
+admission MutatingWebhookConfiguration/cert-manager-webhook  # upstream chart: defaults cert-manager resources
+admission ValidatingWebhookConfiguration/cert-manager-webhook  # upstream chart: validates cert-manager resources

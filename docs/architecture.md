@@ -142,7 +142,7 @@ flowchart TD
   rev --> pr["PR"]
   pr --> ci["CI: static checks · guard ·<br/>e2e on k3d: install deps + dependents,<br/>smoke changed only"]
   ci -- "red" --> build
-  ci --> guarded{"guarded path?<br/>CI · Claude · deploy · Flux<br/>checks · policy exemptions"}
+  ci --> guarded{"guarded path?<br/>CI · Claude · deploy · Flux wiring<br/>checks · policy exemptions"}
   guarded -- "yes" --> owner["owner adds human-approved"]
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge

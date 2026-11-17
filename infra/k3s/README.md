@@ -50,8 +50,8 @@ labels under kubectl's default manager. If both used the same manager, the fixtu
 would delete the Pod Security labels.
 
 The deploy identity is cluster-admin (ADR 0010), so namespaces need no new rights. The
-ClusterRole, binding and admission policy of `lab-smoke.yaml` are cluster-scoped; the ClusterRole
-is read-only and never reads Secrets, so `policy.py` accepts it without an exemption.
+ClusterRole, binding and admission policy of `lab-smoke.yaml` are cluster-scoped. The file is
+guarded (ADR 0023): its admission policy is all that limits the PSA-privileged `lab-smoke`.
 
 ## Verify
 

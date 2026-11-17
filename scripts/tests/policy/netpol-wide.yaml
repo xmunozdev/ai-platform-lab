@@ -1,0 +1,13 @@
+# expect: netpol
+# Two /1 blocks are the internet; endPort widens :443; namespaceSelector {} is every namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: wide, namespace: platform}
+spec:
+  podSelector: {matchLabels: {app: x}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{namespaceSelector: {}}]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/1}}, {ipBlock: {cidr: 128.0.0.0/1}}]
+      ports: [{port: 443, endPort: 65535, protocol: TCP}]
