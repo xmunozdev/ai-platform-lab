@@ -89,25 +89,25 @@ citations, can't create a ticket, and its tool calls show in Grafana.
 
 ## Phase 4b — GitOps with Flux
 Goal: the VM pulls `main` with Flux, so CI holds no SSH key or cluster credential, drift is
-reverted, and the smoke → revert → `fix:` loop survives. Supersedes ADR 0008, changes ADR 0010.
+reverted, and the red `vm-smoke` → `fix:` loop survives. Supersedes ADR 0008, changes ADR 0010.
 Before Phase 5, so later components are written Flux-native once (roadmap 2026-11-13).
 Decisions in ADR 0021 (spec 2026-11-13): verify agent on the VM posts `vm-smoke`, Flux on k3d
-from an OCI artifact, revert PRs auto-merge, one cluster-admin reconciler.
+from an OCI artifact, one cluster-admin reconciler. ADR 0022: `vm-smoke` = Flux health, no revert PR.
 - [x] Flux controllers in the repo (`platform/flux`, `clusters/vm`), proven on k3d (#136)
 - [x] Bootstrap Flux on the VM through the deploy path; owner adds the generated read-only deploy key (#137)
 - [x] Flux applies infra/k3s, agentgateway-crds, cert-manager (#138)
 - [x] Flux applies agentgateway, observability, rovo-mcp; `cloudId` via `substituteFrom` from `flux-system/lab-settings` (#139, owner step #152)
 - [x] Flux applies Keycloak; admin URL set declaratively (#140)
 - [x] Flux applies public-gateway, oauth2-proxy, open-webui; deploy.sh applies nothing (#141)
-- [x] VM verify agent: smoke after Flux, commit status `vm-smoke`, `fix:` issue on red (#142)
+- [x] VM verify agent reports Flux health as `vm-smoke`, `fix:` issue on red (#142)
 - [ ] Install the verify agent and its GitHub token (#143, human-task)
-- [ ] Red `vm-smoke` → revert PR, Automerge merges it (#144)
+- ~~Red `vm-smoke` → revert PR, Automerge merges it (#144)~~ dropped, ADR 0022
 - [x] Drift test on k3d (#145)
-- [ ] Remove the SSH push path; done = `vm-smoke` green (#146)
+- [ ] Remove the SSH push path (#146)
 - [ ] Remove the deploy key + owner verify (#147, human-task)
 
 **Verify:** a merge reaches the VM without SSH from Actions; a manual change is reverted within
-the interval; a bad commit gives red smoke and a revert PR.
+the interval; a bad commit gives a red `vm-smoke` and a `fix:` issue.
 
 ## Phase 5 — Identity (Lesson 5 / Phase 2 security)
 Goal: identity comes from the token.

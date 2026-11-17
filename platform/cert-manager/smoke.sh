@@ -67,17 +67,6 @@ if [[ "$good" != *created* ]]; then bad "#80 AC1 the webhook admits a valid Cert
 elif [[ "$badc" == *'webhook.cert-manager.io'* && "$badc" == *denied* ]]; then
   ok "#80 AC1 the webhook admits a valid Certificate and denies an invalid one"
 else bad "#80 AC1 the webhook denies an invalid Certificate: $badc"; fi
-# #142 AC4: the VM verify identity may only dry-run Certificates (VAP lab-smoke-writes, infra/k3s):
-# a real request would make cert-manager ask Let's Encrypt for one. Control: its dry run passes.
-dry="$(cert 'issuerRef: {name: x, kind: Issuer}' | as_lab create --dry-run=server -f - 2>&1)"
-real="$(cert 'issuerRef: {name: x, kind: Issuer}' | as_lab create -f - 2>&1)"
-if [[ "$dry" != *created* ]]; then bad "#142 AC4 lab-smoke may dry-run a Certificate (control): $dry"
-elif [[ "$real" == *lab-smoke-writes* && "$real" == *denied* ]]; then ok "#142 AC4 lab-smoke may dry-run a Certificate but not create one"
-else
-  bad "#142 AC4 lab-smoke can't create a real Certificate: $real"
-  k -n "$N" delete certificate smoke --ignore-not-found >/dev/null 2>&1
-fi
-
 # Network: a pod with cert-manager's label reaches the API server; an unlabelled one can't.
 spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 probe() {

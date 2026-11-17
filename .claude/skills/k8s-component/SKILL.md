@@ -9,16 +9,16 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 limits, pinned images, namespaces, no Secret values; kubeconform; listed in the architecture
 doc). `scripts/e2e.sh` proves install, idempotency and smoke checks on k3d.
 
-Every deployable unit is one folder: `infra/k3s/` or `platform/<name>/`. The same scripts run
-on the throwaway k3d cluster (`scripts/e2e.sh`, ADR 0009) and on the VM (`deploy/deploy.sh`,
-ADR 0008), so what passes e2e is exactly what deploys.
+Every deployable unit is one folder: `infra/k3s/` or `platform/<name>/`. The same Flux objects
+(or `install.sh`) apply on the throwaway k3d cluster (`scripts/e2e.sh`, ADR 0009) and on the VM
+(Flux, ADR 0021), so what passes e2e is exactly what deploys. Smokes run on k3d only (ADR 0022).
 
 ```
 platform/<name>/
   README.md        what it is, enterprise mapping, install, verify, resources, secrets needed,
                    docs link for the pinned version
   install.sh       idempotent install/upgrade (contract below)
-  smoke.sh         one check per acceptance criterion (contract below)
+  smoke.sh         outcome checks (contract below)
   deps             components that must be installed first, one path per line (e.g. infra/k3s)
   chart.env        Helm only: CHART_REPO, CHART, CHART_VERSION, RELEASE, NAMESPACE (install.sh
                    sources it; scripts/render.sh and check.sh read it, so the pin lives once)
@@ -43,28 +43,23 @@ platform/<name>/
 
 ## smoke.sh
 
-- `set -euo pipefail`; prints `ok AC<n> <what>` or `FAIL AC<n> <what>: <detail>`; exits non-zero
-  if any check failed. Runs all checks even after a failure.
-- Use `scripts/tests/fixtures/e2e-hello/smoke.sh` as the template (explicit `if` per AC).
-- A "blocked/denied" check needs a control that proves the allowed path works in the same run;
-  if the control fails, print `SKIP` for the blocked check, never `ok`.
-- Check from inside the cluster (`kubectl run --rm -i --restart=Never` with a pinned
-  curl/busybox image) so it works on k3d and on the VM; never depend on the laptop or tunnel.
-- Test-first: write the check for an AC before the config that satisfies it, and see it fail.
-- Never assert the absence of something a later issue will add (a host answering 404, a route or
-  object not existing). Branch on whether the later object exists and keep any control, as
-  `platform/public-gateway/smoke.sh` does for `code.lab`. A rollback re-runs the old release's
-  install and smoke on top of the new objects (plain manifests aren't pruned), so an old smoke
-  that demands absence fails the rollback itself (#108).
-- **On the VM the smokes run as `lab-smoke`** (`deploy/verify.sh`, #142; `infra/k3s/README.md`):
-  reads everything but Secrets, creates/deletes/execs Pods only in the lab namespaces and
-  `lab-smoke`, may only annotate Flux objects with a reconcile request. Use `scripts/lib/smoke.sh`:
-  `hostNetwork` probes go in `$SMOKE_NODE_NS` with `$SMOKE_NODE_POD` (no token) and a restricted
-  container; a check that reads a Secret's values SKIPs unless `secrets_readable <ns>`; "can X
-  do Y" uses `can_as` (a SubjectAccessReview), not `--as`. No Deployment patches, no
-  NetworkPolicies or other objects created by the smoke (delete a pod instead of `rollout restart`).
-- Checks that need real SaaS (providers, Atlassian, Grafana Cloud) run only when
-  `LAB_ENV=vm`; in e2e, assert against the stand-in instead (e.g. mock LLM returns 429 → failover).
+- `set -uo pipefail`; prints `ok <what>` or `FAIL <what>: <detail>`; exits non-zero if any
+  check failed. Runs all checks even after a failure. Runs on k3d only (ADR 0022).
+- Outcome checks only, at most 5 new ones per issue (usually 2–3):
+  - one request through the real path gets the expected answer;
+  - each security boundary the change adds: the denied case, plus a control that proves the
+    allowed path works in the same run (control fails → print `SKIP`, never `ok`).
+- Never check:
+  - fields of objects that come from this repo's manifests or values (images, chart versions,
+    requests/limits, securityContext, ports, PVC settings): `scripts/policy.py` and Git cover them;
+  - what an upstream product documents (Flux drift and pruning, Helm adoption, field managers);
+  - README or docs text;
+  - anything only the VM has (real providers, Atlassian, Let's Encrypt): no new `LAB_ENV=vm`
+    branches.
+- Check from inside the cluster with a pinned curl/busybox pod; use the stand-ins in `e2e/`.
+- Never assert the absence of something a later issue will add.
+- Existing checks: leave them. If one of the "never check" kind breaks or needs editing while
+  you change a component, delete it. No cleanup sweeps.
 
 ## Rules every component follows
 
@@ -107,7 +102,7 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   LoadRestrictionsNone` like Flux does), VM-only patches in `clusters/vm/components/`. Adding the line
   `- ../../../<component>/flux` to `clusters/vm/components/kustomization.yaml` makes it
   Flux-managed: `deploy.sh` then skips its `install.sh` (`flux_managed` in
-  `scripts/lib/components.sh`) but still runs its `smoke.sh`.
+  `scripts/lib/components.sh`).
 - **Order**: only the top-level Kustomization has `spec.dependsOn`, and it lists exactly the
   components in `deps` by Flux name. Flux can't depend across kinds (a HelmRelease can't wait for
   a Kustomization), so nested HelmReleases have none; the parent's `wait: true` holds dependents
@@ -124,8 +119,7 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   install a second one), `upgrade.remediation.strategy: rollback`, `driftDetection.mode: enabled`.
 - **Scripts**: `install.sh` sources `scripts/lib/flux.sh` and calls `flux_apply <component>`
   (applies the Flux objects, waits until Ready at the current revision); `smoke.sh` keeps its
-  checks and adds `flux_ready <component>` (#138 AC6: Ready at the OCI digest on k3d, at
-  `main@sha1:$LAB_REVISION` on the VM, plus prune annotations, Helm adoption, field managers).
+  outcome checks. Don't add checks of Flux or Helm behaviour itself (ADR 0022).
 - **Takeover**: add `--override-manager=lab-<component>` to kustomize-controller
   (`platform/flux/manifests/kustomization.yaml`), and prove it once with
   `scripts/e2e.sh --takeover origin/main <components>` (old `install.sh` first, then Flux:
@@ -137,8 +131,8 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   where they are. In a substituted path write any literal `${…}` as `$${…}`; `flux_check.py`
   fails if the substituted build changes more than the `${var}`s. Generated values ConfigMaps
   carry `kustomize.toolkit.fluxcd.io/substitute: disabled`.
-- **Preflights** (`check-secret.sh`, …): on the VM Flux applies without them, so `smoke.sh` runs
-  them with the same message; `install.sh` still runs them in e2e.
+- **Preflights** (`check-secret.sh`, …): Flux applies without them; `install.sh` still runs them
+  in e2e.
 - **Never pruned**: Namespaces and CRDs carry the annotation
   `kustomize.toolkit.fluxcd.io/prune: disabled` (deleting them deletes everything inside).
 - **Deleting**: to remove everything a Kustomization applied, empty its path
@@ -149,8 +143,6 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   plus, for charts, a `spec.patches` that points the chart OCIRepository at the k3d registry,
   where `e2e.sh` mirrors it (sandbox pods have no internet). `e2e.sh` installs `platform/flux`
   right after `infra/k3s` whenever a Flux-managed component is in the run.
-- **Smoke**: on the VM, `GitRepository lab` SKIPs until the owner adds the deploy key (#137);
-  a component's smoke must not depend on Flux having pulled until it is Flux-managed.
 - **Deploy key**: Secret `lab-git` is the one Secret the lab generates itself (`platform/flux/
   install.sh`, private key never leaves the VM, only the public key is printed). Every other
   Secret is still created by the owner.

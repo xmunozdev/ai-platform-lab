@@ -12,8 +12,11 @@ task = issue). Decisions: `docs/adr/`. How we work: ADRs 0007–0009.
 
 1. **Git is the only way into the cluster.** Claude never runs `kubectl apply/delete` or
    `helm install/upgrade` against the VM. Merged changes reach it through the Deploy workflow.
-2. **Prove it before merge.** Static checks plus the throwaway k3s cluster (`scripts/e2e.sh`)
-   for every change to a component; every acceptance criterion has a smoke check or test.
+2. **Prove what matters before merge.** Static checks plus the throwaway k3s cluster
+   (`scripts/e2e.sh`). A change ships with the few checks that prove its outcome: the happy
+   path, and each security boundary it adds (a denial with a control). Don't test what Git
+   already says, what an upstream product documents, or prose in docs. Nothing smoke-tests the
+   VM: Flux health is the deploy signal (ADR 0022).
 3. **Every pod has requests and limits** (8 GB VM). Size them from `kubectl top` on the VM.
 4. **Pin everything** (k3s, charts, images, CLIs) and record it in `docs/architecture.md` →
    Versions. agentgateway, agentregistry, kagent and OpenCode change fast (several are 0.x):
