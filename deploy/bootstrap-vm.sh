@@ -1,45 +1,44 @@
 #!/usr/bin/env bash
-# One-time (idempotent) VM setup for the AI Platform Lab (ADRs 0008, 0010). Run as root on the
+# One-time (idempotent) VM setup for the AI Platform Lab (ADRs 0010, 0021). Run as root on the
 # VM. First time, from a copy of the repo's deploy/ folder:
 #
 #   scp -r deploy root@<VM_IP>:/root/lab-deploy
-#   ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'      [--rotate-key] [--no-firewall]
+#   ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'      [--no-firewall]
 #
-# Re-runs, from the last good deploy (deploy/README.md):
+# Re-runs, from the last verified commit (deploy/README.md):
 #   bash /srv/ai-platform-lab/current/deploy/bootstrap-vm.sh
 # What it does:
 #   1. k3s (pinned, Traefik disabled, secrets encrypted at rest, NodePorts on loopback only)
 #   2. firewall (firewall.sh, fails closed): only SSH from outside; the k3s API (6443) and kubelet
 #      are NOT reachable from the internet. Pods/services keep working. fail2ban for SSH.
 #      80/443 are public through ServiceLB (public-gateway, ADR 0016), not through ufw.
-#   3. ServiceAccounts + kubeconfigs: lab-deployer (deploys), lab-inspector (read-only) and
-#      lab-smoke (the verify agent; its rights are in infra/k3s, applied by Flux)
-#   4. user `labdeploy` whose SSH key can only run the root-owned ssh-entry (deploy/inspect/status)
+#   3. ServiceAccounts + kubeconfigs: lab-inspector (read-only) and lab-smoke (the verify agent;
+#      its rights are in infra/k3s, applied by Flux)
+#   4. removes the SSH push path if the VM still has it (#146): user `labdeploy` and its deploy
+#      key, ServiceAccount `lab-deployer`, the ssh-entry forced command
 #   5. user `labverify` + lab-verify.timer: the verify agent (verify.sh, #142), outbound only; it
 #      reads its GitHub token from /etc/ai-platform-lab/verify-token (root:labverify 0640, owner step)
-#   6. prints the GitHub secrets to paste
+#      and keeps the last verified trees in /srv/ai-platform-lab (current -> releases/<sha>)
+#   6. prints the GitHub secret the Edge check needs
 set -euo pipefail
 
 K3S_VERSION="v1.36.5+k3s1" # keep in sync with scripts/e2e.sh and docs/architecture.md §9
 K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad # install.sh at that tag
 K3S_BIN_SHA256=d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313     # k3s (amd64) of that release
 LAB_HOME=/srv/ai-platform-lab
-LAB_USER=labdeploy
 VERIFY_USER=labverify
 VERIFY_HOME=/var/lib/lab-verify
 VERIFY_TOKEN=/etc/ai-platform-lab/verify-token
-ENTRY=/usr/local/lib/ai-platform-lab/ssh-entry
+LIB=/usr/local/lib/ai-platform-lab
 POD_CIDR=10.42.0.0/16
 SVC_CIDR=10.43.0.0/16
-ROTATE_KEY=false
 FIREWALL=true
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --rotate-key) ROTATE_KEY=true; shift ;;
     --no-firewall) FIREWALL=false; shift ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -62,7 +61,7 @@ k3s_settle() {
 [[ "$(uname -m)" == x86_64 ]] || die "Pinned binaries are x86_64; this VM is $(uname -m)."
 command -v systemctl >/dev/null || die "systemd is required."
 command -v apt-get >/dev/null || die "This script supports Debian/Ubuntu (apt)."
-for f in ssh-entry.sh k3s-config.sh firewall.sh verify.sh lab-verify.service lab-verify.timer; do
+for f in k3s-config.sh firewall.sh verify.sh lab-verify.service lab-verify.timer; do
   [[ -f "$HERE/$f" ]] || die "Copy the whole deploy/ folder: $HERE/$f is missing."
 done
 # shellcheck disable=SC1091
@@ -148,10 +147,6 @@ if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   kubectl apply -f - >/dev/null <<'EOF'
 apiVersion: v1
 kind: ServiceAccount
-metadata: {name: lab-deployer, namespace: kube-system}
----
-apiVersion: v1
-kind: ServiceAccount
 metadata: {name: lab-inspector, namespace: kube-system}
 ---
 # The verify agent's identity (#142): every right it has is in infra/k3s/manifests/lab-smoke.yaml.
@@ -167,19 +162,7 @@ metadata: {name: lab-smoke-token, namespace: kube-system, annotations: {kubernet
 apiVersion: v1
 kind: Secret
 type: kubernetes.io/service-account-token
-metadata: {name: lab-deployer-token, namespace: kube-system, annotations: {kubernetes.io/service-account.name: lab-deployer}}
----
-apiVersion: v1
-kind: Secret
-type: kubernetes.io/service-account-token
 metadata: {name: lab-inspector-token, namespace: kube-system, annotations: {kubernetes.io/service-account.name: lab-inspector}}
----
-# Charts bring CRDs and ClusterRoles, so the deployer needs cluster-wide rights (ADR 0010).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata: {name: lab-deployer}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
-subjects: [{kind: ServiceAccount, name: lab-deployer, namespace: kube-system}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -200,40 +183,40 @@ metadata: {name: lab-inspector}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-inspector}
 subjects: [{kind: ServiceAccount, name: lab-inspector, namespace: kube-system}]
 EOF
-  c_ok "ServiceAccounts lab-deployer (cluster-admin), lab-inspector (view, no Secrets), lab-smoke (reads, no Secrets)"
+  c_ok "ServiceAccounts lab-inspector (view, no Secrets), lab-smoke (reads, no Secrets)"
 fi
 
-# ---------------------------------------------------------------- 4. deploy user + entry point
-id "$LAB_USER" >/dev/null 2>&1 || { useradd --system --create-home --home-dir "$LAB_HOME" --shell /bin/bash "$LAB_USER"; c_ok "Created user $LAB_USER"; }
-usermod -p '*' "$LAB_USER" # no password, but key auth works
-install -d -o "$LAB_USER" -g "$LAB_USER" -m 755 "$LAB_HOME" "$LAB_HOME/releases" "$LAB_HOME/bin"
-install -d -o "$LAB_USER" -g "$LAB_USER" -m 700 "$LAB_HOME/.kube" "$LAB_HOME/.ssh"
-install -d -o root -g root -m 755 "$(dirname "$ENTRY")"
-install -o root -g root -m 755 "$HERE/ssh-entry.sh" "$ENTRY"
-c_ok "Entry point $ENTRY (root-owned)"
-
-
-AUTH="$LAB_HOME/.ssh/authorized_keys"
-KEY_TMP=""
-if $ROTATE_KEY || ! grep -q "ai-platform-lab-deploy" "$AUTH" 2>/dev/null; then
-  KEY_TMP="$(mktemp -d)"
-  ssh-keygen -q -t ed25519 -N '' -C ai-platform-lab-deploy -f "$KEY_TMP/key"
-  touch "$AUTH" && sed -i '/ai-platform-lab-deploy/d' "$AUTH"
-  echo "restrict,command=\"$ENTRY\" $(cat "$KEY_TMP/key.pub")" >>"$AUTH"
-  chown "$LAB_USER:$LAB_USER" "$AUTH" && chmod 600 "$AUTH"
-  c_ok "Deploy key generated; it can only run $ENTRY"
-else
-  c_ok "Deploy key already authorized (use --rotate-key for a new one)"
+# ---------------------------------------------------------------- 4. remove the SSH push path (#146)
+# Flux pulls main and the verify agent reports (ADR 0021): nothing logs in from GitHub Actions.
+# Each removal runs only if the thing is there, and says so. /srv/ai-platform-lab stays (the verify
+# agent keeps its trees there, step 5), without the old key, kubeconfigs and tools.
+if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
+  for obj in clusterrolebinding/lab-deployer secret/lab-deployer-token serviceaccount/lab-deployer; do
+    if kubectl -n kube-system get "$obj" >/dev/null 2>&1; then
+      kubectl -n kube-system delete "$obj" >/dev/null && c_ok "Removed $obj (the old deploy identity)"
+    fi
+  done
 fi
-if allow="$(sshd -T 2>/dev/null | awk '/^allowusers /{$1=""; print}')" && [[ -n "${allow// /}" && " $allow " != *" $LAB_USER "* ]]; then
-  c_warn "sshd has 'AllowUsers$allow'. Add $LAB_USER there and reload ssh, or deploys can't log in."
+if id labdeploy >/dev/null 2>&1; then
+  if userdel labdeploy; then c_ok "Removed user labdeploy (and with it the deploy key's login)"
+  else c_warn "Could not remove user labdeploy (still logged in?); re-run the bootstrap later"; fi
+fi
+for f in "$LAB_HOME/.ssh" "$LAB_HOME/.kube" "$LAB_HOME/bin" "$LIB/ssh-entry"; do
+  if [[ -e "$f" ]]; then rm -rf "$f" && c_ok "Removed $f (push path: deploy key, kubeconfigs, tools, forced command)"; fi
+done
+if allow="$(sshd -T 2>/dev/null | awk '/^allowusers /{$1=""; print}')" && [[ " $allow " == *" labdeploy "* ]]; then
+  c_warn "sshd still lists labdeploy in 'AllowUsers$allow': remove it and reload ssh"
 fi
 
 # ---------------------------------------------------------------- 5. verify agent (#142)
 id "$VERIFY_USER" >/dev/null 2>&1 || { useradd --system --create-home --home-dir "$VERIFY_HOME" --shell /usr/sbin/nologin "$VERIFY_USER"; c_ok "Created user $VERIFY_USER"; }
 install -d -o "$VERIFY_USER" -g "$VERIFY_USER" -m 700 "$VERIFY_HOME" "$VERIFY_HOME/.kube" "$VERIFY_HOME/bin"
 install -d -o root -g "$VERIFY_USER" -m 750 "$(dirname "$VERIFY_TOKEN")"
-install -o root -g root -m 755 "$HERE/verify.sh" "$(dirname "$ENTRY")/verify"
+install -d -o root -g root -m 755 "$LIB"
+install -o root -g root -m 755 "$HERE/verify.sh" "$LIB/verify"
+# The last verified trees (verify.sh step 4). Trees left by the old push path change owner too.
+install -d -o "$VERIFY_USER" -g "$VERIFY_USER" -m 755 "$LAB_HOME" "$LAB_HOME/releases"
+chown -R -h "$VERIFY_USER:$VERIFY_USER" "$LAB_HOME"
 
 if [[ -z "${BOOTSTRAP_SKIP_K3S:-}" ]]; then
   ca="$(base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt)"
@@ -257,11 +240,9 @@ EOF
     umask 022
     chown "$3:$3" "$2" && chmod 600 "$2"
   }
-  kubeconfig deployer "$LAB_HOME/.kube/deployer" "$LAB_USER"
-  kubeconfig inspector "$LAB_HOME/.kube/inspector" "$LAB_USER"
   kubeconfig smoke "$VERIFY_HOME/.kube/smoke" "$VERIFY_USER"
   kubeconfig inspector "$VERIFY_HOME/.kube/inspector" "$VERIFY_USER"
-  c_ok "Kubeconfigs in $LAB_HOME/.kube (deployer, inspector) and $VERIFY_HOME/.kube (smoke, inspector)"
+  c_ok "Kubeconfigs in $VERIFY_HOME/.kube (smoke, inspector)"
 fi
 
 if [[ -f "$VERIFY_TOKEN" ]]; then
@@ -278,36 +259,19 @@ c_ok "Verify agent: lab-verify.timer every minute as $VERIFY_USER (journalctl -u
 # ---------------------------------------------------------------- 6. summary
 PUBLIC_IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null ||
   ip -4 route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}')"
-if [[ "$SSH_PORT" == 22 ]]; then host_tag="$PUBLIC_IP"; else host_tag="[$PUBLIC_IP]:$SSH_PORT"; fi
-KNOWN_HOSTS="$(for f in /etc/ssh/ssh_host_*_key.pub; do echo "$host_tag $(cut -d' ' -f1,2 "$f")"; done)"
 
 cat <<EOF
 
 ────────────────────────────────────────────────────────────────────────
- Done. Add these in GitHub → repo Settings → Environments → "vm" (create it)
+ Done. The Edge check needs this in GitHub → repo Settings → Environments → "vm"
 ────────────────────────────────────────────────────────────────────────
  Secret   DEPLOY_HOST          $PUBLIC_IP
 EOF
-[[ "$SSH_PORT" != 22 ]] && echo " Secret   DEPLOY_SSH_PORT      $SSH_PORT"
+if [[ "$SSH_PORT" != 22 ]]; then echo " Secret   DEPLOY_SSH_PORT      $SSH_PORT"; fi
 cat <<EOF
 
- Secret   DEPLOY_KNOWN_HOSTS   (all lines between the markers)
------BEGIN KNOWN HOSTS-----
-$KNOWN_HOSTS
------END KNOWN HOSTS-----
-EOF
-if [[ -n "$KEY_TMP" ]]; then
-  echo
-  echo " Secret   DEPLOY_SSH_KEY       (everything from BEGIN to END, inclusive)"
-  cat "$KEY_TMP/key"
-  shred -u "$KEY_TMP/key" 2>/dev/null || rm -f "$KEY_TMP/key"
-  rm -rf "$KEY_TMP"
-  echo
-  c_warn "The private key above is not stored on this server. Lost it? Re-run with --rotate-key."
-fi
-cat <<EOF
-
- Then: GitHub → Actions → Deploy → Run workflow. It should end with "deployed <sha>" and
- "k3s API not reachable from the internet".
+ Only the address the Edge check probes from the internet; nothing logs in to the VM from GitHub.
+ Then: GitHub → Actions → Edge check → Run workflow. It should end with "ok port 443 answers"
+ and "k3s API not reachable from the internet".
  Your admin kubeconfig stays on the VM (/etc/rancher/k3s/k3s.yaml); reach it via the SSH tunnel.
 EOF

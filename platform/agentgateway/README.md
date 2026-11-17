@@ -319,9 +319,8 @@ kube-proxy masquerades the tunnelled request, so the proxy sees the node's cni0 
 `10.42.0.1`. Policy `lab-gateway-nodeport` allows exactly that to port 80. Kubernetes always
 admits traffic from a pod's own node, so on this single node the policy states the path rather
 than gating it. The real boundary is the loopback bind plus SSH. Flux applies the NodePort from
-`main` whatever the node args (#139), so `deploy.sh` stops before installing anything (Flux on a
-rebuilt VM included) on a node without the arg, and smoke re-checks it after every deploy
-(`check-nodeports.sh`, #51 AC4).
+`main` whatever the node args (#139). On the VM, `bootstrap-vm.sh` (`k3s-config.sh`) sets the
+arg; in e2e, `install.sh` and smoke check it (`check-nodeports.sh`, #51 AC4).
 
 ## Install
 Deps: `infra/k3s`, `platform/agentgateway-crds` (Gateway API + agentgateway CRDs),
@@ -343,7 +342,7 @@ GatewayClass `agentgateway` Accepted, Gateway `lab-gateway` Programmed (both thr
 `healthCheckExprs`; kstatus reads neither condition), Deployment `lab-gateway` Available. These
 replace `install.sh`'s waits. Dependents (`rovo-mcp`) wait for it to be Ready.
 
-On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`. `install.sh`
+On the VM, `lab-root` applies it from `main` and its `install.sh` runs on k3d only. `install.sh`
 (k3d):
 1. e2e only: apply `e2e/` (fake Secrets, mock provider, helper policies), wait for the mock.
 2. `check-secrets.sh platform`: stop with a pointer to #9 if a provider Secret is missing.
@@ -354,9 +353,8 @@ On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`.
    revision. The e2e overlay reads OCIRepository `lab`, pulls the chart from the k3d registry and
    points each concrete model's `baseURL` at the mock (`spec.patches`).
 
-On the VM Flux applies whatever the Secrets and node args are. `deploy.sh` runs
-`check-nodeports.sh` before installing anything; smoke runs both checks with the same messages
-(#139 AC5), and #51 AC4 proves the NodePort refuses every non-loopback address.
+On the VM Flux applies whatever the Secrets and node args are. In e2e, smoke runs both checks with
+the same messages (#139 AC5), and #51 AC4 proves the NodePort refuses every non-loopback address.
 
 Key settings:
 - `rbac.gatewayNamespaces: [platform]`: the controller writes only in `platform` (it still reads

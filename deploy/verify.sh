@@ -7,6 +7,8 @@
 #      minute; still not Ready 15 min after the commit was first seen -> `failure` + issue.
 #   3. Fetch Flux's artifact of that commit from source-controller (sha256 checked against the
 #      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
+#   4. Keep that tree as VERIFY_TREES/releases/<sha> and point VERIFY_TREES/current at it (the
+#      owner re-runs current/deploy/bootstrap-vm.sh from there); keep the 5 newest trees.
 # It runs no smoke.sh: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
 # Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
 # output (lab-inspector) for their namespaces, scanned by gitleaks first.
@@ -15,7 +17,7 @@
 # is something to report, and reaches curl on stdin, never on a command line or in a log.
 #
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
-#   VERIFY_ARTIFACT_HOST (host:port of source-controller).
+#   VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
 set -euo pipefail
 
 VERIFY_HOME="${VERIFY_HOME:-/var/lib/lab-verify}"
@@ -23,6 +25,7 @@ TOKEN_FILE="${VERIFY_TOKEN_FILE:-/etc/ai-platform-lab/verify-token}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
 GITHUB_REPO="${GITHUB_REPO:-xmunozdev/ai-platform-lab}"
 READY_TIMEOUT="${VERIFY_READY_TIMEOUT:-900}"
+TREES="${VERIFY_TREES:-/srv/ai-platform-lab}"
 STATE="$VERIFY_HOME/state"
 CONTEXT=vm-smoke
 INSPECT_NS="platform identity tools agents observability cert-manager flux-system"
@@ -118,7 +121,7 @@ for e in json.load(sys.stdin).get("status", {}).get("inventory", {}).get("entrie
         if r.stdout: ns.add(r.stdout)
 print(" ".join(x for x in sys.argv[2].split() if x in ns))' "$KUBE_CONTEXT" "$INSPECT_NS" || true
 }
-# The Inspect workflow's view of one namespace, as lab-inspector (same as deploy/ssh-entry.sh inspect).
+# A read-only view of one namespace, as lab-inspector (never Secrets).
 inspect() {
   local ns="$1" ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
   echo "== pods ($ns)"; "${ki[@]}" get pods -o wide 2>&1
@@ -139,7 +142,7 @@ fail() {
   status "$sha" failure "$1" || return 1
   if ! gitleaks stdin --no-banner --redact --exit-code 1 <"$2" >/dev/null 2>&1; then
     log "gitleaks flagged the report (or could not run): withheld"
-    printf '%s\n\n%s\n' "$(head -3 "$2")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Run Actions → Inspect for the namespaces involved." >"$2"
+    printf '%s\n\n%s\n' "$(head -3 "$2")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Inspect the namespaces involved with kubectl over the SSH tunnel." >"$2"
   fi
   if (($(wc -c <"$2") > 60000)); then # GitHub refuses bodies over 65536 characters
     { head -c 60000 "$2"; printf '\n```\n\n(truncated at 60000 characters)\n'; } >"$2.cut" && mv "$2.cut" "$2"
@@ -197,4 +200,19 @@ cd "$work/tree"
 INSTALL_ONLY="kubectl gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools.sh >/dev/null ||
   fetch_failed "installing the pinned kubectl/gitleaks failed"
 status "$sha" success "Flux applied ${sha:0:7}: every Kustomization and HelmRelease is Ready" || exit 1
+
+# ---------------------------------------------------------------- last verified tree (#146)
+# Only green commits get here, so `current` is always the last verified commit. A problem keeping
+# the tree only warns: it must not turn vm-smoke red.
+keep_tree() {
+  local rel="$TREES/releases/$sha"
+  mkdir -p "$TREES/releases" && rm -rf "$rel.partial" && cp -R "$work/tree" "$rel.partial" &&
+    rm -rf "$rel" && mv "$rel.partial" "$rel" && touch "$rel" &&
+    ln -sfn "releases/$sha" "$TREES/current.tmp" && mv -T "$TREES/current.tmp" "$TREES/current" || return 1
+  # Keep the 5 newest trees, never the current one.
+  find "$TREES/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -rn |
+    tail -n +6 | cut -d' ' -f2- | { grep -vxF "$rel" || true; } | xargs -r rm -rf
+}
+cd /
+keep_tree 2>&1 || log "WARNING: could not keep the tree of ${sha:0:7} in $TREES (bootstrap-vm.sh creates it for labverify)"
 done_with

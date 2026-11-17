@@ -84,7 +84,7 @@ Deps: `platform/public-gateway` (and through it Keycloak) and `platform/open-web
 Flux applies it (#141, ADR 0021): Kustomization `oauth2-proxy` (`flux/sync.yaml`, `dependsOn`
 public-gateway, open-webui = `deps`) applies `manifests/` (NetworkPolicies, Deployment, Service,
 route, ReferenceGrant) with `wait: true` and an HTTPRoute ResolvedRefs health check. On the VM,
-`lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e):
+`lab-root` applies it and its `install.sh` runs on k3d only. `install.sh` (e2e):
 
 1. Apply `e2e/` (fake Secret, a smoke helper policy).
 2. `check-secret.sh agents`.

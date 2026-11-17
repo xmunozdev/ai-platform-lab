@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #80 AC2-AC6: Gateway public-gateway in platform, the lab's only public entry (ADR 0016). AC1 is
-# in platform/cert-manager; AC7 (checks from the internet) runs in the Deploy workflow.
+# in platform/cert-manager; AC7 (checks from the internet) runs in the Edge check workflow.
 # "The internet" is a hostNetwork curl pod (namespace lab-smoke, as in platform/keycloak) that calls the
 # LoadBalancer IP with --resolve, so requests take the public path: ServiceLB, listener, route.
 # The AC6 probes in platform carry the proxy's labels or none. Probes carry smoke=public-gateway.

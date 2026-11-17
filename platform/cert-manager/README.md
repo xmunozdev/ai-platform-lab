@@ -54,9 +54,9 @@ Flux applies it (#138, ADR 0021).
     detection is on. Its readiness includes the startupapicheck Job, which proves the webhook
     answers. CRDs: `crds.keep` (values) keeps them on uninstall.
 - `install.sh` applies the Flux objects (`flux/e2e` on k3d) and waits for them. On the VM,
-  `lab-root` applies them from `main` and `deploy.sh` skips it.
+  `lab-root` applies them from `main` and its `install.sh` runs on k3d only.
 
-The deploy identity is cluster-admin (ADR 0010). The chart's CRDs, ClusterRoles and webhook
+Flux's controllers are cluster-admin (ADR 0021). The chart's CRDs, ClusterRoles and webhook
 configurations need no new rights.
 
 ## Verify

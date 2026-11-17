@@ -34,7 +34,7 @@ Flux applies it (#138, ADR 0021). `flux/sync.yaml` is Kustomization `infra-k3s`:
 
 Every Namespace carries `kustomize.toolkit.fluxcd.io/prune: disabled` (a patch in
 `manifests/kustomization.yaml`), so Flux never deletes one. On the VM, `lab-root` applies
-`flux/` from `main` and `deploy.sh` skips `install.sh`.
+`flux/` from `main` and its `install.sh` runs on k3d only.
 
 `install.sh` has two paths:
 
@@ -49,7 +49,7 @@ The own field manager exists because the `e2e-hello` test fixture applies `tools
 labels under kubectl's default manager. If both used the same manager, the fixture's apply
 would delete the Pod Security labels.
 
-The deploy identity is cluster-admin (ADR 0010), so namespaces need no new rights. The
+Flux's kustomize-controller is cluster-admin (ADR 0021), so namespaces need no new rights. The
 ClusterRole, binding and admission policy of `lab-smoke.yaml` are cluster-scoped. The file is
 guarded (ADR 0023): its admission policy is all that limits the PSA-privileged `lab-smoke`.
 

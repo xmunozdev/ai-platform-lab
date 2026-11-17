@@ -1,4 +1,5 @@
-# When check, e2e and guard are green on the head of a claude/ PR, squash-merge it and deploy.
+# When check, e2e and guard are green on the head of a claude/ PR, squash-merge it. Flux on the VM
+# pulls main; the VM verify agent reports `vm-smoke` (ADR 0021).
 # Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
 # be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
 name: Automerge
@@ -16,7 +17,6 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  actions: write
   checks: read
 
 jobs:
@@ -50,10 +50,7 @@ jobs:
             [[ "$latest" == "success" ]] || exit 0
           done
           gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
-          # Merges made with GITHUB_TOKEN don't trigger push workflows, so start Deploy explicitly
-          # (once it exists, ADR 0008).
-          if gh workflow view deploy.yml >/dev/null 2>&1; then gh workflow run deploy.yml --ref main; fi
-          # Nor do they close the PR's "Closes #n" issues, so close those here.
+          # Merges made with GITHUB_TOKEN don't close the PR's "Closes #n" issues, so close those here.
           for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do
             gh issue close "$issue" --reason completed --comment "Closed by #$pr (merged by Automerge)."
           done

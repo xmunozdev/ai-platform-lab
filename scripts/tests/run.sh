@@ -247,63 +247,6 @@ elif grep -q 'on n2 lacks' <<<"$msg" && grep -qF '#52' <<<"$msg"; then pass "che
 else fail "check-nodeports rejects a node without the arg, points to #52" "$msg"; fi
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=0.0.0.0/0"]' $cn >/dev/null 2>&1 &&
   fail "check-nodeports rejects other addresses" || pass "check-nodeports rejects other addresses"
-# --- deploy/deploy.sh (#141 AC6): with every component Flux-managed, a VM deploy applies nothing ---
-# A release with the real deploy.sh, libs and clusters/vm/components, and every real component as a
-# stub whose install.sh/smoke.sh only record themselves. Fake kubectl/helm record every call and
-# answer as a VM where Flux applies itself and everything else (flux-system Ready, lab at the sha).
-dp="$tmp/deploy"; rel="$dp/home/releases/0123456"; mkdir -p "$rel/scripts" "$rel/clusters/vm" "$dp/home/bin" "$dp/bin"
-cp -r deploy "$rel/"; cp -r scripts/lib "$rel/scripts/"; cp scripts/install-tools.sh scripts/e2e.sh "$rel/scripts/"
-cp -r clusters/vm/components "$rel/clusters/vm/"
-mapfile -t dcomps < <(LAB_ROOT="$PWD" bash -c 'source scripts/lib/components.sh; list_components' | grep -v '^scripts/tests/')
-for c in "${dcomps[@]}"; do
-  mkdir -p "$rel/$c"; [[ -f "$c/deps" ]] && cp "$c/deps" "$rel/$c/"
-  # shellcheck disable=SC2016 # $DEPLOY_CALLS expands in the stub
-  for s in install smoke; do printf '#!/usr/bin/env bash\necho "%s %s" >>"$DEPLOY_CALLS"\n' "$s" "$c" >"$rel/$c/$s.sh"; done
-  chmod +x "$rel/$c/install.sh" "$rel/$c/smoke.sh"
-done
-cp platform/agentgateway/check-nodeports.sh "$rel/platform/agentgateway/"
-k3s_pin="$(sed -n 's/^K3S_IMAGE="rancher\/k3s:\(v[^"]*\)".*/\1/p' scripts/e2e.sh | tr - +)"
-cat >"$dp/bin/kubectl" <<EOF
-#!/usr/bin/env bash
-echo "kubectl \$*" >>"\$DEPLOY_CALLS"
-case "\$*" in
-  *"version --client"*) echo "Client Version: $(sed -n 's/^KUBECTL_VERSION=//p' scripts/install-tools.sh)" ;;
-  *"version -o json"*) echo '{"serverVersion": {"gitVersion": "$k3s_pin"}}' ;;
-  *"get crd kustomizations"*) ;;
-  *"annotate --overwrite kustomization/flux-system reconcile.fluxcd.io/requestedAt="*) t="\${*: -1}"; echo "\${t#*=}" >"\$DEPLOY_TOKEN" ;;
-  *annotate*) ;;
-  *"-n flux-system rollout status deployment/"*) echo "rolled out" ;;
-  *"get gitrepository lab"*) echo "main@sha1:0123456" ;;
-  *"get kustomization flux-system"*lastHandledReconcileAt*) echo "True 1/1 \$(cat "\$DEPLOY_TOKEN" 2>/dev/null) main@sha1:0123456" ;;
-  *"get kustomization flux-system"*) echo "\$FLUX_SYSTEM_READY" ;;
-  *) echo "fake kubectl: unexpected call: \$*" >&2; exit 1 ;;
-esac
-EOF
-cat >"$dp/bin/helm" <<EOF
-#!/usr/bin/env bash
-echo "helm \$*" >>"\$DEPLOY_CALLS"
-echo "$(sed -n 's/^HELM_VERSION=//p' scripts/install-tools.sh)+gfake"
-EOF
-chmod +x "$dp/bin/kubectl" "$dp/bin/helm"; cp "$dp/bin/kubectl" "$dp/bin/helm" "$dp/home/bin/"
-deploy_run() { # <flux-system Ready status>: runs the release's deploy.sh; output in $dp/out, calls in $dp/calls
-  : >"$dp/calls"
-  PATH="$dp/bin:$PATH" LAB_HOME="$dp/home" KUBECONFIG=/dev/null DEPLOY_CALLS="$dp/calls" DEPLOY_TOKEN="$dp/token" \
-    FLUX_SYSTEM_READY="$1" NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' \
-    "$rel/deploy/deploy.sh" 0123456 >"$dp/out" 2>&1
-}
-if ! deploy_run True; then fail "#141 AC6 deploy.sh with Flux applying everything succeeds" "$(tail -5 "$dp/out")"
-elif grep -E '^(install |kubectl .*(apply|create|patch|replace|delete|edit|scale|rollout restart)|helm .*(install|upgrade|uninstall|rollback))' "$dp/calls"; then
-  fail "#141 AC6 deploy.sh applies nothing: it did (calls above)"
-elif grep -q '^smoke ' "$dp/calls"; then
-  fail "deploy.sh runs no smoke.sh on the VM (ADR 0022)" "$(grep '^smoke ' "$dp/calls" | xargs)"
-elif [[ "$(grep -c 'rollout status deployment/.*-controller' "$dp/calls")" != 3 ]]; then
-  fail "#141 AC6 deploy.sh waits for the three Flux controllers to roll out" "$(grep rollout "$dp/calls")"
-else pass "#141 AC6 deploy.sh with every component Flux-managed applies nothing (no install.sh, kubectl apply, helm upgrade), waits for the Flux controllers, runs no smoke.sh"; fi
-# Control: until Flux applies itself (flux-system not Ready, e.g. no deploy key yet), deploy.sh
-# still bootstraps it with platform/flux/install.sh and nothing else.
-if deploy_run False && [[ "$(grep '^install ' "$dp/calls")" == "install platform/flux" ]]; then
-  pass "#141 AC6 control: flux-system not Ready -> deploy.sh installs platform/flux only"
-else fail "#141 AC6 control: flux-system not Ready -> deploy.sh installs platform/flux only" "$(grep '^install ' "$dp/calls" | xargs) $(tail -3 "$dp/out")"; fi
 # --- scripts/lib/crd_schemas.py (#129): pinned CRDs -> strict kubeconform schemas ---
 crd="$tmp/crd"; mkdir -p "$crd/in"
 cat >"$crd/in/crd.yaml" <<'YAML'

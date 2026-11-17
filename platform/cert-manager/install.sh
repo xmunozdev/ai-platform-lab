@@ -4,7 +4,7 @@
 # Flux applies it (#138): flux/ holds a Kustomization (dependsOn = deps, wait: true) whose path
 # release/ has manifests/ and the HelmRelease. This script applies those Flux objects (the e2e
 # overlay on k3d) and waits until they are Ready at the current revision. On the VM, lab-root
-# applies them and deploy.sh skips this script.
+# applies them and install.sh doesn\'t run there.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"

@@ -11,7 +11,9 @@ task = issue). Decisions: `docs/adr/`. How we work: ADRs 0007–0009.
 ## Golden rules
 
 1. **Git is the only way into the cluster.** Claude never runs `kubectl apply/delete` or
-   `helm install/upgrade` against the VM. Merged changes reach it through the Deploy workflow.
+   `helm install/upgrade` against the VM. Merged changes reach it through Flux, which pulls
+   `main`; nothing in GitHub Actions can log in to the VM. Deployed = `vm-smoke` green on the
+   merge commit (the VM verify agent: Flux Ready at it).
 2. **Prove what matters before merge.** Static checks plus the throwaway k3s cluster
    (`scripts/e2e.sh`). A change ships with the few checks that prove its outcome: the happy
    path, and each security boundary it adds (a denial with a control). Don't test what Git
@@ -42,7 +44,7 @@ catalog/          agents, skills, MCP entries
 clients/opencode/ OpenCode config template + catalog sync (laptop side)
 data/fake-contoso fake Jira/Confluence data generators
 evals/            golden sets, judge, CI gate
-deploy/           bootstrap-vm.sh (one-time VM setup), deploy.sh (every deploy)
+deploy/           bootstrap-vm.sh (one-time VM setup), verify.sh (VM verify agent, vm-smoke)
 scripts/          check.sh, e2e.sh, render.sh, policy.py, install-tools.sh, lib/, tests/
 docs/             architecture, phases, ADRs, learning log
 ```
@@ -52,7 +54,8 @@ resource limits.
 
 ## Workflow
 
-Issue lifecycle: `idea` → `spec-review` → `ready` → `in-progress` → PR → merged → deployed.
+Issue lifecycle: `idea` → `spec-review` → `ready` → `in-progress` → PR → merged → deployed
+(merged changes reach the VM through Flux; done = `vm-smoke` green).
 `blocked` = waiting on one question for the owner. `human-task` = only the owner can do it
 (sign-ups, API keys, laptop steps, VM bootstrap); Claude writes the exact steps into the issue
 and never picks it up. `needs-human` = the PR touches guarded paths (`.github/`, `.claude/`, `CLAUDE.md`, ADRs 0007/0023,
@@ -90,12 +93,13 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 | Retry on the kept cluster: reinstall + smoke only these (local) | `scripts/e2e.sh --reuse <component paths>` |
 | Render one component without a cluster             | `scripts/render.sh <component> [vm\|e2e]`   |
 | Tooling self-tests (policy, deps)                  | `scripts/tests/run.sh`                      |
-| Debug the VM cluster (read-only)                   | Actions → Inspect (namespace)               |
+| Debug the VM cluster (read-only)                   | `fix: VM smoke failed` issue; owner's tunnel |
 
 ## Environment
 
-- VM: Linux, 4 vCPU / 8 GB, k3s single node, dedicated to this lab. Deploys arrive over SSH from
-  GitHub Actions; the Kubernetes API is reached only through the owner's SSH tunnel.
+- VM: Linux, 4 vCPU / 8 GB, k3s single node, dedicated to this lab. Flux pulls `main`; the verify
+  agent posts `vm-smoke` to GitHub. Nothing connects in from GitHub Actions; the Kubernetes API is
+  reached only through the owner's SSH tunnel.
 - Laptop (owner): Windows + WSL2 (Ubuntu), repo in `~/projects/ai-platform-lab`, OpenCode.
 - Claude cloud sessions: Docker + k3d for the throwaway cluster (see ADR 0009 for the sandbox
   workarounds).

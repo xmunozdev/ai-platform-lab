@@ -110,7 +110,7 @@ Deps: `platform/agentgateway` (and through it `infra/k3s`, `platform/observabili
 Flux applies it (#141, ADR 0021): Kustomization `open-webui` (`flux/sync.yaml`, `dependsOn`
 agentgateway = `deps`) applies `manifests/` (NetworkPolicies, PVC, both Deployments and Services,
 the SearXNG ConfigMap, whose hash suffix restarts SearXNG when settings change) with `wait: true`.
-On the VM, `lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e):
+On the VM, `lab-root` applies it and its `install.sh` runs on k3d only. `install.sh` (e2e):
 
 1. Apply `e2e/` (fake Secret, the smoke helper policies).
 2. `check-secret.sh agents`.

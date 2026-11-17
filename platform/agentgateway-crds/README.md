@@ -30,7 +30,7 @@ Flux applies it (#138, ADR 0021). Deps: `infra/k3s`.
   - a post-renderer adds `helm.sh/resource-policy: keep` to the chart's CRDs. They live in
     `templates/`, so the HelmRelease `crds` policies don't apply.
 - `install.sh` applies the Flux objects (`flux/e2e` on k3d) and waits for them. On the VM,
-  `lab-root` applies them from `main` and `deploy.sh` skips it.
+  `lab-root` applies them from `main` and its `install.sh` runs on k3d only.
 
 **Lifecycle (read before changing):**
 - Never `helm uninstall agentgateway-crds`: it deletes the CRDs and every object of those kinds.

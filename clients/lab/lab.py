@@ -605,7 +605,7 @@ def check_login(cfg):
 def check_models(cfg):
     url = cfg["gateway_url"].rstrip("/") + "/v1/models"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never send localhost to a proxy
-    fix = "lab tunnel up; if it is up, check the gateway (Actions -> Inspect, namespace platform)"
+    fix = "lab tunnel up; if it is up, check the gateway (kubectl -n platform get pods over the tunnel)"
     try:
         with opener.open(url, timeout=5) as r:
             ids = {m.get("id") for m in json.load(r).get("data", [])}

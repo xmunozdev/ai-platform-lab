@@ -101,7 +101,7 @@ run() { # runs deploy/verify.sh; output in $FAKE/out
   : >"$FAKE/api.log"; : >"$FAKE/kubectl.log"; : >"$FAKE/artifact.log"
   PATH="$tmp/bin:$PATH" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 VERIFY_HOME="$tmp/home" \
     VERIFY_TOKEN_FILE="$tmp/token" GITHUB_API="http://127.0.0.1:$port" GITHUB_REPO=o/r \
-    VERIFY_ARTIFACT_HOST="127.0.0.1:$port" "${@}" deploy/verify.sh >"$FAKE/out" 2>&1
+    VERIFY_ARTIFACT_HOST="127.0.0.1:$port" VERIFY_TREES="$tmp/srv" "${@}" deploy/verify.sh >"$FAKE/out" 2>&1
 }
 calls() { grep -oE '^(GET|POST) [^ ]*' "$FAKE/api.log" | sed -E 's/\?.*//; s/[0-9a-f]{40}/SHA/' | tr '\n' ';'; }
 states() { grep -oE '"state": "[a-z]+"' "$FAKE/api.log" | cut -d'"' -f4 | tr '\n' ' '; }
@@ -115,7 +115,8 @@ echo $sha1 >"$FAKE/sha"; flux_json True
 run env; rc=$?
 [[ $rc == 0 && "$(states)" == "pending success " && "$(calls)" == "POST /repos/o/r/statuses/SHA;POST /repos/o/r/statuses/SHA;" && -s "$FAKE/artifact.log" ]] &&
   grep -q '"context": "vm-smoke"' "$FAKE/api.log" && grep -q '"description": "Flux applied 1111111: every Kustomization and HelmRelease is Ready"' "$FAKE/api.log" &&
-  pass "Ready -> pending, success (Flux applied)" || fail "Ready -> success" "rc=$rc $(calls) $(states) $(tail -3 "$FAKE/out")"
+  [[ "$(readlink "$tmp/srv/current")" == "releases/$sha1" && -x "$tmp/srv/current/scripts/install-tools.sh" ]] &&
+  pass "Ready -> pending, success (Flux applied), current -> its tree" || fail "Ready -> success" "rc=$rc $(calls) $(states) $(tail -3 "$FAKE/out")"
 
 # 2. Same commit again -> nothing, not even the Flux objects or the token.
 run env VERIFY_TOKEN_FILE=/nonexistent; rc=$?

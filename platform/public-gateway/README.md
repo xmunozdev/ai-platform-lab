@@ -51,18 +51,15 @@ can't expose the model API.
 - **Staging first, then production.** The first VM deploy used `letsencrypt-staging` (not
   browser-trusted, but it spares the production rate limits while the path is new). Once it was
   green, `issuerRef` moved to `letsencrypt-prod` and cert-manager re-issued. Keep staging for
-  experiments; the Deploy workflow verifies the chain whenever the Certificate names prod.
+  experiments; the Edge check workflow verifies the chain whenever the Certificate names prod.
 
 ### Exposure
 
 k3s ServiceLB binds the node's :80/:443 for this Service, ahead of ufw, so ufw is not the
 control. Which Service is a LoadBalancer is the control. `smoke.sh` asserts this is the only
-LoadBalancer in the cluster, and the Deploy workflow checks from the internet: SSH, 80 and 443
+LoadBalancer in the cluster, and the Edge check workflow checks from the internet: SSH, 80 and 443
 answer; 6443, 10250, the NodePorts and in-cluster ports don't; `http://auth…/` redirects with a
 301; `https://auth…/admin/` is 404; the certificate covers both names.
-
-**Rollback caveat:** `deploy.sh` doesn't prune. A rolled-back release leaves this Gateway, and
-so :80/:443, in place.
 
 ## Network (on top of the platform default-deny + DNS)
 
@@ -84,7 +81,7 @@ Flux applies it (#141, ADR 0021). `flux/sync.yaml` is Kustomization `public-gate
 creates the proxy Deployment at runtime, outside the inventory, so the Kustomization has
 `wait: false` and explicit health checks: Gateway Programmed, Deployment `public-gateway`
 Available, Certificate `public-gateway-tls` Ready (timeout 10m; the first issuance goes through
-the proxy). On the VM, `lab-root` applies it and `deploy.sh` only smokes it. `install.sh` (e2e)
+the proxy). On the VM, `lab-root` applies it and its `install.sh` runs on k3d only. `install.sh` (e2e)
 applies the Flux objects and waits until they are Ready at the pushed revision.
 
 **e2e** runs its stand-ins before the Flux objects (#141 AC3); the VM has none of them
@@ -121,7 +118,7 @@ LoadBalancer IP with `--resolve`. The checks:
   controls). An unlabelled probe can't. The proxy-labelled probe can't reach `lab-gateway`, the
   collector, Postgres or `1.1.1.1:443` (the node can, as the control).
 
-AC7 runs in `.github/workflows/deploy.yml` after each deploy.
+AC7 runs in `.github/workflows/edge-check.yml` once `vm-smoke` is green on `main`.
 
 ```bash
 kubectl -n platform get gateway,httproute,certificate public-gateway public-gateway-tls

@@ -1,34 +1,18 @@
 # deploy/
 
-How merged changes reach the VM (ADRs 0008, 0010).
+How the VM is set up and how it reports (ADRs 0010, 0021). Flux on the VM pulls `main`; the
+verify agent posts `vm-smoke` to GitHub. Nothing in GitHub Actions can log in to the VM.
 
 | File | Runs | What |
 |---|---|---|
-| `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labdeploy` user, deploy key, `labverify` user + `lab-verify.timer` |
+| `bootstrap-vm.sh` | once, as root, by the owner | k3s (pinned), firewall, ServiceAccounts + kubeconfigs, `labverify` user + `lab-verify.timer`; removes the old push path (`labdeploy`, its key, `lab-deployer`) if present |
 | `firewall.sh` | from `bootstrap-vm.sh` | ufw: inbound only SSH + pod/service networks; retries, exits non-zero unless active with default deny |
 | `k3s-config.sh` | from `bootstrap-vm.sh` | writes `/etc/rancher/k3s/config.yaml` (kube-proxy `nodeport-addresses=127.0.0.1/32`), prints `changed`/`unchanged` |
-| `ssh-entry.sh` | on every SSH call with the deploy key | installed root-owned as `/usr/local/lib/ai-platform-lab/ssh-entry`; allows only `deploy <sha>`, `inspect <ns>`, `status` |
-| `deploy.sh` | on every deploy, as `labdeploy` | installs the components Flux doesn't apply yet, waits until Flux is Ready at the commit, rolls back to the previous release on failure; runs no smoke (ADR 0022) |
-| `verify.sh` | every minute, as `labverify` (`lab-verify.timer` + `.service`) | installed root-owned as `/usr/local/lib/ai-platform-lab/verify`; Flux Ready at a new commit → commit status `vm-smoke`, `fix:` issue on red (#142; Flux health only, ADR 0022) |
+| `verify.sh` | every minute, as `labverify` (`lab-verify.timer` + `.service`) | installed root-owned as `/usr/local/lib/ai-platform-lab/verify`; Flux Ready at a new commit → commit status `vm-smoke`, `fix:` issue on red (#142; Flux health only, ADR 0022); keeps the verified tree in `/srv/ai-platform-lab` |
 
-```mermaid
-sequenceDiagram
-  participant GA as Deploy workflow (GitHub)
-  participant SE as ssh-entry (root-owned)
-  participant D as deploy.sh (release)
-  participant K as k3s
-  GA->>SE: ssh labdeploy@VM "deploy <sha>" + git archive on stdin
-  SE->>SE: unpack to releases/<sha>
-  SE->>D: exec releases/<sha>/deploy/deploy.sh
-  D->>K: install.sh per component (helm --atomic / apply)
-  D->>K: wait for Flux Ready at <sha>
-  alt all green
-    D->>D: current -> releases/<sha>, keep 5 releases
-  else failure
-    D->>K: re-run previous release's deploy.sh
-  end
-  GA->>GA: check 6443/10250 closed from the internet
-```
+After a green `vm-smoke` on `main`, the `Edge check` workflow probes the VM from the internet
+(ports, redirects, certificate). It holds only `DEPLOY_HOST` (and `DEPLOY_SSH_PORT`): addresses,
+no credential.
 
 ## First-time setup (owner)
 
@@ -39,37 +23,45 @@ scp -r deploy root@<VM_IP>:/root/lab-deploy
 ssh root@<VM_IP> 'bash /root/lab-deploy/bootstrap-vm.sh'
 ```
 
-Then create the GitHub environment `vm` with the secrets the script prints (`DEPLOY_HOST`,
-`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, and `DEPLOY_SSH_PORT` if not 22) and run
-Actions → Deploy. Until `DEPLOY_HOST` exists, Deploy skips with a notice.
+Then create the GitHub environment `vm` with the secret the script prints (`DEPLOY_HOST`, and
+`DEPLOY_SSH_PORT` if not 22), and add the verify token (below, #143).
 
-Re-running the script is safe (keeps the key; `--rotate-key` makes a new one). Downloads retry
-for up to ~5 minutes and are checked against checksums pinned in the script, so a flaky GitHub
-only slows it down. Upgrading k3s: bump `K3S_VERSION`, `K3S_INSTALL_SHA256` and `K3S_BIN_SHA256`
-(from the release's `sha256sum-amd64.txt`) here, the image in `scripts/e2e.sh` and
-`docs/architecture.md` §9, then re-run.
+**Flux on a new or rebuilt VM** (until #176): the bootstrap installs k3s but not Flux. Copy the
+whole repo (`scp -r` of a checkout of `main`) to the VM and, as root, run once:
+
+```bash
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml KUBE_CONTEXT=default LAB_ENV=vm bash <repo>/platform/flux/install.sh
+```
+
+It prints Flux's deploy key; add it read-only in GitHub → Settings → Deploy keys. From then on
+Flux applies itself and every component from `main`.
+
+Re-running the script is safe. Downloads retry for up to ~5 minutes and are checked against
+checksums pinned in the script, so a flaky GitHub only slows it down. Upgrading k3s: bump
+`K3S_VERSION`, `K3S_INSTALL_SHA256` and `K3S_BIN_SHA256` (from the release's
+`sha256sum-amd64.txt`) here, the image in `scripts/e2e.sh` and `docs/architecture.md` §9, then
+re-run.
 
 ## Re-running the bootstrap (k3s config or firewall changes, e.g. #52, #59)
 
-After the first deploy, no copying is needed. Every deploy unpacks the merged commit into
-`/srv/ai-platform-lab/releases/<sha>/` and, once it is green, points
-`/srv/ai-platform-lab/current` at it. So `current/deploy/` always holds the scripts of the last
-good deploy. As root on the VM:
+No copying is needed. When `vm-smoke` goes green on a commit, the verify agent keeps Flux's tree
+of it in `/srv/ai-platform-lab/releases/<sha>/` and points `/srv/ai-platform-lab/current` at it
+(5 trees kept). So `current/deploy/` always holds the scripts of the last verified commit. As
+root on the VM:
 
 ```bash
-readlink /srv/ai-platform-lab/current     # the release you expect (merge commit)
+readlink /srv/ai-platform-lab/current     # releases/<sha>: main's last commit with a green vm-smoke
 bash /srv/ai-platform-lab/current/deploy/bootstrap-vm.sh
 ```
 
-Merge and deploy the change first, then re-run. If a deploy can't go green until the bootstrap has
-run (e.g. #51's NodePort gate), use that release's folder instead:
-`/srv/ai-platform-lab/releases/<sha>/deploy/bootstrap-vm.sh`. The copy in `/root/lab-deploy/`
+Merge first and wait for `vm-smoke`, then re-run. If a commit can't go green until the bootstrap
+has run, copy `deploy/` from the laptop as in the first setup. The copy in `/root/lab-deploy/`
 from the first setup goes stale, so don't use it.
 
 `k3s-config.sh` rewrites `/etc/rancher/k3s/config.yaml` only if its content differs. It keeps a
 different old file as `config.yaml.bak.<timestamp>`. k3s restarts only when the file changed, and
 the output says so ("k3s config … changed", "Restarting k3s"). Running pods keep running across a
-k3s restart. The deploy key stays as it is.
+k3s restart.
 
 Afterwards, check the firewall:
 
@@ -81,10 +73,11 @@ ufw status verbose   # Status: active, Default: deny (incoming); 22/tcp, 10.42.0
 doesn't end up active with default deny. Once (#59), ufw failed right after a k3s restart and the
 firewall stayed off. If you see that message, run `ufw --force enable` and re-run the bootstrap.
 
-## Debugging a failed deploy
+## Debugging a red `vm-smoke`
 
-Actions → Inspect → pick the namespace: pods, warning events, describe + logs of unhealthy pods,
-resource usage. Read-only; never shows Secrets.
+The agent's issue `fix: VM smoke failed on <sha7>` holds the not-Ready Flux objects and, per
+namespace, pods, warning events, describe + logs of unhealthy pods (as `lab-inspector`, never
+Secrets). For more, the owner uses `kubectl` over the SSH tunnel.
 
 ## Verify agent (#142, ADR 0021)
 
@@ -113,6 +106,7 @@ sequenceDiagram
       V->>K: fetch Flux's artifact (sha256 = GitRepository status)
       V->>V: install pinned kubectl + gitleaks from it
       V->>G: success
+      V->>V: current -> releases/<sha>, keep 5 trees
     end
   end
 ```
@@ -135,3 +129,6 @@ sequenceDiagram
   Status: `systemctl list-timers lab-verify.timer`.
 - **Trust**: the pinned tool installer comes from `main` and runs as `labverify`, which can read the
   token file, so the token is as safe as `main`'s review rules. It can't push code.
+  `labverify` also owns `/srv/ai-platform-lab`, from which root re-runs the bootstrap: code
+  running as `labverify` could change what root runs next. That code is `main`'s, so this is
+  the same trust again.
