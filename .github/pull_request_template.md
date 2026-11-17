@@ -8,11 +8,12 @@ Closes #
 
 <!-- What problem this solves and which layer it maps to (docs/architecture.md §4). -->
 
-## Acceptance criteria → smoke checks
+## Checks
 
-| AC | Check |
-| --- | --- |
-| 1 | `platform/<name>/smoke.sh` AC1 |
+<!-- The outcome checks added (max 5): happy path, plus a denial with a control per new
+security boundary. Nothing that restates Git, tests an upstream product or greps docs. -->
+
+-
 
 ## Verification
 
@@ -24,7 +25,7 @@ Closes #
 
 ## Checklist
 
-- [ ] Every acceptance criterion has a smoke check (table above)
+- [ ] Outcome and boundary checks added (max 5), nothing that restates Git
 - [ ] `scripts/check.sh` and `scripts/e2e.sh` pass locally
 - [ ] `reviewer` agent: no blocking findings left
 - [ ] `docs/architecture.md` (components, diagrams, budget, versions) and `docs/phases.md` updated

@@ -14,7 +14,8 @@ Repo conventions that take precedence over generic habits:
   checks, `scripts/e2e.sh <components>` for e2e), fix the root cause, re-run both, push.
   E2E failure: read the job's dumped pod events/logs; keep the cluster
   (`E2E_KEEP=1 scripts/e2e.sh …`) to debug with `kubectl --context k3d-lab`.
-- **Never**: delete or weaken a smoke check, loosen a policy rule (limits, pinning, secrets),
+- **Never**: weaken a check of a security boundary or an outcome (deleting a check that restates
+  Git or tests an upstream product is fine, ADR 0022), loosen a policy rule (limits, pinning, secrets),
   add a policy exception without a one-line reason, apply anything to the VM, push to `main`.
 - **One push per round**: every push starts a full CI run. Collect all fixes for the current CI
   result and review comments into one validated push.

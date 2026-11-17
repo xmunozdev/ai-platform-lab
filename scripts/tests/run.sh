@@ -291,15 +291,14 @@ deploy_run() { # <flux-system Ready status>: runs the release's deploy.sh; outpu
     FLUX_SYSTEM_READY="$1" NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' \
     "$rel/deploy/deploy.sh" 0123456 >"$dp/out" 2>&1
 }
-smoked="$(printf 'smoke %s\n' "${dcomps[@]}" | sort)"
 if ! deploy_run True; then fail "#141 AC6 deploy.sh with Flux applying everything succeeds" "$(tail -5 "$dp/out")"
 elif grep -E '^(install |kubectl .*(apply|create|patch|replace|delete|edit|scale|rollout restart)|helm .*(install|upgrade|uninstall|rollback))' "$dp/calls"; then
   fail "#141 AC6 deploy.sh applies nothing: it did (calls above)"
-elif [[ "$(grep '^smoke ' "$dp/calls" | sort)" != "$smoked" ]]; then
-  fail "#141 AC6 deploy.sh still runs every smoke.sh" "$(grep '^smoke ' "$dp/calls" | xargs)"
+elif grep -q '^smoke ' "$dp/calls"; then
+  fail "deploy.sh runs no smoke.sh on the VM (ADR 0022)" "$(grep '^smoke ' "$dp/calls" | xargs)"
 elif [[ "$(grep -c 'rollout status deployment/.*-controller' "$dp/calls")" != 3 ]]; then
   fail "#141 AC6 deploy.sh waits for the three Flux controllers to roll out" "$(grep rollout "$dp/calls")"
-else pass "#141 AC6 deploy.sh with every component Flux-managed applies nothing (no install.sh, kubectl apply, helm upgrade), waits for the Flux controllers, runs all ${#dcomps[@]} smokes"; fi
+else pass "#141 AC6 deploy.sh with every component Flux-managed applies nothing (no install.sh, kubectl apply, helm upgrade), waits for the Flux controllers, runs no smoke.sh"; fi
 # Control: until Flux applies itself (flux-system not Ready, e.g. no deploy key yet), deploy.sh
 # still bootstraps it with platform/flux/install.sh and nothing else.
 if deploy_run False && [[ "$(grep '^install ' "$dp/calls")" == "install platform/flux" ]]; then

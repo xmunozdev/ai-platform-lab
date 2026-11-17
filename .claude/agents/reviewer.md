@@ -14,9 +14,11 @@ Read `CLAUDE.md` and `.claude/skills/k8s-component/SKILL.md`.
 
 Check, in this order:
 
-1. **AC coverage**: each AC is implemented AND has a `smoke.sh` check that would fail without
-   it (or a CI test for scripts/evals). Map AC → check. A missing or toothless check
-   (always passes, only checks that a pod exists) is blocking.
+1. **Outcome coverage**: the issue's outcome has at least one check that would fail without
+   the change, and each new security boundary has a denial with a control. Blocking: no such
+   check; a check that always passes; a NEW check that restates Git, tests an upstream product
+   or greps docs (ask to delete it); more than 5 new checks. A missing per-AC check is not a
+   finding.
 2. **Correctness**: values keys exist for the pinned chart version (`helm show values` /
    `helm template`); selectors and ports match; NetworkPolicies allow what's needed (incl. DNS)
    and nothing more; startup order and `deps`; `install.sh` is idempotent; rollback works.
@@ -44,8 +46,8 @@ BLOCKING
 - path:line - problem - concrete failure scenario - suggested fix
 NON-BLOCKING
 - path:line - suggestion
-AC → CHECK
-- AC1 → platform/<name>/smoke.sh AC1 (ok | missing | weak)
+OUTCOME → CHECK
+- <outcome or boundary> → platform/<name>/smoke.sh <check> (ok | missing | weak)
 ```
 
 Only report what you verified. No praise, no restating the diff.

@@ -99,9 +99,9 @@ flowchart LR
       sx["SearXNG<br/>keyless metasearch"]
     end
     subgraph ns_smoke["ns: lab-smoke · quota 256Mi · PSA privileged, hostNetwork-only VAP"]
-      probes["smoke probes<br/>only while a smoke runs"]
+      probes["smoke probes<br/>k3d only (ADR 0022)"]
     end
-    verifyag["lab-verify · systemd timer (#142)<br/>Flux Ready → smokes → vm-smoke"]
+    verifyag["lab-verify · systemd timer (#142)<br/>Flux Ready → vm-smoke"]
     subgraph ns_obs["ns: observability · quota 512Mi"]
       otel["OTel collector<br/>OTLP :4317 · :4318<br/>traces · metrics"]
     end
@@ -163,7 +163,7 @@ flowchart LR
   flux -- "Gateway public-gateway · Certificate<br/>ClusterIssuers · auth route" --> pgw
   flux -- "oauth2-proxy · code route" --> o2p
   flux -- "Open WebUI (PVC never pruned) · SearXNG" --> owui
-  verifyag -- "every smoke.sh as lab-smoke<br/>(no Secrets, probe pods)" --> probes
+  verifyag -- "reads Flux objects as lab-smoke<br/>(no Secrets)" --> flux
   verifyag -- "commit status vm-smoke · fix: issue" --> gh
 
   classDef planned stroke-dasharray: 5 4
@@ -176,7 +176,7 @@ flowchart LR
 flowchart TD
   idea["Idea / phase task"] -- "/spec with owner" --> issue["Issue: ready<br/>(or human-task → owner)"]
   issue -- "/implement · /nightly" --> plan["Plan comment<br/>planner agent for M"]
-  plan --> build["Smoke check first,<br/>then config (component contract)"]
+  plan --> build["Config, then outcome checks<br/>(component contract, ADR 0022)"]
   build --> local["check.sh + e2e.sh<br/>throwaway k3s in Docker"]
   local --> rev["reviewer agent"]
   rev -- "blocking findings" --> build
@@ -189,16 +189,16 @@ flowchart TD
   owner --> merge
   merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
   merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + Flux-managed components"]
-  deploy --> vmrun["every smoke.sh (Flux applies every component, #141)<br/>+ Flux bootstrap if flux-system isn't Ready"]
-  fluxpull -- "smokes check Flux Ready<br/>at main@sha1:&lt;merge&gt;" --> vmrun
+  deploy --> vmrun["wait for Flux (Flux applies every component, #141)<br/>+ Flux bootstrap if flux-system isn't Ready"]
+  fluxpull -- "deploy.sh waits for flux-system Ready<br/>at main@sha1:&lt;merge&gt;" --> vmrun
   vmrun -- "green" --> done["Deployed · issue closed"]
   vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
   rollback --> issue
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
-  fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM (#142; runs once<br/>#143 adds the token): every smoke.sh as lab-smoke"]
+  fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM (#142; runs once<br/>#143 adds the token): Flux health only, no smoke"]
   verify -- "vm-smoke success" --> done
-  verify -- "vm-smoke failure → fix: VM smoke failed<br/>(Flux messages · smoke tail · inspect)" --> bug
+  verify -- "vm-smoke failure → fix: VM smoke failed<br/>(Flux messages · inspect)" --> bug
 ```
 
 Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it on k3d: the
@@ -208,11 +208,11 @@ generates the deploy key on the VM, prints the public key for the owner to add i
 applies `clusters/vm`. `deploy.sh` skips the components listed
 in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138;
 `observability`, `agentgateway`, `rovo-mcp` since #139, `keycloak` since #140,
-`public-gateway`, `oauth2-proxy`, `open-webui` since #141) and still smokes them; their smokes
-check that Flux is Ready at the commit being deployed. Since #141 every component is on Flux, and
+`public-gateway`, `oauth2-proxy`, `open-webui` since #141); it runs no smoke on the VM (ADR 0022).
+Since #141 every component is on Flux, and
 once Kustomization `flux-system` is Ready (Flux applies itself from `main`) `deploy.sh` skips
-`platform/flux/install.sh` too: a deploy applies nothing, it waits for `flux-system` at the commit
-and runs the smoke checks. A red
+`platform/flux/install.sh` too: a deploy applies nothing, it waits for `flux-system` at the commit.
+A red
 deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
 for Flux-managed components only a revert PR (or HelmRelease remediation) rolls back (ADR 0021).
 On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
@@ -237,11 +237,11 @@ So "Git is the only way in" holds for what Git says, not for what it leaves out.
 (`lab-verify.timer`, user `labverify`, outbound only). When GitRepository `lab` reaches a new commit
 it posts commit status `vm-smoke` `pending`, waits (up to 15 min) until every Kustomization and
 HelmRelease is Ready at it, fetches Flux's artifact of that commit from source-controller (sha256
-checked), and runs every `smoke.sh` in dependency order as ServiceAccount `lab-smoke`: `success`,
-or `failure` naming the first failed component plus an issue `fix: VM smoke failed on <sha7>`
-(gitleaks-scanned). `lab-smoke` reads everything but Secrets and may only start and exec into
-probe pods in the lab namespaces; node-side probes run in namespace `lab-smoke` (§6). It runs
-next to the Deploy workflow's smokes until #146 removes those.
+checked) to install its pinned tools, and posts `success`. Not Ready after 15 min: `failure` plus
+an issue `fix: VM smoke failed on <sha7>` with Flux's messages and inspect output (gitleaks-scanned).
+It runs no smoke (ADR 0022): `vm-smoke` means Flux is Ready at the commit. It reads Flux objects as
+ServiceAccount `lab-smoke` (everything but Secrets, §6) and saves a commit as verified only after
+its report is posted, so a failed GitHub call is retried the next minute.
 
 PR and push CI smoke only the changed components and their dependents; their dependencies are
 installed but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
@@ -255,8 +255,8 @@ and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fail
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud sessions / laptop | 0 |
 | GitHub | Code, issues, Projects board, PRs | SaaS | 0 |
 | GitHub Actions | CI: static checks + e2e on throwaway k3s, smoking changed components (ADR 0009); nightly full e2e (`e2e-nightly.yml`); deploy over SSH (ADR 0008) | SaaS | 1 |
-| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`); namespace `lab-smoke` and the verify identity's RBAC + admission policies (#142) | VM | 1 |
-| Verify agent | `deploy/verify.sh` on a systemd timer (#142): Flux Ready at a new commit → every smoke as `lab-smoke` → commit status `vm-smoke`, `fix:` issue on red | VM | 4b |
+| k3s | Single-node Kubernetes; `infra/k3s` adds the lab namespaces, LimitRanges, quotas, Pod Security (ADR 0011) and default-deny NetworkPolicies with DNS only (#8); applied by Flux since #138 (Kustomization `infra-k3s`); namespace `lab-smoke` (k3d smoke probes) and the verify identity's read-only RBAC (#142) | VM | 1 |
+| Verify agent | `deploy/verify.sh` on a systemd timer (#142): Flux Ready at a new commit → commit status `vm-smoke`, `fix:` issue on red (Flux health only, ADR 0022) | VM | 4b |
 | agentgateway | One front door: LLM + MCP + A2A, failover, authz, token exchange. Kubernetes mode in `platform`: controller + proxy of Gateway `lab-gateway` (#10); model aliases `coder`, `fast`, `judge` as public virtual models over `Internal` provider models, the only pod with egress to the model providers (#50; the collector and SearXNG have their own public-443 egress); each alias a failover chain with health-based eviction and a listener retry (#11), and a 30 s backend timeout so a hung provider fails over too (#107); every request traced to the OTel collector, metadata only (#14); Prometheus metrics on 15020 scraped by the collector (#71); applied by Flux since #139 (Kustomization with health checks + HelmRelease, release adopted) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard channel, vendored) + agentgateway CRDs; installed before agentgateway (#10); applied by Flux since #138 (Kustomization + HelmRelease, release adopted) | VM | 2 |
 | Free model APIs | Zero-cost inference (Groq, Gemini; OpenRouter `:free` as last resort), no card on any account | SaaS | 2 |
@@ -495,7 +495,7 @@ flowchart LR
   end
   gha -- "deploy key (restrict, forced command)" --> sshd --> entry
   entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
-  verify -- "lab-smoke (probes, no Secrets)<br/>lab-inspector (view)" --> api
+  verify -- "lab-smoke (reads, no Secrets)<br/>lab-inspector (view)" --> api
   verify -- "ClusterIP, sha256 checked" --> sc
   verify -- "HTTPS out: fine-grained token<br/>statuses + issues, this repo" --> ghapi
   lap -- "ssh -N -L 8080:127.0.0.1:30080<br/>(owner's SSH login)" --> sshd
@@ -532,19 +532,10 @@ flowchart LR
 
 **Platform identities (Kubernetes).** `lab-deployer` (cluster-admin, the Deploy workflow, until
 #146), `lab-inspector` (`view`, no Secrets) and `lab-smoke` (#142, the verify agent; rights in
-`infra/k3s/manifests/lab-smoke.yaml`). RBAC can't limit fields, so four ValidatingAdmissionPolicies
-narrow `lab-smoke` further:
-
-- `lab-smoke-probes`: namespace `lab-smoke` is PSA `privileged` for the node-side probes, but
-  admits only `hostNetwork` pods with no privilege, host paths, Secrets, tokens or ports.
-- `lab-smoke-pods`, `lab-smoke-exec`: its pods run as the `default` ServiceAccount without Secret
-  volumes, and it may exec only into `smoke-*` probes (app pods in `identity`, `agents`), so it
-  can't borrow a controller's token.
-- `lab-smoke-writes`: on Flux objects it may only set `reconcile.fluxcd.io/requestedAt` (a spec
-  patch would make the cluster-admin reconciler apply anything); Certificates only as dry runs.
-
-Known limit: a pod it starts in a lab namespace could mount that namespace's Secrets, so "no
-Secrets" stops direct reads, not reads through a pod (the keycloak smoke's probes get env vars).
+`infra/k3s/manifests/lab-smoke.yaml`): it reads everything but Secrets and changes nothing (ADR 0022).
+Namespace `lab-smoke` is PSA `privileged` for the node-side smoke probes on k3d; ValidatingAdmissionPolicy
+`lab-smoke-probes` admits there only `hostNetwork` pods with no privilege, host paths, Secrets,
+tokens or ports.
 
 ```mermaid
 flowchart LR
@@ -589,7 +580,7 @@ Rules: limits on every pod; one shared Postgres where possible (Keycloak keeps i
 | observability | 512Mi | OTel collector |
 | cert-manager | 768Mi | cert-manager (320Mi limits + the install Job; rolling upgrades need room for a second pod) |
 | flux-system | 1.5Gi | Flux controllers (1Gi limits; rolling upgrades need room for a second pod) |
-| lab-smoke | 256Mi, 10 pods | smoke probes only (#142), while a smoke runs: defaults 10m/16Mi, 200m/64Mi |
+| lab-smoke | 256Mi, 10 pods | smoke probes only (#142), on k3d: defaults 10m/16Mi, 200m/64Mi |
 
 The quotas add up to 8Gi. That is a ceiling per namespace, not a reservation, so
 sizing each component is the real cap. A quota is raised in the PR that adds or grows a component, together

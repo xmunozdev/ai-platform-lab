@@ -45,6 +45,9 @@ only `hostNetwork` pods with nothing else; a second policy limits its Flux write
 requests. The agent takes the commit from Flux's artifact (sha256 checked), so its token needs no
 Contents access. Secret-value checks SKIP under it.
 
+**Amendment (2026-11-16, ADR 0022):** the verify agent runs no smoke; `vm-smoke` means every
+Kustomization and HelmRelease is Ready at the commit. No revert PR (#144 dropped).
+
 ## Consequences
 - CI holds no SSH key or cluster credential; inbound stays SSH (owner) + 80/443.
 - Drift is reverted every 10 min, for fields in Git. Fields Git never set stay, except what plain

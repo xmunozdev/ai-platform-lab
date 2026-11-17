@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement one `ready` GitHub issue end to end without human interaction - branch, plan, smoke-check-first config, static checks and e2e on a throwaway k3s, reviewer agent, PR with auto-merge, drive CI to green, confirm deploy, close out. Use when asked to implement, build or ship a specific issue.
+description: Implement one `ready` GitHub issue end to end without human interaction - branch, plan, config plus outcome checks, static checks and e2e on a throwaway k3s, reviewer agent, PR with auto-merge, drive CI to green, confirm deploy, close out. Use when asked to implement, build or ship a specific issue.
 argument-hint: <issue-number>
 disable-model-invocation: true
 ---
@@ -37,10 +37,11 @@ GitHub access: `gh` when it exists (GitHub Actions), otherwise the GitHub MCP to
 - Post the plan as ONE issue comment ("Plan"), then follow it. Continue immediately.
 - Load `k8s-component` for any change under `infra/` or `platform/`.
 
-## 3. Build smoke-check first
+## 3. Build, then prove
 
-For each AC, in order: write its `smoke.sh` check, see it fail on the throwaway cluster, change
-the config until it passes. Keep the diff to what the issue asks (≈ ≤ 400 changed lines).
+Build the config, then add the checks named in the issue's "Checks" (or ≤ 3 under the
+`k8s-component` contract: happy path, plus a denial with a control per new security boundary;
+ADR 0022). Keep the diff to what the issue asks (≈ ≤ 400 changed lines).
 Out-of-scope ideas → a new issue labelled `idea`, not this PR.
 
 Read the docs for the pinned version before writing config. Never weaken an AC. If an AC is
@@ -51,8 +52,8 @@ protocol. If the change needs a Secret, account or laptop step that doesn't exis
 ## 4. Verify locally
 
 `scripts/check.sh` (static checks) and `scripts/e2e.sh <component paths>` (throwaway k3s:
-installs deps + components, runs every `smoke.sh`, tears down). Both green before going further.
-Also re-run `install.sh` once to prove it's idempotent. Fix root causes; never skip checks.
+installs deps + components, proves idempotency, runs every `smoke.sh`, tears down). Both green
+before going further. Fix root causes; never skip checks.
 
 ## 5. Independent review
 
@@ -73,7 +74,8 @@ most 2 more rounds; still blocking after that → blocked protocol.
 - Commit with Conventional Commits (`feat(gateway): add model aliases`), body ends with
   `Closes #<n>`. Push once, with everything above in it: every push starts a full CI run.
 - Open the PR with `.github/pull_request_template.md` (or its sections: What changed; Why /
-  enterprise mapping; AC → smoke check table; Verification output; Owner steps; Checklist).
+  enterprise mapping; Checks (the outcome checks added, max 5, no AC table); Verification
+  output; Owner steps; Checklist).
   Title = the commit subject.
 - If the diff touches a guarded path (`.github/workflows/guard.yml`: `infra/`,
   `platform/keycloak/`, `platform/flux/`, `clusters/`, any NetworkPolicy/ClusterRole/CRD, `deploy/`, `.github/`, `.claude/`, the

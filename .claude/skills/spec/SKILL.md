@@ -17,12 +17,14 @@ don't guess.
    recommendation, in one message. Skip if the work is already unambiguous.
    In an issue thread, ask in one comment and stop until answered.
 3. **Draft** issues with `.github/ISSUE_TEMPLATE/task.md` (sections: Goal; Why / enterprise
-   mapping; Acceptance criteria; Out of scope; Test notes; Owner steps; Size; Depends on):
+   mapping; Acceptance criteria; Out of scope; Checks; Owner steps; Size; Depends on):
    - One testable outcome per issue. Size S (≤ ½ day) or M (≤ 1 day); bigger gets split.
-   - AC are numbered and checkable by a `smoke.sh` check on k3d or the VM ("a request without a
-     token to `/v1/chat/completions` returns 401"), never vague ("auth works").
-   - Test notes say what runs on the throwaway cluster vs only on the VM, and which stand-ins
-     (mock LLM, trace receiver) the e2e needs.
+   - AC: 2–4 per issue, numbered, each an outcome a user or an attacker would notice ("a request
+     without a token to `/v1/chat/completions` gets 401"), never vague ("auth works") and never
+     a test list.
+   - Checks: the 1–3 `smoke.sh` checks the issue adds (happy path, plus a denial with a control
+     for each new security boundary; ADR 0022), and which stand-ins (mock LLM, trace receiver)
+     the e2e needs. Nothing restates Git or tests an upstream product.
    - Anything only the owner can do (sign-ups, API keys → Secrets, laptop/WSL steps, VM
      bootstrap, checks through the tunnel) becomes a separate `human-task` issue with numbered,
      copy-pasteable steps and the expected output of each; the build issue lists it under
