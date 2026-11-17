@@ -244,8 +244,9 @@ probe pods in the lab namespaces; node-side probes run in namespace `lab-smoke` 
 next to the Deploy workflow's smokes until #146 removes those.
 
 PR and push CI smoke only the changed components; their dependencies and dependents are
-installed (proving they still come up) but not smoke-tested. The nightly `E2E nightly` workflow smokes everything on `main`
-and opens (or comments on) a `fix: e2e --all failed on <sha>` issue when it fails (#94).
+installed (proving they still come up) but not smoke-tested. The nightly `E2E nightly` workflow
+smokes everything on `main` and opens (or comments on) a `fix: e2e --all failed on <sha>` issue
+when it fails (#94).
 
 ## 3. Components
 
