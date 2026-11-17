@@ -3,8 +3,8 @@
 # from deploy/bootstrap-vm.sh (like lab-inspector); what it may do lives here: read everything
 # except Secrets, nothing else.
 #
-# Namespace lab-smoke holds only smoke probes (k3d: the smokes' node-network probes). The node-side probes need hostNetwork, which the
-# lab namespaces' PSA baseline forbids, so it is PSA privileged; VAP lab-smoke-probes then admits
+# Namespace lab-smoke holds only smoke probes (on k3d). The node-side probes need hostNetwork, which
+# the lab namespaces' PSA baseline forbids, so it is PSA privileged; VAP lab-smoke-probes then admits
 # hostNetwork and nothing else (no privileged, host paths, Secrets or tokens). No NetworkPolicy:
 # hostNetwork pods bypass them, and the internet controls need an open egress.
 apiVersion: v1

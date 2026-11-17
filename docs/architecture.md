@@ -205,15 +205,13 @@ Flux (#136, ADR 0021) replaces the SSH push in Phase 4b. e2e already proves it o
 working tree is pushed to a local registry as an OCI artifact and Flux applies a fixture from it.
 On the VM, `platform/flux/install.sh` bootstraps it through this same push path (#137): it
 generates the deploy key on the VM, prints the public key for the owner to add in GitHub, and
-applies `clusters/vm`. `deploy.sh` skips the components listed
-in `clusters/vm/components` (`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138;
-`observability`, `agentgateway`, `rovo-mcp` since #139, `keycloak` since #140,
-`public-gateway`, `oauth2-proxy`, `open-webui` since #141); it runs no smoke on the VM (ADR 0022).
-Since #141 every component is on Flux, and
-once Kustomization `flux-system` is Ready (Flux applies itself from `main`) `deploy.sh` skips
+applies `clusters/vm`. `deploy.sh` skips the components listed in `clusters/vm/components`
+(`infra/k3s`, `agentgateway-crds`, `cert-manager` since #138; `observability`, `agentgateway`,
+`rovo-mcp` since #139, `keycloak` since #140, `public-gateway`, `oauth2-proxy`, `open-webui` since
+#141); it runs no smoke on the VM (ADR 0022). Since #141 every component is on Flux, and once
+Kustomization `flux-system` is Ready (Flux applies itself from `main`) `deploy.sh` skips
 `platform/flux/install.sh` too: a deploy applies nothing, it waits for `flux-system` at the commit.
-A red
-deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
+A red deploy's rollback re-runs the previous release, but it can't undo what Flux applied from `main`:
 for Flux-managed components only a revert PR (or HelmRelease remediation) rolls back (ADR 0021).
 On a rebuilt VM, `deploy.sh` installs `infra/k3s` and Flux first; the rest arrives through Flux
 once the owner adds the new deploy key.
