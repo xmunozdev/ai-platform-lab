@@ -2,7 +2,8 @@
 # Throwaway k3s in Docker (ADR 0009): create the cluster, install the components and their deps
 # with the same install.sh the VM uses, prove idempotency, smoke-test the targets, tear down.
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
-#   scripts/e2e.sh --changed <base>    smoke components changed since <base> plus their dependents
+#   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
+#                                      installed but not smoked (the nightly --all smokes them)
 #   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
 #                                      then this tree through Flux: same objects, no duplicates (#138);
@@ -43,7 +44,10 @@ if [[ "${1:-}" == --reuse ]]; then
   [[ $# -gt 0 && "$1" != -* ]] || { echo "--reuse needs component paths"; exit 2; }
 fi
 case "${1:-}" in
-  --changed) mapfile -t targets < <(changed_components "${2:?--changed needs a base ref}") ;;
+  --changed)
+    mode=changed
+    mapfile -t direct < <(changed_direct "${2:?--changed needs a base ref}")
+    mapfile -t targets < <(changed_components "$2") ;;
   --all) mode=all; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
   "" | -h | --help) sed -n '2,/^set -/{/^set -/!p}' "$0"; exit 2 ;;
   *) targets=("$@") ;;
@@ -55,6 +59,7 @@ smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped depende
   for line in "${plan[@]}"; do
     c="${line#* }"
     if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
+    if [[ "$line" == dependent* ]]; then log "skip smoke $c (dependent: deployed, not smoked on PRs; nightly --all smokes it)"; continue; fi
     log "smoke $c"
     ((DRY)) || "./$c/smoke.sh" || failed=1
   done
@@ -155,6 +160,12 @@ for c in "${order[@]}"; do
   if [[ "$c" == platform/flux && "${order[0]}" == infra/k3s ]] && flux_managed infra/k3s; then installs+=(infra/k3s); fi
 done
 mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
+if [[ "$mode" == changed ]]; then # smoke what the diff touched; dependents only prove they install
+  for i in "${!plan[@]}"; do
+    c="${plan[$i]#* }"
+    [[ "${plan[$i]}" == smoke* && " ${direct[*]} " != *" $c "* ]] && plan[i]="dependent $c"
+  done
+fi
 log "components (install order): ${installs[*]}"
 
 if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi

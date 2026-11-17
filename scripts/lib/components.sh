@@ -38,17 +38,24 @@ resolve_order() {
   printf '%s\n' "${out[@]}"
 }
 
-# Components touched by the diff against <base>, plus every component that depends on them.
-# Changes to the e2e harness itself select the e2e test fixtures.
-changed_components() {
-  local base="$1" files all c d
+# Components touched by the diff against <base> (smoked on PRs). Changes to the e2e harness
+# itself select the e2e test fixtures.
+changed_direct() {
+  local base="$1" files c
   files="$(cd "$LAB_ROOT" && git diff --name-only "$base"...HEAD; cd "$LAB_ROOT" && git ls-files --others --exclude-standard)"
+  for c in $(list_components); do
+    if grep -q "^$c/" <<<"$files"; then echo "$c"
+    elif [[ "$c" == scripts/tests/fixtures/* ]] && grep -qE '^scripts/(e2e\.sh|install-tools\.sh|lib/)' <<<"$files"; then echo "$c"; fi
+  done
+  return 0
+}
+
+# changed_direct plus every component that depends on them (installed on PRs, not smoked).
+changed_components() {
+  local all c d
   all="$(list_components)"
   local -A hit=()
-  for c in $all; do grep -q "^$c/" <<<"$files" && hit[$c]=1; done
-  if grep -qE '^scripts/(e2e\.sh|install-tools\.sh|lib/)' <<<"$files"; then
-    for c in $all; do [[ "$c" == scripts/tests/fixtures/* ]] && hit[$c]=1; done
-  fi
+  for c in $(changed_direct "$1"); do hit[$c]=1; done
   local grew=1
   while ((grew)); do # add reverse dependencies until nothing changes
     grew=0
