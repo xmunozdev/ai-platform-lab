@@ -14,9 +14,10 @@ Three layers, mirroring habit-quest's lint → e2e → deploy check:
    every container, pinned images and charts), gitleaks.
 2. **Throwaway cluster** (session + CI): `scripts/e2e.sh` starts k3s in Docker (k3d) with the
    same k3s version as the VM, deploys the changed components, their dependents and deps, smokes
-   only the changed ones and dependents, tears down. A nightly `e2e.sh --all` on `main` smokes
-   everything and opens a `fix:` issue if red (#94). Stand-ins for external services: a mock
-   OpenAI-style server (can return 429), a local trace receiver. Keycloak runs for real.
+   only the changed ones (not their dependents since 2026-11-17: a full run took 19 min), tears
+   down. A nightly `e2e.sh --all` on `main` smokes everything and opens a `fix:` issue if red
+   (#94). Stand-ins for external services: a mock OpenAI-style server (can return 429), a local
+   trace receiver. Keycloak runs for real.
 3. **Real VM** after merge: deploy smoke check (ADR 0008).
 
 Measured in a cloud session on 2026-11-07, nothing cached: tools 4 s, k3s image 6 s, cluster
