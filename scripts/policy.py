@@ -88,7 +88,7 @@ def netpol_findings(obj):
             if not r.get(peers):
                 out.append(f"{direction} rule without '{peers}' allows every peer")
                 continue
-            if any(x.get("namespaceSelector") == {} and "podSelector" not in x for x in r[peers]):
+            if any(x.get("namespaceSelector") == {} and not x.get("podSelector") for x in r[peers]):
                 out.append(f"{direction} to every pod of every namespace (namespaceSelector: {{}})")
             if not any(internet(x) for x in r[peers]):
                 continue
@@ -149,6 +149,7 @@ def main():
     ap.add_argument("--default-namespace", default="")
     ap.add_argument("--env", default="vm", choices=["vm", "e2e"])
     ap.add_argument("--exemptions", default="")
+    ap.add_argument("--inventory", default="", help="append one `Kind namespace name` line per object")
     a = ap.parse_args()
     exempt = load_exemptions(a.exemptions) if a.exemptions else set()
     errors, warnings = [], []
@@ -166,6 +167,12 @@ def main():
             return
         (errors if level == "error" else warnings).append(f"{level}: [{rule}] {ref}: {msg}")
 
+    if a.inventory:  # check.sh fails when two components define the same object (ADR 0023)
+        with open(a.inventory, "a") as f:
+            for o in objs:
+                m = o.get("metadata") or {}
+                n = "-" if o["kind"] in CLUSTER_SCOPED else m.get("namespace") or a.default_namespace
+                f.write(f"{o['kind']} {n} {m.get('name', '?')}\n")
     for obj in objs:
         kind, meta = obj["kind"], obj.get("metadata") or {}
         ref = f"{kind}/{meta.get('name', '?')}"

@@ -25,6 +25,7 @@ else cat /tmp/lab-selftests.log; fail "self-tests"; fi
 # then the community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it
 # can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression (#129).
 crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
+inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
 step "CRD schemas from pinned charts"
 scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/agentgateway-crds"
@@ -45,11 +46,18 @@ for c in $(list_components); do
   envs=(vm); [[ -d "$c/e2e" || -f "$c/values-e2e.yaml" ]] && envs+=(e2e)
   for env in "${envs[@]}"; do
     if ! rendered="$(scripts/render.sh "$c" "$env" 2>&1)"; then echo "$rendered" | tail -20; fail "$c: render ($env)"; continue; fi
-    python3 scripts/policy.py --env "$env" --default-namespace "$ns" --exemptions "$c/policy-exemptions" <<<"$rendered" ||
+    inv=(); [[ "$env" == vm && "$c" != scripts/tests/fixtures/* ]] && inv=(--inventory "$inventory.one")
+    python3 scripts/policy.py --env "$env" --default-namespace "$ns" --exemptions "$c/policy-exemptions" "${inv[@]}" <<<"$rendered" ||
       fail "$c: policy ($env)"
+    [[ -f "$inventory.one" ]] && { sed "s|^|$c |" "$inventory.one" >>"$inventory"; rm -f "$inventory.one"; }
     kubeconform "${kubeconform_args[@]}" <<<"$rendered" || fail "$c: kubeconform ($env)"
   done
 done
+# One owner per object: a component that redeclares another's ServiceAccount, default-deny or
+# exempted role would take it over, since Flux applies both and the last apply wins (ADR 0023).
+step "every object has one component"
+dups="$(awk '{k = $2 " " $3 " " $4; if ((k in by) && by[k] != $1) print k ": " by[k] " and " $1; else by[k] = $1}' "$inventory" 2>/dev/null)"
+if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "objects defined by two components"; fi
 
 # The VM's Flux root (#136 AC6): every object must have a schema (Flux CRs from the vendored CRDs),
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).

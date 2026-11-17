@@ -26,8 +26,8 @@ ClusterRole/CRD guarded, most PRs waited for the owner's `human-approved`, and t
   internet (wider than /8; out only on :443/:6443); host access, borrowed ServiceAccounts and
   pods in `flux-system`; namespaces without PSA baseline or `default-deny`; admission objects.
   An owner-approved `policy-exemptions` line with its reason is the only way past a rule.
-  e2e proves each new boundary with a denial and a control (ADR 0022). Every component must
-  be Flux-managed, so no unchecked `install.sh` runs on the VM.
+  `check.sh` fails when two components define one object (no ServiceAccount or default-deny
+  takeover); e2e proves each boundary (ADR 0022); every component is Flux-managed (no VM install.sh).
 - `/checkin` marks the week's auto-merged infra PRs for the owner to read after the fact.
 
 ## Consequences
