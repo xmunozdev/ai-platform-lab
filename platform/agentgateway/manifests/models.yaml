@@ -15,7 +15,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: groq-gpt-oss-20b}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: openai/gpt-oss-20b}
   visibility: Internal
   provider: Groq
@@ -32,7 +34,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: groq-gpt-oss-120b}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: openai/gpt-oss-120b}
   visibility: Internal
   provider: Groq
@@ -52,7 +56,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: groq-qwen-27b}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: qwen/qwen3.8-27b}
   visibility: Internal
   provider: Groq
@@ -69,7 +75,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: gemini-flash}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: gemini-3.6-flash}
   visibility: Internal
   provider: Gemini
@@ -97,7 +105,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: gemini-flash-lite}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: gemini-3.5-flash-lite}
   visibility: Internal
   provider: Gemini
@@ -126,7 +136,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: openrouter-gemma}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   match: {model: "google/gemma-4-31b-it:free"}
   visibility: Internal
   provider: Openrouter
@@ -142,7 +154,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: coder}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   virtualModel:
     failover:
       targets:
@@ -154,7 +168,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: fast}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   virtualModel:
     failover:
       targets:
@@ -167,7 +183,9 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: judge}
 spec:
-  parentRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   virtualModel:
     failover:
       targets:

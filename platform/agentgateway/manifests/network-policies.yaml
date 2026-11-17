@@ -1,6 +1,8 @@
 # agentgateway traffic on top of the platform default-deny (#8, #10, #50, #51).
 #
-# Controller: watches the API server and serves xDS (9978) to the proxies.
+# Controller: watches the API server and serves xDS (9978) to the proxies. It fetches realm
+# contoso's JWKS from Keycloak (#22): label lab.ai/keycloak-client (values.yaml) for Keycloak's
+# ingress, and the egress rule below.
 # The API server is reached through the `kubernetes` Service (443), but kube-router matches
 # after DNAT, so the rule names the real port 6443. The node IP differs between k3d and the VM,
 # hence 0.0.0.0/0 on that port only.
@@ -18,10 +20,15 @@ spec:
   egress:
     - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
       ports: [{port: 6443, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{port: 8080, protocol: TCP}]
 ---
 # Proxy of Gateway lab-gateway (#10, #50, ADR 0012):
-# - ingress: pods labelled lab.ai/gateway-client=true in platform and agents (#88), on the listener's pod port 80
-#   (kube-router matches after DNAT, so the pod port, not the Service port);
+# - ingress: pods labelled lab.ai/gateway-client=true in platform on listener http's pod port 80
+#   (kube-router matches after DNAT, so the pod port, not the Service port), and pods labelled
+#   lab.ai/gateway-chat-client=true in agents (Open WebUI) on listener chat's 8080 only (#22);
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
@@ -40,11 +47,11 @@ spec:
     - from:
         - podSelector: {matchLabels: {lab.ai/gateway-client: "true"}}
       ports: [{port: 80, protocol: TCP}]
-    # #88: gateway clients in agents (Open WebUI); agents has its own client egress policy.
+    # #22: Open WebUI, on chat only; agents has its own client egress policy (platform/open-webui).
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
-          podSelector: {matchLabels: {lab.ai/gateway-client: "true"}}
-      ports: [{port: 80, protocol: TCP}]
+          podSelector: {matchLabels: {lab.ai/gateway-chat-client: "true"}}
+      ports: [{port: 8080, protocol: TCP}]
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}

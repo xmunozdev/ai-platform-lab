@@ -21,8 +21,10 @@ ADR 0018 records why the hosted OpenCode was dropped: its server API runs comman
   password that is random per start and never usable (with a trusted header, sign-in ignores
   passwords). Your Keycloak `lab-admin` user must have this email (#84). Any other email signs
   in as `pending`, and an admin must approve it.
-- **Models:** `OPENAI_API_BASE_URLS` → `lab-gateway`, which serves `/v1/models` with the three
-  aliases only. No key: the gateway has no client auth until Phase 5 (#22). Ollama is off.
+- **Models:** `OPENAI_API_BASE_URLS` → `lab-gateway`'s listener `chat` (:8080), which serves
+  `/v1/models` with the three aliases only. `OPENAI_API_KEYS` is the static key from Secret
+  `lab-gateway-chat-key` (#22, ADR 0024): a service credential, so the gateway sees "Open WebUI",
+  not the signed-in user. Ollama is off.
 - **Web search:** `WEB_SEARCH_ENGINE=searxng`. Results are passed to the model as-is: no
   embeddings, no retrieval, no page loader (the three `BYPASS_*` flags), so no embedding model
   is loaded or downloaded. In the chat, turn on *Web Search* in the message box.
@@ -52,7 +54,7 @@ latest release only.
 | | `CORS_ALLOW_ORIGIN` | `https://code.lab.xmunoz.dev` |
 | | `WEBUI_SECRET_KEY` | Secret `open-webui` key `secret-key` |
 | Models | `ENABLE_OLLAMA_API` / `ENABLE_OPENAI_API` | `false` / `true` |
-| | `OPENAI_API_BASE_URLS`, `OPENAI_API_KEYS` | `http://lab-gateway.platform.svc.cluster.local/v1`, placeholder `none` |
+| | `OPENAI_API_BASE_URLS`, `OPENAI_API_KEYS` | `http://lab-gateway.platform.svc.cluster.local:8080/v1`, Secret `lab-gateway-chat-key` |
 | | `DEFAULT_MODELS` | `coder` |
 | No code | `ENABLE_CODE_EXECUTION`, `ENABLE_CODE_INTERPRETER`, `ENABLE_PLUGINS` (tools, functions, tool servers) | `false` |
 | Off | `ENABLE_DIRECT_CONNECTIONS`, `ENABLE_COMMUNITY_SHARING`, `ENABLE_IMAGE_GENERATION`, `ENABLE_IMAGE_EDIT`, `ENABLE_AUTOMATIONS`, `ENABLE_MEMORIES` | `false` |
@@ -82,7 +84,7 @@ re-check this table against the source on every upgrade. `smoke.sh` AC3 reads th
 | From | To | Port |
 |---|---|---|
 | `lab.ai/chat-client: "true"` pods in `agents` (oauth2-proxy, #82) | open-webui | 8080 |
-| open-webui (labelled `lab.ai/gateway-client: "true"`) | `lab-gateway` proxy in `platform` | 80 |
+| open-webui (labelled `lab.ai/gateway-chat-client: "true"`) | `lab-gateway` proxy in `platform`, listener `chat` | 8080 |
 | open-webui | searxng | 8080 |
 | searxng | public IPs: `0.0.0.0/0` except private, CGNAT, link-local, loopback | 443 |
 
@@ -95,6 +97,7 @@ aren't traced at the gateway until search becomes an MCP tool (Phase 6, ADR 0018
 | Secret | Namespace | Keys | Created by |
 |---|---|---|---|
 | `open-webui` | agents | `secret-key` (signs Open WebUI's session JWTs) | owner, on the VM (#87) |
+| `lab-gateway-chat-key` | agents (and `platform`, same value) | `key` (Open WebUI's key for listener `chat`) | owner, on the VM (#170) |
 
 `check-secret.sh` (names only) fails with this pointer if it is missing: `install.sh` runs it
 first in e2e, and `smoke.sh` on every deploy, since Flux applies regardless (#141 AC4).

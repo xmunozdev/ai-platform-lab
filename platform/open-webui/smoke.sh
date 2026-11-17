@@ -4,6 +4,7 @@
 # call it, and sign in with X-Forwarded-Email as the admin owner@lab.xmunoz.dev (created at start;
 # on the VM that is the owner's own account, so the smoke deletes the chat it creates).
 # e2e only: a second user (pending), the Jaeger trace, private-IP and ingress helper probes.
+# #22: Open WebUI calls lab-gateway's keyed listener chat; other pods can't, a wrong key gets 401.
 # AC8: a real web search (required on the VM; in e2e only if the host has internet).
 # The probes carry label smoke=open-webui and are deleted on exit.
 set -uo pipefail
@@ -24,7 +25,7 @@ IMAGE=busybox:1.37
 CURL_IMAGE=curlimages/curl:8.22.0
 ADMIN=owner@lab.xmunoz.dev
 OW=http://open-webui:8080
-GWURL=http://lab-gateway.$P.svc.cluster.local/v1
+GWURL=http://lab-gateway.$P.svc.cluster.local:8080/v1
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # Where a failed internet control must not hide a check: the VM and CI runners have direct internet.
@@ -54,7 +55,9 @@ if e2e; then
   start_probe smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
     '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
   start_probe smoke-egress-ctl "smoke-role=egress-control"
-  probes+=(smoke-target smoke-egress-ctl)
+  # #22: may send to listener chat (e2e policy) and carries Open WebUI's gateway label.
+  start_probe smoke-chat-key "smoke-role=egress-control,lab.ai/gateway-chat-client=true" "$CURL_IMAGE"
+  probes+=(smoke-target smoke-egress-ctl smoke-chat-key)
 fi
 for p in "${probes[@]}"; do k -n $A wait "pod/$p" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
 sleep "$SETTLE"
@@ -250,8 +253,8 @@ if [[ "$got" =~ ^true\ 65534\ RuntimeDefault\ false\ false\ true\ ALL\ [0-9]+m?/
   ok "#88 AC6 open-webui: non-root 65534, seccomp RuntimeDefault, no SA token, no privilege escalation, read-only root, drop ALL, requests and limits ($got)"
 else bad "#88 AC6 open-webui hardening: got '$got'"; fi
 got="$(refs open-webui)|$(empties open-webui)"
-if [[ "$got" == " open-webui |static tmp " ]]; then ok "#88 AC6 open-webui references only Secret open-webui; emptyDirs only static and tmp"
-else bad "#88 AC6 only Secret open-webui, emptyDirs static and tmp: got '$got'"; fi
+if [[ "$got" == " lab-gateway-chat-key open-webui |static tmp " ]]; then ok "#88 AC6 open-webui references only Secrets open-webui and lab-gateway-chat-key; emptyDirs only static and tmp"
+else bad "#88 AC6 only Secrets open-webui and lab-gateway-chat-key, emptyDirs static and tmp: got '$got'"; fi
 got="$(k -n $A get deployment searxng -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1)"
 img="$(k -n $A get pods -l app=searxng -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
 if [[ " $got" == *" Available=True "* && "$img" == "$SX_IMAGE" ]]; then ok "#88 AC9 Deployment searxng is Available and runs $SX_IMAGE"
@@ -274,10 +277,10 @@ else bad "#88 AC9 SearXNG answers JSON to Open WebUI's pod: $sx"; fi
 
 # ---------------------------------------------------------------- AC7 NetworkPolicies
 node="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)"
-gw="$(ptcp open-webui lab-gateway.$P.svc 80)"
+gw="$(ptcp open-webui lab-gateway.$P.svc 8080)"
 sxc="$(ptcp open-webui searxng 8080)"
-if [[ "$gw" == OPEN && "$sxc" == OPEN ]]; then ok "#88 AC7 Open WebUI reaches lab-gateway:80 and searxng:8080"
-else bad "#88 AC7 Open WebUI reaches lab-gateway:80 ($gw) and searxng:8080 ($sxc)"; fi
+if [[ "$gw" == OPEN && "$sxc" == OPEN ]]; then ok "#88 AC7 Open WebUI reaches lab-gateway:8080 (chat) and searxng:8080"
+else bad "#88 AC7 Open WebUI reaches lab-gateway:8080 ($gw) and searxng:8080 ($sxc)"; fi
 if [[ "$gw" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI can't reach the node, the API server or other namespaces (control failed)"
 else
   open=""
@@ -299,7 +302,7 @@ if [[ "$pub" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI can't reach the inte
 elif [[ "$(ptcp open-webui 1.1.1.1 443)" == CLOSED ]]; then ok "#88 AC7 Open WebUI can't reach the internet (1.1.1.1:443; SearXNG can)"
 else bad "#88 AC7 Open WebUI can't reach the internet: it reached 1.1.1.1:443"; fi
 if [[ "$sxc" != OPEN ]]; then echo "SKIP #88 AC7 SearXNG can't reach the node (control failed)"
-elif [[ "$(ptcp searxng "$node" 10250)" == CLOSED && "$(ptcp searxng "$node" 6443)" == CLOSED && "$(ptcp searxng lab-gateway.$P.svc 80)" == CLOSED ]]; then
+elif [[ "$(ptcp searxng "$node" 10250)" == CLOSED && "$(ptcp searxng "$node" 6443)" == CLOSED && "$(ptcp searxng lab-gateway.$P.svc 8080)" == CLOSED ]]; then
   ok "#88 AC7 SearXNG can't reach the node (6443, 10250) or lab-gateway"
 else bad "#88 AC7 SearXNG can't reach the node or lab-gateway: one is open"; fi
 if ! e2e; then echo "SKIP #88 AC7 SearXNG can't reach a private pod IP on 443 (e2e helper policies)"
@@ -324,6 +327,23 @@ elif [[ "$cc" != OPEN || "$ctl" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI a
 elif [[ "$(tcp smoke-egress-ctl open-webui 8080)" == CLOSED && "$(tcp smoke-egress-ctl searxng 8080)" == CLOSED ]]; then
   ok "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it (no header spoofing)"
 else bad "#88 AC7 Open WebUI and SearXNG ingress reject an unlabelled pod whose egress allows it: one is open"; fi
+
+# ---------------------------------------------------------------- #22 listener chat
+# Control: AC2's chat went through chat with the right key. smoke-egress-ctl may send to the proxy
+# on 8080 (e2e policy) but lacks the label, so CLOSED is the proxy's ingress rule; smoke-chat-key
+# has the label and a wrong key, so 401 is the key policy.
+if ! e2e; then echo "SKIP #22 only Open WebUI reaches listener chat, a wrong key gets 401 (e2e helper policies)"
+elif ((chat_ok == 0)); then echo "SKIP #22 only Open WebUI reaches listener chat, a wrong key gets 401 (control: the chat failed)"
+else
+  un="$(tcp smoke-egress-ctl lab-gateway.$P.svc 8080)"
+  wrong="not-the-chat-key"
+  wk="$(k -n $A exec smoke-chat-key -- curl -sS -m 30 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $wrong" \
+    -H 'content-type: application/json' -d '{"model":"fast","messages":[{"role":"user","content":"ok"}]}' "$GWURL/chat/completions" 2>&1)"
+  if [[ "$un" == CLOSED ]]; then ok "#22 an unlabelled pod can't connect to listener chat (Open WebUI's chat works)"
+  else bad "#22 an unlabelled pod can't connect to listener chat: $un"; fi
+  if [[ "$wk" == 401 ]]; then ok "#22 a labelled pod with a wrong key gets 401 on listener chat (Open WebUI's key: 200)"
+  else bad "#22 a labelled pod with a wrong key gets 401 on listener chat: '$wk'"; fi
+fi
 
 # ---------------------------------------------------------------- AC8 one web search
 # Must return URLs on the VM. In e2e it depends on the host: CI runners have direct internet (real

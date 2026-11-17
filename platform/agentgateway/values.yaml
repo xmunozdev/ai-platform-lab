@@ -8,6 +8,8 @@ rbac:
 discoveryNamespaceSelectors:
   - matchExpressions:
       - {key: kubernetes.io/metadata.name, operator: In, values: [platform, identity, tools, agents, observability]}
+# #22: the controller fetches realm contoso's JWKS; Keycloak admits lab.ai/keycloak-client pods.
+podLabels: {lab.ai/keycloak-client: "true"}
 istio:
   enabled: false
 podSecurityContext: # the chart's container securityContext already drops ALL, read-only root, no escalation

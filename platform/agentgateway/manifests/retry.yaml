@@ -2,11 +2,13 @@
 # and the failover picks the next healthy priority, so the client doesn't see the error. The
 # backoff lets the 429's eviction land before the retry. v1.7.0 buffers the body for replay only
 # up to 64 KiB (hard-coded): a bigger request that hits a 429 returns it once (README). Policies
-# can't target an AgentgatewayModel, so this covers the whole `http` listener (MCP/A2A later too).
+# can't target an AgentgatewayModel, so this covers both listeners: `http` (models, MCP) and `chat`.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-retry}
 spec:
-  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   traffic:
     retry: {attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]}

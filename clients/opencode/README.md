@@ -57,9 +57,6 @@ lab doctor
 Then start `opencode`. Without `lab proxy` running OpenCode can't reach the gateway; when the
 session ends (30 min idle, 10 h max) the proxy answers 401 "run lab login".
 
-Until the gateway validates the token (#22), the SSH tunnel and the gateway's ingress policy
-are the boundary.
-
 | Alias | Use | Served by (`platform/agentgateway/README.md`) |
 |---|---|---|
 | `coder` | default model; **use this one for OpenCode work** | Gemini Flash |
@@ -74,10 +71,11 @@ They work in multi-turn chats only while the conversation stays small (#67).
 ## Force a rate limit (for #12)
 
 About 40 quick requests to `fast` go over Groq's free-tier per-minute limit, so the last ones
-come back `429` until failover (#11) is in place. Run it with the tunnel open:
+come back `429` until failover (#11) is in place. Run it with the tunnel and `lab proxy` open (the
+gateway needs a token, #22):
 ```bash
 for i in $(seq 1 40); do
-  curl -s -o /dev/null -w '%{http_code} ' http://localhost:8080/v1/chat/completions \
+  curl -s -o /dev/null -w '%{http_code} ' http://127.0.0.1:8089/v1/chat/completions \
     -H 'content-type: application/json' \
     -d '{"model":"fast","max_tokens":16,"messages":[{"role":"user","content":"Reply with one word: ok"}]}'
 done; echo

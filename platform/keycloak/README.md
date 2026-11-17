@@ -178,13 +178,20 @@ copy of `lab-cli` gets Marta's, Ana's and Luis's tokens (issuer, `aud`, 5 min, e
 wrong password is refused (control: the right one). On the VM, read-only: Actions → Inspect
 (namespace `identity`).
 
+`contoso-token.sh` is sourced by the smokes that call `lab-gateway`'s `http` listener (#22): the
+same kind of smoke-only `lab-cli` copy (5 min and 10 s tokens), deleted on exit.
+
+ReferenceGrants (`manifests/reference-grants.yaml`): `public-gateway-auth` (HTTPRoutes in
+`platform` → Service `keycloak`, #80) and `agentgateway-jwks` (AgentgatewayPolicy in `platform` →
+Service `keycloak`, so `lab-gateway`'s controller can fetch realm `contoso`'s JWKS, #22).
+
 ## NetworkPolicies (`manifests/network-policies.yaml`)
 
 | From | To | Port |
 |---|---|---|
 | Keycloak (`app=keycloak`) | Postgres | 5432 |
 | the node (`10.42.0.1`: SSH tunnel → NodePort 30081) | Keycloak | 8080 |
-| pods labelled `lab.ai/keycloak-client=true` in `identity`, `platform`, `agents` (#80 proxy, #82 oauth2-proxy) | Keycloak | 8080 |
+| pods labelled `lab.ai/keycloak-client=true` in `identity`, `platform`, `agents` (#80 proxy, #82 oauth2-proxy, #22 agentgateway controller) | Keycloak | 8080 |
 | Keycloak | Postgres only (plus DNS from `infra/k3s`) | 5432 |
 
 `keycloak-clients` gives labelled pods in `identity` egress to Keycloak; clients in other
