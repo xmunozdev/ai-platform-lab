@@ -12,6 +12,8 @@
 # #130 AC1-AC3: a request ending with an assistant message (OpenCode's last step) works on Gemini.
 # #107 AC1: a provider that hangs is cut by the backend timeout and failed over; e2e flips the mock
 # to "hang" per model.
+# #22 checks 1-2: listener http admits only valid realm-contoso tokens (Strict JWT); the other
+# calls on http carry Marta's token (platform/keycloak/contoso-token.sh).
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -20,6 +22,8 @@ cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/smoke.sh
 source ../../scripts/lib/smoke.sh
+# shellcheck source=platform/keycloak/contoso-token.sh
+source ../keycloak/contoso-token.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -36,6 +40,7 @@ SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/RE
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
+  ct_stop
   [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-* /tmp/hang-*' >/dev/null 2>&1
   # #14 AC1 deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
   [[ "${LAB_ENV:-}" == e2e ]] && restore_grant
@@ -142,6 +147,8 @@ for p in "${probes[@]}"; do
   k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1
 done
 sleep "$SETTLE"
+# #22: smoke-only copies of lab-cli in realm contoso (5 min and 10 s tokens), deleted on exit.
+ct_start agentgateway || bad "#22 smoke clients for Marta's tokens in realm contoso: couldn't create them"
 # TCP connect test: prints OPEN or CLOSED.
 tcp() { k -n "$1" exec "$2" -- sh -c "nc -z -w 5 $3 $4 && echo OPEN || echo CLOSED" 2>&1 | tail -1; }
 api="$(tcp $P smoke-ctrl kubernetes.default.svc 443)"
@@ -191,7 +198,8 @@ chat() {
   local body='{"model":"'"$1"'","max_tokens":1024,"messages":[{"role":"user","content":"Reply with one word: ok"}]}' out i
   local from="${2:-$P/smoke-gw-client}" base="${3:-$GW}" tries="${CHAT_TRIES:-3}"
   for ((i = 1; i <= tries; i++)); do
-    out="$(k -n "${from%/*}" exec "${from#*/}" -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
+    ct_refresh
+    out="$(k -n "${from%/*}" exec "${from#*/}" -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' -H "authorization: Bearer $CT_TOKEN" \
       -H 'content-type: application/json' -d "$body" "$base/v1/chat/completions" 2>&1)"
     [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
     ((i < tries)) && sleep 10
@@ -220,7 +228,8 @@ got="$(k -n $P get agentgatewaymodel -o jsonpath='{range .items[*]}{.metadata.na
 notready="$(tr ' ' '\n' <<<"$got" | awk -F: 'NF && !($2 ~ /Accepted=True/ && $2 ~ /ResolvedRefs=True/) {print $1}' | tr '\n' ' ')"
 if [[ $(wc -w <<<"$got") -eq $NMODELS && -z "$notready" ]]; then ok "#50 AC1 all $NMODELS models are Accepted and ResolvedRefs (Secrets resolved)"
 else bad "#50 AC1 all $NMODELS models are Accepted and ResolvedRefs: '${notready:-$got}'"; fi
-ids="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" "$GW/v1/models" 2>&1 | python3 -c 'import json, sys
+ct_refresh
+ids="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -H "authorization: Bearer $CT_TOKEN" "$GW/v1/models" 2>&1 | python3 -c 'import json, sys
 try: print(" ".join(sorted(m["id"] for m in json.load(sys.stdin)["data"])))
 except Exception as e: print("unparseable:", e)')"
 if [[ "$ids" == "coder fast judge" ]]; then ok "#50 AC1 GET /v1/models lists only coder fast judge"
@@ -228,6 +237,42 @@ else bad "#50 AC1 GET /v1/models lists only coder fast judge: got '$ids'"; fi
 missing=""; for a in coder fast judge; do grep -q "^| \`$a\` |" README.md || missing+="$a "; done
 if [[ -z "$missing" ]]; then ok "#50 AC1 README has the alias -> model table"
 else bad "#50 AC1 README has the alias -> model table: no row for $missing"; fi
+
+# ---------------------------------------------------------------- #22 JWT on listener http
+# jchat <token>: one request for fast with that bearer ("" = no Authorization); prints the status.
+jchat() {
+  local h=(); [[ -n "$1" ]] && h=(-H "authorization: Bearer $1")
+  k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -o /dev/null -w '%{http_code}' "${h[@]}" -H 'content-type: application/json' \
+    -d '{"model":"fast","max_tokens":16,"messages":[{"role":"user","content":"ok"}]}' "$GW/v1/chat/completions" 2>&1
+}
+# The controller fetches the JWKS after the policy appears (retries every 15 s): until then, 401.
+ct_refresh
+for _ in $(seq 1 30); do [[ "$(jchat "$CT_TOKEN")" == 401 ]] || break; sleep 3; done
+# Check 1: no token -> 401; control: Marta's token -> 200.
+with="$(jchat "$CT_TOKEN")"; without="$(jchat "")"
+if [[ "$with" != 200 ]]; then bad "#22 AC1 listener http: Marta's token gets 200 (control): got '$with'"
+elif [[ "$without" == 401 ]]; then ok "#22 AC1 listener http: no token -> 401; Marta's token -> 200"
+else bad "#22 AC1 listener http: no token -> 401: got '$without'"; fi
+# Check 2: a 10 s token works at once (control), not with its signature altered, nor once expired
+# (v1.7.0 allows 60 s leeway: wait exp + 65 s).
+short="$(ct_mint short)"
+forged="$(python3 -c 'import sys
+h, p, sig = sys.argv[1].split(".")
+i = len(sig) // 2
+print(".".join([h, p, sig[:i] + ("A" if sig[i] != "A" else "B") + sig[i + 1:]]))' "$short" 2>/dev/null)"
+exp="$(python3 -c 'import base64, json, sys
+p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["exp"])' "$short" 2>/dev/null)"
+fresh="$(jchat "$short")"; bent="$(jchat "$forged")"
+if [[ "$fresh" != 200 || -z "$exp" ]]; then
+  echo "SKIP #22 AC1 an altered or expired token gets 401 (control: the fresh 10 s token got '$fresh')"
+else
+  if [[ "$bent" == 401 ]]; then ok "#22 AC1 listener http: a token with an altered signature -> 401 (unaltered: 200)"
+  else bad "#22 AC1 listener http: a token with an altered signature -> 401: got '$bent'"; fi
+  wait_s=$((exp + 65 - $(date +%s))); ((wait_s > 0)) && sleep "$wait_s"
+  old="$(jchat "$short")"
+  if [[ "$old" == 401 ]]; then ok "#22 AC1 listener http: the 10 s token, expired past the 60 s leeway -> 401 (fresh: 200)"
+  else bad "#22 AC1 listener http: an expired token -> 401: got '$old'"; fi
+fi
 
 # AC2: each alias answers 200 with content. e2e: the mock names the concrete model that served it.
 fast_ok=0
@@ -362,7 +407,8 @@ else bad "#51 AC1 #139 AC5 every node runs kube-proxy nodeport-addresses=127.0.0
 post() {
   local body out i; body="$(cat)"
   for i in 1 2; do
-    out="$(k -n $P exec -i smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' \
+    ct_refresh
+    out="$(k -n $P exec -i smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' -H "authorization: Bearer $CT_TOKEN" \
       -H 'content-type: application/json' --data-binary @- "$GW/v1/chat/completions" <<<"$body" 2>&1)"
     [[ "$(tail -1 <<<"$out")" =~ ^(429|5..)$ ]] || break
     ((i < 2)) && sleep 10
@@ -642,10 +688,11 @@ else
     # Known v1.7.0 limit (README, owner decision on #11): bodies over 64 KiB aren't buffered for
     # retry, so that first request returns the 429. Fails if a future version lifts the limit.
     mock 'touch /tmp/429-gemini-flash'
+    ct_refresh
     # shellcheck disable=SC2016 # $pad and $(...) expand inside the client pod
     big="$(k -n $P exec smoke-gw-client -- sh -c 'pad=$(head -c 70000 /dev/zero | tr "\0" a)
       printf "{\"model\":\"coder\",\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}" "$pad" |
-      curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' 2>&1)"
+      curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "authorization: Bearer $1" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' big "$CT_TOKEN" 2>&1)"
     mock 'rm -f /tmp/429-gemini-flash'
     if ((d429 < 1)); then echo "SKIP #11 AC4 known limit over 64 KiB (control: the mock never returned 429)"
     elif [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
@@ -723,7 +770,8 @@ tchat() {
   local body tp=(); body="$(python3 -c 'import json, sys; print(json.dumps({"model": sys.argv[1], "max_tokens": 64,
     "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$1" "$4")"
   [[ -n "$2" ]] && tp=(-H "traceparent: 00-$2-$3-01")
-  k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' -H 'content-type: application/json' \
+  ct_refresh
+  k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -w '\n%{http_code}' -H 'content-type: application/json' -H "authorization: Bearer $CT_TOKEN" \
     "${tp[@]}" -d "$body" "$GW/v1/chat/completions" 2>&1
 }
 # jtrace <trace id> [<tries>]: the trace from the Jaeger stand-in once it holds the LLM span (the

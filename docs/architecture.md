@@ -29,7 +29,8 @@ shipped with its component. Flux applies every component from `main` (ADR 0021).
   oauth2-proxy, solver pods and xDS.
 - **In-cluster callers** carry the label the target admits: `lab.ai/keycloak-client` (→ Keycloak,
   from `identity`, `platform`, `agents`), `lab.ai/chat-client` (oauth2-proxy → Open WebUI),
-  `lab.ai/gateway-client` (→ `lab-gateway`), `lab.ai/otel-client` (→ collector). Keycloak also
+  `lab.ai/gateway-client` (→ `lab-gateway` `http`, from `platform`), `lab.ai/gateway-chat-client`
+  (Open WebUI → `lab-gateway` `chat` :8080), `lab.ai/otel-client` (→ collector). Keycloak also
   admits the node (tunnel NodePort 30081).
 
 ```mermaid
@@ -45,7 +46,7 @@ flowchart LR
   subgraph vm["VM · k3s · every lab namespace default-deny, DNS only, plus explicit allows"]
     subgraph ns_platform["ns: platform · quota 1.5Gi"]
       gwc["agentgateway controller<br/>Gateway API · xDS"]
-      gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>/mcp → Rovo MCP<br/>JWT · CEL authz · token exchange [P5,6]"]
+      gw["agentgateway proxy · lab-gateway<br/>aliases coder · fast · judge<br/>/mcp → Rovo MCP<br/>http :80: contoso JWT · chat :8080: key<br/>CEL authz · token exchange [P5,6]"]
       pgw["agentgateway proxy · public-gateway<br/>LoadBalancer :443 TLS Let's Encrypt<br/>:80 ACME + 301 to https"]
       reg["agentregistry<br/>catalog [P7]"]
       pg[("Postgres<br/>shared [P5,7]")]
@@ -98,7 +99,7 @@ flowchart LR
   le -- "HTTP-01 :80 → solver route" --> pgw
   o2p -- "token · JWKS in-cluster :8080<br/>(keycloak-client)" --> kc
   o2p -- "logged-in only · X-Forwarded-Email<br/>(chat-client) :8080" --> owui
-  owui -- "aliases :80 (gateway-client)" --> gw
+  owui -- "aliases · chat :8080 + static key<br/>(gateway-chat-client)" --> gw
   owui -- "search JSON :8080" --> sx
   sx -- "egress: public :443 only" --> web
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
@@ -109,7 +110,8 @@ flowchart LR
   gw -- "MCP /mcp · read-only service token<br/>6 read tools allowlisted (CEL)<br/>egress: public :443 only" --> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
   gw -. "exchanged token [P6]" .-> hr
-  gw -. "JWKS · token exchange [P5]" .-> kc
+  gwc -- "JWKS contoso :8080<br/>(keycloak-client)" --> kc
+  gw -. "token exchange [P5]" .-> kc
   ka -- "service identity" --> gw
   ka -- "digest comment" --> gh
   reg --> pg
@@ -196,7 +198,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | GitHub Actions | CI: static checks, e2e on throwaway k3s (ADR 0009), nightly `e2e-nightly.yml`; deploy over SSH until #146 | SaaS | 1 |
 | k3s | Single node. `infra/k3s`: namespaces, LimitRanges, quotas, Pod Security, default-deny policies (ADR 0011, #8), namespace `lab-smoke` and `lab-smoke` RBAC (#142) | VM | 1 |
 | Verify agent | `deploy/verify.sh` on a systemd timer: Flux Ready → `vm-smoke` (§2.2) | VM | 4b |
-| agentgateway | Gateway `lab-gateway` in `platform` (controller + proxy). Aliases `coder`, `fast`, `judge` over `Internal` provider models (#50), each a failover chain with health eviction, listener retry (#11) and a 30 s backend timeout (#107); traces to the collector, metadata only (#14); metrics on 15020 (#71) | VM | 2, 5, 6 |
+| agentgateway | Gateway `lab-gateway` in `platform` (controller + proxy). Aliases `coder`, `fast`, `judge` over `Internal` provider models (#50), each a failover chain with health eviction, listener retry (#11) and a 30 s backend timeout (#107); traces to the collector, metadata only (#14); metrics on 15020 (#71). Listener `http` requires a realm-`contoso` JWT; listener `chat` (:8080, Open WebUI only) a static key (#22) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard, vendored) + agentgateway CRDs | VM | 2 |
 | Free model APIs | Groq, Gemini; OpenRouter `:free` last. No card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime; MCP server `lab-tools` = the gateway's `/mcp`, its tools denied to every agent that doesn't allow them (`build`, `plan` never see the schemas); `jira-scout` read-only over it (#18) | Laptop | 2, 4 |
@@ -370,7 +372,7 @@ flowchart LR
     entry["ssh-entry (root-owned)<br/>deploy · inspect · status"]
     api["k3s API :6443<br/>(not public)"]
     np["NodePort lab-gateway-nodeport<br/>127.0.0.1:30080 only"]
-    gw["agentgateway proxy<br/>lab-gateway :80 (ns platform)"]
+    gw["agentgateway proxy<br/>lab-gateway :80 contoso JWT (ns platform)"]
     npk["NodePort keycloak-nodeport<br/>127.0.0.1:30081 only"]
     kc["Keycloak :8080 (ns identity)<br/>admin hostname localhost:8081"]
     slb["ServiceLB<br/>host :80 · :443"]
@@ -411,7 +413,11 @@ flowchart LR
 - Live: `lab login` + `lab proxy` (ADR 0017) put Marta's (or `--user`'s) access token on every
   OpenCode call; the refresh token is SSO-session bound (no `offline_access`), so the realm's idle
   and max limits apply to the laptop too.
-- Planned (P5): the gateway validates these tokens (#22); token exchange (RFC 8693, #26).
+- Live: `lab-gateway`'s `http` listener (models, `/mcp`) admits only these tokens: Strict JWT,
+  issuer `…/realms/contoso`, audience `lab-gateway`, JWKS fetched in-cluster by the controller
+  (ADR 0024). The proxy drops the token before calling upstream. Open WebUI uses listener `chat`
+  with a static key (a service credential; per-user chat identity later).
+- Planned (P5): token exchange (RFC 8693, #26).
 - Three authorization levels: (1) tool visibility, CEL `mcpAuthorization` on `jwt` claims +
   `mcp.tool.name`; (2) the same rules per `call_tool`; (3) `contoso-hr` filters rows by the
   exchanged token's subject. Today levels 1–2 run without `jwt`: the Rovo read-tool allowlist

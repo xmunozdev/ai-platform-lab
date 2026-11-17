@@ -42,3 +42,12 @@ spec:
         kinds:
           - {group: agentgateway.dev, kind: AgentgatewayModel}
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    # #22: Open WebUI's listener. A static key (auth.yaml) and the NetworkPolicy admit only Open
+    # WebUI; models only, no MCP. Pod port = Service port 8080.
+    - name: chat
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}

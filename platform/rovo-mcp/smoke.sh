@@ -10,6 +10,8 @@
 # #139 AC2/AC3/AC5: Flux applies it, health-checks it and substitutes the site from ConfigMap
 # flux-system/lab-settings; the preflights are smoke checks. e2e also proves a Kustomization
 # without the ConfigMap is not Ready and names it (throwaway smoke-rovo-nosite in tools).
+# #22: /mcp is on listener http, so every gateway call carries Marta's token
+# (platform/keycloak/contoso-token.sh); that token is the client Authorization AC3 checks.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -17,6 +19,8 @@ cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/smoke.sh
 source ../../scripts/lib/smoke.sh
+# shellcheck source=platform/keycloak/contoso-token.sh
+source ../keycloak/contoso-token.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -39,6 +43,7 @@ e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
+  ct_stop
   e2e && k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
   e2e && k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
   return 0
@@ -58,6 +63,7 @@ start_probe smoke-mcp-client "lab.ai/gateway-client=true"
 if e2e; then start_probe smoke-mcp-direct "smoke-role=mcp-direct"; probes+=(smoke-mcp-direct); fi
 for p in "${probes[@]}"; do k -n $P wait "pod/$p" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
 sleep "$SETTLE"
+ct_start rovo-mcp || echo "FAIL #22 smoke clients for Marta's tokens in realm contoso: couldn't create them"
 
 # post <probe> <url> <session id> <JSON-RPC body> [curl args]: prints "<status> <session id>",
 # then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-". Never truncated:
@@ -66,6 +72,7 @@ post() {
   local from=$1 url=$2 sid=$3 body=$4 hs=()
   shift 4
   [[ -n "$sid" && "$sid" != - ]] && hs=(-H "mcp-session-id: $sid")
+  if [[ "$url" == "$URL" ]]; then ct_refresh; hs+=(-H "authorization: Bearer $CT_TOKEN"); fi
   k -n $P exec "$from" -- curl -sS -m "$TIMEOUT" -D - -H 'content-type: application/json' \
     -H 'accept: application/json, text/event-stream' "${hs[@]}" "$@" -d "$body" "$url" 2>&1 | python3 -c '
 import sys
@@ -144,8 +151,9 @@ if e2e; then
   else bad "#114 AC2 tools/call searchJiraIssuesUsingJql succeeds: '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
 else echo "SKIP #114 AC2 tools/call against the stand-in (e2e only; AC5 checks Rovo on the VM)"; fi
 
-# AC3: a client-sent Authorization doesn't reach upstream. e2e control: the stand-in itself
-# rejects that header (so a 200 through the gateway means the gateway replaced it). VM: weaker, no
+# AC3: a client-sent Authorization (since #22, Marta's token) doesn't reach upstream. e2e
+# control: the stand-in itself rejects a foreign one (so a 200 through the gateway means the
+# gateway replaced it). VM: weaker, no
 # control (we don't call Rovo without the gateway): Rovo rejects foo:bar, so tools/list working
 # with it shows the same; e2e is the real proof.
 if e2e; then
@@ -153,10 +161,10 @@ if e2e; then
   if [[ "$(head -1 <<<"$direct")" != 401* ]]; then
     echo "SKIP #114 AC3 a client's Authorization doesn't reach upstream (control: the stand-in didn't reject it directly: $(head -1 <<<"$direct"))"
   else
-    session "$C" -H "Authorization: $CLIENT_AUTH"
-    out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql 'project = ITS')" -H "Authorization: $CLIENT_AUTH")"
+    session "$C"
+    out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql 'project = ITS')")"
     got="$(text "$(tail -1 <<<"$out")")"
-    if [[ "$got" == "mock searchJiraIssuesUsingJql auth-ok" ]]; then ok "#114 AC3 with a client 'Authorization: $CLIENT_AUTH' the stand-in still sees the Secret's value (direct: 401)"
+    if [[ "$got" == "mock searchJiraIssuesUsingJql auth-ok" ]]; then ok "#114 AC3 with the client's Bearer token the stand-in still sees the Secret's value (direct with another: 401)"
     else bad "#114 AC3 a client's Authorization doesn't reach upstream: '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
   fi
   # Clients can't bypass the gateway: the gateway client can't reach the upstream directly.
@@ -166,11 +174,11 @@ if e2e; then
     bad "#114 AC3 gateway clients can't reach the upstream directly: HTTP $got"
   else ok "#114 AC3 gateway clients can't reach the upstream directly (NetworkPolicy)"; fi
 else
-  session "$C" -H "Authorization: $CLIENT_AUTH"
-  out="$(post "$C" "$URL" "$SID" "$LIST" -H "Authorization: $CLIENT_AUTH")"
+  session "$C"
+  out="$(post "$C" "$URL" "$SID" "$LIST")"
   got="$(names "$(tail -1 <<<"$out")")"
   if ((ac1 == 0)); then echo "SKIP #114 AC3 a client's Authorization doesn't reach Rovo (control: AC1 failed)"
-  elif [[ -n "$got" ]]; then ok "#114 AC3 with a client 'Authorization: $CLIENT_AUTH' Rovo still sees the Secret's value"
+  elif [[ -n "$got" ]]; then ok "#114 AC3 with the client's Bearer token Rovo still sees the Secret's value"
   else bad "#114 AC3 a client's Authorization doesn't reach Rovo: $(tr '\n' ' ' <<<"$out" | cut -c1-200)"; fi
 fi
 

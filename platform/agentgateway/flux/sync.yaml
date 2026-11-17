@@ -9,7 +9,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: agentgateway}
 spec:
-  dependsOn: [{name: infra-k3s}, {name: agentgateway-crds}, {name: observability}]
+  dependsOn: [{name: infra-k3s}, {name: agentgateway-crds}, {name: observability}, {name: keycloak}]
   sourceRef: {kind: GitRepository, name: lab}
   path: ./platform/agentgateway/flux/release
   prune: true

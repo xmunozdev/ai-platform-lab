@@ -1,6 +1,6 @@
 # agentgateway
 
-**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11) with a backend timeout (#107), traces (#14) and metrics (#71) live
+**Phase:** 2, 5, 6 · **Status:** controller + Gateway (#10), model aliases (#50), laptop NodePort (#51), failover (#11) with a backend timeout (#107), traces (#14), metrics (#71) and JWT auth (#22) live
 
 The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **controller**
 (control plane) watches Gateway API and agentgateway objects and pushes config over xDS to the
@@ -16,7 +16,8 @@ The single front door for model, MCP and A2A traffic, in Kubernetes mode: a **co
 - #80: the same controller also runs a second Gateway, `public-gateway`, the lab's public entry.
   It lives in its own component, [`platform/public-gateway`](../public-gateway/README.md), so it
   stays separate from this model gateway.
-- Phase 5: JWT validation (Keycloak). Phase 6: MCP federation, CEL authz, token exchange.
+- #22: listener `http` admits only realm-`contoso` JWTs; Open WebUI uses listener `chat` with a
+  static key (ADR 0024). Phase 6: MCP federation, CEL authz, token exchange.
 
 **Enterprise mapping:** L1 AI gateway (`docs/architecture.md` §4), like Azure APIM AI Gateway:
 the controller is the management plane, the proxy is the gateway unit. ADRs 0002, 0012.
@@ -280,6 +281,27 @@ sum by (gen_ai_request_model, gen_ai_token_type) (increase(agentgateway_gen_ai_c
 Checked in Grafana Cloud (#72): the query returns tokens per model as written. If a later
 version renames a metric, search the metrics browser for `agentgateway_gen_ai`.
 
+## Authentication (#22, ADR 0024)
+
+`manifests/auth.yaml`, two `AgentgatewayPolicy` objects, one per listener:
+
+| Listener | Port | Who | Credential |
+|---|---|---|---|
+| `http` | 80 | laptop (`lab proxy`), platform pods with `lab.ai/gateway-client` | realm `contoso` access token (Strict JWT) |
+| `chat` | 8080 | Open WebUI only (`lab.ai/gateway-chat-client` in `agents`) | key from Secret `lab-gateway-chat-key` |
+
+- **JWT:** issuer `https://auth.lab.xmunoz.dev/realms/contoso`, audience `lab-gateway`. The
+  **controller** (not the proxy) fetches `/realms/contoso/protocol/openid-connect/certs` from
+  Service `identity/keycloak:8080`, caches it 5 min and pushes the keys to the proxy over xDS. It
+  needs ReferenceGrant `agentgateway-jwks` (`platform/keycloak`), label
+  `lab.ai/keycloak-client` (`values.yaml`) and the egress rule in `agentgateway-controller`.
+  Until the keys arrive, every `http` request is 401 (fails closed).
+- v1.7.0 accepts tokens up to 60 s past `exp` (library default leeway); the proxy removes the
+  validated token before calling a provider or Rovo.
+- Unknown paths still return 404 before auth (the policy runs after routing).
+- Check by hand: `lab login`, then `lab proxy`; without the proxy `curl localhost:8080/v1/models`
+  returns 401.
+
 ## Laptop access (#51)
 
 Service `lab-gateway-nodeport` (`manifests/nodeport.yaml`) is a NodePort `30080` on the proxy's
@@ -468,7 +490,7 @@ kubectl -n platform get pods                  # agentgateway-…, lab-gateway-�
 `kubectl top` on the VM once models carry real traffic.
 
 ## Secrets
-Created by the owner on the VM (#9), referenced by name from `manifests/models.yaml`. Values never
+Created by the owner on the VM (#9, #170), referenced by name from `manifests/`. Values never
 go in Git; `check-secrets.sh` prints names only.
 
 | Secret (ns `platform`) | Key | Used by |
@@ -476,6 +498,7 @@ go in Git; `check-secrets.sh` prints names only.
 | `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b`, `groq-qwen-27b` |
 | `llm-gemini` | `Authorization` | `gemini-flash`, `gemini-flash-lite` |
 | `llm-openrouter` | `Authorization` | `openrouter-gemma` |
+| `lab-gateway-chat-key` | `key` | listener `chat` (`lab-gateway-chat-key` policy); same value in `agents` for Open WebUI |
 
 ## Docs (pinned version)
 agentgateway 1.7.x: https://agentgateway.dev/docs/kubernetes/latest/ (install/helm,

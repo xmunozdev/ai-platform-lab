@@ -22,7 +22,7 @@ spec:
   selector: {matchLabels: {app: open-webui}}
   template:
     metadata:
-      labels: {app: open-webui, lab.ai/gateway-client: "true"}
+      labels: {app: open-webui, lab.ai/gateway-chat-client: "true"}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -57,11 +57,13 @@ spec:
             - {name: ENABLE_API_KEYS, value: "false"}
             - {name: JWT_EXPIRES_IN, value: 12h}
             - {name: CORS_ALLOW_ORIGIN, value: https://code.lab.xmunoz.dev}
-            # Models: the gateway aliases only. lab-gateway needs no key; the value is a placeholder.
+            # Models: the gateway aliases only, on lab-gateway's keyed listener chat (#22). The key is
+            # the owner's Secret lab-gateway-chat-key (#170), sent as Authorization: Bearer.
             - {name: ENABLE_OLLAMA_API, value: "false"}
             - {name: ENABLE_OPENAI_API, value: "true"}
-            - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local/v1}
-            - {name: OPENAI_API_KEYS, value: none}
+            - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local:8080/v1}
+            - name: OPENAI_API_KEYS
+              valueFrom: {secretKeyRef: {name: lab-gateway-chat-key, key: key}}
             - {name: DEFAULT_MODELS, value: coder}
             # No code, no plugins, no side channels.
             - {name: ENABLE_CODE_EXECUTION, value: "false"}

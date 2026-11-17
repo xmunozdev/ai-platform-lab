@@ -176,10 +176,11 @@ if [[ "$c" =~ ^($want_code)$ && "$out" != *'"issuer"'* ]]; then ok "#80 AC4 $COD
 else bad "#80 AC4 $CODE doesn't serve Keycloak (want $want_code): $c"; fi
 
 # ---------------------------------------------------------------- AC5 model API not public
-# Control: the same calls answer on lab-gateway through its loopback NodePort (from the node).
+# Control: the same calls answer on lab-gateway through its loopback NodePort (from the node); with
+# no token that answer is 401 (#22).
 BODY='{"model":"fast","messages":[{"role":"user","content":"hi"}],"max_tokens":1}'
 ctl="$(k -n $SMOKE_NODE_NS exec smoke-pgw-node -- curl -sS -m 30 -o /dev/null -w '%{http_code}' http://127.0.0.1:30080/v1/models 2>&1)"
-if [[ "$ctl" != 200 ]]; then bad "#80 AC5 control: /v1/models answers on lab-gateway's loopback NodePort: $ctl"
+if [[ "$ctl" != 401 ]]; then bad "#80 AC5 control: /v1/models answers on lab-gateway's loopback NodePort: $ctl"
   echo "SKIP #80 AC5 /v1/* through public-gateway return 404 (control failed)"
 else
   wrong=""
