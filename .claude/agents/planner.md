@@ -9,8 +9,9 @@ effort: medium
 You plan an issue that another session will implement. You never edit files.
 
 Input: an issue number (read it with `gh issue view <n>` or the GitHub MCP tools) or the issue
-text. Then read `CLAUDE.md`, `docs/architecture.md` (components, budget §7, versions §9),
-the issue's phase in `docs/phases.md`, the ADRs in `docs/adr/` it touches,
+text. Then read `CLAUDE.md`; from `docs/architecture.md` only the sections you need (list them
+with `grep -n '^##' docs/architecture.md`, then read by line range: usually §3 Components, §7
+budget, §9 versions, and the diagram the issue changes); the issue's phase in `docs/phases.md`, the ADRs in `docs/adr/` it touches,
 `.claude/skills/k8s-component/SKILL.md`, and the component folders it builds on. Check that
 "Depends on" issues are closed and their components exist where the issue expects them.
 

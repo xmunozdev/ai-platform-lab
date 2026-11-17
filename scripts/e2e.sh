@@ -15,6 +15,8 @@
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
+# Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
+# failed) and one summary line.
 #      E2E_FORCE_FAIL=1 fails before the cluster (tests the nightly failure path).
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -60,10 +62,17 @@ smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped depende
     c="${line#* }"
     if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
     if [[ "$line" == dependent* ]]; then log "skip smoke $c (dependent: deployed, not smoked on PRs; nightly --all smokes it)"; continue; fi
-    log "smoke $c"
-    ((DRY)) || "./$c/smoke.sh" || failed=1
+    if ((DRY)); then log "smoke $c"; else smoke_one "$c" || failed=1; fi
   done
   return "$failed"
+}
+smoke_one() { # <component>: prints its FAIL and SKIP lines (every non-ok line if it failed), then one summary
+  local c="$1" t=$SECONDS out rc=0
+  out="$("./$c/smoke.sh" 2>&1)" || rc=$?
+  if ((rc)); then grep -v '^ok ' <<<"$out" || true; else grep '^SKIP' <<<"$out" || true; fi
+  count() { grep -c "^$1" <<<"$out" || true; }
+  log "smoke $c: $(count "ok ") ok, $(count SKIP) skip, $(count FAIL) fail ($((SECONDS - t))s)$( ((rc)) && echo ' FAILED')"
+  return "$rc"
 }
 DRY=0
 [[ "${E2E_DRY_RUN:-}" == 1 ]] && DRY=1
