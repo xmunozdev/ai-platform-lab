@@ -75,6 +75,14 @@ spec:
             # Fills ${OPENCODE_WEB_CLIENT_SECRET} in realms/lab-admin.json at import.
             - name: OPENCODE_WEB_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: keycloak-clients, key: opencode-web-client-secret}}
+            # Fill ${CONTOSO_*_PASSWORD} in realms/contoso.json at import (fake users, #20). Not optional:
+            # an unset variable would stay a literal "${...}" password.
+            - name: CONTOSO_ANA_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: ana}}
+            - name: CONTOSO_LUIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: luis}}
+            - name: CONTOSO_MARTA_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: marta}}
             # The image default (70% of the limit) leaves too little room for metaspace and threads.
             - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25"}
           resources:

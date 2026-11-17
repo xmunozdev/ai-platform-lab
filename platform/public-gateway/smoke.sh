@@ -141,6 +141,11 @@ login_ok=0
 if [[ "$(code "$login")" == 200 && ${#assets[@]} -gt 0 && -z "$bad_assets" ]]; then
   login_ok=1; ok "#80 AC4 the lab-admin login page and its ${#assets[@]} /resources assets answer 200"
 else bad "#80 AC4 the lab-admin login page and its /resources assets answer 200: page $(code "$login"), ${#assets[@]} assets, failing:$bad_assets"; fi
+# #20 AC1/AC3: realm contoso's login page for lab-cli (PKCE S256, any loopback port) is public.
+# The challenge is the RFC 7636 example; nothing is redeemed.
+out="$(pcurl "https://$AUTH/realms/contoso/protocol/openid-connect/auth?client_id=lab-cli&response_type=code&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcb&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")"
+if [[ "$(code "$out")" == 200 && "$out" == *'id="kc-form-login"'* ]]; then ok "#20 AC3 realm contoso's login page for lab-cli (PKCE, loopback redirect) answers 200 through public-gateway"
+else bad "#20 AC3 realm contoso's login page for lab-cli answers 200 through public-gateway: $(code "$out") $(sed '$d' <<<"$out" | grep -o 'kc-feedback-text[^<]*<[^<]*' | head -1)"; fi
 if ((disc_ok == 0 || login_ok == 0)); then echo "SKIP #80 AC4 other paths on $AUTH return 404 (control failed)"
 else
   wrong=""

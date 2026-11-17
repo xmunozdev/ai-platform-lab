@@ -1,0 +1,104 @@
+{
+  "realm": "contoso",
+  "displayName": "Contoso Iberia (fake)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {"name": "employee", "description": "Every Contoso employee"},
+      {"name": "hr", "description": "Human resources"},
+      {"name": "finance", "description": "Finance"}
+    ]
+  },
+  "users": [
+    {
+      "username": "ana",
+      "email": "ana@contoso.example",
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "Garcia",
+      "enabled": true,
+      "realmRoles": ["hr", "employee"],
+      "credentials": [{"type": "password", "value": "${CONTOSO_ANA_PASSWORD}", "temporary": false}]
+    },
+    {
+      "username": "luis",
+      "email": "luis@contoso.example",
+      "emailVerified": true,
+      "firstName": "Luis",
+      "lastName": "Martinez",
+      "enabled": true,
+      "realmRoles": ["finance", "employee"],
+      "credentials": [{"type": "password", "value": "${CONTOSO_LUIS_PASSWORD}", "temporary": false}]
+    },
+    {
+      "username": "marta",
+      "email": "marta@contoso.example",
+      "emailVerified": true,
+      "firstName": "Marta",
+      "lastName": "Lopez",
+      "enabled": true,
+      "realmRoles": ["employee"],
+      "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "lab-cli",
+      "name": "Lab CLI (public client, loopback redirect)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["http://127.0.0.1/*"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience lab-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "lab-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "scopeMappings": [
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance"]}
+  ]
+}
