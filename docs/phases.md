@@ -112,7 +112,7 @@ the interval; a bad commit gives a red `vm-smoke` and a `fix:` issue.
 ## Phase 5 — Identity (Lesson 5 / Phase 2 security)
 Goal: identity comes from the token.
 - [x] Realm `contoso` in the Keycloak from Phase 3b (#20); users Ana/Luis/Marta; roles hr/finance/employee
-- [ ] OpenCode/clients obtain a Keycloak token (`lab login` + local token proxy, ADR 0017)
+- [x] OpenCode/clients obtain a Keycloak token (`lab login` + local token proxy, ADR 0017)
 - [ ] agentgateway validates JWTs (issuer, audience, JWKS)
 
 **Verify:** request without token → 401; with Marta's token → 200; expired token → 401.

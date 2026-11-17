@@ -13,6 +13,8 @@ Close last week's `checkin` issue if it's still open (comment "superseded").
 Body, short and scannable on a phone:
 
 1. **Shipped**: PRs merged in the last 7 days (title + link), and whether their deploys are green.
+   Mark with 🔧 each one that changed `infra/`, `platform/keycloak/`, a NetworkPolicy or RBAC:
+   these auto-merged without the owner (ADR 0023) and are worth a read.
 2. **Waiting on you**: `needs-human` PRs, `human-task` issues (what each unblocks) and `blocked`
    issues, each with its one question restated.
 3. **Queue**: number of `ready` issues and the next 3 in nightly order.

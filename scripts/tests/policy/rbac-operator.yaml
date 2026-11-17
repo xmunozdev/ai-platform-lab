@@ -1,0 +1,12 @@
+# expect: none
+# Control for rbac-dangerous: an operator's wildcard on its own CRD group, read-only built-ins.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: operator}
+rules:
+  - apiGroups: [example.lab.dev]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: [apps]
+    resources: ["*"]
+    verbs: [get, list, watch]

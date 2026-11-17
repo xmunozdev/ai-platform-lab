@@ -1,0 +1,16 @@
+# expect: workload
+# A hostPath mount and another component's ServiceAccount, each enough to leave the namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: host, namespace: platform}
+spec:
+  selector: {matchLabels: {app: host}}
+  template:
+    metadata: {labels: {app: host}}
+    spec:
+      serviceAccountName: kustomize-controller
+      volumes: [{name: root, hostPath: {path: /}}]
+      containers:
+        - name: c
+          image: busybox:1.37.0
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 32Mi}}

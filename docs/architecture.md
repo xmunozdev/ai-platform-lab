@@ -36,7 +36,7 @@ shipped with its component. Flux applies every component from `main` (ADR 0021).
 flowchart LR
   subgraph laptop["Laptop · WSL2"]
     oc["OpenCode<br/>aliases coder · fast · judge<br/>jira-scout (read-only, lab-tools)"]
-    lab["lab harness<br/>setup · tunnel · doctor<br/>login [P5] · sync [P7]"]
+    lab["lab harness<br/>setup · tunnel · doctor<br/>login · proxy :8089 · sync [P7]"]
   end
   subgraph phone["Phone · 5G"]
     ph["Browser"]
@@ -103,7 +103,8 @@ flowchart LR
   sx -- "egress: public :443 only" --> web
   oc -. "websearch (OPENCODE_ENABLE_EXA)" .-> exa
   lab -- "config · catalog links · SSH tunnel · doctor" --> oc
-  oc -- "SSH tunnel → 127.0.0.1:30080<br/>/v1 aliases · /mcp lab-tools · JWT [P5]" --> gw
+  oc -- "lab proxy :8089 adds Bearer (contoso)<br/>SSH tunnel → 127.0.0.1:30080<br/>/v1 aliases · /mcp lab-tools" --> gw
+  lab -- "lab login: auth code + PKCE · refresh<br/>(lab-cli, via public-gateway)" --> pgw
   lab -- "SSH tunnel → 127.0.0.1:30081 · admin console" --> kc
   gw -- "MCP /mcp · read-only service token<br/>6 read tools allowlisted (CEL)<br/>egress: public :443 only" --> atl
   gw -- "aliases → failover chains<br/>egress: public :443 only" --> llm
@@ -141,7 +142,7 @@ flowchart TD
   rev --> pr["PR"]
   pr --> ci["CI: static checks · guard ·<br/>e2e on k3d: install deps + dependents,<br/>smoke changed only"]
   ci -- "red" --> build
-  ci --> guarded{"guarded path?"}
+  ci --> guarded{"guarded path?<br/>CI · Claude · deploy · Flux wiring<br/>checks · policy exemptions"}
   guarded -- "yes" --> owner["owner adds human-approved"]
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
@@ -199,7 +200,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | agentgateway-crds | Gateway API v1.6.3 (standard, vendored) + agentgateway CRDs | VM | 2 |
 | Free model APIs | Groq, Gemini; OpenRouter `:free` last. No card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime; MCP server `lab-tools` = the gateway's `/mcp`, its tools denied to every agent that doesn't allow them (`build`, `plan` never see the schemas); `jira-scout` read-only over it (#18) | Laptop | 2, 4 |
-| lab harness | `clients/lab/lab.py` (stdlib, ADR 0017): `setup` (pinned OpenCode, config from the repo template, catalog links), `tunnel` (8080 → gateway, 8081 → Keycloak admin), `doctor` (incl. MCP `initialize` on `/mcp`). Convenience, not control | Laptop | 3b, 5, 7 |
+| lab harness | `clients/lab/lab.py` (stdlib, ADR 0017): `setup` (pinned OpenCode, config from the repo template, catalog links), `tunnel` (8080 → gateway, 8081 → Keycloak admin), `login` (realm `contoso`, client `lab-cli`, PKCE; refresh token in `~/.config/lab`), `proxy` (127.0.0.1:8089 → gateway, valid access token on every call, refreshed on demand), `doctor` (incl. MCP `initialize` on `/mcp`, login state). Convenience, not control | Laptop | 3b, 5, 7 |
 | public-gateway | Second Gateway with its own proxy, the only public entry (ADR 0016): LoadBalancer :443 (TLS for `auth.lab`, `code.lab`), :80 ACME + 301; sets `X-Forwarded-*` for Keycloak; egress Keycloak, oauth2-proxy, solver pods, xDS | VM | 3b |
 | Flux | `platform/flux` (ADR 0021): source, kustomize, helm controllers in `flux-system` (`flux install --export` + lab patches); root `clusters/vm` (GitRepository `lab`, Kustomizations `flux-system`, `lab-root`); owner values from ConfigMap `flux-system/lab-settings` | VM | 4b |
 | cert-manager | Let's Encrypt for `public-gateway`: HTTP-01 through the Gateway (Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble in e2e | VM | 3b |
@@ -360,7 +361,7 @@ flowchart LR
   subgraph internet["Internet"]
     gha["GitHub Actions<br/>Deploy · Inspect"]
     ghapi["GitHub API<br/>commit statuses · issues"]
-    lap["Owner laptop<br/>OpenCode → localhost:8080"]
+    lap["Owner laptop<br/>OpenCode → lab proxy :8089 → localhost:8080"]
     br["Browser · phone<br/>auth.lab · code.lab"]
     le["Let's Encrypt<br/>HTTP-01 validation"]
   end
@@ -390,6 +391,7 @@ flowchart LR
   sshd -- "tunnel to loopback" --> npk
   npk -- "kube-proxy DNAT · policy keycloak (from 10.42.0.1)" --> kc
   br -- "HTTPS :443 · HTTP :80 → 301" --> slb
+  lap -- "HTTPS auth.lab /realms/contoso<br/>(lab login, token refresh)" --> slb
   le -- "HTTP :80 /.well-known/acme-challenge" --> slb
   slb -- "policy public-gateway-proxy" --> pgw
   pgw -- "/realms/lab-admin · /realms/contoso · /resources only<br/>(keycloak-client label)" --> kc
@@ -406,6 +408,9 @@ flowchart LR
   `employee`), **Marta** (`employee`); passwords from Secret `keycloak-contoso-users` at import.
   Public client `lab-cli` (auth code + PKCE S256, loopback redirect): access tokens with
   `aud: lab-gateway`, only the three app roles, 5 min; SSO idle 30 min, max 10 h. No MFA.
+- Live: `lab login` + `lab proxy` (ADR 0017) put Marta's (or `--user`'s) access token on every
+  OpenCode call; the refresh token is SSO-session bound (no `offline_access`), so the realm's idle
+  and max limits apply to the laptop too.
 - Planned (P5): the gateway validates these tokens (#22); token exchange (RFC 8693, #26).
 - Three authorization levels: (1) tool visibility, CEL `mcpAuthorization` on `jwt` claims +
   `mcp.tool.name`; (2) the same rules per `call_tool`; (3) `contoso-hr` filters rows by the

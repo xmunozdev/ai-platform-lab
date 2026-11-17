@@ -1,0 +1,3 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+admission ValidatingAdmissionPolicy/safe-upgrades.gateway.networking.k8s.io  # upstream Gateway API CRDs: blocks unsafe CRD downgrades
+admission ValidatingAdmissionPolicyBinding/safe-upgrades.gateway.networking.k8s.io  # binds the upstream policy above

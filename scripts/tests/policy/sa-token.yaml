@@ -1,0 +1,9 @@
+# expect: sa-token
+# Kubernetes fills this with a long-lived token for another component's ServiceAccount.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: borrowed-token
+  namespace: platform
+  annotations: {kubernetes.io/service-account.name: agentgateway}
+type: kubernetes.io/service-account-token

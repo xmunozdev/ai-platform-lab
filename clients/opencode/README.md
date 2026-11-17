@@ -5,7 +5,8 @@ No provider keys or per-tool credentials live on the laptop.
 
 ## Path
 
-Laptop `localhost:8080` → SSH tunnel → VM `127.0.0.1:30080` (NodePort `lab-gateway-nodeport`,
+OpenCode → `lab proxy` on `127.0.0.1:8089` (adds `Authorization: Bearer <contoso access token>`) →
+laptop `localhost:8080` → SSH tunnel → VM `127.0.0.1:30080` (NodePort `lab-gateway-nodeport`,
 loopback only) → agentgateway proxy `lab-gateway` → alias → provider (#51, ADR 0012). The gateway
 has no public port; the tunnel rides on your own SSH login.
 
@@ -28,6 +29,15 @@ lab setup
 lab tunnel up
 ```
 ```bash
+lab login
+```
+```bash
+lab proxy
+```
+
+Leave `lab proxy` running in its own terminal, then in another:
+
+```bash
 lab doctor
 ```
 
@@ -41,10 +51,14 @@ lab doctor
 - `lab doctor` checks, among other things, that `curl -s http://localhost:8080/v1/models` lists
   `coder`, `fast` and `judge`, and that an MCP `initialize` on `http://localhost:8080/mcp` answers.
 
-Then start `opencode`.
+- `lab login` signs you in to realm `contoso` as Marta (`--user ana` for another); `lab proxy`
+  adds her access token to every model and MCP call. OpenCode itself holds no key.
 
-There is no API key: clients don't authenticate until Phase 5 (JWT from Keycloak). Until then,
-the SSH tunnel and the gateway's ingress policy are the boundary.
+Then start `opencode`. Without `lab proxy` running OpenCode can't reach the gateway; when the
+session ends (30 min idle, 10 h max) the proxy answers 401 "run lab login".
+
+Until the gateway validates the token (#22), the SSH tunnel and the gateway's ingress policy
+are the boundary.
 
 | Alias | Use | Served by (`platform/agentgateway/README.md`) |
 |---|---|---|

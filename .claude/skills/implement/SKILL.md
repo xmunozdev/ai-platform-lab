@@ -77,9 +77,9 @@ most 2 more rounds; still blocking after that → blocked protocol.
   enterprise mapping; Checks (the outcome checks added, max 5, no AC table); Verification
   output; Owner steps; Checklist).
   Title = the commit subject.
-- If the diff touches a guarded path (`.github/workflows/guard.yml`: `infra/`,
-  `platform/keycloak/`, `platform/flux/`, `clusters/`, any NetworkPolicy/ClusterRole/CRD, `deploy/`, `.github/`, `.claude/`, the
-  check tooling) → add label `needs-human` and say why in the PR (the `guard` check also adds it). **Never add `human-approved` yourself.**
+- If the diff touches a guarded path (`.github/workflows/guard.yml`: `.github/`, `.claude/`,
+  `CLAUDE.md`, ADRs 0007/0023, `deploy/`, `clusters/`, Flux or a component's `flux/` folder, the
+  check tooling, a `policy-exemptions` file, `lab-smoke.yaml`, realm `lab-admin`) → add label `needs-human` and say why in the PR (the `guard` check also adds it). **Never add `human-approved` yourself.**
 - Don't merge yourself: the Automerge workflow squash-merges when checks are green and starts
   Deploy. (`hold` label = don't merge.)
 

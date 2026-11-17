@@ -1,0 +1,10 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+rbac ClusterRole/cert-manager-cainjector  # upstream chart: injects CA data from certificate Secrets
+rbac ClusterRole/cert-manager-controller-issuers  # upstream chart: ACME account keys live in Secrets
+rbac ClusterRole/cert-manager-controller-clusterissuers  # upstream chart: ACME account keys live in Secrets
+rbac ClusterRole/cert-manager-controller-certificates  # upstream chart: writes issued certificates to Secrets
+rbac ClusterRole/cert-manager-controller-orders  # upstream chart: reads ACME keys to place orders
+rbac ClusterRole/cert-manager-controller-challenges  # upstream chart: reads ACME keys to solve challenges
+netpol NetworkPolicy/cert-manager-controller  # :80 out is the HTTP-01 self-check before Let's Encrypt validates
+admission MutatingWebhookConfiguration/cert-manager-webhook  # upstream chart: defaults cert-manager resources
+admission ValidatingWebhookConfiguration/cert-manager-webhook  # upstream chart: validates cert-manager resources

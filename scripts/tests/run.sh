@@ -345,17 +345,8 @@ else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf 
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
-# --- clients/opencode (#51 AC5): gateway URL, aliases, no client key, tunnel and 429 loop documented ---
+# The OpenCode template itself is tested with the harness that ships it (clients/lab/test_lab.py).
 oc=clients/opencode
-python3 -c 'import json, sys
-c = json.load(open(sys.argv[1])); p = c["provider"]["lab"]
-assert p["options"]["baseURL"] == "http://localhost:8080/v1", p["options"]
-assert "apiKey" not in p["options"] and sorted(p["models"]) == ["coder", "fast", "judge"], p
-assert c["share"] == "disabled" and c["autoupdate"] is False, c' "$oc/opencode.json.example" &&
-  ! grep -rq LAB_GATEWAY_KEY "$oc" && grep -qF 'ssh -N -L 8080:127.0.0.1:30080' "$oc/README.md" &&
-  grep -qF 'seq 1 40' "$oc/README.md" && grep -qF '"model":"fast"' "$oc/README.md" &&
-  pass "opencode example: localhost:8080/v1, coder/fast/judge, no key, no sharing/auto-update; README tunnel + 40x fast" ||
-  fail "opencode example and README (#51 AC5)"
 # one OpenCode pin (#83 AC2): clients/opencode/VERSION, quoted in the docs
 ocv="$(cat "$oc/VERSION")"
 [[ "$ocv" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && grep -qF "npm i -g opencode-ai@$ocv" docs/architecture.md &&

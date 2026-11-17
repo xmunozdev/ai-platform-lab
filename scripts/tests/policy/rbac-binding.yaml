@@ -1,0 +1,7 @@
+# expect: rbac
+# The built-in admin role reads Secrets and creates pods: a binding must use a role it defines.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: borrow-admin, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: admin}
+subjects: [{kind: ServiceAccount, name: x, namespace: platform}]

@@ -1,0 +1,7 @@
+# expect: pod-security
+# A lab namespace must enforce baseline (or restricted) and ship default-deny.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tools
+  labels: {pod-security.kubernetes.io/enforce: privileged}
