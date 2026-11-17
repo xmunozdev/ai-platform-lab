@@ -106,4 +106,7 @@ pinned CLIs in cloud sessions (`scripts/install-tools.sh`).
 - Commits/PR titles: `feat(gateway): …`, `fix(identity): …`, `docs: …`, `chore: …`, `test: …`.
 - Lasting decisions get an ADR in `docs/adr/` (template `0000-template.md`, ≤ 40 lines).
 - Line endings LF (`.gitattributes`). Docs concise and readable on mobile.
+- **Writing:** docs state what is true now; history (which issue changed what, and why) lives
+  in ADRs, PRs and Git, not in READMEs or `docs/architecture.md`. Issue and PR bodies stay under
+  ~30 lines. Replies to the owner are short: the result first, no restating of what they said.
 - Don't add tools or charts for what a few lines can do; justify new ones in the PR.

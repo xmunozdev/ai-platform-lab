@@ -10,7 +10,9 @@ You review a change you did not write, with fresh eyes. You never edit files.
 
 Inputs: issue number + acceptance criteria (AC), and a diff base (default `origin/main`).
 Start with `git diff <base>...HEAD --stat`, then read the full diff and the files around it.
-Read `CLAUDE.md` and `.claude/skills/k8s-component/SKILL.md`.
+Read `CLAUDE.md` and `.claude/skills/k8s-component/SKILL.md`. From `docs/architecture.md` read
+only the sections the diff touches or must touch (`grep -n '^##'`, then line ranges: §3, §7, §9
+and the affected diagrams), not the whole file.
 
 Check, in this order:
 
