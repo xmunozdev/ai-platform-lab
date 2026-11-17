@@ -231,7 +231,9 @@ login() {
   echo "$(code "$out") $(sed '$d' <<<"$out" | python3 -c 'import base64, json, sys
 s = sys.stdin.read().strip()
 try: d = json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
-except Exception: print(json.loads(s).get("error") if s.startswith("{") else "<not a token>"); sys.exit()
+except Exception:
+    e = json.loads(s) if s.startswith("{") else {}
+    print(e.get("error", "<not a token>"), e.get("error_description", "")); sys.exit()
 aud = d.get("aud"); aud = aud if isinstance(aud, list) else [aud]
 print(d.get("iss"), "lab-gateway" in aud, d.get("exp", 0) - d.get("iat", 0), ",".join(sorted(d.get("realm_access", {}).get("roles", []))))' 2>&1)"
 }
@@ -243,11 +245,11 @@ else
     if [[ "$got" == "200 $C_ISSUER True 300 $want" ]]; then ok "#20 AC1/AC2 $user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only"
     else bad "#20 AC1/AC2 $user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only: got '$got'"; fi
   done
-  # AC4 boundary: a wrong password is refused. Control right after: the right one still works
-  # (one failure is below the lockout threshold).
+  # A wrong password is refused. Control right after: the right one still works (one failure is
+  # below the lockout threshold). Keycloak 26.8 answers 400 invalid_grant (RFC 6749 5.2), not 401.
   wrong="$(login marta MA -wrong)"; right="$(login marta MA)"
   if [[ "$right" != 200* ]]; then echo "SKIP #20 AC2 a wrong password for Marta is refused (control: right password got '$right')"
-  elif [[ "$wrong" == "401 invalid_grant" ]]; then ok "#20 AC2 a wrong password for Marta is refused (401 invalid_grant; control: right password 200)"
+  elif [[ "$wrong" == "400 invalid_grant Invalid user credentials" ]]; then ok "#20 AC2 a wrong password for Marta is refused (400 invalid_grant; control: right password 200)"
   else bad "#20 AC2 a wrong password for Marta is refused: got '$wrong'"; fi
 fi
 delete_direct >/dev/null 2>&1 && DIRECT_CREATED=0
