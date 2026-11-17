@@ -63,7 +63,7 @@ start_probe smoke-mcp-client "lab.ai/gateway-client=true"
 if e2e; then start_probe smoke-mcp-direct "smoke-role=mcp-direct"; probes+=(smoke-mcp-direct); fi
 for p in "${probes[@]}"; do k -n $P wait "pod/$p" --for=condition=Ready --timeout=120s >/dev/null 2>&1; done
 sleep "$SETTLE"
-ct_start rovo-mcp || echo "FAIL #22 smoke clients for Marta's tokens in realm contoso: couldn't create them"
+ct_start rovo-mcp || bad "#22 smoke clients for Marta's tokens in realm contoso: couldn't create them"
 
 # post <probe> <url> <session id> <JSON-RPC body> [curl args]: prints "<status> <session id>",
 # then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-". Never truncated:

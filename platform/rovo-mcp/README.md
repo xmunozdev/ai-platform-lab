@@ -3,7 +3,8 @@
 **Phase:** 4 · **Status:** live (#114) · read-only tool allowlist (#115)
 
 MCP clients (OpenCode's `jira-scout`, later kagent) call **`http://lab-gateway.platform.svc/mcp`**
-(on the laptop: `http://127.0.0.1:8080/mcp` through the tunnel). The `lab-gateway` proxy is an MCP
+(on the laptop: `http://127.0.0.1:8089/mcp`, `lab proxy` over the tunnel) with a realm `contoso`
+access token: `/mcp` is on listener `http`, which requires one (#22). The `lab-gateway` proxy is an MCP
 server to them and an MCP client to Atlassian Rovo MCP (`https://mcp.atlassian.com/v2/mcp`). It
 adds the credential from Secret `atlassian-mcp`, so **clients hold no Atlassian credential**
 (ADR 0019). This component is configuration on the existing proxy. It runs no pods on the VM.

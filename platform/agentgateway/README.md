@@ -102,10 +102,11 @@ v1.7.0 behaviour worth knowing: the `Gemini` provider calls Google's native
 a key starting with `AIza` is sent as `x-goog-api-key`. `secretRef.key` is left at its default
 (`Authorization`), which also strips a `Bearer ` prefix.
 
-**Clients:** a pod in `platform` or `agents` labelled `lab.ai/gateway-client: "true"` may call the
-proxy: the proxy's ingress rule admits both namespaces, and each client namespace has its own
-egress policy (`lab-gateway-clients` in `platform`; Open WebUI's own policy in `agents`, #88).
-No client auth until Phase 5 (#22).
+**Clients:** a pod in `platform` labelled `lab.ai/gateway-client: "true"` may connect to listener
+`http` (:80) and must send a contoso JWT; Open WebUI (`lab.ai/gateway-chat-client: "true"` in
+`agents`) may connect only to listener `chat` (:8080) and sends the static key (#22, see
+Authentication). Each client namespace has its own egress policy (`lab-gateway-clients` in
+`platform`; Open WebUI's own policy in `agents`).
 
 ```bash
 kubectl -n platform get agentgatewaymodels   # 9 models; coder/fast/judge carry virtualModel.failover
@@ -498,7 +499,7 @@ go in Git; `check-secrets.sh` prints names only.
 | `llm-groq` | `Authorization` | `groq-gpt-oss-20b`, `groq-gpt-oss-120b`, `groq-qwen-27b` |
 | `llm-gemini` | `Authorization` | `gemini-flash`, `gemini-flash-lite` |
 | `llm-openrouter` | `Authorization` | `openrouter-gemma` |
-| `lab-gateway-chat-key` | `key` | listener `chat` (`lab-gateway-chat-key` policy); same value in `agents` for Open WebUI |
+| `lab-gateway-chat-key` | `key` | listener `chat` (`lab-gateway-chat-key` policy); same value in `agents` for Open WebUI. v1.7.0 treats every key of this Secret as a valid API key, untrimmed: exactly one key, created with `--from-literal` (#170) |
 
 ## Docs (pinned version)
 agentgateway 1.7.x: https://agentgateway.dev/docs/kubernetes/latest/ (install/helm,

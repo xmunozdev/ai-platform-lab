@@ -288,14 +288,15 @@ sequenceDiagram
   participant JS as jira-scout (OpenCode)
   participant GW as agentgateway (lab-gateway)
   participant RV as Atlassian Rovo MCP
-  JS->>GW: MCP tools/list · tools/call on /mcp (no credential)
+  JS->>GW: MCP tools/list · tools/call on /mcp + Marta's contoso JWT (lab proxy)
+  GW->>GW: validate JWT (issuer, aud, JWKS) · drop it
   GW->>GW: set cloudId from lab-settings · CEL allowlist of read tools
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)
   GW-->>JS: result (span: tool name, no arguments)
 ```
 
-### C. Governed tool call with OBO (Phases 5–6, planned)
+### C. Governed tool call with OBO (Phases 5–6; JWT validation live, the rest planned)
 
 ```mermaid
 sequenceDiagram

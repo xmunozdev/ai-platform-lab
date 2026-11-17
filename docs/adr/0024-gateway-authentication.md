@@ -27,6 +27,8 @@ Retry and timeout cover both listeners; tracing covers the Gateway.
   `http` fails closed (401). A key rotation can 401 new tokens for up to 5 min (`cacheDuration`).
 - v1.7.0 allows 60 s clock leeway on `exp`; the proxy drops the token before calling upstream.
 - Every smoke that calls `http` mints Marta's token (`platform/keycloak/contoso-token.sh`).
+- The controller's `lab.ai/keycloak-client` label admits it to all of Keycloak :8080 (admin API
+  included), like the other clients; NetworkPolicies can't filter by path.
 - Hosted chat has no per-user identity at the gateway yet: the key is a service credential.
 
 ## Enterprise takeaway
