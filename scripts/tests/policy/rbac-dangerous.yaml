@@ -1,0 +1,8 @@
+# expect: rbac
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: reads-all-secrets}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list]

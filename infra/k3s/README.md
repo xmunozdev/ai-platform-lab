@@ -50,7 +50,8 @@ labels under kubectl's default manager. If both used the same manager, the fixtu
 would delete the Pod Security labels.
 
 The deploy identity is cluster-admin (ADR 0010), so namespaces need no new rights. The
-ClusterRole, binding and admission policy of `lab-smoke.yaml` are cluster-scoped (guarded).
+ClusterRole, binding and admission policy of `lab-smoke.yaml` are cluster-scoped; the ClusterRole
+is read-only and never reads Secrets, so `policy.py` accepts it without an exemption.
 
 ## Verify
 
@@ -214,8 +215,8 @@ spec:
 Put `namespaceSelector` and `podSelector` in the **same** `to`/`from` item, which means "these pods
 in that namespace". As two separate items they mean "any pod in that namespace, or these pods
 in mine". Egress to the internet (model APIs, SaaS) uses `ipBlock`, because NetworkPolicies
-can't match hostnames. It comes in Phase 2, with the gateway. NetworkPolicy changes are guarded,
-so those PRs are `needs-human`.
+can't match hostnames. It comes in Phase 2, with the gateway. `policy.py` rejects open policies
+unless a guarded `policy-exemptions` line allows them (ADR 0023).
 
 ### New pods are open for a moment
 

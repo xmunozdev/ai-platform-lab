@@ -1,6 +1,9 @@
 # Required check. PRs that touch guarded paths need the owner to add the `human-approved` label.
 # A new push removes the label again. Agents must never add `human-approved` themselves.
-# This file is the source of truth for what is guarded (ADR 0007, CLAUDE.md).
+# This file is the source of truth for what is guarded (ADR 0023, CLAUDE.md).
+# Guarded = what controls the automation itself. Infra (namespaces, NetworkPolicies, RBAC, CRDs,
+# Keycloak) is not guarded here: scripts/policy.py rejects dangerous RBAC and open NetworkPolicies
+# unless an owner-approved policy-exemptions entry allows them, and e2e proves each boundary.
 name: Guard
 
 on:
@@ -30,16 +33,10 @@ jobs:
         run: |
           changed="$(git diff --name-only "$BASE...$HEAD")"
           reasons=""
-          # Cluster foundations, identity, Flux and its cluster root, deploy path, CI, Claude config, and the checks themselves.
-          guarded="$(echo "$changed" | grep -E '^(infra/|platform/keycloak/|platform/flux/|clusters/|deploy/|\.github/|\.claude/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/|tests/))' || true)"
+          # CI, Claude's config and instructions, the deploy path, Flux and its cluster root, the checks
+          # themselves, policy exemptions, and the owner's own login realm.
+          guarded="$(echo "$changed" | grep -E '^(\.github/|\.claude/|CLAUDE\.md$|deploy/|platform/flux/|clusters/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/|tests/)|platform/keycloak/manifests/realms/lab-admin\.json$)|(^|/)policy-exemptions$' || true)"
           [[ -n "$guarded" ]] && reasons+=$'Guarded paths:\n'"$guarded"$'\n'
-          # NetworkPolicies and cluster-wide rights anywhere (before or after the change).
-          for f in $changed; do
-            if { git show "$BASE:$f" 2>/dev/null; git show "$HEAD:$f" 2>/dev/null; } |
-              grep -qE '^kind:[[:space:]]*(NetworkPolicy|ClusterRole|ClusterRoleBinding|CustomResourceDefinition)\b'; then
-              reasons+="NetworkPolicy or cluster-scoped RBAC/CRD: $f"$'\n'
-            fi
-          done
 
           if [[ -z "$reasons" ]]; then echo "No guarded changes."; exit 0; fi
           echo "$reasons"

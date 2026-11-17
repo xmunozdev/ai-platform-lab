@@ -1,0 +1,2 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+rbac ClusterRole/agentgateway-platform  # upstream controller RBAC: reads the Secrets that backends and policies reference (provider keys)

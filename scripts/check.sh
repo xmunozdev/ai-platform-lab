@@ -55,7 +55,8 @@ done
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
 step "clusters/vm (Flux root)"
 if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
-  python3 scripts/policy.py --env vm <<<"$rendered" || fail "clusters/vm: policy"
+  python3 scripts/policy.py --env vm --exemptions platform/flux/policy-exemptions <<<"$rendered" ||
+    fail "clusters/vm: policy"  # the root renders Flux itself
   kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
     -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
     fail "clusters/vm: kubeconform"

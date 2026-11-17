@@ -1,0 +1,2 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+netpol NetworkPolicy/public-gateway-proxy  # the public edge: auth.lab and code.lab from the internet (ADR 0016)

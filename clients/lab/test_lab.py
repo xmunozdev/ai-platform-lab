@@ -313,7 +313,13 @@ class TestProxy(LabTest):
 
 
 class TestTemplate(unittest.TestCase):
-    """#116 AC1: lab-tools on, no OAuth, its tools denied for every agent unless one allows them."""
+    """#51, #21: models via the lab proxy, no client key; #116 AC1: lab-tools on, no OAuth, denied."""
+
+    def test_models_through_proxy_without_key(self):
+        oc = json.loads(TEMPLATE.read_text())
+        lab = oc["provider"]["lab"]
+        self.assertEqual(lab["options"], {"baseURL": "http://127.0.0.1:8089/v1"})  # no apiKey: the proxy adds the token
+        self.assertEqual(sorted(lab["models"]), ["coder", "fast", "judge"])
 
     def test_lab_tools_enabled_without_oauth(self):
         oc = json.loads(TEMPLATE.read_text())

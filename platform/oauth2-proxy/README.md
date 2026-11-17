@@ -65,8 +65,7 @@ behind it trusts a header that only the proxy can set, and the network decides w
 | oauth2-proxy (`lab.ai/keycloak-client`) | Keycloak in `identity` | 8080 | `oauth2-proxy`; Keycloak admits the label |
 | oauth2-proxy (`lab.ai/chat-client`) | Open WebUI | 8080 | `oauth2-proxy`; Open WebUI admits the label |
 
-Nothing else, in either direction: no internet, no lab-gateway, no public entry. These policies
-are guarded paths (`needs-human`).
+Nothing else, in either direction: no internet, no lab-gateway, no public entry.
 
 ## Secrets
 

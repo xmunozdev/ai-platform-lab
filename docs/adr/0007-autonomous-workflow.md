@@ -1,6 +1,6 @@
 # ADR 0007: Autonomous issue-to-PR workflow
 
-- **Status:** Accepted (supersedes the step-by-step teaching rules in `CLAUDE.md`)
+- **Status:** Accepted (supersedes the step-by-step teaching rules in `CLAUDE.md`); guarded paths narrowed by ADR 0023
 - **Date:** 2026-11-07
 - **Phase:** all
 

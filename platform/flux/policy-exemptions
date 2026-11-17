@@ -1,0 +1,4 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+rbac ClusterRole/crd-controller-flux-system  # upstream: controllers read Git credentials and decryption keys from Secrets
+rbac ClusterRoleBinding/cluster-reconciler-flux-system  # Flux applies every component: it is the deploy identity under GitOps (ADR 0021)
+netpol NetworkPolicy/flux-source-egress  # source-controller fetches Git over SSH (:22) or HTTPS

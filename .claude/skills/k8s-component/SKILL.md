@@ -74,7 +74,8 @@ platform/<name>/
   link them in the README. If the product behaves differently from its docs → blocked protocol.
 - **Network**: namespaces are default-deny (`infra/k3s`). Each component ships the
   NetworkPolicies for the traffic it needs (ingress from whom, egress to where, DNS) and a smoke
-  check that something *not* allowed is blocked. NetworkPolicy changes are guarded (`needs-human`).
+  check that something *not* allowed is blocked. `policy.py` rejects policies that admit every
+  peer, the internet in, or the internet out beyond :443 (ADR 0023).
 - **Security context**: `runAsNonRoot`, `allowPrivilegeEscalation: false`, drop all capabilities,
   `readOnlyRootFilesystem` where the image allows it. ServiceAccounts with least-privilege RBAC.
 - **Secrets**: referenced by name only; the README lists each one (name, namespace, keys, who
@@ -82,8 +83,10 @@ platform/<name>/
 - **Data**: fake Contoso data only.
 - **Architecture doc**: the component appears in `docs/architecture.md` §3 and in the §2.1
   diagram (in its namespace, with its real edges); flows it takes part in are drawn in §5.
-- **Cluster-scoped resources** (CRDs, ClusterRoles, namespaces) are allowed but flagged in the
-  PR; they make the PR `needs-human` when the deploy identity needs new rights.
+- **Cluster-scoped resources** (CRDs, ClusterRoles, namespaces) are allowed; say why in the PR.
+  `policy.py` rejects dangerous RBAC (`cluster-admin` bindings, `escalate`/`bind`/`impersonate`,
+  `*` on built-in groups, cluster-wide Secret reads). A real need → a `policy-exemptions` line
+  `<rule> <Kind>/<name>  # reason`; that file is guarded, so the owner approves it (ADR 0023).
 
 ## Flux (ADR 0021, Phase 4b)
 
