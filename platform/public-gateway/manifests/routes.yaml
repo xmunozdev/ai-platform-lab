@@ -13,8 +13,8 @@ spec:
         - type: RequestRedirect
           requestRedirect: {scheme: https, statusCode: 301}
 ---
-# AC4: auth.lab.xmunoz.dev serves only realm lab-admin's pages (login, OIDC endpoints) and the
-# static resources they load. Gateway API prefixes match whole path segments, so
+# AC4: auth.lab.xmunoz.dev serves only the pages (login, OIDC endpoints) of realms lab-admin and
+# contoso (#20) and the static resources they load. Gateway API prefixes match whole path segments, so
 # /realms/lab-adminX does not match. Keycloak runs with proxy-headers=xforwarded and trusts the pod
 # CIDR: the headers are set (not appended), so a client can't choose the scheme or host Keycloak
 # sees, and a client's own X-Forwarded-For/-Prefix are dropped, so it can't choose its address.
@@ -27,6 +27,7 @@ spec:
   rules:
     - matches:
         - path: {type: PathPrefix, value: /realms/lab-admin}
+        - path: {type: PathPrefix, value: /realms/contoso}
         - path: {type: PathPrefix, value: /resources}
       filters:
         - type: RequestHeaderModifier

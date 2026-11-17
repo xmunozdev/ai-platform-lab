@@ -7,4 +7,4 @@ resources: [network-policies.yaml, postgres.yaml, keycloak.yaml, nodeport.yaml, 
 # import skips a realm that already exists (README, Realm drift).
 configMapGenerator:
   - name: keycloak-realms
-    files: [lab-admin.json=realms/lab-admin.json]
+    files: [lab-admin.json=realms/lab-admin.json, contoso.json=realms/contoso.json]

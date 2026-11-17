@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # #79 AC1-AC6: Keycloak + its Postgres in identity, realm lab-admin (ADR 0016).
+# #20: realm contoso (fake users, client lab-cli).
 # #140 AC1-AC4: Flux applies it; Job keycloak-master-frontend-url (no exec) pins master to the
 # tunnel; the preflights are smoke checks; a second reconcile restarts nothing.
 # API checks run from a curl probe labelled lab.ai/keycloak-client=true, the way #80's proxy and
@@ -25,9 +26,11 @@ REDIRECT=https://code.lab.xmunoz.dev/oauth2/callback
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 PERSIST_CREATED=0
+DIRECT_CREATED=0
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   if ((PERSIST_CREATED)); then delete_persist >/dev/null 2>&1; fi
+  if ((DIRECT_CREATED)); then delete_direct >/dev/null 2>&1; fi
   k -n $I delete pod -l smoke=keycloak --ignore-not-found --timeout=60s >/dev/null 2>&1
   k -n $SMOKE_NODE_NS delete pod -l smoke=keycloak --ignore-not-found --timeout=60s >/dev/null 2>&1
   return 0
@@ -43,7 +46,7 @@ start_probe() { # name labels [image [command-json [pod-securityContext-json [en
     --overrides='{"spec":{"terminationGracePeriodSeconds":1,"securityContext":'"$psc"',"containers":[{"name":"c","image":"'"$img"'","command":'"$cmd"',"env":'"$env"','"$spec"'}]}}' >/dev/null 2>&1
 }
 sref() { echo '{"name":"'"$1"'","valueFrom":{"secretKeyRef":{"name":"'"$2"'","key":"'"$3"'"}}}'; }
-kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret)]"
+kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret),$(sref AN keycloak-contoso-users ana),$(sref LU keycloak-contoso-users luis),$(sref MA keycloak-contoso-users marta)]"
 start_probe smoke-kc "lab.ai/keycloak-client=true" "$CURL_IMAGE" '["sleep","900"]' '{}' "$kc_env"
 start_probe smoke-none "role=other"
 probes=("$I/smoke-kc" "$I/smoke-none")
@@ -101,6 +104,11 @@ delete_persist() {
   local id
   id="$(adm GET "/lab-admin/clients?clientId=smoke-persist" | py 'd[0]["id"] if d else ""')"
   [[ -n "$id" && "$id" != "<"* ]] && adm DELETE "/lab-admin/clients/$id" >/dev/null
+}
+delete_direct() {
+  local id
+  id="$(adm GET "/contoso/clients?clientId=smoke-direct" | py 'd[0]["id"] if d else ""')"
+  [[ -n "$id" && "$id" != "<"* ]] && adm DELETE "/contoso/clients/$id" >/dev/null
 }
 
 # ---------------------------------------------------------------- AC1 production mode, pins, limits
@@ -195,6 +203,54 @@ else bad "#79 AC4 a wrong client secret fails client auth (401 unauthorized_clie
 out="$(tok right)"; err="$(py 'd.get("error")' <<<"$out")"
 if [[ "$(code "$out")" == 400 && "$err" == invalid_grant ]]; then ok "#79 AC4 the secret from keycloak-clients passes client auth (fake code: invalid_grant)"
 else bad "#79 AC4 the secret from keycloak-clients passes client auth (fake code: invalid_grant): $(code "$out") '$err'"; fi
+
+# ---------------------------------------------------------------- #20 realm contoso
+# A smoke-only copy of lab-cli with direct grants (the real flow needs a browser): same scope
+# mappings and audience mapper, so its tokens carry what lab-cli's would. Passwords stay in the
+# probe (Secret keycloak-contoso-users as env), which prints only the claims compared.
+C_ISSUER=https://auth.lab.xmunoz.dev/realms/contoso
+delete_direct >/dev/null 2>&1 # leftover of an interrupted run
+lc="$(adm GET "/contoso/clients?clientId=lab-cli")"
+direct="$(py 'json.dumps({**{k: v for k, v in d[0].items() if k not in ("id", "protocolMappers")}, "clientId": "smoke-direct", "directAccessGrantsEnabled": True, "standardFlowEnabled": False, "redirectUris": [], "protocolMappers": [{k: v for k, v in m.items() if k != "id"} for m in d[0].get("protocolMappers", [])]})' <<<"$lc")"
+roles="$(py '[r for r in d]' <<<"$(adm GET "/contoso/clients/$(py 'd[0]["id"]' <<<"$lc")/scope-mappings/realm")")"
+out="$(adm POST /contoso/clients "$direct")"
+direct_ok=0
+if [[ "$(code "$out")" == 201 ]]; then
+  DIRECT_CREATED=1
+  did="$(adm GET "/contoso/clients?clientId=smoke-direct" | py 'd[0]["id"]')"
+  [[ "$(code "$(adm POST "/contoso/clients/$did/scope-mappings/realm" "$roles")")" == 204 ]] && direct_ok=1
+fi
+# login <user> <env var with the password> [suffix]: the password grant's status, then the token's
+# claims as "iss aud-has-lab-gateway lifetime roles" (or the error).
+login() {
+  # shellcheck disable=SC2016 # expanded by the probe's shell
+  out="$(k -n $I exec smoke-kc -- sh -c 'eval "p=\$$2"
+    curl -sS -m 30 -w "\n%{http_code}" -d grant_type=password -d client_id=smoke-direct -d scope=openid \
+      --data-urlencode "username=$1" --data-urlencode "password=$p$3" "$KC/realms/contoso/protocol/openid-connect/token" |
+      sed "s/.*\"access_token\":\"[^.]*\.\([^.]*\)\..*/\1/"' login "$1" "$2" "${3:-}" 2>&1)"
+  echo "$(code "$out") $(sed '$d' <<<"$out" | python3 -c 'import base64, json, sys
+s = sys.stdin.read().strip()
+try: d = json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
+except Exception: print(json.loads(s).get("error") if s.startswith("{") else "<not a token>"); sys.exit()
+aud = d.get("aud"); aud = aud if isinstance(aud, list) else [aud]
+print(d.get("iss"), "lab-gateway" in aud, d.get("exp", 0) - d.get("iat", 0), ",".join(sorted(d.get("realm_access", {}).get("roles", []))))' 2>&1)"
+}
+if ((direct_ok == 0)); then bad "#20 AC1/AC2 tokens of Marta, Ana, Luis: couldn't create client smoke-direct ($(code "$out") $(brief "$out"))"
+else
+  for u in marta:MA:employee ana:AN:employee,hr luis:LU:employee,finance; do
+    IFS=: read -r user var want <<<"$u"
+    got="$(login "$user" "$var")"
+    if [[ "$got" == "200 $C_ISSUER True 300 $want" ]]; then ok "#20 AC1/AC2 $user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only"
+    else bad "#20 AC1/AC2 $user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only: got '$got'"; fi
+  done
+  # AC4 boundary: a wrong password is refused. Control right after: the right one still works
+  # (one failure is below the lockout threshold).
+  wrong="$(login marta MA -wrong)"; right="$(login marta MA)"
+  if [[ "$right" != 200* ]]; then echo "SKIP #20 AC2 a wrong password for Marta is refused (control: right password got '$right')"
+  elif [[ "$wrong" == "401 invalid_grant" ]]; then ok "#20 AC2 a wrong password for Marta is refused (401 invalid_grant; control: right password 200)"
+  else bad "#20 AC2 a wrong password for Marta is refused: got '$wrong'"; fi
+fi
+delete_direct >/dev/null 2>&1 && DIRECT_CREATED=0
 
 # ---------------------------------------------------------------- AC5 admin console via the tunnel only
 NP=keycloak-nodeport

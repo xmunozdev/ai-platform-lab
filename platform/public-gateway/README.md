@@ -9,7 +9,8 @@ proxy (Deployment and Service `public-gateway`). The Service is a LoadBalancer o
   `code.lab.xmunoz.dev` (cert-manager, [`platform/cert-manager`](../cert-manager/README.md)).
 - **:80 (`http`)** serves only ACME HTTP-01 challenges and answers everything else with a 301
   to `https://` (same host, path and query).
-- **`auth.lab.xmunoz.dev`** routes only `/realms/lab-admin…` and `/resources…` to Keycloak.
+- **`auth.lab.xmunoz.dev`** routes only `/realms/lab-admin…`, `/realms/contoso…` (#20) and `/resources…` to
+  Keycloak.
   `/admin`, `/realms/master` and every other path return 404, because nothing routes them.
 - **`code.lab.xmunoz.dev`**: every path goes to oauth2-proxy, whose route ships in
   [`platform/oauth2-proxy`](../oauth2-proxy/README.md) (#82). Without it, 404; the smoke expects either.
@@ -111,7 +112,8 @@ LoadBalancer IP with `--resolve`. The checks:
   e2e and Let's Encrypt on the VM.
 - **AC4:** discovery issuer and https token endpoint. The login page and every `/resources`
   asset it loads answer 200; these are the controls. Then 404s for `/admin`, `/realms/master`,
-  `/` and others, plus the traversal variants.
+  `/` and others, plus the traversal variants. Realm `contoso`'s login page for `lab-cli` (PKCE,
+  loopback redirect) answers 200 (#20).
 - **AC5:** `/v1/models` and `/v1/chat/completions` return 404 on every host (on `code.lab`, once
   #82's route exists: 302/401 from the login, never the model API). They answer on
   `lab-gateway`'s loopback NodePort (the control). The Service and NodePort inventory.

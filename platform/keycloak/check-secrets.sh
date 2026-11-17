@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # check-secrets.sh <namespace>: the Secrets Keycloak needs exist there with non-empty keys (#79).
-# Prints names only, never values. Created by the owner (#78).
+# Prints names only, never values. Created by the owner (#78, #170).
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secrets.sh <namespace>}"
 missing=()
 for want in keycloak-admin:username keycloak-admin:password keycloak-db:password \
-  keycloak-clients:opencode-web-client-secret; do
+  keycloak-clients:opencode-web-client-secret keycloak-contoso-users:ana keycloak-contoso-users:luis \
+  keycloak-contoso-users:marta; do
   name="${want%%:*}" key="${want#*:}"
   # The template prints "yes" or nothing: the value never leaves the API server response.
   has="$(kubectl --context "$KUBE_CONTEXT" -n "$ns" get secret "$name" \
@@ -15,7 +16,7 @@ for want in keycloak-admin:username keycloak-admin:password keycloak-db:password
 done
 if ((${#missing[@]})); then
   echo "ERROR: missing in namespace $ns (Secret/key): ${missing[*]}" >&2
-  echo "Create them on the VM as in issue #78 (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
+  echo "Create them on the VM as in issues #78 and #170 (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
-echo "Secrets keycloak-admin, keycloak-db, keycloak-clients present in $ns"
+echo "Secrets keycloak-admin, keycloak-db, keycloak-clients, keycloak-contoso-users present in $ns"

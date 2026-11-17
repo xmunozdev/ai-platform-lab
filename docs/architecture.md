@@ -19,8 +19,8 @@ shipped with its component. Flux applies every component from `main` (ADR 0021).
 
 - **Private:** `lab-gateway`, the model API and the Keycloak admin console. The laptop reaches
   them over an SSH tunnel to loopback-only NodePorts (§5b).
-- **Public:** only `public-gateway` (ADR 0016). `auth.lab.xmunoz.dev` serves `/realms/lab-admin`
-  and `/resources`; `code.lab.xmunoz.dev` goes to oauth2-proxy, then Open WebUI.
+- **Public:** only `public-gateway` (ADR 0016). `auth.lab.xmunoz.dev` serves `/realms/lab-admin`,
+  `/realms/contoso` and `/resources`; `code.lab.xmunoz.dev` goes to oauth2-proxy, then Open WebUI.
 - **Egress to the internet (public :443):** the `lab-gateway` proxy (the only pod reaching model
   APIs; also Rovo MCP), the OTel collector (Grafana Cloud), SearXNG (the only one in `agents`),
   cert-manager (ACME, plus :80 for its HTTP-01 self-check and the API server), Flux's
@@ -51,7 +51,7 @@ flowchart LR
       pg[("Postgres<br/>shared [P5,7]")]
     end
     subgraph ns_identity["ns: identity · quota 1.5Gi"]
-      kc["Keycloak 26.8 · issuer auth.lab.xmunoz.dev<br/>realm lab-admin (TOTP) · contoso, STS [P5]"]
+      kc["Keycloak 26.8 · issuer auth.lab.xmunoz.dev<br/>realm lab-admin (TOTP) · realm contoso<br/>(fake users, lab-cli) · STS [P5]"]
       kcpg[("Postgres 18<br/>Keycloak only · 1Gi PVC")]
     end
     subgraph ns_tools["ns: tools · quota 512Mi"]
@@ -92,7 +92,7 @@ flowchart LR
   gwc -- "xDS :9978" --> gw
   gwc -- "xDS :9978" --> pgw
   ph -- "HTTPS auth.lab · code.lab" --> pgw
-  pgw -- "auth.lab: /realms/lab-admin · /resources only" --> kc
+  pgw -- "auth.lab: /realms/lab-admin · /realms/contoso · /resources only" --> kc
   pgw -- "code.lab: all paths :4180" --> o2p
   cm -- "ACME orders · egress: public :443" --> le
   le -- "HTTP-01 :80 → solver route" --> pgw
@@ -210,7 +210,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | Grafana Cloud (free) | Traces and metrics backend | SaaS | 3 |
 | rovo-mcp | Rovo MCP at `lab-gateway` `/mcp` (ADR 0019): `AgentgatewayBackend lab-mcp` (`prefixMode: Never`) + HTTPRoute; `Authorization` from Secret `atlassian-mcp` overrides the client's; `rovo-mcp-read-tools` allows six read tools (#115); `rovo-mcp-tenant` sets `cloudId` from `lab-settings` and hides it from schemas (ADR 0020). Config only, no pods | VM | 4 |
 | Atlassian Free | Fake Jira + Confluence ("Contoso Iberia", `data/fake-contoso/`, loaded once by the owner with `load.py` and a 1-day write token) + Rovo MCP, reached only through the gateway | SaaS | 4 |
-| Keycloak | `platform/keycloak` (#79): issuer `https://auth.lab.xmunoz.dev`, own Postgres, realm `lab-admin` (owner, TOTP, client `opencode-web`); admin console via the tunnel only (NodePort 30081); master's frontend URL set by a Job. Realm `contoso` in 5 | VM | 3b, 5 |
+| Keycloak | `platform/keycloak` (#79): issuer `https://auth.lab.xmunoz.dev`, own Postgres, realm `lab-admin` (owner, TOTP, client `opencode-web`); admin console via the tunnel only (NodePort 30081); master's frontend URL set by a Job. Realm `contoso` (#20): fake users Ana/Luis/Marta, roles `hr`/`finance`/`employee`, public client `lab-cli` (PKCE, `aud: lab-gateway`) | VM | 3b, 5 |
 | contoso-hr MCP | Our MCP server for OBO + data-level rules | VM | 6 |
 | agentregistry | Catalog of MCP servers, skills, prompts, agents | VM | 7 |
 | kagent | Runtime for unattended agents with own identity | VM | 8 |
@@ -392,7 +392,7 @@ flowchart LR
   br -- "HTTPS :443 · HTTP :80 → 301" --> slb
   le -- "HTTP :80 /.well-known/acme-challenge" --> slb
   slb -- "policy public-gateway-proxy" --> pgw
-  pgw -- "/realms/lab-admin · /resources only<br/>(keycloak-client label)" --> kc
+  pgw -- "/realms/lab-admin · /realms/contoso · /resources only<br/>(keycloak-client label)" --> kc
   pgw -- "code.lab · policy oauth2-proxy" --> o2p
   classDef planned stroke-dasharray: 5 4
   class verify planned
@@ -402,7 +402,11 @@ flowchart LR
 - IdP: **Keycloak** (Entra Free later as a second IdP, for Entra OBO specifics).
 - Live: realm **`lab-admin`**, the owner only (password + TOTP), for `code.lab` via oauth2-proxy.
   No roles: Open WebUI makes `owner@lab.xmunoz.dev` admin, any other email `pending`.
-- Planned (P5): realm `contoso`, fake users **Ana** (hr), **Luis** (finance), **Marta** (employee).
+- Live: realm **`contoso`**, the fake tenant: **Ana** (`hr`, `employee`), **Luis** (`finance`,
+  `employee`), **Marta** (`employee`); passwords from Secret `keycloak-contoso-users` at import.
+  Public client `lab-cli` (auth code + PKCE S256, loopback redirect): access tokens with
+  `aud: lab-gateway`, only the three app roles, 5 min; SSO idle 30 min, max 10 h. No MFA.
+- Planned (P5): the gateway validates these tokens (#22); token exchange (RFC 8693, #26).
 - Three authorization levels: (1) tool visibility, CEL `mcpAuthorization` on `jwt` claims +
   `mcp.tool.name`; (2) the same rules per `call_tool`; (3) `contoso-hr` filters rows by the
   exchanged token's subject. Today levels 1–2 run without `jwt`: the Rovo read-tool allowlist

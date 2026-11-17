@@ -1,6 +1,6 @@
 # Keycloak
 
-**Phase:** 3b (realm `lab-admin`), 5 (realm `contoso`, token exchange) · **Status:** built (#79)
+**Phase:** 3b (realm `lab-admin`), 5 (realm `contoso`, token exchange) · **Status:** built (#79, #20)
 
 The lab's identity provider, in `identity` with its own Postgres (ADR 0016, #79). Its own database
 rather than the planned shared one in `platform`: the IdP's data stays inside the `identity`
@@ -12,7 +12,8 @@ admin console is reachable only through the SSH tunnel.
 
 **Enterprise mapping:** Phase 2 security, the identity provider (`docs/architecture.md` §4): Entra
 ID at work. The realm file is like app registrations as code; people come from HR (here: the
-owner, by hand). Realm `contoso`, its fake users and RFC 8693 token exchange come in Phase 5 (#20).
+owner, by hand). Realm `contoso` is the fake tenant: realm = Entra tenant, `lab-cli` = an app
+registration for a public client, realm roles = app roles. RFC 8693 token exchange comes in #26.
 
 ## How it works
 
@@ -47,6 +48,7 @@ owner, by hand). Realm `contoso`, its fake users and RFC 8693 token exchange com
 | Proxy | `KC_PROXY_HEADERS`, `KC_PROXY_TRUSTED_ADDRESSES` | `xforwarded`, `10.42.0.0/16` (pods). #80's proxy must overwrite `X-Forwarded-*`, never pass a client's through |
 | Admin | `KC_BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` | Secret `keycloak-admin` keys `username` / `password` |
 | Realm | `OPENCODE_WEB_CLIENT_SECRET` | Secret `keycloak-clients` key `opencode-web-client-secret`; fills `${OPENCODE_WEB_CLIENT_SECRET}` in the realm file at import |
+| | `CONTOSO_ANA_PASSWORD`, `_LUIS_`, `_MARTA_` | Secret `keycloak-contoso-users` keys `ana`, `luis`, `marta`; fill the users' passwords in the contoso realm file at import |
 | JVM | `JAVA_OPTS_KC_HEAP` | `-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25`: the default 70% leaves too little non-heap room in 1Gi |
 
 ### Realm `lab-admin` (`manifests/realms/lab-admin.json`)
@@ -65,13 +67,35 @@ owner, by hand). Realm `contoso`, its fake users and RFC 8693 token exchange com
   URI exactly `https://code.lab.xmunoz.dev/oauth2/callback`, no web origins.
 - No users: the owner creates their own user in the console (Verify issue #84).
 
+### Realm `contoso` (`manifests/realms/contoso.json`)
+
+- Fake users (full profile, so no `VERIFY_PROFILE` at login): `ana` (`hr`, `employee`), `luis`
+  (`finance`, `employee`), `marta` (`employee`). Passwords are `${CONTOSO_*_PASSWORD}` placeholders;
+  Keycloak hashes them at import. Not optional env refs: an unset variable would stay a literal
+  `${...}` password.
+- `registrationAllowed=false`, `resetPasswordAllowed=false`; brute force as `lab-admin`. No MFA
+  (fake users). Access token 5 min, SSO idle 30 min, SSO max 10 h.
+- Client `lab-cli`: public, standard flow only, PKCE `S256`, redirect URI `http://127.0.0.1/*`
+  (Keycloak ignores the port of a loopback redirect, RFC 8252, so any local port works), no web
+  origins. Mapper `oidc-audience-mapper` adds `aud: lab-gateway` to access tokens.
+- `fullScopeAllowed=false` plus a scope mapping to `hr`, `finance`, `employee`: the token carries
+  only those, not `default-roles-contoso`, `offline_access` or `uma_authorization`.
+- No `clientScopes` array in the file: it would replace Keycloak's built-in scopes (`basic`,
+  `roles`, `profile`, …), and the token would lose `realm_access`.
+
+A browser login, from the laptop (any free port; the code ends up in the address bar):
+
+```text
+https://auth.lab.xmunoz.dev/realms/contoso/protocol/openid-connect/auth?client_id=lab-cli&response_type=code&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcb&code_challenge=<S256 of a verifier>&code_challenge_method=S256
+```
+
 ### Realm drift (known limit)
 
 `--import-realm` **skips a realm that already exists**. On the VM the realm is imported once, on
-the first boot. After that, a change to `lab-admin.json` or a rotated `keycloak-clients` secret
+the first boot (`contoso` on the first boot that has it). After that, a change to a realm file or a rotated `keycloak-clients` secret
 does **not** reach Keycloak (the pod restarts, because the ConfigMap name changes, but import
 skips). The smoke checks for AC3/AC4 then go red, so drift is visible. Until a reconcile step
-exists (follow-up), apply the change in the admin console too, or delete the realm and restart
+exists (#92), apply the change in the admin console too, or delete the realm and restart
 Keycloak (loses the owner's user and TOTP).
 
 **Upgrades are one-way.** Keycloak migrates its database schema on a version bump. Reverting the
@@ -146,23 +170,12 @@ checks sign in with it, so a stale Secret fails every deploy.
 
 ## Verify
 
-`smoke.sh` (one block per AC; `LAB_ENV=e2e` adds the helper probes):
-
-| AC | Check |
-|---|---|
-| 1 | pinned images running, args `start --import-realm`, requests+limits on every container, PVC Bound; e2e: a client created via the admin API survives a Postgres and a Keycloak pod restart |
-| 2 | `http://keycloak:8080/realms/lab-admin/.well-known/openid-configuration` → issuer `https://auth.lab.xmunoz.dev/realms/lab-admin` |
-| 3 | admin API: `registrationAllowed=false`, `bruteForceProtected=true`, `otpPolicyType=totp`, `CONFIGURE_TOTP` enabled + default; the realm ConfigMap has no users/credentials and only `${...}` secrets; e2e: 0 users |
-| 4 | client flags and redirect URI; token request with a fake code: wrong secret → 401 `unauthorized_client` (Keycloak's code for bad credentials of an existing client; `invalid_client` means an unknown client), right secret → 400 `invalid_grant` |
-| 5 | NodePort 30081 → 8080; admin hostname and bootstrap Secret refs; from the node `127.0.0.1:30081/admin/master/console/` → 200 with `http://localhost:8081`; every node InternalIP refuses :30081 |
-| 6 | controls: labelled probe → Keycloak, Keycloak → Postgres; e2e: an unlabelled probe whose egress allows them can't reach Keycloak or Postgres, Keycloak can't reach an open in-cluster target; always: an unlabelled probe can't reach either |
-| #140 1 | `flux_ready` (#138: Ready at the revision, dependsOn = deps, no `lab-*` field manager); timeout ≥ 10m; inventory holds both Deployments and the Job |
-| #140 2 | Job Complete with the force annotation; `install.sh` has no exec; the Job's log has no token or admin password (compared inside the probe); #96 checks above unchanged |
-| #140 3 | `check-secrets.sh identity` passes, fails in `tools` pointing to #78; `check-nodeports.sh` passes |
-| #140 4 | a reconcile at the same revision changes no pod UID, restart count, Deployment generation or Job UID |
-| #140 5 | `scripts/e2e.sh --takeover origin/main platform/keycloak`: `e2e/takeover.sh` creates a lab-admin user the old way; after the switch it has the same id (then is deleted) and every UID, PVC included, is kept |
-
-On the VM, read-only: Actions → Inspect (namespace `identity`).
+`smoke.sh` on k3d (ADR 0022): pins, limits and production mode; issuer through the Service;
+`lab-admin` settings and client auth; the admin console only on the tunnel; NetworkPolicies with
+controls; Flux readiness and no restarts on reconcile; realm `contoso`: a smoke-only direct-grant
+copy of `lab-cli` gets Marta's, Ana's and Luis's tokens (issuer, `aud`, 5 min, exact roles), and a
+wrong password is refused (control: the right one). On the VM, read-only: Actions → Inspect
+(namespace `identity`).
 
 ## NetworkPolicies (`manifests/network-policies.yaml`)
 
@@ -188,15 +201,17 @@ namespaces ship their own egress rule. Postgres has no egress.
 1280Mi of the 1536Mi identity quota; the rest fits the smoke probes. Measure on the VM with
 `kubectl top` (Actions → Inspect) and update `docs/architecture.md` §7.
 
-## Secrets (created by the owner on the VM, #78)
+## Secrets (created by the owner on the VM, #78, #170)
 
 | Secret (ns `identity`) | Keys | Used by |
 |---|---|---|
 | `keycloak-admin` | `username`, `password` | bootstrap admin of the master realm; Job `keycloak-master-frontend-url` |
 | `keycloak-db` | `password` | Postgres (initdb) and Keycloak |
 | `keycloak-clients` | `opencode-web-client-secret` | client `opencode-web` (same value as `agents/oauth2-proxy` `client-secret`) |
+| `keycloak-contoso-users` (#170) | `ana`, `luis`, `marta` | the fake users' passwords in realm `contoso` |
 
 Rotation: `keycloak-db` is read by initdb on an empty volume only. To rotate it, run
 `ALTER USER keycloak PASSWORD '…'` in the Postgres pod, then update the Secret and restart
 Keycloak. `keycloak-clients`: see Realm drift; regenerate the secret in the console and set the
-same value in both Secrets.
+same value in both Secrets. `keycloak-contoso-users`: import reads it once; change a password in
+the console too (Realm drift).
