@@ -24,8 +24,8 @@ ClusterRole/CRD guarded, most PRs waited for the owner's `human-approved`, and t
   approval, admission writes, cluster-wide pod create), wildcards on built-in groups, Secret reads
   cluster-wide or in `flux-system`; NetworkPolicies open to every peer, every namespace or the
   internet (wider than /8; out only on :443/:6443); host access, borrowed ServiceAccounts and
-  pods in `flux-system`; namespaces without PSA baseline or `default-deny`; admission objects.
-  An owner-approved `policy-exemptions` line with its reason is the only way past a rule.
+  pods in `flux-system`; ServiceAccount-token Secrets; namespaces without PSA baseline or
+  `default-deny`; admission objects. Only an owner-approved `policy-exemptions` line gets past one.
   `check.sh` fails when two components define one object (no ServiceAccount or default-deny
   takeover); e2e proves each boundary (ADR 0022); every component is Flux-managed (no VM install.sh).
 - `/checkin` marks the week's auto-merged infra PRs for the owner to read after the fact.

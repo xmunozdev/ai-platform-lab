@@ -171,7 +171,7 @@ def main():
         with open(a.inventory, "a") as f:
             for o in objs:
                 m = o.get("metadata") or {}
-                n = "-" if o["kind"] in CLUSTER_SCOPED else m.get("namespace") or a.default_namespace
+                n = "-" if o["kind"] in CLUSTER_SCOPED else m.get("namespace") or a.default_namespace or "?"
                 f.write(f"{o['kind']} {n} {m.get('name', '?')}\n")
     for obj in objs:
         kind, meta = obj["kind"], obj.get("metadata") or {}
@@ -188,6 +188,10 @@ def main():
 
         if kind == "Secret" and a.env == "vm" and (obj.get("data") or obj.get("stringData")):
             report("error", "secret", ref, "Secrets with values are created by the owner, not in Git (fake ones go in e2e/)")
+        if vm_only and kind == "Secret" and (
+                obj.get("type") == "kubernetes.io/service-account-token"
+                or "kubernetes.io/service-account.name" in (meta.get("annotations") or {})):
+            report("error", "sa-token", ref, "a token Secret hands out any ServiceAccount's rights in its namespace")
 
         if vm_only and kind == "Namespace":
             enforce = (meta.get("labels") or {}).get("pod-security.kubernetes.io/enforce")
