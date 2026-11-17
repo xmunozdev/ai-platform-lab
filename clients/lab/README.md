@@ -27,6 +27,9 @@ follows the checkout, so `git pull` updates `lab`.
 | `gateway_url` | `http://localhost:8080` | where `doctor` asks for `/v1/models` and `/mcp` |
 | `code_url` | `https://code.lab.xmunoz.dev/` | hosted OpenCode web (#81, #82) |
 | `auth_host` | `auth.lab.xmunoz.dev` | where `code_url` must redirect to (Keycloak) |
+| `issuer` | `https://<auth_host>/realms/contoso` | realm `lab login` and `lab proxy` use |
+| `login_user` | `marta` | default user for `lab login` |
+| `proxy_port` | `8089` | where `lab proxy` listens; the OpenCode template uses 8089 |
 
 ## Commands
 
@@ -36,6 +39,8 @@ follows the checkout, so `git pull` updates `lab`.
 | `lab tunnel up` | `ssh -f -N -M -S ~/.config/lab/tunnel.sock -o ExitOnForwardFailure=yes -L 8080:127.0.0.1:30080 -L 8081:127.0.0.1:30081 <ssh_target>`: the gateway on `localhost:8080`, the Keycloak admin console (#79) on `localhost:8081`. Does nothing if it's already up. |
 | `lab tunnel status` | Exit 0 if the tunnel is up, 1 if down (`ssh -O check`). All `tunnel` commands exit 2 when `ssh_target` is missing. |
 | `lab tunnel down` | Closes it (`ssh -O exit`); fine if it's already down. |
+| `lab login [--user U]` | Auth code + PKCE S256 with public client `lab-cli`: opens the browser (and prints the URL, for WSL without a browser opener) with `login_hint`, takes the redirect on `http://127.0.0.1:<free port>/cb`, checks `state`, and stores the refresh token in `~/.config/lab/token.json` (directory 0700, file 0600, atomic write). `--user` also forces a fresh login, so the browser's SSO cookie can't reuse the last user. Prints the user and session end, never a token. |
+| `lab proxy [--port P]` | Foreground HTTP proxy on `127.0.0.1:8089` to `gateway_url`, for every method, streaming responses as they arrive (SSE). Overwrites `Authorization` with `Bearer <access token>`; the access token lives in memory and is refreshed when under 30 s remain (the rotated refresh token is saved). No session, or a refresh that fails → 401 `run lab login`, and nothing reaches the gateway. Requests with an `Origin` or `Sec-Fetch-*` header (what browsers send) or a foreign `Host` (DNS rebinding) get 403, so a web page can't borrow the token. After `lab login` the proxy drops its cached access token. |
 | `lab doctor` | One `PASS`/`WARN`/`FAIL` line per check, a `fix:` line under each FAIL, exit 1 on any FAIL. |
 
 `lab doctor` checks, in order:
@@ -46,23 +51,36 @@ follows the checkout, so `git pull` updates `lab`.
 3. Web search: `~/.config/lab/env` and its `~/.bashrc` line exist (FAIL if not), and
    `OPENCODE_ENABLE_EXA=1` is in the current shell (WARN if not: open a new shell).
 4. The tunnel is up.
-5. `GET <gateway_url>/v1/models` lists `coder`, `fast` and `judge` (never through an HTTP proxy).
-6. An MCP `initialize` (JSON-RPC `POST <gateway_url>/mcp`, JSON or SSE answer) returns a
+5. Signed in: `token.json` exists and its session hasn't expired (FAIL, fix `lab login`); WARN if
+   the file is readable by others or nothing listens on `proxy_port`. Shows user and session end.
+6. `GET <gateway_url>/v1/models` lists `coder`, `fast` and `judge` (never through an HTTP proxy).
+7. An MCP `initialize` (JSON-RPC `POST <gateway_url>/mcp`, JSON or SSE answer) returns a
    `protocolVersion` (#116). WARN, not FAIL, until the gateway's `/mcp` (#114) is deployed.
-7. `<code_url>` answers with a valid certificate and redirects (same-host hops allowed, e.g.
+8. `<code_url>` answers with a valid certificate and redirects (same-host hops allowed, e.g.
    `/oauth2/start`) to `<auth_host>`. Always WARN, never FAIL, until #82 is deployed.
 
 ## Tests
 
 `clients/lab/test_lab.py` (unittest) runs `lab.py` with a fake `HOME`, stub `opencode` and
-`ssh` scripts on `PATH` and a local stub HTTP server: no network, no cluster.
+`ssh` scripts on `PATH` and local stub HTTP servers (gateway, Keycloak token endpoint): no network,
+no cluster.
 `scripts/tests/run.sh` runs it, so CI `check` does too:
 
 ```bash
 python3 -m unittest discover -s clients/lab -p 'test_*.py'
 ```
 
+## Session limits and trust
+
+The refresh token is bound to the Keycloak SSO session (`lab-cli` has no `offline_access`): it
+lives 30 min without use and 10 h at most, like a browser login. The proxy refreshes only when a
+request needs it, never in the background, so those limits hold. Run `lab login` again when the
+proxy answers 401.
+
+Any process on the laptop can call `127.0.0.1:8089` as you: the same trust as `az login`'s token
+cache. The gateway (#22) is the control; the proxy only carries the token.
+
 ## Later
 
-`lab login` and a local token proxy (Phase 5, #21); `lab sync` takes the catalog from the
+`lab sync` takes the catalog from the
 registry instead of the repo (Phase 7).

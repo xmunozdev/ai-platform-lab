@@ -9,7 +9,7 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "Lab gateway",
       "options": {
-        "baseURL": "http://localhost:8080/v1"
+        "baseURL": "http://127.0.0.1:8089/v1"
       },
       "models": {
         "coder": {},
@@ -21,7 +21,7 @@
   "mcp": {
     "lab-tools": {
       "type": "remote",
-      "url": "http://localhost:8080/mcp",
+      "url": "http://127.0.0.1:8089/mcp",
       "enabled": true,
       "oauth": false
     }

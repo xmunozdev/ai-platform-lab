@@ -1,10 +1,11 @@
-"""Tests for clients/lab/lab.py (#83, #116). Stdlib only; no network, no cluster.
+"""Tests for clients/lab/lab.py (#83, #116, #21). Stdlib only; no network, no cluster.
 
 Each test runs lab.py as a subprocess with a fake HOME, stub `opencode` and `ssh` on PATH and,
 where needed, a local stub HTTP server standing in for the gateway and the public endpoint.
 Run: python3 -m unittest discover -s clients/lab -p 'test_*.py'
 """
 import ast
+import http.client
 import http.server
 import json
 import os
@@ -13,7 +14,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -83,6 +86,44 @@ class Stub(http.server.BaseHTTPRequestHandler):
         pass
 
 
+TOKEN_PATH = "/realms/contoso/protocol/openid-connect/token"
+SSE_PARTS = [b"data: {\"n\": 1}\n\n", b"data: {\"n\": 2}\n\n", b"data: [DONE]\n\n"]
+
+
+class GatewayStub(http.server.BaseHTTPRequestHandler):
+    """Keycloak's token endpoint plus a gateway that streams SSE in chunks; records what it got."""
+    protocol_version = "HTTP/1.1"
+    token_ok = True
+
+    def send(self, code, body):
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):  # noqa: N802 (stdlib name)
+        body = self.rfile.read(int(self.headers.get("content-length", 0)))
+        if self.path == TOKEN_PATH:
+            self.server.token_calls.append(urllib.parse.parse_qs(body.decode()))
+            if not self.token_ok:
+                return self.send(400, b'{"error": "invalid_grant"}')
+            return self.send(200, json.dumps({"access_token": "a2", "expires_in": 300, "refresh_token": "r2",
+                                              "refresh_expires_in": 1800}).encode())
+        self.server.upstream.append((self.path, self.headers.get_all("authorization"), body))
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("transfer-encoding", "chunked")
+        self.end_headers()
+        for part in SSE_PARTS:
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part))
+            self.wfile.flush()
+        self.wfile.write(b"0\r\n\r\n")
+
+    def log_message(self, *args):
+        pass
+
+
 class LabTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -127,7 +168,7 @@ class TestAC1Cli(LabTest):
     def test_help_lists_commands(self):
         r = self.lab("--help")
         self.assertEqual(r.returncode, 0, r.stderr)
-        for cmd in ("setup", "tunnel", "doctor"):
+        for cmd in ("setup", "tunnel", "login", "proxy", "doctor"):
             self.assertIn(cmd, r.stdout)
 
     def test_stdlib_only(self):
@@ -205,12 +246,78 @@ class TestAC2Setup(LabTest):
         self.assertEqual(len(list(self.oc_json().parent.glob("opencode.json.bak.*"))), 1)
 
 
+class TestProxy(LabTest):
+    """#21 AC2: the proxy overwrites Authorization with a refreshed token, or answers 401."""
+
+    def start(self, token_ok=True):
+        handler = type("G", (GatewayStub,), {"token_ok": token_ok})
+        gw = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        gw.token_calls, gw.upstream = [], []
+        threading.Thread(target=gw.serve_forever, daemon=True).start()
+        self.addCleanup(gw.server_close)
+        self.addCleanup(gw.shutdown)
+        url = f"http://127.0.0.1:{gw.server_address[1]}"
+        self.config(gateway_url=url, issuer=f"{url}/realms/contoso")
+        tok = self.home / ".config/lab/token.json"
+        tok.write_text(json.dumps({"issuer": f"{url}/realms/contoso", "client_id": "lab-cli", "user": "marta",
+                                   "refresh_token": "r1", "refresh_expires_at": int(time.time()) + 1800}))
+        tok.chmod(0o600)
+        port = int(self.closed_port().rsplit(":", 1)[1].strip("/"))
+        proc = subprocess.Popen([sys.executable, str(LAB), "proxy", "--port", str(port)], env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def stop():
+            proc.terminate()
+            proc.communicate(timeout=10)
+        self.addCleanup(stop)
+        self.assertIn(b"lab proxy: 127.0.0.1:", proc.stdout.readline())
+        return gw, port, tok
+
+    def post(self, port, **extra):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("POST", "/v1/chat/completions", body=b'{"model": "coder"}',
+                  headers={"Authorization": "Bearer client-key", "Content-Type": "application/json", **extra})
+        r = c.getresponse()
+        body = r.read()
+        c.close()
+        return r, body
+
+    def test_overwrites_authorization_and_refreshes(self):
+        gw, port, tok = self.start()
+        r, body = self.post(port)
+        self.assertEqual(r.status, 200, body)
+        self.assertEqual(body, b"".join(SSE_PARTS))
+        self.assertEqual(gw.upstream, [("/v1/chat/completions", ["Bearer a2"], b'{"model": "coder"}')])
+        self.assertEqual(gw.token_calls, [{"grant_type": ["refresh_token"], "client_id": ["lab-cli"],
+                                           "refresh_token": ["r1"]}])
+        self.assertEqual(json.loads(tok.read_text())["refresh_token"], "r2", "rotated token kept")
+        self.assertEqual(tok.stat().st_mode & 0o777, 0o600)
+        self.post(port)
+        self.assertEqual(len(gw.token_calls), 1, "a fresh access token is reused")
+
+    def test_browser_and_foreign_host_refused(self):
+        gw, port, _ = self.start()
+        for extra in ({"Origin": "http://evil.test"}, {"Sec-Fetch-Mode": "no-cors"},
+                      {"Host": f"evil.test:{port}"}):
+            r, body = self.post(port, **extra)
+            self.assertEqual(r.status, 403, (extra, body))
+        self.assertEqual(gw.upstream, [], "the token never leaves for a browser or a rebound name")
+        self.assertEqual(self.post(port)[0].status, 200, "control: the same request without them")
+
+    def test_failed_refresh_401(self):
+        gw, port, _ = self.start(token_ok=False)
+        r, body = self.post(port)
+        self.assertEqual(r.status, 401, body)
+        self.assertIn("run lab login", json.loads(body)["error"]["message"])
+        self.assertEqual(gw.upstream, [], "nothing reaches the gateway without a token")
+
+
 class TestTemplate(unittest.TestCase):
     """#116 AC1: lab-tools on, no OAuth, its tools denied for every agent unless one allows them."""
 
     def test_lab_tools_enabled_without_oauth(self):
         oc = json.loads(TEMPLATE.read_text())
-        self.assertEqual(oc["mcp"]["lab-tools"], {"type": "remote", "url": "http://localhost:8080/mcp",
+        self.assertEqual(oc["mcp"]["lab-tools"], {"type": "remote", "url": "http://127.0.0.1:8089/mcp",
                                                   "enabled": True, "oauth": False})
 
     def test_lab_tools_off_globally(self):
@@ -315,10 +422,19 @@ class TestAC4Doctor(LabTest):
     def ready(self, models=("coder", "fast", "judge"), mcp="json"):
         """A laptop where everything works: setup done, tunnel up, gateway + public endpoint stubbed."""
         url = self.serve(models, mcp)
-        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=f"{url}/", auth_host="auth.test")
+        self.config(**self.cfg(url))
         self.assertEqual(self.lab("setup").returncode, 0)
         self.assertEqual(self.lab("tunnel", "up").returncode, 0)
+        tok = self.home / ".config/lab/token.json"
+        tok.write_text(json.dumps({"issuer": "x", "user": "marta", "refresh_token": "r1",
+                                   "refresh_expires_at": int(time.time()) + 1800}))
+        tok.chmod(0o600)
         return url
+
+    def cfg(self, url, **kv):
+        """The stub also stands in for a running `lab proxy` (doctor only checks that it listens)."""
+        return {"ssh_target": "me@vm.test", "gateway_url": url, "code_url": f"{url}/", "auth_host": "auth.test",
+                "proxy_port": url.rsplit(":", 1)[1], **kv}
 
     def doctor(self, **env):
         r = self.lab("doctor", **{"OPENCODE_ENABLE_EXA": "1", **env})
@@ -339,7 +455,7 @@ class TestAC4Doctor(LabTest):
         self.ready()
         r, lines = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(len(lines), 7, r.stdout)
+        self.assertEqual(len(lines), 8, r.stdout)
         self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
 
     def test_model_missing(self):
@@ -377,15 +493,14 @@ class TestAC4Doctor(LabTest):
         self.assertIn("WARN", r.stdout)
 
     def test_gateway_unreachable(self):
-        self.ready()
-        self.config(ssh_target="me@vm.test", gateway_url=self.closed_port().rstrip("/"),
-                    code_url=self.closed_port(), auth_host="auth.test")
+        url = self.ready()
+        self.config(**self.cfg(url, gateway_url=self.closed_port().rstrip("/"), code_url=self.closed_port()))
         r, lines = self.doctor()
         self.assert_fail(r, lines, "/v1/models", "")
 
     def test_public_endpoint_not_deployed_warns(self):
         url = self.ready()
-        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=self.closed_port(), auth_host="auth.test")
+        self.config(**self.cfg(url, code_url=self.closed_port()))
         r, lines = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual([line.split()[0] for line in lines].count("WARN"), 1, r.stdout)
@@ -393,10 +508,16 @@ class TestAC4Doctor(LabTest):
 
     def test_public_endpoint_wrong_redirect_warns(self):
         url = self.ready()
-        self.config(ssh_target="me@vm.test", gateway_url=url, code_url=f"{url}/", auth_host="other.test")
+        self.config(**self.cfg(url, auth_host="other.test"))
         r, lines = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertTrue(lines[-1].startswith("WARN"), r.stdout)
+
+    def test_not_signed_in(self):
+        self.ready()
+        (self.home / ".config/lab/token.json").unlink()
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "login", "lab login")
 
     def test_mcp_initialize_json(self):
         self.ready()

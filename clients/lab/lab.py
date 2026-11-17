@@ -4,24 +4,35 @@
   lab setup                 pinned OpenCode check, config from the repo template, web search on,
                             catalog agents and skills linked into OpenCode's config directory
   lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak admin (8081)
+  lab login [--user U]      sign in to realm contoso (lab-cli, PKCE); refresh token in ~/.config/lab
+  lab proxy [--port P]      127.0.0.1:8089 -> gateway, with a valid access token on every request
   lab doctor                one PASS/WARN/FAIL line per link in the path, exit 1 on any FAIL
 
 Convenience, not control (ADR 0003): every rule is enforced server-side.
 Local settings (never in Git) live in ~/.config/lab/config as key=value lines:
   ssh_target=<you>@<vm>     required for `lab tunnel`
-  gateway_url, code_url, auth_host   optional overrides of the defaults below
+  gateway_url, code_url, auth_host, issuer, login_user, proxy_port   optional overrides
 """
 import argparse
+import base64
 import datetime
+import hashlib
+import http.client
+import http.server
 import json
 import os
 import re
+import secrets
+import socket
 import ssl
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -34,7 +45,12 @@ DEFAULTS = {
     "gateway_url": "http://localhost:8080",
     "code_url": "https://code.lab.xmunoz.dev/",
     "auth_host": "auth.lab.xmunoz.dev",
+    "issuer": "",  # empty: https://<auth_host>/realms/contoso
+    "login_user": "marta",
+    "proxy_port": "8089",  # the port in clients/opencode/opencode.json.example
 }
+CLIENT_ID = "lab-cli"
+REFRESH_MARGIN = 30  # seconds: refresh an access token this long before it expires
 ENV_CONTENT = "# Written by `lab setup` (clients/lab). Sourced from ~/.bashrc.\nexport OPENCODE_ENABLE_EXA=1\n"
 BASHRC_LINE = '[ -f "$HOME/.config/lab/env" ] && . "$HOME/.config/lab/env"  # lab harness'
 
@@ -249,6 +265,287 @@ def cmd_tunnel(args) -> int:
     return 0
 
 
+# --- login and token store -----------------------------------------------------------------------
+
+class LoginRequired(Exception):
+    """No usable refresh token: the user has to run `lab login`."""
+
+
+def issuer(cfg: dict) -> str:
+    return (cfg.get("issuer") or f"https://{cfg['auth_host']}/realms/contoso").rstrip("/")
+
+
+def token_file() -> Path:
+    return lab_dir() / "token.json"
+
+
+def load_tokens() -> dict | None:
+    try:
+        t = json.loads(token_file().read_text())
+    except (OSError, ValueError):
+        return None
+    return t if isinstance(t, dict) and t.get("refresh_token") else None
+
+
+def save_tokens(data: dict) -> None:
+    """Atomic write, mode 0600 from the start: the refresh token is a credential."""
+    d = lab_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    tmp = d / f"token.json.{os.getpid()}.{threading.get_ident()}.tmp"
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f)
+        os.replace(tmp, token_file())
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def token_request(iss: str, form: dict) -> dict:
+    """POST to the realm's token endpoint. Raises OSError (incl. HTTPError) or ValueError."""
+    req = urllib.request.Request(f"{iss}/protocol/openid-connect/token", method="POST",
+                                 data=urllib.parse.urlencode(form).encode(),
+                                 headers={"content-type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        t = json.load(r)
+    if not isinstance(t, dict) or not t.get("access_token"):
+        raise ValueError("no access_token in the answer")
+    return t
+
+
+def jwt_claims(token: str) -> dict:
+    """The payload of a JWT, for display only (not verified: the gateway verifies)."""
+    try:
+        part = token.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except (IndexError, ValueError):
+        return {}
+
+
+def clock(ts: float) -> str:
+    return datetime.datetime.fromtimestamp(ts).strftime("%H:%M")
+
+
+def stored_with(stored: dict, t: dict) -> dict:
+    """The token file after a token answer: Keycloak rotates the refresh token on every refresh."""
+    return {**stored, "refresh_token": t.get("refresh_token") or stored["refresh_token"],
+            "refresh_expires_at": int(time.time() + int(t.get("refresh_expires_in") or 0))}
+
+
+def cmd_login(args) -> int:
+    cfg = read_config()
+    iss, user = issuer(cfg), args.user or cfg["login_user"]
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    result: dict = {}
+
+    class Callback(http.server.BaseHTTPRequestHandler):
+        timeout = 5  # an idle browser preconnect must not block the real redirect
+
+        def do_GET(self):  # noqa: N802 (stdlib name)
+            u = urllib.parse.urlsplit(self.path)
+            if u.path != "/cb":
+                self.send_error(404)
+                return
+            q = urllib.parse.parse_qs(u.query)
+            if q.get("state", [""])[0] != state:
+                result["error"] = "state mismatch"
+            elif "error" in q:
+                result["error"] = q["error"][0]
+            elif "code" in q:
+                result["code"] = q["code"][0]
+            else:
+                result["error"] = "no code in the redirect"
+            body = b"lab login: done, you can close this tab.\n" if "code" in result else \
+                b"lab login failed: see the terminal.\n"
+            self.send_response(200)
+            self.send_header("content-type", "text/plain; charset=utf-8")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Callback)
+    srv.timeout = 1
+    redirect = f"http://127.0.0.1:{srv.server_address[1]}/cb"
+    params = {"response_type": "code", "client_id": CLIENT_ID, "redirect_uri": redirect, "scope": "openid",
+              "state": state, "code_challenge": challenge, "code_challenge_method": "S256", "login_hint": user}
+    if args.user:  # don't let the browser's SSO cookie silently reuse another user
+        params["prompt"] = "login"
+    url = f"{iss}/protocol/openid-connect/auth?{urllib.parse.urlencode(params)}"
+    print(f"lab login: sign in as {user} in the browser. If it doesn't open, visit:\n  {url}")
+    try:
+        webbrowser.open(url)
+    except webbrowser.Error:
+        pass
+    deadline = time.monotonic() + 300
+    try:
+        while not result and time.monotonic() < deadline:
+            srv.handle_request()
+    finally:
+        srv.server_close()
+    if "code" not in result:
+        print(f"lab login: failed ({result.get('error', 'no answer within 5 min')})", file=sys.stderr)
+        return 1
+    try:
+        t = token_request(iss, {"grant_type": "authorization_code", "code": result["code"],
+                                "redirect_uri": redirect, "client_id": CLIENT_ID, "code_verifier": verifier})
+    except (OSError, ValueError) as e:
+        print(f"lab login: token request failed: {e}", file=sys.stderr)
+        return 1
+    if not t.get("refresh_token"):
+        print("lab login: no refresh token in the answer", file=sys.stderr)
+        return 1
+    name = jwt_claims(t.get("id_token") or t["access_token"]).get("preferred_username", "?")
+    stored = stored_with({"issuer": iss, "client_id": CLIENT_ID, "user": name}, t)
+    save_tokens(stored)
+    print(f"lab login: signed in as {name}; session until {clock(stored['refresh_expires_at'])} "
+          f"if used at least every {int(t.get('refresh_expires_in') or 0) // 60} min. Next: lab proxy")
+    return 0
+
+
+# --- proxy ---------------------------------------------------------------------------------------
+
+HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",
+              "te", "trailer", "transfer-encoding", "upgrade"}
+
+
+class Tokens:
+    """The access token in memory; refreshed on demand (never in the background, so the realm's
+    SSO idle limit still applies) and serialised so parallel requests don't lose a rotation."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.access, self.expires, self.refresh = None, 0.0, None
+
+    def get(self) -> str:
+        with self.lock:
+            stored = load_tokens()
+            if not stored or not stored.get("issuer"):
+                self.access = None
+                raise LoginRequired
+            if stored["refresh_token"] != self.refresh:  # a new `lab login` (maybe another user)
+                self.access = None
+            if self.access and self.expires - time.time() > REFRESH_MARGIN:
+                return self.access
+            try:
+                t = token_request(stored["issuer"], {"grant_type": "refresh_token", "client_id": CLIENT_ID,
+                                                     "refresh_token": stored["refresh_token"]})
+            except (OSError, ValueError) as e:
+                self.access = None
+                raise LoginRequired from e
+            self.access, self.expires = t["access_token"], time.time() + int(t.get("expires_in") or 60)
+            new = stored_with(stored, t)
+            save_tokens(new)
+            self.refresh = new["refresh_token"]
+            return self.access
+
+
+def make_proxy(cfg: dict, port: int):
+    up = urllib.parse.urlsplit(cfg["gateway_url"])
+    conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
+    base = up.path.rstrip("/")
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    tokens = Tokens()
+
+    class Proxy(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def answer(self, code: int, msg: str):
+            body = json.dumps({"error": {"message": msg, "type": "lab_proxy"}}).encode()
+            self.send_response(code)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def forward(self):
+            # Browsers send Origin or Sec-Fetch-*; a rebound DNS name sends a foreign Host.
+            # None of them may borrow the token.
+            if (any(k.lower() == "origin" or k.lower().startswith("sec-fetch-") for k in self.headers)
+                    or self.headers.get("host") not in hosts):
+                self.close_connection = True
+                return self.answer(403, "lab proxy: browser or foreign Host refused")
+            if "chunked" in self.headers.get("transfer-encoding", "").lower():
+                self.close_connection = True
+                return self.answer(411, "lab proxy: send a content-length")
+            try:
+                n = int(self.headers.get("content-length") or 0)
+                if n < 0:
+                    raise ValueError
+            except ValueError:
+                self.close_connection = True
+                return self.answer(400, "lab proxy: bad content-length")
+            body = self.rfile.read(n) if n else None
+            try:
+                token = tokens.get()
+            except LoginRequired:
+                return self.answer(401, "lab proxy: no valid session, run lab login")
+            named = {h.strip().lower() for h in self.headers.get("connection", "").split(",")}
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() not in HOP_BY_HOP | named | {"host", "authorization", "content-length"}}
+            headers["Authorization"] = f"Bearer {token}"
+            if body is not None:
+                headers["Content-Length"] = str(len(body))
+            conn = conn_cls(up.hostname, up.port, timeout=30)
+            try:
+                conn.request(self.command, base + self.path, body=body, headers=headers)
+                conn.sock.settimeout(None)  # MCP and SSE streams stay open as long as they like;
+                # a dead tunnel ends them when ssh's ServerAliveInterval closes the forward
+                resp = conn.getresponse()
+            except OSError as e:
+                conn.close()
+                return self.answer(502, f"lab proxy: gateway {cfg['gateway_url']}: {e} (lab tunnel up?)")
+            try:
+                self.send_response(resp.status, resp.reason)
+                for k, v in resp.getheaders():
+                    if k.lower() not in HOP_BY_HOP | {"server", "date"}:  # send_response adds its own
+                        self.send_header(k, v)
+                chunked = (resp.getheader("content-length") is None and self.command != "HEAD"
+                           and resp.status not in (204, 304))
+                if chunked:
+                    self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                while data := resp.read1(65536):  # as it arrives: SSE must not wait for a full buffer
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data) if chunked else data)
+                    self.wfile.flush()
+                if chunked:
+                    self.wfile.write(b"0\r\n\r\n")
+            except OSError:  # client went away, or the gateway cut the stream
+                self.close_connection = True
+            finally:
+                conn.close()
+
+        do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = forward
+
+    return Proxy
+
+
+def cmd_proxy(args) -> int:
+    cfg = read_config()
+    port = args.port or int(cfg["proxy_port"])
+    try:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), make_proxy(cfg, port))
+    except OSError as e:
+        print(f"lab proxy: can't listen on 127.0.0.1:{port}: {e}", file=sys.stderr)
+        return 1
+    stored = load_tokens()
+    who = f"as {stored.get('user', '?')}" if stored else "with no session yet (run lab login)"
+    print(f"lab proxy: 127.0.0.1:{port} -> {cfg['gateway_url']} {who}. Ctrl-C stops it.", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+    return 0
+
+
 # --- doctor --------------------------------------------------------------------------------------
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -285,6 +582,24 @@ def check_tunnel(cfg):
     if tunnel_is_up(target):
         return "PASS", f"tunnel up ({target})", None
     return "FAIL", f"tunnel down ({target})", "lab tunnel up"
+
+
+def check_login(cfg):
+    t = load_tokens()
+    if not t:
+        return "FAIL", "login: not signed in", "lab login"
+    user, exp = t.get("user", "?"), t.get("refresh_expires_at", 0)
+    if exp <= time.time():
+        return "FAIL", f"login: session of {user} expired at {clock(exp)}", "lab login"
+    if token_file().stat().st_mode & 0o077:
+        return "WARN", f"login: {token_file()} is readable by others (chmod 600 it)", None
+    port = int(cfg["proxy_port"])
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return "WARN", (f"login: {user}, session until {clock(exp)}; "
+                        f"lab proxy not running on :{port} (start it: lab proxy)"), None
+    return "PASS", f"login: {user}, session until {clock(exp)} (extends with use); lab proxy on :{port}", None
 
 
 def check_models(cfg):
@@ -359,7 +674,7 @@ def check_public(cfg):
 
 def cmd_doctor(_args) -> int:
     cfg = read_config()
-    checks = [check_version, check_config, check_exa, lambda: check_tunnel(cfg),
+    checks = [check_version, check_config, check_exa, lambda: check_tunnel(cfg), lambda: check_login(cfg),
               lambda: check_models(cfg), lambda: check_mcp(cfg), lambda: check_public(cfg)]
     failed = 0
     for check in checks:
@@ -374,11 +689,17 @@ def cmd_doctor(_args) -> int:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="lab", description="AI Platform Lab laptop harness (ADR 0017).")
-    sub = p.add_subparsers(dest="cmd", required=True, metavar="{setup,tunnel,doctor}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{setup,tunnel,login,proxy,doctor}")
     sub.add_parser("setup", help="check the pinned OpenCode, write its config, turn on web search, link the catalog").set_defaults(fn=cmd_setup)
     t = sub.add_parser("tunnel", help="SSH tunnel to the VM: up, down or status (exit 0 up, 1 down)")
     t.add_argument("action", choices=["up", "down", "status"])
     t.set_defaults(fn=cmd_tunnel)
+    lg = sub.add_parser("login", help="sign in to realm contoso in the browser (client lab-cli, PKCE)")
+    lg.add_argument("--user", help="login hint; forces a fresh login (default: login_user, marta)")
+    lg.set_defaults(fn=cmd_login)
+    px = sub.add_parser("proxy", help="local proxy to the gateway that adds a valid access token")
+    px.add_argument("--port", type=int, help="default: proxy_port, 8089")
+    px.set_defaults(fn=cmd_proxy)
     sub.add_parser("doctor", help="check every link from laptop to gateway, exit 1 on any FAIL").set_defaults(fn=cmd_doctor)
     args = p.parse_args(argv)
     return args.fn(args)
