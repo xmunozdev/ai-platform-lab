@@ -94,7 +94,8 @@ https://auth.lab.xmunoz.dev/realms/contoso/protocol/openid-connect/auth?client_i
 `--import-realm` **skips a realm that already exists**. On the VM the realm is imported once, on
 the first boot (`contoso` on the first boot that has it). After that, a change to a realm file or a rotated `keycloak-clients` secret
 does **not** reach Keycloak (the pod restarts, because the ConfigMap name changes, but import
-skips). The smoke checks for AC3/AC4 then go red, so drift is visible. Until a reconcile step
+skips). Nothing flags the drift on the VM (smokes run on k3d only); compare in the console or
+Inspect. Until a reconcile step
 exists (#92), apply the change in the admin console too, or delete the realm and restart
 Keycloak (loses the owner's user and TOTP).
 
