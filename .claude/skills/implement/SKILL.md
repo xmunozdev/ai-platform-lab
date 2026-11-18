@@ -11,9 +11,9 @@ Own issue #$ARGUMENTS from `ready` to deployed. Nobody is watching: don't wait f
 except through the blocked protocol (`steward` skill). GitHub: `gh` if present, else
 `mcp__github__*`. Repo `xmunozdev/ai-platform-lab`.
 
-1. **Check:** issue open, `ready`, has numbered AC, every "Depends on" closed, no open PR for
+1. **Check:** issue open, `ready` or `go`, has numbered AC, every "Depends on" closed, no open PR for
    it (if there is one, drive that PR instead). Otherwise stop and say why.
-2. **Claim:** label `in-progress` (remove `ready`); branch `claude/<n>-<slug>` from `origin/main`
+2. **Claim:** label `in-progress` (remove `ready`/`go`); branch `claude/<n>-<slug>` from `origin/main`
    (or the session's designated branch).
 3. **Build:** under `infra/` or `platform/`, load `k8s-component`. Read the pinned version's
    docs before writing config. For a complex issue (new component, new product version),

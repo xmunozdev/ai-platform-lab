@@ -15,7 +15,9 @@ namespaces, RBAC, open policies, no Secret values; kubeconform; Flux rules in
 
 ```
 README.md          ≤ 40 lines: what + enterprise equivalent, deps, gotchas, owner Secrets, docs link
-install.sh         e2e installer: e2e/ stand-ins → check-secret.sh → flux_apply <component>
+install.sh         e2e installer: e2e/ stand-ins → check-secret.sh → flux_apply <component>;
+                   `set -euo pipefail`, uses KUBE_CONTEXT + LAB_ENV, idempotent, never
+                   creates real Secrets
 smoke.sh           outcome checks (k3d only)
 deps               components needed first, one per line
 chart.env          charts only: CHART_REPO, CHART, CHART_VERSION, RELEASE, NAMESPACE (the one pin)
