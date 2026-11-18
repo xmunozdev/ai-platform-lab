@@ -25,7 +25,8 @@
     "realm": [
       {"name": "employee", "description": "Every Contoso employee"},
       {"name": "hr", "description": "Human resources"},
-      {"name": "finance", "description": "Finance"}
+      {"name": "finance", "description": "Finance"},
+      {"name": "manager", "description": "Has direct reports (Luis manages Marta)"}
     ]
   },
   "users": [
@@ -46,7 +47,7 @@
       "firstName": "Luis",
       "lastName": "Martinez",
       "enabled": true,
-      "realmRoles": ["finance", "employee"],
+      "realmRoles": ["finance", "employee", "manager"],
       "credentials": [{"type": "password", "value": "${CONTOSO_LUIS_PASSWORD}", "temporary": false}]
     },
     {
@@ -94,11 +95,79 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "audience lab-gateway-exchange",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "lab-gateway-exchange",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
+    },
+    {
+      "clientId": "lab-gateway-exchange",
+      "name": "Lab gateway, on-behalf-of token exchange (confidential)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${GATEWAY_EXCHANGE_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
+        "access.token.lifespan": "300",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience contoso-hr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "contoso-hr",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "contoso-hr",
+      "name": "Contoso HR API (resource server: token audience only)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance"]}
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager"]},
+    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]}
   ]
 }
