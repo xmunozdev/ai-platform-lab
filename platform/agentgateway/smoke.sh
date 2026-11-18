@@ -14,6 +14,7 @@
 # to "hang" per model.
 # #22 checks 1-2: listener http admits only valid realm-contoso tokens (Strict JWT); the other
 # calls on http carry Marta's token (platform/keycloak/contoso-token.sh).
+# Slow, wait-based checks run with SMOKE_FULL=1 only (nightly e2e --all; scripts/lib/smoke.sh).
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -848,25 +849,28 @@ metric() {
   k get --raw "/api/v1/namespaces/$O/pods/http:$otelpod:8888/proxy/metrics" 2>/dev/null |
     awk -v m="$1" -v e="exporter=\"$EXPORTER\"" 'index($0, m "{") == 1 && index($0, e) {s += $NF} END {print s + 0}'
 }
-# Baseline once the counter is steady: spans of earlier smoke requests sit in the proxy's ~5 s batch.
-sent0="$(metric otelcol_exporter_sent_spans)"
-for _ in $(seq 1 10); do
-  sleep 4; cur="$(metric otelcol_exporter_sent_spans)"; [[ "$cur" == "$sent0" ]] && break; sent0="$cur"
-done
-failed0="$(metric otelcol_exporter_send_failed_spans)"
-out="$(tchat fast "" "" "Reply with one word: ok")"
-sent="$sent0" failed="$failed0"
-if [[ "$(code "$out")" == 200 ]]; then
-  for _ in $(seq 1 20); do
-    sent="$(metric otelcol_exporter_sent_spans)" failed="$(metric otelcol_exporter_send_failed_spans)"
-    [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
-    sleep 3
+if ! smoke_full; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (waits for the counters; AC3 reads the trace back; nightly: SMOKE_FULL=1)"
+else
+  # Baseline once the counter is steady: spans of earlier smoke requests sit in the proxy's ~5 s batch.
+  sent0="$(metric otelcol_exporter_sent_spans)"
+  for _ in $(seq 1 10); do
+    sleep 4; cur="$(metric otelcol_exporter_sent_spans)"; [[ "$cur" == "$sent0" ]] && break; sent0="$cur"
   done
+  failed0="$(metric otelcol_exporter_send_failed_spans)"
+  out="$(tchat fast "" "" "Reply with one word: ok")"
+  sent="$sent0" failed="$failed0"
+  if [[ "$(code "$out")" == 200 ]]; then
+    for _ in $(seq 1 20); do
+      sent="$(metric otelcol_exporter_sent_spans)" failed="$(metric otelcol_exporter_send_failed_spans)"
+      [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
+      sleep 3
+    done
+  fi
+  if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (request failed: $(code "$out"))"
+  elif [[ "$(code "$out")" == 200 && "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
+    ok "#14 AC6 after one fast request, $EXPORTER sent spans $sent0 -> $sent, send_failed stays $failed"
+  else bad "#14 AC6 after one fast request ($(code "$out")), $EXPORTER sent spans rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
 fi
-if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (request failed: $(code "$out"))"
-elif [[ "$(code "$out")" == 200 && "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
-  ok "#14 AC6 after one fast request, $EXPORTER sent spans $sent0 -> $sent, send_failed stays $failed"
-else bad "#14 AC6 after one fast request ($(code "$out")), $EXPORTER sent spans rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
 
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   for a in "AC1 a missing ReferenceGrant stops the traces" "AC3 the trace has the LLM span" "AC4 no prompt or reply text in the trace" "AC5 a failed-over request's span names the model that served it"; do
