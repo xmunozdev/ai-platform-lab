@@ -654,7 +654,7 @@ if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP #11 AC3 coder fails over to gemini-flash-lite and back (e2e: needs the switchable mock)"
   echo "SKIP #11 AC4 the first request that hits a 429 still returns 200 (e2e)"
   echo "SKIP #11 AC6 Retry-After doesn't shorten the 30 s eviction (e2e)"
-elif ! smoke_full; then echo "SKIP #11 AC3 AC4 AC6 failover, eviction and the 64 KiB limit (waits ~40 s; nightly: SMOKE_FULL=1)"
+elif ! smoke_full; then echo "SKIP #11 AC3 AC4 AC6, #65 AC1 failover, eviction, the 64 KiB limit and tools on the failover tier (waits ~40 s; nightly: SMOKE_FULL=1)"
 else
   out="$(CHAT_TRIES=1 chat coder)"
   if [[ "$(code "$out")" != 200 || "$(content "$out")" != "mock gemini-flash" ]]; then
