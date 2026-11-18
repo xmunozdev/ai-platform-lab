@@ -79,13 +79,15 @@ flowchart LR
 
 - **Model call:** OpenCode → `lab proxy` (adds Marta's JWT) → tunnel → `lab-gateway` →
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
-  priority. Spans carry alias, provider model, tokens; never prompt text (ADR 0014).
+  priority. Spans carry alias, provider model, tokens and the caller's `sub`
+  (`enduser.pseudo.id`); never prompt text (ADR 0014).
 - **Tool call:** `jira-scout` → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   allowlist → Rovo with the gateway's read-only token (ADRs 0019, 0020).
 - **Phone chat:** `code.lab` → public-gateway → oauth2-proxy (Keycloak password + TOTP) →
   Open WebUI (trusts `X-Forwarded-Email` only from oauth2-proxy) → `lab-gateway` `chat`.
-- **OBO [P5/6]:** gateway hides tools by role (CEL), checks each call, exchanges the user token
-  (RFC 8693) for a `contoso-hr`-scoped one; the server filters rows by subject.
+- **OBO [P6, ADR 0025]:** gateway hides tools by role (CEL), checks each call, exchanges the
+  user token (RFC 8693) for an `aud: contoso-hr` one; the server validates it and filters rows
+  by subject. `lab-mcp` is FailOpen: a target down hides its tools.
 
 ## Network and access
 

@@ -379,7 +379,8 @@ if [[ "$(code "$out")" == 200 && -n "$c" ]]; then ok "#51 AC3 from the node, 127
 else bad "#51 AC3 from the node, 127.0.0.1:30080 model fast returns 200: $(code "$out") $(brief "$out")"; fi
 
 # AC4: every InternalIP of the node (the VM has an IPv4 and an IPv6 one, both public) refuses
-# :30080 (curl exit 7). Control: AC3.
+# :30080 (curl exit 7). Control: AC3. curl's stderr goes to its stdout inside the pod, so its
+# error text can't interleave with the trailing " rc=N" across the two exec streams.
 node_ips="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>&1)"
 if ((lo_ok == 0)); then echo "SKIP #51 AC4 the node's InternalIPs refuse :30080 (control: 127.0.0.1:30080 failed)"
 elif [[ -z "$node_ips" || ! "$node_ips" =~ ^[0-9a-fA-F.:\ ]+$ ]]; then bad "#51 AC4 the node's InternalIPs refuse :30080: no InternalIP ('$node_ips')"
@@ -389,7 +390,7 @@ else
     if [[ "$ip" == 127.* || "$ip" == ::1 ]]; then bad "#51 AC4 the node's InternalIP $ip:30080 is refused: InternalIP is loopback"; continue; fi
     out="$(k -n $SMOKE_NODE_NS exec smoke-node -- sh -c "curl -gsS -m 5 -o /dev/null -w '%{http_code}' \
       -H 'content-type: application/json' -d '{\"model\":\"fast\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}' \
-      'http://$host:30080/v1/chat/completions'; echo \" rc=\$?\"" 2>&1)"
+      'http://$host:30080/v1/chat/completions' 2>&1; echo \" rc=\$?\"" 2>&1)"
     if [[ "$out" == *" rc=7" ]]; then ok "#51 AC4 the node's InternalIP $host:30080 refuses the connection (127.0.0.1 answers)"
     else bad "#51 AC4 the node's InternalIP $host:30080 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
   done
@@ -877,6 +878,15 @@ else
     for s in "$CANARY" "$reply" AIza-fake-e2e; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
     if [[ -z "$leaks" ]]; then ok "#14 AC4 the trace holds neither the prompt's canary, the reply text '$reply' nor the provider key"
     else bad "#14 AC4 the trace contains:$leaks"; fi
+    # #183 AC1: the model span says who called by the token's sub (rovo-mcp smoke: MCP span, AC2).
+    ct_refresh
+    sub="$(python3 -c 'import base64, json, sys
+p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub", ""))' "$CT_TOKEN" 2>/dev/null)"
+    who="$(python3 -c 'import json, sys
+t = json.loads(sys.argv[1])["data"][0]; tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+print(*[tags(s).get("enduser.pseudo.id", "-") for s in t["spans"] if "gen_ai.request.model" in tags(s)])' "$trace" 2>/dev/null)"
+    if [[ -n "$sub" && "$who" == "$sub" ]]; then ok "#183 AC1 the model span carries enduser.pseudo.id = the token's sub"
+    else bad "#183 AC1 the model span carries enduser.pseudo.id = the token's sub: got '$who'"; fi
   fi
 
   # AC5: fast with groq-gpt-oss-20b at 429 fails over to groq-qwen-27b; the LLM span names the
