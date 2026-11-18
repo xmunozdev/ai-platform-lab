@@ -142,14 +142,14 @@ flowchart TD
   local --> rev["reviewer agent"]
   rev -- "blocking findings" --> build
   rev --> pr["PR"]
-  pr --> ci["CI: static checks · guard ·<br/>e2e on k3d: install deps + dependents,<br/>smoke changed only"]
+  pr --> ci["CI: static checks · guard ·<br/>e2e on k3d: install deps + dependents,<br/>smoke changed only (fast checks)"]
   ci -- "red" --> build
   ci --> guarded{"guarded path?<br/>CI · Claude · deploy · Flux wiring<br/>checks · policy exemptions"}
   guarded -- "yes" --> owner["owner adds human-approved"]
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
   merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + every component"]
-  nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
+  nightly["Nightly e2e --all on main<br/>(smokes every component, slow checks too)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
   fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM:<br/>Flux health only, no smoke"]
   verify -- "vm-smoke success" --> done["Deployed · issue closed"]
@@ -162,9 +162,10 @@ flowchart TD
   local registry as an OCI artifact. Nothing in GitHub Actions logs in to the VM, and nothing
   rolls back: a revert PR (or HelmRelease remediation) does. On a new or rebuilt VM the owner
   bootstraps Flux once (`deploy/README.md`, #176).
-- **CI:** PRs smoke only changed components; dependencies and dependents are installed, not
-  smoked. `E2E nightly` smokes everything on `main` and opens or comments on a
-  `fix: e2e --all failed on <sha>` issue (#94).
+- **CI:** PRs smoke only changed components (Markdown-only changes don't count) and skip the
+  slow, wait-based smoke checks; dependencies and dependents are installed, not smoked.
+  `E2E nightly` smokes everything on `main` with the slow checks (`SMOKE_FULL=1`) and opens or
+  comments on a `fix: e2e --all failed on <sha>` issue (#94).
 - **Verify agent** (`deploy/verify.sh`, `lab-verify.timer` every minute, user `labverify`,
   outbound only). On a new commit of GitRepository `lab` it posts `vm-smoke` `pending`, waits up
   to 15 min for every Kustomization and HelmRelease to be Ready at it, fetches Flux's artifact

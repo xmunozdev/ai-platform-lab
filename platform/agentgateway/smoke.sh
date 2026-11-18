@@ -14,6 +14,7 @@
 # to "hang" per model.
 # #22 checks 1-2: listener http admits only valid realm-contoso tokens (Strict JWT); the other
 # calls on http carry Marta's token (platform/keycloak/contoso-token.sh).
+# Slow, wait-based checks run with SMOKE_FULL=1 only (nightly e2e --all; scripts/lib/smoke.sh).
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, #50 AC2 calls the real providers (3 small requests per run).
 set -uo pipefail
@@ -268,10 +269,13 @@ if [[ "$fresh" != 200 || -z "$exp" ]]; then
 else
   if [[ "$bent" == 401 ]]; then ok "#22 AC1 listener http: a token with an altered signature -> 401 (unaltered: 200)"
   else bad "#22 AC1 listener http: a token with an altered signature -> 401: got '$bent'"; fi
-  wait_s=$((exp + 65 - $(date +%s))); ((wait_s > 0)) && sleep "$wait_s"
-  old="$(jchat "$short")"
-  if [[ "$old" == 401 ]]; then ok "#22 AC1 listener http: the 10 s token, expired past the 60 s leeway -> 401 (fresh: 200)"
-  else bad "#22 AC1 listener http: an expired token -> 401: got '$old'"; fi
+  if ! smoke_full; then echo "SKIP #22 AC1 an expired token gets 401 (waits 75 s; nightly: SMOKE_FULL=1)"
+  else
+    wait_s=$((exp + 65 - $(date +%s))); ((wait_s > 0)) && sleep "$wait_s"
+    old="$(jchat "$short")"
+    if [[ "$old" == 401 ]]; then ok "#22 AC1 listener http: the 10 s token, expired past the 60 s leeway -> 401 (fresh: 200)"
+    else bad "#22 AC1 listener http: an expired token -> 401: got '$old'"; fi
+  fi
 fi
 
 # AC2: each alias answers 200 with content. e2e: the mock names the concrete model that served it.
@@ -650,6 +654,7 @@ if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP #11 AC3 coder fails over to gemini-flash-lite and back (e2e: needs the switchable mock)"
   echo "SKIP #11 AC4 the first request that hits a 429 still returns 200 (e2e)"
   echo "SKIP #11 AC6 Retry-After doesn't shorten the 30 s eviction (e2e)"
+elif ! smoke_full; then echo "SKIP #11 AC3 AC4 AC6, #65 AC1 failover, eviction, the 64 KiB limit and tools on the failover tier (waits ~40 s; nightly: SMOKE_FULL=1)"
 else
   out="$(CHAT_TRIES=1 chat coder)"
   if [[ "$(code "$out")" != 200 || "$(content "$out")" != "mock gemini-flash" ]]; then
@@ -730,6 +735,7 @@ if [[ "$got" == "lab-gateway/http $BACKEND_TIMEOUT" ]]; then ok "#107 AC1 Agentg
 else bad "#107 AC1 AgentgatewayPolicy lab-gateway-timeout sets backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http: got '$got'"; fi
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (e2e: needs the switchable mock; #50 AC2 is the VM check)"
+elif ! smoke_full; then echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (waits for the 30 s timeout; nightly: SMOKE_FULL=1)"
 else
   # Control: coder is back on gemini-flash (#11 and #65 above evict it for >= 30 s).
   t0=$SECONDS out=""
@@ -843,25 +849,28 @@ metric() {
   k get --raw "/api/v1/namespaces/$O/pods/http:$otelpod:8888/proxy/metrics" 2>/dev/null |
     awk -v m="$1" -v e="exporter=\"$EXPORTER\"" 'index($0, m "{") == 1 && index($0, e) {s += $NF} END {print s + 0}'
 }
-# Baseline once the counter is steady: spans of earlier smoke requests sit in the proxy's ~5 s batch.
-sent0="$(metric otelcol_exporter_sent_spans)"
-for _ in $(seq 1 10); do
-  sleep 4; cur="$(metric otelcol_exporter_sent_spans)"; [[ "$cur" == "$sent0" ]] && break; sent0="$cur"
-done
-failed0="$(metric otelcol_exporter_send_failed_spans)"
-out="$(tchat fast "" "" "Reply with one word: ok")"
-sent="$sent0" failed="$failed0"
-if [[ "$(code "$out")" == 200 ]]; then
-  for _ in $(seq 1 20); do
-    sent="$(metric otelcol_exporter_sent_spans)" failed="$(metric otelcol_exporter_send_failed_spans)"
-    [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
-    sleep 3
+if ! smoke_full; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (waits for the counters; AC3 reads the trace back; nightly: SMOKE_FULL=1)"
+else
+  # Baseline once the counter is steady: spans of earlier smoke requests sit in the proxy's ~5 s batch.
+  sent0="$(metric otelcol_exporter_sent_spans)"
+  for _ in $(seq 1 10); do
+    sleep 4; cur="$(metric otelcol_exporter_sent_spans)"; [[ "$cur" == "$sent0" ]] && break; sent0="$cur"
   done
+  failed0="$(metric otelcol_exporter_send_failed_spans)"
+  out="$(tchat fast "" "" "Reply with one word: ok")"
+  sent="$sent0" failed="$failed0"
+  if [[ "$(code "$out")" == 200 ]]; then
+    for _ in $(seq 1 20); do
+      sent="$(metric otelcol_exporter_sent_spans)" failed="$(metric otelcol_exporter_send_failed_spans)"
+      [[ "$sent" -gt "$sent0" || "$failed" -gt "$failed0" ]] && break
+      sleep 3
+    done
+  fi
+  if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (request failed: $(code "$out"))"
+  elif [[ "$(code "$out")" == 200 && "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
+    ok "#14 AC6 after one fast request, $EXPORTER sent spans $sent0 -> $sent, send_failed stays $failed"
+  else bad "#14 AC6 after one fast request ($(code "$out")), $EXPORTER sent spans rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
 fi
-if [[ "$(code "$out")" != 200 ]] && ! strict; then echo "SKIP #14 AC6 a fast request raises $EXPORTER sent spans (request failed: $(code "$out"))"
-elif [[ "$(code "$out")" == 200 && "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
-  ok "#14 AC6 after one fast request, $EXPORTER sent spans $sent0 -> $sent, send_failed stays $failed"
-else bad "#14 AC6 after one fast request ($(code "$out")), $EXPORTER sent spans rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
 
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   for a in "AC1 a missing ReferenceGrant stops the traces" "AC3 the trace has the LLM span" "AC4 no prompt or reply text in the trace" "AC5 a failed-over request's span names the model that served it"; do

@@ -50,6 +50,10 @@ base="$(git -C "$repo" rev-parse HEAD)"
 echo "x: 1" >"$repo/platform/b/values.yaml"
 [[ "$(changed_components "$base" | tr '\n' ' ')" == "platform/b platform/c " ]] &&
   pass "changed_components adds dependents" || fail "changed_components adds dependents" "$(changed_components "$base")"
+echo "# docs" >"$repo/platform/d/README.md"
+[[ "$(changed_direct "$base" | tr '\n' ' ')" == "platform/b " ]] &&
+  pass "changed_direct ignores Markdown-only changes" || fail "changed_direct ignores Markdown-only changes" "$(changed_direct "$base")"
+rm "$repo/platform/d/README.md"
 [[ "$(smoke_plan targets platform/c | tr '\n' ' ')" == "skip infra/a skip platform/b smoke platform/c " ]] &&
   pass "smoke_plan smokes targets, skips deps" || fail "smoke_plan smokes targets, skips deps" "$(smoke_plan targets platform/c)"
 [[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&
