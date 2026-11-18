@@ -58,6 +58,9 @@ platform/<name>/
     branches.
 - Check from inside the cluster with a pinned curl/busybox pod; use the stand-ins in `e2e/`.
 - Never assert the absence of something a later issue will add.
+- Slow checks (minutes of waiting: expiry, eviction, scrapes) that aren't a boundary's only
+  proof run nightly only: `if smoke_full; then … else echo "SKIP <what> (nightly: SMOKE_FULL=1)"; fi`
+  (`scripts/lib/smoke.sh`; `e2e.sh --all` sets it). PRs and `--reuse` skip them.
 - Existing checks: leave them. If one of the "never check" kind breaks or needs editing while
   you change a component, delete it. No cleanup sweeps.
 

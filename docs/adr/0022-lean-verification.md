@@ -26,6 +26,9 @@ Helm upgrades still roll back, red `vm-smoke` opens a `fix:` issue. **D5** test 
 no new e2e modes, tiers, self-tests or check steps unless the owner asks. **D6** no cleanup
 sweep: an old check that restates Git or tests upstream is deleted when it breaks or needs edits.
 
+**D7** (owner, #178): PR e2e skips Markdown-only changes and slow, wait-based smoke checks
+(`smoke_full`); nightly `--all` runs them. An exception to D5.
+
 ## Consequences
 Real-provider, Atlassian and Let's Encrypt checks no longer run after a deploy. A deploy that is
 healthy to Flux but wrong in behaviour is found by the owner using it, or in Grafana; the real

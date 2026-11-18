@@ -268,10 +268,13 @@ if [[ "$fresh" != 200 || -z "$exp" ]]; then
 else
   if [[ "$bent" == 401 ]]; then ok "#22 AC1 listener http: a token with an altered signature -> 401 (unaltered: 200)"
   else bad "#22 AC1 listener http: a token with an altered signature -> 401: got '$bent'"; fi
-  wait_s=$((exp + 65 - $(date +%s))); ((wait_s > 0)) && sleep "$wait_s"
-  old="$(jchat "$short")"
-  if [[ "$old" == 401 ]]; then ok "#22 AC1 listener http: the 10 s token, expired past the 60 s leeway -> 401 (fresh: 200)"
-  else bad "#22 AC1 listener http: an expired token -> 401: got '$old'"; fi
+  if ! smoke_full; then echo "SKIP #22 AC1 an expired token gets 401 (waits 75 s; nightly: SMOKE_FULL=1)"
+  else
+    wait_s=$((exp + 65 - $(date +%s))); ((wait_s > 0)) && sleep "$wait_s"
+    old="$(jchat "$short")"
+    if [[ "$old" == 401 ]]; then ok "#22 AC1 listener http: the 10 s token, expired past the 60 s leeway -> 401 (fresh: 200)"
+    else bad "#22 AC1 listener http: an expired token -> 401: got '$old'"; fi
+  fi
 fi
 
 # AC2: each alias answers 200 with content. e2e: the mock names the concrete model that served it.
@@ -650,6 +653,7 @@ if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP #11 AC3 coder fails over to gemini-flash-lite and back (e2e: needs the switchable mock)"
   echo "SKIP #11 AC4 the first request that hits a 429 still returns 200 (e2e)"
   echo "SKIP #11 AC6 Retry-After doesn't shorten the 30 s eviction (e2e)"
+elif ! smoke_full; then echo "SKIP #11 AC3 AC4 AC6 failover, eviction and the 64 KiB limit (waits ~40 s; nightly: SMOKE_FULL=1)"
 else
   out="$(CHAT_TRIES=1 chat coder)"
   if [[ "$(code "$out")" != 200 || "$(content "$out")" != "mock gemini-flash" ]]; then
@@ -730,6 +734,7 @@ if [[ "$got" == "lab-gateway/http $BACKEND_TIMEOUT" ]]; then ok "#107 AC1 Agentg
 else bad "#107 AC1 AgentgatewayPolicy lab-gateway-timeout sets backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http: got '$got'"; fi
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (e2e: needs the switchable mock; #50 AC2 is the VM check)"
+elif ! smoke_full; then echo "SKIP #107 AC1 coder fails over when gemini-flash hangs (waits for the 30 s timeout; nightly: SMOKE_FULL=1)"
 else
   # Control: coder is back on gemini-flash (#11 and #65 above evict it for >= 30 s).
   t0=$SECONDS out=""

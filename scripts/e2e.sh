@@ -4,7 +4,8 @@
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked (the nightly --all smokes them)
-#   scripts/e2e.sh --all               install and smoke every component (nightly, #94)
+#   scripts/e2e.sh --all               install and smoke every component (nightly, #94), with the
+#                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.sh)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
 #                                      then this tree through Flux: same objects, no duplicates (#138);
 #                                      a target's e2e/takeover.sh before|after <dir> adds its own
@@ -13,6 +14,7 @@
 #                                      E2E_KEEP=1 run kept, re-push the tree (Flux-managed), reinstall
 #                                      only these, smoke only these. No deps, never in CI.
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
+#      SMOKE_FULL=1 runs the slow smoke checks without --all.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
@@ -50,7 +52,7 @@ case "${1:-}" in
     mode=changed
     mapfile -t direct < <(changed_direct "${2:?--changed needs a base ref}")
     mapfile -t targets < <(changed_components "$2") ;;
-  --all) mode=all; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
+  --all) mode=all; export SMOKE_FULL=1; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
   "" | -h | --help) sed -n '2,/^set -/{/^set -/!p}' "$0"; exit 2 ;;
   *) targets=("$@") ;;
 esac

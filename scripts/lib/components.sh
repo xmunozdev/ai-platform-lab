@@ -38,11 +38,12 @@ resolve_order() {
   printf '%s\n' "${out[@]}"
 }
 
-# Components touched by the diff against <base> (smoked on PRs). Changes to the e2e harness
-# itself select the e2e test fixtures.
+# Components touched by the diff against <base> (smoked on PRs). Markdown files don't count.
+# Changes to the e2e harness itself select the e2e test fixtures.
 changed_direct() {
   local base="$1" files c
   files="$(cd "$LAB_ROOT" && git diff --name-only "$base"...HEAD; cd "$LAB_ROOT" && git ls-files --others --exclude-standard)"
+  files="$(grep -v '\.md$' <<<"$files" || true)" # docs don't change what deploys
   for c in $(list_components); do
     if grep -q "^$c/" <<<"$files"; then echo "$c"
     elif [[ "$c" == scripts/tests/fixtures/* ]] && grep -qE '^scripts/(e2e\.sh|install-tools\.sh|lib/)' <<<"$files"; then echo "$c"; fi

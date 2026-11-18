@@ -55,3 +55,8 @@ for o in json.load(sys.stdin)["items"]:
         out.append({"name": rel, "namespace": ns, "chart": "%s-%s" % (h.get("chartName"), h.get("chartVersion")), "status": h.get("status")})
 print(json.dumps(out, separators=(",", ":")))' "$1" "$2"
 }
+
+# PR and local e2e runs skip the slow, wait-based checks; `scripts/e2e.sh --all` (nightly) exports
+# SMOKE_FULL=1. Gate a check with smoke_full only when it waits for minutes and isn't the only
+# proof of a security boundary; print one `SKIP <what> (nightly: SMOKE_FULL=1)` line otherwise.
+smoke_full() { [[ "${SMOKE_FULL:-}" == 1 ]]; }
