@@ -10,6 +10,7 @@ description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e
 - **CI red:** read the failing job's log tail (`get_job_logs`, `tail_lines` ≤ 80), reproduce
   with the same command (`scripts/check.sh`, or `E2E_KEEP=1 scripts/e2e.sh <paths>` and
   `kubectl --context k3d-lab-e2e`), fix the root cause. Batch all fixes into one push.
+- **Lesson:** if the cause could recur, add one line per `CLAUDE.md` → "Learn once" in the same push.
 - **Never:** weaken a security or outcome check, loosen `policy.py` rules, add an exemption
   without a reason, touch the VM, push `main`, add `human-approved`.
 - **Review comments:** small asks → do it, reply one line. Disagreement or big asks → reply with
