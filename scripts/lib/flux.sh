@@ -2,7 +2,7 @@
 # Flux-managed components (#138, ADR 0021; k8s-component skill, "Flux"). Sourced by their
 # install.sh (flux_apply) and smoke.sh (flux_ready). Needs KUBE_CONTEXT and LAB_ENV.
 #   e2e: the Flux objects come from <c>/flux/e2e and read OCIRepository `lab` (the pushed tree).
-#   vm:  lab-root applies <c>/flux from GitRepository `lab` (main); deploy.sh skips install.sh.
+#   vm:  lab-root applies <c>/flux from GitRepository `lab` (main); install.sh doesn't run there.
 
 FLUX_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _fk() { kubectl --context "$KUBE_CONTEXT" -n flux-system "$@"; }
@@ -15,10 +15,10 @@ flux_installed() { kubectl --context "$KUBE_CONTEXT" get crd kustomizations.kust
 
 # The revision every Flux object of the lab must reach, as a substring of its revision:
 #   e2e: @<digest> the k3d registry serves for lab:e2e now (scripts/e2e.sh pushed it);
-#   vm:  main@sha1:$LAB_REVISION (deploy.sh exports the commit it deploys). If GitRepository lab
+#   vm:  main@sha1:$LAB_REVISION (when the caller exports a commit). If GitRepository lab
 #        doesn't reach it in 2 min (main moved on, or a rollback), lab's current revision.
 flux_expected_rev() {
-  if [[ -n "${LAB_FLUX_REV:-}" ]]; then echo "$LAB_FLUX_REV"; return 0; fi # deploy.sh resolved it once
+  if [[ -n "${LAB_FLUX_REV:-}" ]]; then echo "$LAB_FLUX_REV"; return 0; fi # the caller resolved it once
   if [[ "${LAB_ENV:?}" == e2e ]]; then
     local d
     d="$(curl -fsS --noproxy '*' -o /dev/null -D - -H 'Accept: application/vnd.oci.image.manifest.v1+json' \

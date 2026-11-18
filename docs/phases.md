@@ -103,7 +103,7 @@ from an OCI artifact, one cluster-admin reconciler. ADR 0022: `vm-smoke` = Flux 
 - [ ] Install the verify agent and its GitHub token (#143, human-task)
 - ~~Red `vm-smoke` → revert PR, Automerge merges it (#144)~~ dropped, ADR 0022
 - [x] Drift test on k3d (#145)
-- [ ] Remove the SSH push path (#146)
+- [x] Remove the SSH push path (#146)
 - [ ] Remove the deploy key + owner verify (#147, human-task)
 
 **Verify:** a merge reaches the VM without SSH from Actions; a manual change is reverted within

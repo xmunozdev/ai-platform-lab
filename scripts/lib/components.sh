@@ -84,7 +84,7 @@ smoke_plan() {
 }
 
 # True when Flux applies component <c> on the VM (#136, ADR 0021): clusters/vm/components lists
-# its Flux objects as `- ../../../<c>/flux`. deploy.sh then skips its install.sh but still smokes it.
+# its Flux objects as `- ../../../<c>/flux` (check.sh requires it of every component).
 flux_managed() {
   local f="$LAB_ROOT/clusters/vm/components/kustomization.yaml" c="${1%/}"
   [[ -f "$f" ]] && sed 's/#.*//' "$f" | grep -qE "^[[:space:]]*-[[:space:]]*\.\./\.\./\.\./${c//./\\.}/flux/?[[:space:]]*$"

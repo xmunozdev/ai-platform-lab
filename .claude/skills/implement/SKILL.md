@@ -91,11 +91,13 @@ green is done for now: report it and move on.
 
 ## 8. After merge
 
-- Check the Deploy workflow run for the merge commit.
-  - Green → done.
-  - Red → the VM rolled back. Run the `inspect` workflow for the component's namespace to see
-    why, then open `fix: deploy of <sha> failed` with the failing step and the relevant
-    pod events/log lines, labels `bug`, `ready`, `priority:high`. Don't retry blindly.
+- Check the `vm-smoke` status of the merge commit (posted by the VM verify agent within ~15 min:
+  Flux Ready at that commit). Nothing rolls back: `main` is what the VM converges to.
+  - Green → done. The `Edge check` workflow then runs for it (ports, redirects, certificate);
+    if it fails, open a `fix:` issue with its failing step.
+  - Red → the agent has already opened `fix: VM smoke failed on <sha7>` (`bug`, `ready`,
+    `priority:high`) with the not-Ready Flux objects and pod events/logs. Link it from the
+    issue; don't open a duplicate, don't retry blindly. The fix is a new PR.
 - Comment on the issue: one-paragraph summary and the PR link. Close it if still open.
 - Remove `in-progress`.
 
@@ -104,7 +106,9 @@ green is done for now: report it and move on.
 Every byte a tool returns is re-read on each later turn of the session.
 
 - CI state: `pull_request_read` `get_check_runs`, not `list_workflow_runs`.
-- Deploy: `list_workflow_runs` with `resource_id: deploy.yml` and `perPage: 1`.
+- Deployed: `gh api repos/<o>/<r>/commits/<sha>/status` where `gh` exists; with the MCP tools,
+  `list_workflow_runs` with `resource_id: edge-check.yml`, `perPage: 1` (it starts only on
+  `vm-smoke` success), and open `bug` issues titled `fix: VM smoke failed on <sha7>` for red.
 - Lists: pass `fields` (or `minimal_output`) and a small `perPage`; skip `body` unless needed.
 - Logs: `get_job_logs` with `tail_lines` ≤ 80; widen only if the error isn't there.
 - PR activity events: subscribe and wait; don't poll check runs between events.

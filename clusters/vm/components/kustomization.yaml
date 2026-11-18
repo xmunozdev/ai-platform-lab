@@ -1,5 +1,5 @@
 # Components Flux applies on the VM, one line per component: `- ../../../<component>/flux`
-# (scripts/lib/components.sh flux_managed reads these lines; deploy.sh then skips their install.sh).
+# (scripts/lib/components.sh flux_managed reads these lines; check.sh requires every component here).
 # Kept as an empty list, never deleted: a missing path fails lab-root and prunes nothing.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

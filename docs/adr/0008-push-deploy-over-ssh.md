@@ -1,6 +1,6 @@
 # ADR 0008: Push deploy over SSH from GitHub Actions
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0021
 - **Date:** 2026-11-07
 - **Phase:** 1+
 

@@ -94,8 +94,7 @@ https://auth.lab.xmunoz.dev/realms/contoso/protocol/openid-connect/auth?client_i
 `--import-realm` **skips a realm that already exists**. On the VM the realm is imported once, on
 the first boot (`contoso` on the first boot that has it). After that, a change to a realm file or a rotated `keycloak-clients` secret
 does **not** reach Keycloak (the pod restarts, because the ConfigMap name changes, but import
-skips). Nothing flags the drift on the VM (smokes run on k3d only); compare in the console or
-Inspect. Until a reconcile step
+skips). Nothing flags the drift on the VM (smokes run on k3d only); compare in the console. Until a reconcile step
 exists (#92), apply the change in the admin console too, or delete the realm and restart
 Keycloak (loses the owner's user and TOTP).
 
@@ -109,7 +108,7 @@ Flux applies it (#140, ADR 0021): `flux/sync.yaml` is Kustomization `keycloak` (
 both Deployments are Recreate and Keycloak's first boot is slow; `deletionPolicy: Orphan`). PVC
 `keycloak-postgres` carries `kustomize.toolkit.fluxcd.io/prune: disabled`: deleting it would
 delete every realm and user. `flux/e2e/` only switches the source to the k3d OCI artifact. On the
-VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh` but runs `smoke.sh`.
+VM, `lab-root` applies it from `main` and `install.sh` and `smoke.sh` run on k3d only (ADR 0022).
 
 `install.sh` (e2e, or a VM without Flux-managed keycloak yet):
 
@@ -175,8 +174,8 @@ checks sign in with it, so a stale Secret fails every deploy.
 `lab-admin` settings and client auth; the admin console only on the tunnel; NetworkPolicies with
 controls; Flux readiness and no restarts on reconcile; realm `contoso`: a smoke-only direct-grant
 copy of `lab-cli` gets Marta's, Ana's and Luis's tokens (issuer, `aud`, 5 min, exact roles), and a
-wrong password is refused (control: the right one). On the VM, read-only: Actions → Inspect
-(namespace `identity`).
+wrong password is refused (control: the right one). On the VM, read-only: `kubectl` over the owner's
+SSH tunnel (namespace `identity`).
 
 `contoso-token.sh` is sourced by the smokes that call `lab-gateway`'s `http` listener (#22): the
 same kind of smoke-only `lab-cli` copy (5 min and 10 s tokens), deleted on exit.
@@ -207,7 +206,7 @@ namespaces ship their own egress rule. Postgres has no egress.
 | frontend-URL Job (runs once, then Completed) | 10m / 16Mi | 100m / 32Mi | — |
 
 1280Mi of the 1536Mi identity quota; the rest fits the smoke probes. Measure on the VM with
-`kubectl top` (Actions → Inspect) and update `docs/architecture.md` §7.
+`kubectl top` (over the SSH tunnel) and update `docs/architecture.md` §7.
 
 ## Secrets (created by the owner on the VM, #78, #170)
 

@@ -5,7 +5,7 @@
 # for the backend, route and policies) on manifests/, with ${cloudId} substituted from ConfigMap
 # flux-system/lab-settings (#152, ADR 0020). This script applies those Flux objects (the e2e
 # overlay on k3d) and waits until they are Ready at the current revision. On the VM, lab-root
-# applies them and deploy.sh skips this script.
+# applies them and install.sh doesn\'t run there.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"

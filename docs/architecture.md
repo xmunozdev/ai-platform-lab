@@ -148,26 +148,20 @@ flowchart TD
   guarded -- "yes" --> owner["owner adds human-approved"]
   guarded -- "no" --> merge["Automerge (squash)"]
   owner --> merge
-  merge --> deploy["Deploy workflow → SSH<br/>forced command: ssh-entry → deploy.sh"]
-  merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + Flux-managed components"]
-  deploy --> vmrun["wait for Flux (Flux applies every component, #141)<br/>+ Flux bootstrap if flux-system isn't Ready"]
-  fluxpull -- "deploy.sh waits for flux-system Ready<br/>at main@sha1:&lt;merge&gt;" --> vmrun
-  vmrun -- "green" --> done["Deployed · issue closed"]
-  vmrun -- "red" --> rollback["rollback + inspect workflow<br/>→ fix: issue"]
-  rollback --> issue
+  merge -- "≤ 1 min" --> fluxpull["Flux on the VM pulls main, applies<br/>clusters/vm + every component"]
   nightly["Nightly e2e --all on main<br/>(smokes every component)"] -- "red" --> bug["fix: issue<br/>bug · ready · priority:high"]
   bug --> issue
-  fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM (#142; runs once<br/>#143 adds the token): Flux health only, no smoke"]
-  verify -- "vm-smoke success" --> done
+  fluxpull -- "every minute: Ready at the commit?" --> verify["lab-verify timer on the VM:<br/>Flux health only, no smoke"]
+  verify -- "vm-smoke success" --> done["Deployed · issue closed"]
+  done --> edge["Edge check workflow:<br/>ports · redirects · certificate"]
   verify -- "vm-smoke failure → fix: VM smoke failed<br/>(Flux messages · inspect)" --> bug
 ```
 
 - **Flux** pulls `main` with a read-only deploy key generated on the VM (`platform/flux/install.sh`)
   and applies `clusters/vm`. e2e proves the same path on k3d: the working tree is pushed to a
-  local registry as an OCI artifact. Until #146, `deploy.sh` only bootstraps Flux on a rebuilt VM
-  (`infra/k3s` and Flux first; the rest once the owner adds the deploy key) and waits for
-  Kustomization `flux-system` at the commit. Its rollback can't undo what Flux applied: a revert
-  PR (or HelmRelease remediation) does.
+  local registry as an OCI artifact. Nothing in GitHub Actions logs in to the VM, and nothing
+  rolls back: a revert PR (or HelmRelease remediation) does. On a new or rebuilt VM the owner
+  bootstraps Flux once (`deploy/README.md`, #176).
 - **CI:** PRs smoke only changed components; dependencies and dependents are installed, not
   smoked. `E2E nightly` smokes everything on `main` and opens or comments on a
   `fix: e2e --all failed on <sha>` issue (#94).
@@ -177,7 +171,9 @@ flowchart TD
   (sha256 checked) for its pinned tools, and posts `success`. Otherwise `failure` plus an issue
   `fix: VM smoke failed on <sha7>` with Flux's messages and inspect output (gitleaks-scanned).
   It reads as `lab-smoke` (§6), runs no smoke (ADR 0022), and marks a commit verified only after
-  its report is posted.
+  its report is posted. After `success` it keeps that tree as `/srv/ai-platform-lab/current`
+  (5 kept), from which the owner re-runs `bootstrap-vm.sh`. Then `Edge check` probes from the
+  internet.
 
 **Drift rule** (#145, proven by `platform/flux/smoke.sh`). A hand-made `kubectl` change is
 **reverted** within the 10 min interval when Flux set that field (kustomize re-applies; helm
@@ -195,7 +191,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | WSL2 (Ubuntu) | Same Linux toolchain as the VM | Laptop | 0 |
 | Claude Code | Builds the lab from `ready` issues (ADR 0007) | Cloud / laptop | 0 |
 | GitHub | Code, issues, board, PRs | SaaS | 0 |
-| GitHub Actions | CI: static checks, e2e on throwaway k3s (ADR 0009), nightly `e2e-nightly.yml`; deploy over SSH until #146 | SaaS | 1 |
+| GitHub Actions | CI: static checks, e2e on throwaway k3s (ADR 0009), nightly `e2e-nightly.yml`; `Edge check` after `vm-smoke` success (internet probes, no credential) | SaaS | 1 |
 | k3s | Single node. `infra/k3s`: namespaces, LimitRanges, quotas, Pod Security, default-deny policies (ADR 0011, #8), namespace `lab-smoke` and `lab-smoke` RBAC (#142) | VM | 1 |
 | Verify agent | `deploy/verify.sh` on a systemd timer: Flux Ready → `vm-smoke` (§2.2) | VM | 4b |
 | agentgateway | Gateway `lab-gateway` in `platform` (controller + proxy). Aliases `coder`, `fast`, `judge` over `Internal` provider models (#50), each a failover chain with health eviction, listener retry (#11) and a 30 s backend timeout (#107); traces to the collector, metadata only (#14); metrics on 15020 (#71). Listener `http` requires a realm-`contoso` JWT; listener `chat` (:8080, Open WebUI only) a static key (#22) | VM | 2, 5, 6 |
@@ -204,7 +200,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | OpenCode | Interactive agent runtime; MCP server `lab-tools` = the gateway's `/mcp`, its tools denied to every agent that doesn't allow them (`build`, `plan` never see the schemas); `jira-scout` read-only over it (#18) | Laptop | 2, 4 |
 | lab harness | `clients/lab/lab.py` (stdlib, ADR 0017): `setup` (pinned OpenCode, config from the repo template, catalog links), `tunnel` (8080 → gateway, 8081 → Keycloak admin), `login` (realm `contoso`, client `lab-cli`, PKCE; refresh token in `~/.config/lab`), `proxy` (127.0.0.1:8089 → gateway, valid access token on every call, refreshed on demand), `doctor` (incl. MCP `initialize` on `/mcp`, login state). Convenience, not control | Laptop | 3b, 5, 7 |
 | public-gateway | Second Gateway with its own proxy, the only public entry (ADR 0016): LoadBalancer :443 (TLS for `auth.lab`, `code.lab`), :80 ACME + 301; sets `X-Forwarded-*` for Keycloak; egress Keycloak, oauth2-proxy, solver pods, xDS | VM | 3b |
-| Flux | `platform/flux` (ADR 0021): source, kustomize, helm controllers in `flux-system` (`flux install --export` + lab patches); root `clusters/vm` (GitRepository `lab`, Kustomizations `flux-system`, `lab-root`); owner values from ConfigMap `flux-system/lab-settings` | VM | 4b |
+| Flux | `platform/flux` (ADR 0021): source, kustomize, helm controllers in `flux-system` (`flux install --export` + lab patches); root `clusters/vm` (GitRepository `lab`, Kustomizations `flux-system`, `lab-root`); owner values from ConfigMap `flux-system/lab-settings`. The only delivery path: it applies itself and every component | VM | 4b |
 | cert-manager | Let's Encrypt for `public-gateway`: HTTP-01 through the Gateway (Squarespace DNS has no API); ClusterIssuers `letsencrypt-staging`/`-prod`; Pebble in e2e | VM | 3b |
 | oauth2-proxy | Login for `code.lab` (#82): `keycloak-oidc`, realm `lab-admin`, client `opencode-web`, PKCE S256; cookie `Secure`/`HttpOnly`/`SameSite=Lax`, ≤ 12 h; sets `X-Forwarded-Email`, strips a client's copy; ingress `public-gateway` only. agentgateway v1.7.0 has no browser-login policy in Kubernetes mode | VM | 3b |
 | Open WebUI | Hosted chat (ADR 0018): gateway aliases, SearXNG search, no code execution or plugins, 1Gi PVC; trusts only oauth2-proxy's header; admin `owner@lab.xmunoz.dev` | VM | 3b |
@@ -352,17 +348,20 @@ sequenceDiagram
 ## 5b. VM access paths (ADRs 0010, 0016)
 
 - **Inbound:** SSH only, plus 80/443 via k3s ServiceLB (which binds before ufw sees traffic, so
-  the control is that only `public-gateway` is a LoadBalancer). The Deploy workflow checks from
-  the internet: SSH, 80, 443 answer; API, kubelet, NodePorts don't; `http://` redirects;
+  the control is that only `public-gateway` is a LoadBalancer). The Edge check workflow checks
+  from the internet: SSH, 80, 443 answer; API, kubelet, NodePorts don't; `http://` redirects;
   `/admin/` is 404; the certificate covers both names.
 - **NodePorts** 30080 (gateway) and 30081 (Keycloak admin) bind to loopback only (kube-proxy
-  `nodeport-addresses=127.0.0.1/32`, #51). That arg is the boundary: `check-nodeports.sh` stops a
-  deploy without it. The deploy key is `restrict`ed and can't forward ports; no API-server tunnel.
+  `nodeport-addresses=127.0.0.1/32`, #51). That arg is the boundary: `bootstrap-vm.sh` sets it,
+  and `check-nodeports.sh` proves it in e2e.
+- **Outbound only for delivery:** Flux pulls `main`; the verify agent posts to the GitHub API.
+  GitHub Actions holds no SSH key or cluster credential (ADR 0021).
 
 ```mermaid
 flowchart LR
   subgraph internet["Internet"]
-    gha["GitHub Actions<br/>Deploy · Inspect"]
+    gha["GitHub Actions<br/>Edge check (TCP/HTTPS probes)"]
+    ghsrc["github.com<br/>repo main (SSH, read-only key)"]
     ghapi["GitHub API<br/>commit statuses · issues"]
     lap["Owner laptop<br/>OpenCode → lab proxy :8089 → localhost:8080"]
     br["Browser · phone<br/>auth.lab · code.lab"]
@@ -370,7 +369,6 @@ flowchart LR
   end
   subgraph vm["VM (ufw: inbound SSH only; 80/443 via ServiceLB)"]
     sshd["sshd + fail2ban"]
-    entry["ssh-entry (root-owned)<br/>deploy · inspect · status"]
     api["k3s API :6443<br/>(not public)"]
     np["NodePort lab-gateway-nodeport<br/>127.0.0.1:30080 only"]
     gw["agentgateway proxy<br/>lab-gateway :80 contoso JWT (ns platform)"]
@@ -382,8 +380,9 @@ flowchart LR
     verify["lab-verify timer<br/>(user labverify, #142)"]
     sc["source-controller<br/>artifact (ns flux-system)"]
   end
-  gha -- "deploy key (restrict, forced command)" --> sshd --> entry
-  entry -- "lab-deployer (cluster-admin)<br/>lab-inspector (view)" --> api
+  gha -- "probe :22" --> sshd
+  gha -- "probes :80 · :443 · cert" --> slb
+  sc -- "git pull every 1m" --> ghsrc
   verify -- "lab-smoke (reads, no Secrets)<br/>lab-inspector (view)" --> api
   verify -- "ClusterIP, sha256 checked" --> sc
   verify -- "HTTPS out: fine-grained token<br/>statuses + issues, this repo" --> ghapi
@@ -399,8 +398,6 @@ flowchart LR
   slb -- "policy public-gateway-proxy" --> pgw
   pgw -- "/realms/lab-admin · /realms/contoso · /resources only<br/>(keycloak-client label)" --> kc
   pgw -- "code.lab · policy oauth2-proxy" --> o2p
-  classDef planned stroke-dasharray: 5 4
-  class verify planned
 ```
 
 ## 6. Identity and access
@@ -425,7 +422,7 @@ flowchart LR
   (#115), with the token's read scopes as a second layer.
 - Atlassian stays outside OBO: one read-only service token at the gateway (ADR 0019), so every
   caller acts as that account (the "token broker" problem).
-- **Kubernetes identities:** `lab-deployer` (cluster-admin, Deploy workflow, until #146),
+- **Kubernetes identities:** Flux's kustomize- and helm-controller (cluster-admin, ADR 0021),
   `lab-inspector` (`view`, no Secrets), `lab-smoke` (verify agent: reads all but Secrets, changes
   nothing; `infra/k3s/manifests/lab-smoke.yaml`). VAP `lab-smoke-probes` admits in namespace
   `lab-smoke` only `hostNetwork` pods with no privilege, host paths, Secrets, tokens or ports.
@@ -490,7 +487,7 @@ limits, max 2Gi.
 | Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.3-slim@sha256:8faf917243afee55e042b10ddc08ed6ae6fa9c62522c7e14d81e7cf2922325ae` | 3b |
 | SearXNG | `searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2` (rolling, date tag) | 3b |
 | Atlassian Rovo MCP | `https://mcp.atlassian.com/v2/mcp` (StreamableHTTP, API-token Basic auth; confirmed on the VM, #111). Allowed tools: `searchJiraIssuesUsingJql`, `getJiraIssue`, `getJiraCurrentUser`, `searchConfluence`, `getConfluenceContent`, `listConfluenceSpaces` | 4 |
-| Flux | v2.10.0: `ghcr.io/fluxcd/source-controller:v1.10.1`, `kustomize-controller:v1.10.1`, `helm-controller:v1.7.1`; e2e registry `registry:3.0.0` | 4b |
+| Flux | v2.10.0: `ghcr.io/fluxcd/source-controller:v1.10.1`, `kustomize-controller:v1.10.1`, `helm-controller:v1.7.1`; e2e registry `registry:3.0.0`. Sole delivery path on the VM (no SSH push) | 4b |
 | agentregistry | TBD | 7 |
 | kagent | TBD | 8 |
 

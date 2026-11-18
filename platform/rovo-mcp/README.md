@@ -92,9 +92,8 @@ into the proxy's config, so after a rotation (re-run #111 step 5) the new value 
 a restart. e2e uses a fake Secret in `e2e/` (`fake-e2e@contoso.example:fake-token`).
 
 `check-secret.sh` checks only the shape of the Secret. On the VM, smoke calls the real Rovo
-(AC1, AC3, AC5). So an **expired or revoked token, or a Rovo outage, fails every deploy**, and
-deploy.sh rolls back whatever was being deployed. If a deploy rolls back with `FAIL #114 AC1`,
-renew the token (#111 steps 4–5) before you debug anything else.
+(AC1, AC3, AC5). So an **expired or revoked token, or a Rovo outage, makes that smoke fail**
+with `FAIL #114 AC1`: renew the token (#111 steps 4–5) before you debug anything else.
 
 ## Install
 
@@ -112,7 +111,7 @@ Orphan`), with `postBuild.substituteFrom` ConfigMap `lab-settings` for `${cloudI
   fails if the substituted build differs from the plain one beyond the `${var}`s. The CEL in
   `tenant-binding.yaml` has no `$`.
 
-On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`. `install.sh`
+On the VM, `lab-root` applies it from `main` and its `install.sh` runs on k3d only. `install.sh`
 (k3d, `KUBE_CONTEXT` and `LAB_ENV` required):
 
 0. `check-allowlist.sh`: stop if the allowlist lists a write tool (#115).

@@ -1,24 +1,31 @@
-# Push deploy over SSH (ADR 0008). Automerge dispatches it after each merge; a manual merge to
-# main triggers it via push. The deploy key can only run the VM's root-owned ssh-entry.
-name: Deploy
+# What the internet sees of the VM (ADR 0016, 0021): ports, HTTP redirects, the certificate. It
+# runs once the VM verify agent reports `vm-smoke` success for a commit on main (Flux is Ready at
+# it), and on demand. It holds no SSH key and no cluster credential: TCP and HTTPS probes only.
+name: Edge check
 
 on:
-  push:
-    branches: [main]
+  # Only the copy on the default branch runs. Every status on any commit fires this event, so the
+  # job filters for vm-smoke success on main. A status posted with GITHUB_TOKEN wouldn't trigger
+  # it; the verify agent posts with its own token.
+  status:
   workflow_dispatch:
-
-concurrency:
-  group: deploy
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: deploy
+  edge:
+    name: edge
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.context == 'vm-smoke' && github.event.state == 'success' &&
+       contains(github.event.branches.*.name, 'main'))
+    # In the job, not the workflow: skipped runs (every other status) then never take the slot.
+    concurrency:
+      group: edge-check
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     environment: vm
     env:
       HOST: ${{ secrets.DEPLOY_HOST }}
@@ -28,32 +35,16 @@ jobs:
         id: ready
         run: |
           if [[ -z "$HOST" ]]; then
-            echo "::notice::DEPLOY_HOST is not set yet (run deploy/bootstrap-vm.sh, see the human-task issue). Skipping."
+            echo "::notice::DEPLOY_HOST is not set yet (run deploy/bootstrap-vm.sh, see deploy/README.md). Skipping."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
+      # The verified commit: the certificate check reads its Certificate's issuer.
       - uses: actions/checkout@v5
         if: steps.ready.outputs.ok == 'true'
-      - name: Configure SSH
-        if: steps.ready.outputs.ok == 'true'
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          # Secrets pasted from a Windows terminal often carry CRLF and indentation; normalize.
-          clean() { printf '%s\n' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d'; }
-          clean "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          clean "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null ||
-            { echo "::error::DEPLOY_SSH_KEY is not a valid private key (paste BEGIN..END lines inclusive)."; exit 1; }
-          [[ -s ~/.ssh/known_hosts ]] || { echo "::error::DEPLOY_KNOWN_HOSTS is empty."; exit 1; }
-      - name: Deploy this commit (install + smoke, rollback on failure)
-        if: steps.ready.outputs.ok == 'true'
-        run: |
-          git archive --format=tar.gz HEAD |
-            ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "labdeploy@$HOST" "deploy $GITHUB_SHA"
+        with:
+          ref: ${{ github.event.sha || github.sha }}
       - name: k3s API not reachable from the internet
         if: steps.ready.outputs.ok == 'true'
         run: |
@@ -99,6 +90,3 @@ jobs:
             fi
           done
           exit $fail
-      - name: Cluster status
-        if: always() && steps.ready.outputs.ok == 'true'
-        run: ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "labdeploy@$HOST" status || true

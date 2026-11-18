@@ -1,6 +1,7 @@
 # ADR 0010: Deploy identity, SSH entry point and VM firewall
 
-- **Status:** Accepted (refines ADR 0008; "inbound only SSH" amended by ADR 0016)
+- **Status:** Accepted (refines ADR 0008; "inbound only SSH" amended by ADR 0016; deploy user,
+  key, ssh-entry and `lab-deployer` removed by ADR 0021, #146; firewall and `lab-inspector` stay)
 - **Date:** 2026-11-07
 - **Phase:** 1+
 

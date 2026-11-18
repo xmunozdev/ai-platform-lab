@@ -25,5 +25,5 @@ Repo conventions that take precedence over generic habits:
 - **Proactiveness**: high. Fix everything on the PR that's yours without asking. The only things
   that wait for the owner are `needs-human` approvals, `human-task` steps and blocked questions.
 - **Small tool output**: follow "GitHub calls" in `.claude/skills/implement/SKILL.md`.
-- **Done** = merged, Deploy workflow green. If Deploy fails, follow step 8 of
-  `.claude/skills/implement/SKILL.md` (inspect workflow, then a `fix:` issue).
+- **Done** = merged, and `vm-smoke` green on the merge commit (Flux Ready at it). If it goes
+  red, follow step 8 of `.claude/skills/implement/SKILL.md` (the `fix:` issue).

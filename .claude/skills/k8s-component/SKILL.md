@@ -107,8 +107,8 @@ Flux (`platform/flux`) pulls `main` on the VM and applies `clusters/vm/` (Kustom
   (`<component>/flux/e2e/`, `resources: [../sync.yaml]`, built with `--load-restrictor
   LoadRestrictionsNone` like Flux does), VM-only patches in `clusters/vm/components/`. Adding the line
   `- ../../../<component>/flux` to `clusters/vm/components/kustomization.yaml` makes it
-  Flux-managed: `deploy.sh` then skips its `install.sh` (`flux_managed` in
-  `scripts/lib/components.sh`).
+  Flux-managed on the VM (`flux_managed` in `scripts/lib/components.sh`); `check.sh` fails a
+  component that isn't listed, since nothing else would apply it.
 - **Order**: only the top-level Kustomization has `spec.dependsOn`, and it lists exactly the
   components in `deps` by Flux name. Flux can't depend across kinds (a HelmRelease can't wait for
   a Kustomization), so nested HelmReleases have none; the parent's `wait: true` holds dependents

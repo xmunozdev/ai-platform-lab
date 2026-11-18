@@ -74,7 +74,7 @@ Deps: `infra/k3s`, `platform/agentgateway-crds` (the Gateway API CRDs provide Re
   and `values-e2e.yaml` (one copy each). The ConfigMap carries `substitute: disabled`, so the
   collector's `${env:…}` references can never be touched by a Flux substitution.
 
-On the VM, `lab-root` applies it from `main` and `deploy.sh` skips `install.sh`. `install.sh`
+On the VM, `lab-root` applies it from `main` and its `install.sh` runs on k3d only. `install.sh`
 (k3d, `KUBE_CONTEXT` and `LAB_ENV` required):
 
 1. e2e only: apply `e2e/` (fake Secret, Jaeger v2 in-memory stand-in, helper policies).

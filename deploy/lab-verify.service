@@ -15,7 +15,8 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/lab-verify
+# /srv/ai-platform-lab: the last verified trees (current/deploy/bootstrap-vm.sh for the owner).
+ReadWritePaths=/var/lib/lab-verify -/srv/ai-platform-lab
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

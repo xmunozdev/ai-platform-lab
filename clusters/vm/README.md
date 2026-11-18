@@ -1,9 +1,8 @@
 # clusters/vm: the VM's Flux root
 
 What Flux applies on the VM (ADR 0021, #136). `platform/flux/install.sh` applies it with the deploy
-key it generates (#137). Once the owner adds that key in GitHub, Flux reconciles `main` here, and
-from then on (Kustomization `flux-system` Ready) `deploy.sh` no longer runs that script (#141):
-it is the bootstrap of a new or broken VM only.
+key it generates (#137). Once the owner adds that key in GitHub, Flux reconciles `main` here.
+That script is the bootstrap of a new or broken VM only (`deploy/README.md`, #176).
 
 | File | Object | What it does |
 |---|---|---|
