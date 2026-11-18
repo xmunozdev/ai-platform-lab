@@ -202,8 +202,12 @@ because the mock rejects a trailing `model` turn like Gemini does.
 `frontend.tracing` → `otel-collector.observability:4317` (OTLP gRPC), `randomSampling: "true"`
 (100%, owner decision). A request whose `traceparent` is sampled (`-01`) is traced through
 `clientSampling` (default 100%); `randomSampling` covers requests without one, such as OpenCode's.
-There's no `attributes.add`: v1.7.0 puts prompt or reply text into spans only through such CEL
-attributes (`llm.prompt`, `llm.completion`), so the spans are metadata only (ADR 0014).
+v1.7.0 puts prompt or reply text into spans only through CEL attributes in `attributes.add`
+(`llm.prompt`, `llm.completion`); we add none of those, so the spans are metadata only (ADR 0014).
+The one added attribute is `enduser.pseudo.id: jwt.sub` (#183, OTel's name for a pseudonymous user
+id): the caller's Keycloak user UUID on listener `http`, never the username, email or name. Who it
+is resolves only in Keycloak (admin console → Users → search by ID). On listener `chat` there's no
+JWT, the CEL fails and the attribute is left out.
 Two default attributes are removed with `attributes.remove` (#114):
 - `mcp.error.message`, the MCP upstream's JSON-RPC error text, which can echo the tool's
   arguments (`platform/rovo-mcp` smoke AC6);
@@ -233,7 +237,8 @@ status. Every later cross-namespace policy ref (Phase 5 JWKS in `identity`) need
 | `gen_ai.usage.input_tokens` / `output_tokens` | `3` / `2` | |
 | `gen_ai.request.max_tokens` | `64` | when the client sets it |
 | `agw.ai.usage.cost.*` | `0.00000975` | estimated cost from the model catalog |
-| `http.status_code`, `duration`, `client.address`, `route`, `gateway` | `200`, `2ms`, pod IP | `client.address` is a pod IP or the node (laptop); user identity on spans waits for Phase 5 |
+| `http.status_code`, `duration`, `client.address`, `route`, `gateway` | `200`, `2ms`, pod IP | `client.address` is a pod IP or the node (laptop) |
+| `enduser.pseudo.id` | `3f1c…-…` (UUID) | the token's `sub`, listener `http` only (#183); also on MCP spans |
 
 - One client span per upstream attempt (`agentgateway.outbound.subtype=Llm`, `http.path`,
   `http.status`). A failover shows up as a 429 child, then a 200 child. `http.path` is recorded,
@@ -241,7 +246,7 @@ status. Every later cross-namespace policy ref (Phase 5 JWKS in `identity`) need
   `?key=` in the URL would leak it into spans, and smoke AC4 checks that the fake key never shows up.
 
 To find a request in Grafana: search Tempo for `service.name = lab-gateway`, then filter on
-`agw.ai.original_model` or `gen_ai.request.model`. If the collector is down, the proxy drops the
+`agw.ai.original_model`, `gen_ai.request.model` or `enduser.pseudo.id` (one user's calls). If the collector is down, the proxy drops the
 spans and requests are not affected.
 
 ## Metrics (#71)

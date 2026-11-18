@@ -12,6 +12,7 @@
 # without the ConfigMap is not Ready and names it (throwaway smoke-rovo-nosite in tools).
 # #22: /mcp is on listener http, so every gateway call carries Marta's token
 # (platform/keycloak/contoso-token.sh); that token is the client Authorization AC3 checks.
+# #183 AC1-AC2: the MCP span carries the token's sub as enduser.pseudo.id, no username/email/name.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -236,6 +237,26 @@ else
     if [[ -z "$leaks" ]]; then ok "#114 AC6 the trace holds neither the argument canary, the result text nor the credential"
     else bad "#114 AC6 the trace contains:$leaks"; fi
   else bad "#114 AC6 trace $TID has a span with gen_ai.tool.name=searchJiraIssuesUsingJql: '$span'"; fi
+  # #183: the MCP span says who called by the token's sub (a UUID) only; the token's username,
+  # email and name are nowhere in the trace. Claims are read from Marta's token, never printed.
+  ct_refresh
+  claims="$(python3 -c 'import base64, json, sys
+p = sys.argv[1].split(".")[1]; c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+print(c.get("sub", "")); [print(c[k]) for k in ("preferred_username", "email", "name", "given_name", "family_name") if c.get(k)]' "$CT_TOKEN" 2>/dev/null)"
+  sub="$(head -1 <<<"$claims")"
+  who="$(printf '%s' "$trace" | python3 -c 'import json, sys
+try: t = json.load(sys.stdin)["data"][0]
+except Exception: print("none"); sys.exit()
+tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+print(*[tags(s).get("enduser.pseudo.id", "-") for s in t["spans"] if "gen_ai.tool.name" in tags(s)][:1] or ["none"])')"
+  if [[ ! "$sub" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ || $(wc -l <<<"$claims") -lt 3 ]]; then
+    bad "#183 AC1 Marta's token has a UUID sub and a username/email to look for (control)"
+  elif [[ "$who" == "$sub" ]]; then ok "#183 AC1 the MCP span carries enduser.pseudo.id = the token's sub"
+  else bad "#183 AC1 the MCP span carries enduser.pseudo.id = the token's sub: got '$who'"; fi
+  leaks=0
+  while read -r v; do [[ -n "$v" ]] && grep -qiF -- "$v" <<<"$trace" && leaks=$((leaks + 1)); done < <(tail -n +2 <<<"$claims")
+  if ((leaks == 0)); then ok "#183 AC2 the trace holds none of the token's username, email or name ($(($(wc -l <<<"$claims") - 1)) values)"
+  else bad "#183 AC2 the trace holds $leaks of the token's username/email/name values"; fi
   # An upstream JSON-RPC error that echoes the arguments.
   TID2="$(hex 16)"
   out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql "FAIL $ERR_CANARY")" -H "traceparent: 00-$TID2-$(hex 8)-01")"
