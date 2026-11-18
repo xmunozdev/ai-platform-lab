@@ -109,7 +109,7 @@ for o in json.load(sys.stdin)["items"]:
 }
 # stderr apart: a kubectl warning (k3s's own kubectl, before the pinned one is installed) is not an
 # object that isn't Ready.
-if ! nr="$(not_ready 2>"$work/not-ready.err")"; then log "cannot read Flux objects: $(tail -1 "$work/not-ready.err")"; exit 1; fi
+if ! nr="$(not_ready 2>"$work/not-ready.err")"; then log "cannot read Flux objects: $(tail -3 "$work/not-ready.err" | tr "\n" " ")"; exit 1; fi
 
 # ---------------------------------------------------------------- report
 # Namespaces (lab ones only) of what Kustomization $1 applied, HelmReleases' targets included.
