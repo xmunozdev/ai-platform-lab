@@ -1,27 +1,13 @@
-# ADR 0003: OpenCode as the interactive runtime; kagent only for unattended agents
+# ADR 0003: OpenCode for interactive agents; kagent only for unattended ones
 
-- **Status:** Accepted
-- **Date:** 2026-11-01
-- **Phase:** 2 / 8
+**Status:** Accepted · 2026-11-01
 
-## Context
-We want coding and info agents (Jira/Confluence). An agent needs a runtime (the LLM loop).
-kagent is a Kubernetes-native runtime; OpenCode runs the loop on the laptop with a human present.
+**Context:** agents need a runtime. kagent is Kubernetes-native but heavy and awkward for coding.
 
-## Options considered
-1. kagent for everything: agents as Kubernetes resources; heavy for the VM; awkward for coding
-   (needs workspace, shell, repo).
-2. OpenCode for interactive agents (markdown agent files, skills, MCP); kagent later only for
-   agents that must run without me.
+**Decision:** OpenCode on the laptop now; kagent in Phase 8 for agents that run without me.
 
-## Decision
-Option 2. kagent arrives in Phase 8 with the first unattended agent.
+**Consequences:** saves VM RAM; both runtimes share gateway, tools, skills, catalog. Agent
+files are convenience, not control: enforce tool access at the gateway.
 
-## Consequences
-- Saves VM RAM until Phase 8.
-- Two runtimes share the same building blocks (gateway, MCP tools, skills, catalog).
-- Agent files on a laptop are **convenience, not control**: enforce tool access at the gateway.
-
-## Enterprise takeaway
-Interactive agents act as the user (delegated); autonomous agents need their own runtime and
+**Enterprise:** interactive agents act as the user; autonomous ones need their own runtime and
 identity. One catalog, two runtimes.

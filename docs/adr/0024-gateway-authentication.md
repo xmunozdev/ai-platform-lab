@@ -1,37 +1,18 @@
-# ADR 0024: Gateway authentication: contoso JWT on `http`, a keyed `chat` listener
+# ADR 0024: Gateway authentication
 
-- **Status:** Accepted
-- **Date:** 2026-11-17
-- **Phase:** 5
+**Status:** Accepted · 2026-11-17
 
-## Context
-`lab-gateway` trusted the network: any pod with the client label, and the laptop tunnel, could
-call models and `/mcp`. Phase 5's goal is that identity comes from the token. Open WebUI can only
-send a static key (OPENAI_API_KEYS), and its users sign in to realm `lab-admin`, not `contoso`.
+**Context:** `lab-gateway` trusted the network. Open WebUI can only send a static key, and its
+users are in realm `lab-admin`, not `contoso`.
 
-## Options considered
-1. JWT on the one listener for everyone, Open WebUI included: needs a token broker in front of
-   Open WebUI or a service-account client in `contoso`; per-user identity is lost anyway.
-2. JWT (Strict) on `http`; a second listener `chat` with a static key, reachable only by Open
-   WebUI (NetworkPolicy). Two credentials, each where it fits.
-3. Permissive JWT: tokens checked only when present; no real boundary.
+**Decision:** listener `http`: Strict JWT, issuer `…/realms/contoso`, audience `lab-gateway`,
+JWKS fetched in-cluster by the controller (ReferenceGrant in `identity`). Listener `chat`:
+`apiKeyAuthentication` from Secret `lab-gateway-chat-key`, reachable only by Open WebUI.
+Rejected: one JWT listener for all (needs a token broker), Permissive JWT (no boundary).
 
-## Decision
-Option 2. `http`: issuer `https://auth.lab.xmunoz.dev/realms/contoso`, audience `lab-gateway`,
-JWKS from Keycloak's Service in-cluster (the controller fetches it and pushes keys to the proxy;
-ReferenceGrant in `identity`). `chat`: `apiKeyAuthentication` from Secret `lab-gateway-chat-key`.
-Retry and timeout cover both listeners; tracing covers the Gateway.
+**Consequences:** the gateway depends on Keycloak; no JWKS → `http` fails closed. Key rotation
+can 401 new tokens for up to 5 min. 60 s `exp` leeway. Smokes calling `http` mint Marta's token
+(`platform/keycloak/contoso-token.sh`). Hosted chat has no per-user identity yet.
 
-## Consequences
-- The gateway now depends on Keycloak (deps, Flux `dependsOn`). If the JWKS can't be fetched,
-  `http` fails closed (401). A key rotation can 401 new tokens for up to 5 min (`cacheDuration`).
-- v1.7.0 allows 60 s clock leeway on `exp`; the proxy drops the token before calling upstream.
-- Every smoke that calls `http` mints Marta's token (`platform/keycloak/contoso-token.sh`).
-- The controller's `lab.ai/keycloak-client` label admits it to all of Keycloak :8080 (admin API
-  included), like the other clients; NetworkPolicies can't filter by path.
-- Hosted chat has no per-user identity at the gateway yet: the key is a service credential.
-
-## Enterprise takeaway
-APIM `validate-jwt` against Entra's JWKS for user-facing APIs; a subscription key (or managed
-identity) for a first-party app, scoped to that app by network and by key. Never a silent
-Permissive mode at the policy enforcement point.
+**Enterprise:** APIM `validate-jwt` against Entra for user APIs; a scoped key or managed
+identity for a first-party app. Never a silent Permissive mode at the PEP.

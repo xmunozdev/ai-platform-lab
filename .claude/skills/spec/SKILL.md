@@ -6,34 +6,18 @@ argument-hint: <idea text | issue number | phase>
 
 # /spec
 
-Goal: issues the `implement` skill can finish alone, and owner steps written so they take
-minutes from a phone or laptop. This is the one step where the owner's input matters, so ask,
-don't guess.
+The one step where the owner's input matters: ask, don't guess.
 
-1. **Load context**: `docs/architecture.md`, `docs/phases.md`, `docs/adr/`, open issues (avoid
-   duplicates). If given an issue number, read it and its comments. For products involved, check
-   the current docs and released versions (0.x products change fast).
-2. **Ask** the open questions that change behavior (max 5), each with options and your
-   recommendation, in one message. Skip if the work is already unambiguous.
-   In an issue thread, ask in one comment and stop until answered.
-3. **Draft** issues with `.github/ISSUE_TEMPLATE/task.md` (sections: Goal; Why / enterprise
-   mapping; Acceptance criteria; Out of scope; Checks; Owner steps; Size; Depends on):
-   - One testable outcome per issue. Size S (≤ ½ day) or M (≤ 1 day); bigger gets split.
-   - AC: 2–4 per issue, numbered, each an outcome a user or an attacker would notice ("a request
-     without a token to `/v1/chat/completions` gets 401"), never vague ("auth works") and never
-     a test list.
-   - Checks: the 1–3 `smoke.sh` checks the issue adds (happy path, plus a denial with a control
-     for each new security boundary; ADR 0022), and which stand-ins (mock LLM, trace receiver)
-     the e2e needs. Nothing restates Git or tests an upstream product.
-   - Anything only the owner can do (sign-ups, API keys → Secrets, laptop/WSL steps, VM
-     bootstrap, checks through the tunnel) becomes a separate `human-task` issue with numbered,
-     copy-pasteable steps and the expected output of each; the build issue lists it under
-     "Depends on" only if it truly can't be built without it.
-4. **Show** the drafts to the owner. On approval ("ok", "approved", "go"): create the issues
-   with `ready` (or `human-task`) + the phase's area label (`infra`, `gateway`, …) and milestone,
-   update `docs/phases.md` if tasks changed, and close a replaced issue referencing the new ones.
-   Without approval: create them with `spec-review` instead of `ready`.
-5. If a decision was made that future work must respect, add a short ADR in `docs/adr/`
-   (template `0000-template.md`, next number, ≤ 40 lines).
-
-Doc changes go on a `claude/` branch as a docs-only PR (the Automerge workflow merges it).
+1. **Context:** `docs/architecture.md`, `docs/phases.md`, relevant ADRs, open issues (no
+   duplicates), current docs of the products involved.
+2. **Ask** the open questions that change behaviour (≤ 5), each with options and a
+   recommendation, in one message. Skip if unambiguous.
+3. **Draft** with `.github/ISSUE_TEMPLATE/task.md`:
+   - one testable outcome per issue, size S (≤ ½ day) or M (≤ 1 day);
+   - 2–4 numbered AC, each something a user or attacker would notice ("no token → 401");
+   - Checks: 1–3 smoke checks (happy path + denial with a control per new boundary) and the
+     e2e stand-ins needed;
+   - owner-only steps → separate `human-task` issue with copy-pasteable steps and expected output.
+4. **Show** the drafts. On approval create them `ready` (or `human-task`) with area label and
+   milestone; otherwise `spec-review`. Update `docs/phases.md` if tasks changed.
+5. Lasting decision → short ADR (`docs/adr/0000-template.md`).

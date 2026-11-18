@@ -1,26 +1,13 @@
-# ADR 0001: SaaS-first, self-host only what we want to learn or what holds secrets
+# ADR 0001: SaaS-first; self-host only what we learn or what holds secrets
 
-- **Status:** Accepted
-- **Date:** 2026-11-01
-- **Phase:** 0
+**Status:** Accepted · 2026-11-01
 
-## Context
-The VM has 4 vCPU / 8 GB. Hosting everything (Git, CI, observability backend, wiki) would
-consume it and our time without teaching much about AI platforms.
+**Context:** 8 GB VM; self-hosting Git, CI, observability, wiki would eat it and teach little.
 
-## Options considered
-1. Self-host everything (Gitea, Phoenix/Langfuse, etc.): full control, heavy, high ops burden.
-2. SaaS-first: GitHub, Atlassian Free, Grafana Cloud free, free model APIs; self-host only the
-   platform layers we want to learn (gateway, identity, catalog, runtime).
+**Decision:** GitHub, Atlassian Free, Grafana Cloud free, free model APIs. Self-host only the
+platform layers we study (gateway, identity, catalog, runtimes).
 
-## Decision
-Option 2.
+**Consequences:** VM RAM goes to those layers. SaaS sees our data → fake data only (ADR 0006).
+Free-tier limits can change any time.
 
-## Consequences
-- VM resources go to the layers we are studying.
-- SaaS sees our prompts/code → **fake data only** (ADR 0006).
-- Dependence on free-tier limits that can change without notice.
-
-## Enterprise takeaway
-Same buy-vs-build judgment as the hub: build what differentiates or holds secrets/policy,
-buy commodity.
+**Enterprise:** build what differentiates or holds policy/secrets; buy commodity.

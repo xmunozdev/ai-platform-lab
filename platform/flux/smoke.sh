@@ -243,7 +243,7 @@ else
     if [[ "$(label "$OP_NS" "$OP_DEP" "$OTHER_LABEL")" == manual ]]; then ok "#145 AC3 a label set by another field manager on $OP_DEP survives the Kustomization reconcile"
     else bad "#145 AC3 a label set by another field manager on $OP_DEP survives the Kustomization reconcile: gone"; fi
     if [[ -z "$(label "$OP_NS" "$OP_DEP")" ]]; then ok "#145 AC3 a label added with plain kubectl on $OP_DEP is removed (kustomize-controller takes over kubectl's managers)"
-    else bad "#145 AC3 a label added with plain kubectl on $OP_DEP is removed by the Kustomization reconcile: still there (Flux behaviour changed: update docs/architecture.md §2.2)"; fi
+    else bad "#145 AC3 a label added with plain kubectl on $OP_DEP is removed by the Kustomization reconcile: still there (Flux behaviour changed)"; fi
   fi
 
   # AC2: helm-controller drift detection (driftDetection.mode: enabled) restores a memory limit.

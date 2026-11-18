@@ -292,14 +292,6 @@ else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf 
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
-# The OpenCode template itself is tested with the harness that ships it (clients/lab/test_lab.py).
-oc=clients/opencode
-# one OpenCode pin (#83 AC2): clients/opencode/VERSION, quoted in the docs
-ocv="$(cat "$oc/VERSION")"
-[[ "$ocv" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && grep -qF "npm i -g opencode-ai@$ocv" docs/architecture.md &&
-  grep -qE "^\| OpenCode \| $ocv " docs/architecture.md &&
-  pass "OpenCode pin $ocv (clients/opencode/VERSION) matches docs/architecture.md" ||
-  fail "OpenCode pin clients/opencode/VERSION ($ocv) differs from docs/architecture.md §9"
 # --- clients/lab (#83): lab setup / tunnel / doctor against a fake HOME, stub opencode + ssh + HTTP ---
 if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; then
   pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"

@@ -1,29 +1,29 @@
 ---
 name: steward
-description: Conventions for driving an ai-platform-lab PR to merged and deployed - CI failures, e2e failures, review comments, merge conflicts, auto-merge, failed deploys. Use whenever handling CI or review events on a claude/ PR.
+description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e2e failures, review comments, merge conflicts, failed deploys, and the blocked protocol. Use whenever handling CI or review events on a claude/ PR.
 ---
 
-# Steward: driving a PR to green
+# Steward
 
-Repo conventions that take precedence over generic habits:
+- **Merge:** Automerge squash-merges green `claude/` PRs (`check`, `e2e`, `guard`). Never merge
+  yourself. Conflict → merge `origin/main` into the branch (no rebase, no force-push).
+- **CI red:** read the failing job's log tail (`get_job_logs`, `tail_lines` ≤ 80), reproduce
+  with the same command (`scripts/check.sh`, or `E2E_KEEP=1 scripts/e2e.sh <paths>` and
+  `kubectl --context k3d-lab-e2e`), fix the root cause. Batch all fixes into one push.
+- **Never:** weaken a security or outcome check, loosen `policy.py` rules, add an exemption
+  without a reason, touch the VM, push `main`, add `human-approved`.
+- **Review comments:** small asks → do it, reply one line. Disagreement or big asks → reply with
+  a proposal; if the owner must decide, blocked protocol.
+- **Waiting:** subscribe to PR activity and end the turn; don't poll. A green `needs-human` PR
+  is done for now.
+- **Deployed:** `vm-smoke` green on the merge commit. Red → the verify agent opens
+  `fix: VM smoke failed on <sha7>`; link it, don't duplicate, fix in a new PR.
+- **Close-out:** the merged PR closes the issue; no summary comment.
+- **Small tool output:** `fields`/`minimal_output`, small `perPage`, no bodies unless needed;
+  CI state via `pull_request_read` `get_check_runs`.
 
-- **Merge strategy**: the Automerge workflow squash-merges `claude/` PRs when the required
-  checks and `guard` are green, then starts Deploy and closes the linked issues. On a conflict,
-  merge `origin/main` into the branch (no rebase, no force-push).
-- **CI red**: reproduce locally with the failing step's command (`scripts/check.sh` for static
-  checks, `scripts/e2e.sh <components>` for e2e), fix the root cause, re-run both, push.
-  E2E failure: read the job's dumped pod events/logs; keep the cluster
-  (`E2E_KEEP=1 scripts/e2e.sh …`) to debug with `kubectl --context k3d-lab`.
-- **Never**: weaken a check of a security boundary or an outcome (deleting a check that restates
-  Git or tests an upstream product is fine, ADR 0022), loosen a policy rule (limits, pinning, secrets),
-  add a policy exception without a one-line reason, apply anything to the VM, push to `main`.
-- **One push per round**: every push starts a full CI run. Collect all fixes for the current CI
-  result and review comments into one validated push.
-- **Review comments**: small, clear asks → implement and reply in one line with the commit.
-  Disagreement or large asks → reply with reasoning and a proposal; if it needs the owner's
-  call, use the implement skill's blocked protocol.
-- **Proactiveness**: high. Fix everything on the PR that's yours without asking. The only things
-  that wait for the owner are `needs-human` approvals, `human-task` steps and blocked questions.
-- **Small tool output**: follow "GitHub calls" in `.claude/skills/implement/SKILL.md`.
-- **Done** = merged, and `vm-smoke` green on the merge commit (Flux Ready at it). If it goes
-  red, follow step 8 of `.claude/skills/implement/SKILL.md` (the `fix:` issue).
+## Blocked protocol
+
+1. Label `blocked`, remove `in-progress`/`ready`.
+2. One comment: one precise question, 2–3 options, your recommendation (answerable from a phone).
+3. Push useful work to the branch (no PR) and stop. The owner relabels `ready` when answered.

@@ -22,7 +22,7 @@
 #   6. prints the GitHub secret the Edge check needs
 set -euo pipefail
 
-K3S_VERSION="v1.36.5+k3s1" # keep in sync with scripts/e2e.sh and docs/architecture.md §9
+K3S_VERSION="v1.36.5+k3s1" # keep in sync with scripts/e2e.sh
 K3S_INSTALL_SHA256=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad # install.sh at that tag
 K3S_BIN_SHA256=d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313     # k3s (amd64) of that release
 LAB_HOME=/srv/ai-platform-lab

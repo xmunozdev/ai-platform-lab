@@ -25,7 +25,7 @@ cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=scripts/lib/components.sh
 source scripts/lib/components.sh
 
-K3S_IMAGE="rancher/k3s:v1.36.5-k3s1" # same as the VM (docs/architecture.md §9)
+K3S_IMAGE="rancher/k3s:v1.36.5-k3s1" # same as the VM (deploy/bootstrap-vm.sh)
 CLUSTER=lab-e2e
 CTX="k3d-$CLUSTER"
 # platform/flux (#136): a local registry for the OCI artifact of the working tree. Inside the
