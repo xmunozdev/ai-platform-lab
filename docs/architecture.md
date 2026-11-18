@@ -195,7 +195,7 @@ Every VM component is applied by Flux (Kustomization, plus a HelmRelease for cha
 | GitHub Actions | CI: static checks, e2e on throwaway k3s (ADR 0009), nightly `e2e-nightly.yml`; `Edge check` after `vm-smoke` success (internet probes, no credential) | SaaS | 1 |
 | k3s | Single node. `infra/k3s`: namespaces, LimitRanges, quotas, Pod Security, default-deny policies (ADR 0011, #8), namespace `lab-smoke` and `lab-smoke` RBAC (#142) | VM | 1 |
 | Verify agent | `deploy/verify.sh` on a systemd timer: Flux Ready → `vm-smoke` (§2.2) | VM | 4b |
-| agentgateway | Gateway `lab-gateway` in `platform` (controller + proxy). Aliases `coder`, `fast`, `judge` over `Internal` provider models (#50), each a failover chain with health eviction, listener retry (#11) and a 30 s backend timeout (#107); traces to the collector, metadata only (#14); metrics on 15020 (#71). Listener `http` requires a realm-`contoso` JWT; listener `chat` (:8080, Open WebUI only) a static key (#22) | VM | 2, 5, 6 |
+| agentgateway | Gateway `lab-gateway` in `platform` (controller + proxy). Aliases `coder`, `fast`, `judge` over `Internal` provider models (#50), each a failover chain with health eviction, listener retry (#11) and a 30 s backend timeout (#107); traces to the collector, metadata only (#14), caller's `sub` on listener `http` (#183); metrics on 15020 (#71). Listener `http` requires a realm-`contoso` JWT; listener `chat` (:8080, Open WebUI only) a static key (#22) | VM | 2, 5, 6 |
 | agentgateway-crds | Gateway API v1.6.3 (standard, vendored) + agentgateway CRDs | VM | 2 |
 | Free model APIs | Groq, Gemini; OpenRouter `:free` last. No card on any account | SaaS | 2 |
 | OpenCode | Interactive agent runtime; MCP server `lab-tools` = the gateway's `/mcp`, its tools denied to every agent that doesn't allow them (`build`, `plan` never see the schemas); `jira-scout` read-only over it (#18) | Laptop | 2, 4 |
@@ -269,7 +269,7 @@ sequenceDiagram
   GW->>P2: retry on next priority
   P2-->>GW: 200
   GW-->>OC: 200 (alias hides the provider)
-  GW-)OT: span: alias, provider model, tokens, latency, attempts
+  GW-)OT: span: alias, provider model, tokens, latency, attempts, caller's sub
   OT->>GW: scrape /metrics :15020 every 30 s
 ```
 
@@ -290,7 +290,7 @@ sequenceDiagram
   GW->>GW: set cloudId from lab-settings · CEL allowlist of read tools
   GW->>RV: call + Authorization from Secret atlassian-mcp (read scopes)
   RV-->>GW: issues + pages (as the token's account)
-  GW-->>JS: result (span: tool name, no arguments)
+  GW-->>JS: result (span: tool name, caller's sub, no arguments)
 ```
 
 ### C. Governed tool call with OBO (Phases 5–6; JWT validation live, the rest planned)
@@ -313,7 +313,7 @@ sequenceDiagram
   KC-->>GW: narrow token for contoso-hr
   GW->>HR: call with exchanged token
   HR-->>GW: Marta's absences only (level 3: rows by subject)
-  GW-->>OC: result (traced with user identity)
+  GW-->>OC: result (span: enduser.pseudo.id = sub)
 ```
 
 ### D. Unattended agent (Phase 8, planned)

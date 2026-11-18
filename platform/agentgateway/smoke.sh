@@ -900,6 +900,15 @@ else
     for s in "$CANARY" "$reply" AIza-fake-e2e; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
     if [[ -z "$leaks" ]]; then ok "#14 AC4 the trace holds neither the prompt's canary, the reply text '$reply' nor the provider key"
     else bad "#14 AC4 the trace contains:$leaks"; fi
+    # #183 AC1: the model span says who called by the token's sub (rovo-mcp smoke: MCP span, AC2).
+    ct_refresh
+    sub="$(python3 -c 'import base64, json, sys
+p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub", ""))' "$CT_TOKEN" 2>/dev/null)"
+    who="$(python3 -c 'import json, sys
+t = json.loads(sys.argv[1])["data"][0]; tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+print(*[tags(s).get("enduser.pseudo.id", "-") for s in t["spans"] if "gen_ai.request.model" in tags(s)])' "$trace" 2>/dev/null)"
+    if [[ -n "$sub" && "$who" == "$sub" ]]; then ok "#183 AC1 the model span carries enduser.pseudo.id = the token's sub"
+    else bad "#183 AC1 the model span carries enduser.pseudo.id = the token's sub: got '$who'"; fi
   fi
 
   # AC5: fast with groq-gpt-oss-20b at 429 fails over to groq-qwen-27b; the LLM span names the

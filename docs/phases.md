@@ -125,7 +125,7 @@ Goal: the three authorization levels and OBO, end to end (ADR 0025).
 - [ ] Federate it behind `/mcp` (FailOpen) with per-target token exchange (RFC 8693) (#24)
 - [ ] CEL tool rules by role: visibility + per-call (#25)
 - [ ] Revocation: remove Ana's role → blocked after token refresh, lag ≤ 5 min (#27)
-- [ ] Pseudonymous `sub` on gateway spans (#183)
+- [x] Pseudonymous `sub` on gateway spans (#183)
 - [ ] Spike: Open WebUI forwards the user's contoso token to `/mcp`, so jira-scout works on the
   phone (#184; the build issue follows from it)
 - [ ] Owner verify (#185, human-task)
