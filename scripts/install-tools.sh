@@ -2,7 +2,6 @@
 # Installs the pinned CLIs for the throwaway cluster and the static checks (ADR 0009):
 # kubectl, helm, k3d, kubeconform, gitleaks, shellcheck, flux (+ PyYAML for scripts/policy.py).
 # Idempotent; verifies SHA-256 against values pinned here. Linux amd64 only.
-# Versions must match docs/architecture.md -> Versions.
 # INSTALL_ONLY="kubectl helm" limits it to some tools (the VM deploy uses that).
 set -euo pipefail
 

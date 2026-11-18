@@ -1,64 +1,61 @@
 # AI Platform Lab
 
-A miniature enterprise AI platform (hub-and-spoke "paved road") built hands-on to learn every layer:
-model gateway, identity + OBO, MCP gateway, catalog, agent runtimes, observability, evals and governance.
-**€0 cost, fake data only.**
+A miniature enterprise AI platform on one k3s VM, built to learn each layer: model gateway,
+identity + OBO, MCP gateway, catalog, agent runtimes, observability, evals. €0, fake data only.
 
-- Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Phase plan: [`docs/phases.md`](docs/phases.md)
-- Decisions: [`docs/adr/`](docs/adr/)
-- What I learned: [`docs/learning-log.md`](docs/learning-log.md)
-- How Claude Code works here: [`CLAUDE.md`](CLAUDE.md)
+- How it fits together: [`docs/architecture.md`](docs/architecture.md)
+- What's next: [`docs/phases.md`](docs/phases.md) · decisions: [`docs/adr/`](docs/adr/) ·
+  lessons: [`docs/learning-log.md`](docs/learning-log.md)
 
-## Laptop setup (Phase 0, done)
+## Use it
 
-1. **WSL2** (PowerShell as admin): `wsl --install` → reboot → open Ubuntu.
-   Cap memory in `C:\Users\<you>\.wslconfig`:
-   ```ini
-   [wsl2]
-   memory=4GB
-   processors=2
-   ```
-   then `wsl --shutdown`.
-2. **Put the repo in Linux** (not `/mnt/c`):
-   ```bash
-   mkdir -p ~/projects && cd ~/projects
-   unzip /mnt/c/Users/<you>/Downloads/ai-platform-lab.zip
-   cd ai-platform-lab && git init && git add . && git commit -m "chore: initial skeleton"
-   ```
-3. **Tools inside WSL:** git, node (via nvm), GitHub CLI (`gh`), Claude Code, OpenCode;
-   kubectl and helm come in Phase 1.
-4. **GitHub:** create an empty repo, push, then `gh auth login` and run
-   `./scripts/create-github-issues.sh` to create milestones, labels and issues.
-   Create a Projects board and add the issues.
+**Laptop (WSL2), once:**
+
+```bash
+mkdir -p ~/.local/bin && ln -sf "$PWD/clients/lab/lab.py" ~/.local/bin/lab
+```
+```bash
+mkdir -p ~/.config/lab && echo 'ssh_target=<you>@<vm>' >> ~/.config/lab/config
+```
+```bash
+npm i -g opencode-ai@$(cat clients/opencode/VERSION) && lab setup
+```
+
+**Each session:**
+
+```bash
+lab tunnel up && lab login
+```
+```bash
+lab proxy        # leave running; adds your token to every call
+```
+```bash
+lab doctor       # one PASS/FAIL line per check, with the fix
+```
+
+Then `opencode` (model `coder`; agent `jira-scout` for the fake Jira/Confluence). Details:
+[`clients/lab`](clients/lab/README.md), [`clients/opencode`](clients/opencode/README.md).
+
+**Phone:** `https://code.lab.xmunoz.dev` → Keycloak login (password + TOTP) → Open WebUI chat
+with web search.
+
+**Keycloak admin:** with the tunnel up, `http://localhost:8081/admin/`.
+
+**Traces and metrics:** Grafana Cloud → Tempo `service.name = lab-gateway`; filter on
+`agw.ai.original_model`.
+
+**Evals:** `python3 evals/jira-scout/run.py --show` (tunnel + proxy up).
 
 ## How work happens
 
-Claude Code builds the lab from GitHub issues (ADR 0007):
+Claude builds the lab from GitHub issues (ADR 0007):
 
-1. Ideas and phase tasks become issues with acceptance criteria (`/spec`), labelled `ready`.
-2. Claude implements one `ready` issue per session (`/implement <n>`, or `/nightly`), proves it
-   on a throwaway k3s cluster (ADR 0009) and opens a PR. Green PRs auto-merge, except guarded
-   paths (`needs-human`), which wait for the owner's `human-approved` label.
-3. Merges deploy to the VM over SSH (ADR 0008).
-4. Steps only the owner can do (sign-ups, API keys, laptop setup) are `human-task` issues.
+1. `/spec <idea>` with you → issues labelled `ready` (and `human-task` for your steps).
+2. `/implement <n>` or `/nightly` → PR → CI (static checks, e2e on throwaway k3s) → Automerge.
+3. Flux on the VM pulls `main`; the VM posts `vm-smoke` (deployed) or opens a `fix:` issue.
 
-Each PR explains why the change exists and which enterprise layer it maps to; each finished
-phase gets a learning-log entry.
+You only: answer `blocked` questions, do `human-task` issues, add `human-approved` to
+`needs-human` PRs (CI, Claude config, deploy, Flux wiring). `/checkin` posts a weekly summary;
+`/roadmap` to change the plan.
 
-## Repo map
-
-```
-CLAUDE.md               how Claude Code works here (rules, workflow)
-docs/                   architecture, phases, ADRs, learning log
-infra/k3s/              cluster install, namespaces, limits, network policies   (Phase 1)
-platform/agentgateway/  models, failover, MCP routes, authz, token exchange     (Phases 2, 5, 6)
-platform/observability/ OTel collector                                          (Phase 3)
-platform/keycloak/      identity provider                                       (Phase 5)
-platform/agentregistry/ catalog                                                 (Phase 7)
-catalog/                agents (OpenCode .md), skills (SKILL.md), MCP entries
-clients/opencode/       opencode.json template + catalog sync
-data/fake-contoso/      fake Jira/Confluence data generators                    (Phase 4)
-evals/                  golden sets, judge, CI gate                             (Phase 9)
-scripts/                helper scripts (GitHub issues, etc.)
-```
+**VM setup and ops:** [`deploy/README.md`](deploy/README.md).

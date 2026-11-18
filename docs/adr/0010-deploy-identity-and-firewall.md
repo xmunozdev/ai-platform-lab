@@ -1,40 +1,14 @@
-# ADR 0010: Deploy identity, SSH entry point and VM firewall
+# ADR 0010: VM firewall and read-only debug identity
 
-- **Status:** Accepted (refines ADR 0008; "inbound only SSH" amended by ADR 0016; deploy user,
-  key, ssh-entry and `lab-deployer` removed by ADR 0021, #146; firewall and `lab-inspector` stay)
-- **Date:** 2026-11-07
-- **Phase:** 1+
+**Status:** Accepted · 2026-11-07 (deploy user and `lab-deployer` removed by ADR 0021; public
+ports by ADR 0016)
 
-## Context
-ADR 0008 left the deploy identity's exact rights for the deploy PR. The VM has a public IP, and
-k3s serves its API (6443) and the kubelet (10250) on every interface by default.
+**Context:** the VM has a public IP; k3s serves 6443 and 10250 on every interface.
 
-## Options considered
-1. Namespace-scoped deployer (`admin` in the five lab namespaces): charts we plan (agentgateway,
-   kagent) ship CRDs and ClusterRoles, and RBAC escalation rules forbid creating ClusterRoles with
-   rights the deployer lacks, so it would fail on the first real component.
-2. Two identities (platform vs namespaces) on one VM: both tokens readable by the same user,
-   so the split is only on paper.
-3. One `lab-deployer` ServiceAccount bound to `cluster-admin`, with the real controls around it.
+**Decision:** ufw inbound SSH only (+ pod/service networks), fail2ban, key-only SSH. Debugging
+uses `lab-inspector` (`view`, no Secrets). The Edge check confirms 6443/10250 are closed.
 
-## Decision
-Option 3, with these controls:
-- **Only merged code runs.** The deploy key's `authorized_keys` line is
-  `restrict,command=<root-owned ssh-entry>`: no shell, no forwarding, no PTY; only
-  `deploy <sha>` (tarball on stdin), `inspect <namespace>`, `status`. The deploy user can't edit
-  the entry point.
-- **Risky changes need the owner.** `guard` blocks NetworkPolicies, ClusterRole(Binding)s, CRDs,
-  `infra/`, `deploy/` until `human-approved`.
-- **Read-only debugging** uses `lab-inspector` (`view`, no Secrets, plus nodes and metrics).
-- **No public API.** ufw: inbound only SSH plus the pod/service networks (k3s docs); fail2ban.
-  Every Deploy run checks from the internet that 6443 and 10250 are closed.
+**Consequences:** the Kubernetes API is reachable only through the owner's SSH tunnel.
 
-## Consequences
-- A malicious merged commit could do anything in the cluster; review + guard are the gate.
-- Rollback re-applies the previous release; objects added by a failed release aren't pruned.
-- The SA token is long-lived; rotate by deleting `lab-deployer-token` and re-running bootstrap.
-
-## Enterprise takeaway
-In a real platform, split pipelines: a platform pipeline (CRDs, cluster RBAC) owned by the
-platform team, and tenant pipelines limited to their namespaces, each with short-lived
-(workload identity) credentials. The lab shows why: one identity collapses to cluster-admin.
+**Enterprise:** split platform vs tenant pipelines with short-lived identities; one deploy
+identity always collapses to cluster-admin.

@@ -1,161 +1,27 @@
 # flux
 
-**Phase:** 4b · **Status:** built (#136) · **Decision:** ADR 0021
+GitOps agent (ADR 0021, like the AKS Flux extension): on the VM it pulls `main` and applies
+`clusters/vm` (itself + every component). source-, kustomize- and helm-controller only, in
+`flux-system`; kustomize/helm are cluster-admin.
 
-Flux is the GitOps agent: on the VM it will pull `main` and apply every component, replacing
-the SSH push of ADR 0008. Only three controllers run, in namespace `flux-system`:
+- `manifests/gotk-components.yaml` is the untouched `flux install --export`; lab changes are
+  patches in `manifests/kustomization.yaml` (no upstream Namespace/NetworkPolicies, CRDs never
+  pruned, smaller resources, `--override-manager=lab-<component>`,
+  `DisableChartDigestTracking`). `check.sh` fails if the export was edited.
+- `clusters/vm/`: GitRepository `lab` (SSH, every 1m), Kustomizations `flux-system` and
+  `lab-root` (`clusters/vm/components`).
+- `install.sh` only bootstraps a new VM: creates Secret `lab-git` (ed25519, generated on the VM,
+  prints only the public key) and applies `clusters/vm`. Owner adds the key read-only in
+  GitHub → Deploy keys.
+- e2e: `e2e.sh` pushes the working tree to a k3d registry as OCIRepository `lab`.
+- Drift: Flux reverts fields it set, re-creates deleted objects, and also drops plain `kubectl`
+  additions on Kustomization objects (it takes over kubectl's field managers).
+- Contract for Flux-managed components: `k8s-component` skill → Flux.
 
-- **source-controller** fetches sources (Git over SSH, OCI artifacts, Helm charts) and serves
-  them as tarballs on its artifact port.
-- **kustomize-controller** applies `Kustomization`s (plain manifests, with prune and health checks).
-- **helm-controller** installs and upgrades `HelmRelease`s, with rollback and drift detection.
+## Upgrade
 
-No notification or image controllers: the verify agent on the VM reports deploys (ADR 0021).
+1. Bump `FLUX_VERSION` + `FLUX_SHA256` in `scripts/install-tools.sh`, run it.
+2. `flux install --export --components=source-controller,kustomize-controller,helm-controller > platform/flux/manifests/gotk-components.yaml`
+3. `scripts/render.sh platform/flux` (patches still apply), `scripts/check.sh`.
 
-**Enterprise mapping:** delivery layer (`docs/architecture.md` §2.2, §4). It is the same thing as
-the AKS GitOps extension (Flux) or Argo CD per cluster. The cluster pulls its desired state and
-the pipeline holds no cluster credential.
-
-## How it works
-
-- `manifests/gotk-components.yaml` is the untouched output of the pinned CLI (see Upgrade).
-  Every lab change is a patch in `manifests/kustomization.yaml`:
-  - drop the upstream Namespace (infra/k3s owns `flux-system`, with the lab baseline);
-  - drop the upstream NetworkPolicies: `allow-egress` opens all egress;
-  - add `kustomize.toolkit.fluxcd.io/prune: disabled` to the CRDs;
-  - smaller resources (upstream asks 1Gi per controller);
-  - kustomize-controller `--override-manager=lab-<component>` for each Flux-managed component
-    (#138): it takes over the fields that component's `install.sh` applied, so no `lab-*`
-    manager stays a co-owner and keeps a field Git no longer has;
-  - helm-controller `--feature-gates=DisableChartDigestTracking=true` (#138): the chart
-    version stays the pin (`v1.7.0`), not `1.7.0+<digest>`, as `helm upgrade --install`
-    recorded it.
-- The upstream `critical-pods-flux-system` quota stays: the pods use the
-  `system-cluster-critical` priority class.
-- Upstream's `priorityClassName: system-cluster-critical` stays on the controllers: under memory
-  pressure the kubelet evicts lab pods before Flux, which then restores them. Deliberate.
-- RBAC is upstream's: kustomize- and helm-controller are bound to `cluster-admin`, the same trust
-  the old push path's deployer had (ADR 0021).
-- **VM root** `clusters/vm/` is applied by `install.sh` on the VM (#137, no shell on the VM needed). It holds:
-  - GitRepository `lab`: `main` over SSH, Secret `lab-git`, every 1m.
-  - Kustomization `flux-system`: path `./clusters/vm`. Flux manages itself from
-    `platform/flux/manifests` plus these sync objects, so changing them needs no re-bootstrap.
-  - Kustomization `lab-root`: path `./clusters/vm/components`: `infra/k3s`, `agentgateway-crds`
-    and `cert-manager` since #138.
-- On the VM, Flux applies itself (`flux-system`) and every component in `clusters/vm/components`;
-  no smoke runs on the VM (ADR 0022). `install.sh` runs on the VM only to bootstrap a new or
-  rebuilt VM: it creates `lab-git` and applies `clusters/vm` (`deploy/README.md`, #176).
-  The contract is in the `k8s-component` skill, section "Flux".
-
-## Network (on top of the namespace default-deny + DNS)
-
-| Pods | Direction | Peer | Port |
-|---|---|---|---|
-| all three controllers | egress | API server (`0.0.0.0/0`, DNAT'd port) | 6443 |
-| kustomize-, helm-controller | egress → ingress | source-controller (artifacts) | 9090 |
-| source-controller | egress | public IPs (private, CGNAT, link-local, loopback excluded): github.com SSH, chart registries | 22, 443 |
-| source-controller (e2e only) | egress | k3d registry container (`172.16.0.0/12`, `192.168.0.0/16`) | 5000 |
-
-Metrics (8080) are not scraped yet, so there is no rule for them.
-
-## Install
-
-`install.sh` does four things:
-
-1. Server-side applies `manifests/` with `--force-conflicts`. After #137, kustomize-controller
-   applies the same objects; this keeps a re-bootstrap working on a VM where Flux already runs.
-2. Waits for the CRDs to be Established and the three rollouts to finish.
-3. Creates Secret `lab-git` if it is missing (#137): an ed25519 key pair generated by
-   `ssh-keygen` in a 0700 temp dir that is removed right after, and `known_hosts` from
-   `github-known-hosts`, after checking GitHub's published fingerprint. It never changes an
-   existing Secret, and it prints only the public key (the deploy log shows it on every run).
-   Needs `ssh-keygen` on the VM (Ubuntu's `openssh-client`, an OS package, not pinned here).
-4. On the VM it applies `clusters/vm`; in e2e only, it then applies `e2e/` (OCIRepository `lab`, the fixture Kustomization, the
-   registry egress). This happens after the CRDs, not first as the contract says, because these
-   are Flux objects.
-
-Re-running changes nothing.
-
-**e2e source.** When `platform/flux` is in the e2e run, `scripts/e2e.sh` does this:
-
-- starts a k3d registry `k3d-lab-e2e-registry` (`registry:3.0.0`, host `127.0.0.1:5055`);
-- runs `e2e/push.sh`, which pushes the working tree (tracked and untracked files) with
-  `flux push artifact` as `lab:e2e`;
-- OCIRepository `lab` then reads `oci://k3d-lab-e2e-registry:5000/lab`. No GitHub involved.
-
-## Verify
-
-`smoke.sh` runs one check per AC:
-
-- **AC1:** images match the export, and every container has requests and limits.
-- **AC2:** namespace baseline and only our policies. A pod in `agents` can't reach
-  source-controller; a pod labelled `app=kustomize-controller` can (control).
-- **AC3:** the Deployments are Available and the 8 CRDs Established.
-- **AC4 (e2e):** `lab` is Ready at the digest the registry serves.
-  - On the VM: GitRepository `lab`, then Kustomizations `flux-system` and `lab-root`, Ready at
-    the same revision. While GitHub rejects the key ("unable to authenticate": the owner hasn't
-    added it yet), the check prints `SKIP` with the public key; anything else is `FAIL`.
-- **#137 AC1 (both):** `lab-git` has the three keys, an ed25519 public key and the pinned host key.
-- **AC5 (e2e):**
-  1. Kustomization `lab-fixture` applies ConfigMap `flux-fixture`.
-  2. `push.sh --no-fixture` re-pushes the tree with the fixture emptied, and the ConfigMap is
-     pruned.
-  3. The tree is re-pushed to restore it.
-- **#145 drift (e2e):** needs Flux-managed oauth2-proxy and observability in the run, otherwise
-  `SKIP`. Nightly `--all` has them. A PR changing only `platform/flux` doesn't (`--changed` adds
-  components whose `deps` list it, and these don't), so run
-  `scripts/e2e.sh platform/flux platform/oauth2-proxy platform/observability` locally.
-  1. Labels both Deployments `smoke-flux-drift=manual` with plain `kubectl`, and oauth2-proxy
-     also `smoke-flux-other=manual` with `--field-manager=smoke-flux` (as another tool would).
-  2. `kubectl scale deployment/oauth2-proxy --replicas=0`, then a forced reconcile of
-     Kustomization `oauth2-proxy`: replicas back to 1 within 60 s.
-  3. Edits `otel-collector`'s memory limit, then a forced reconcile of HelmRelease
-     `otel-collector`: helm-controller's drift detection restores it within 60 s.
-  4. After each revert, the labels Flux never set: the collector keeps its `kubectl` label;
-     oauth2-proxy keeps `smoke-flux-other` but loses the `kubectl` one, because kustomize-controller
-     takes over kubectl's field managers. Both asserted, so a Flux upgrade changing it fails.
-  5. Removes the labels, restores anything Flux didn't, waits for the rollouts, and checks both
-     Flux objects are Ready. The drift rule is in `docs/architecture.md` §2.2.
-
-## Resources
-
-| Container | Requests | Limits | k3d, idle after the e2e smoke |
-|---|---|---|---|
-| source-controller | 50m / 64Mi | 500m / 256Mi | 32Mi |
-| kustomize-controller | 50m / 96Mi | 1 / 384Mi | 57Mi |
-| helm-controller | 50m / 64Mi | 1 / 384Mi | 16Mi |
-
-That is 224Mi of requests and 1Gi of limits, about 105Mi used on k3d. `GOMEMLIMIT` follows the
-limit. Re-measure with `kubectl top` on the VM once components move to Flux: helm-controller
-renders charts in memory. Namespace quota: 1.5Gi (`infra/k3s`).
-
-## Secrets
-
-| Secret | Namespace | Keys | Who creates it |
-|---|---|---|---|
-| `lab-git` | flux-system | `identity`, `identity.pub`, `known_hosts` (read-only deploy key) | `install.sh`, generated on the VM (#137) |
-
-The owner's one step: copy the `ssh-ed25519 …` line after `flux: add this read-only deploy key`
-in the Deploy log, and add it in GitHub → Settings → Deploy keys (title `flux-vm`, **write access
-off**). To rotate it, delete the Secret and the old deploy key; the next deploy makes a new pair.
-e2e generates one too (exercising the same code) but reads an unauthenticated local registry.
-
-## Upgrade (regenerate the manifests)
-
-1. Read the release notes of the new version and bump `FLUX_VERSION` + `FLUX_SHA256` in
-   `scripts/install-tools.sh`, then run it.
-2. Regenerate the export:
-
-   ```bash
-   flux install --export --components=source-controller,kustomize-controller,helm-controller > platform/flux/manifests/gotk-components.yaml
-   ```
-
-3. Update `docs/architecture.md` §9.
-4. Check that the patches in `manifests/kustomization.yaml` still apply (`scripts/render.sh platform/flux`).
-
-`scripts/check.sh` fails if the file differs from the export of the installed CLI.
-
-Docs (v2.10): [Flux](https://fluxcd.io/flux/) ·
-[release v2.10.0](https://github.com/fluxcd/flux2/releases/tag/v2.10.0) ·
-[OCIRepository](https://fluxcd.io/flux/components/source/ocirepositories/) ·
-[Kustomization](https://fluxcd.io/flux/components/kustomize/kustomizations/)
+Docs: https://fluxcd.io/flux/ (v2.10)

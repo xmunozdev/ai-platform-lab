@@ -2,7 +2,7 @@
 # Static checks: what CI runs before e2e (ADR 0009). Runs every step, then fails if any failed.
 #   ShellCheck · tooling self-tests · per component: contract files, render, policy, kubeconform
 #   · clusters/vm (Flux root) · vendored Flux export unedited
-#   · architecture doc lists components and chart versions · Mermaid diagrams render · gitleaks
+#   · generated tables in docs/architecture.md · Mermaid diagrams render · gitleaks
 # Env: CHECK_SKIP_MERMAID=1 skips the diagram render (needs Node + a Chrome for puppeteer).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -26,6 +26,7 @@ else cat /tmp/lab-selftests.log; fail "self-tests"; fi
 # can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression (#129).
 crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
+renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py
 step "CRD schemas from pinned charts"
 scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/agentgateway-crds"
@@ -50,6 +51,7 @@ for c in $(list_components); do
     python3 scripts/policy.py --env "$env" --default-namespace "$ns" --exemptions "$c/policy-exemptions" "${inv[@]}" <<<"$rendered" ||
       fail "$c: policy ($env)"
     [[ -f "$inventory.one" ]] && { sed "s|^|$c |" "$inventory.one" >>"$inventory"; rm -f "$inventory.one"; }
+    [[ "$env" == vm && "$c" != scripts/tests/fixtures/* ]] && echo "$rendered" >"$renders/${c//\//__}.yaml"
     kubeconform "${kubeconform_args[@]}" <<<"$rendered" || fail "$c: kubeconform ($env)"
   done
 done
@@ -106,15 +108,10 @@ elif ! diff -q <(flux install --export --components="$(sed -n 's/^# Components: 
   fail "$gotk differs from 'flux install --export' (regenerate it, platform/flux/README.md)"
 else echo "unchanged"; fi
 
-step "architecture doc lists every component and chart version"
-for c in $(list_components | grep -E '^(infra|platform)/'); do
-  grep -qF "$(basename "$c")" docs/architecture.md || fail "docs/architecture.md does not mention component $c"
-  if [[ -f "$c/chart.env" ]]; then
-    v="$(sed -n 's/^CHART_VERSION=//p' "$c/chart.env")"
-    grep -qF "$v" docs/architecture.md || fail "docs/architecture.md §9 lacks $c chart version $v"
-  fi
-done
-echo "done"
+# Versions and resources in docs/architecture.md come from the renders; a stale table fails CI,
+# and a local run rewrites it.
+step "generated tables in docs/architecture.md"
+python3 scripts/lib/doc_tables.py "$renders" docs/architecture.md || fail "docs/architecture.md tables (re-run, commit)"
 
 step "Mermaid diagrams render"
 if [[ "${CHECK_SKIP_MERMAID:-}" == 1 ]]; then

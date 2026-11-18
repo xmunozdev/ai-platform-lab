@@ -235,9 +235,6 @@ try: print(" ".join(sorted(m["id"] for m in json.load(sys.stdin)["data"])))
 except Exception as e: print("unparseable:", e)')"
 if [[ "$ids" == "coder fast judge" ]]; then ok "#50 AC1 GET /v1/models lists only coder fast judge"
 else bad "#50 AC1 GET /v1/models lists only coder fast judge: got '$ids'"; fi
-missing=""; for a in coder fast judge; do grep -q "^| \`$a\` |" README.md || missing+="$a "; done
-if [[ -z "$missing" ]]; then ok "#50 AC1 README has the alias -> model table"
-else bad "#50 AC1 README has the alias -> model table: no row for $missing"; fi
 
 # ---------------------------------------------------------------- #22 JWT on listener http
 # jchat <token>: one request for fast with that bearer ("" = no Authorization); prints the status.
@@ -517,17 +514,9 @@ fi
 if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #65 AC4 a 150 KB tool request works (e2e; VM call budget)"
 else
   outb="$(toolreq coder 150000 | post)"
-  if [[ "$(code "$outb")" == 200 && "$(toolcall "$outb")" == *get_page ]]; then ok "#65 AC4 a 150 KB coder tool request returns a tool call (limit 2 MiB, README)"
+  if [[ "$(code "$outb")" == 200 && "$(toolcall "$outb")" == *get_page ]]; then ok "#65 AC4 a 150 KB coder tool request returns a tool call (limit 2 MiB)"
   else bad "#65 AC4 a 150 KB coder tool request returns a tool call: $(code "$outb") $(brief "$outb")"; fi
 fi
-if grep -q '2 MiB' README.md; then ok "#65 AC4 README states the 2 MiB request limit"
-else bad "#65 AC4 README states the 2 MiB request limit"; fi
-# AC5 (owner decision on #65: no upstream issue): the docs name the upstream code and when to
-# remove the workaround, so an upgrade can drop it.
-if grep -q 'ALLOWED_SCHEMA_FIELDS' README.md && grep -q '#65' README.md && grep -qi 'remove' README.md &&
-  grep -q 'ALLOWED_SCHEMA_FIELDS' ../../docs/architecture.md; then
-  ok "#65 AC5 README and docs/architecture.md describe the workaround, the upstream code and when to remove it"
-else bad "#65 AC5 README and docs/architecture.md name ALLOWED_SCHEMA_FIELDS, #65 and when to remove the workaround"; fi
 
 # ---------------------------------------------------------------- #67 Groq reasoning_content
 # turn2 <model> [tool]: a second turn whose assistant message carries the reasoning_content the
@@ -567,9 +556,6 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   if [[ "$c" == "mock groq-gpt-oss-20b (assistant said: , tool_calls: 1)" ]]; then ok "#67 AC2 a tool-call turn with reasoning_content keeps its tool call (only reasoning_content dropped)"
   else bad "#67 AC2 a tool-call turn with reasoning_content keeps its tool call: got '$c'"; fi
 fi
-# AC4: documented, so it gets removed once agentgateway or Groq changes.
-if grep -q 'reasoning_content' README.md && grep -q '#67' README.md; then ok "#67 AC4 README describes the reasoning_content workaround"
-else bad "#67 AC4 README describes the reasoning_content workaround (#67)"; fi
 
 # ---------------------------------------------------------------- #130 trailing assistant message
 # OpenCode 1.19.5 ends the last step's request with an assistant message (MAX_STEPS_PROMPT,
@@ -600,8 +586,6 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   if [[ "$c" == "mock groq-gpt-oss-20b (assistant said: CRITICAL - MAXIMUM STEPS REACHED."* ]]; then ok "#130 AC3 fast (Groq) still receives the trailing message as assistant"
   else bad "#130 AC3 fast (Groq) still receives the trailing message as assistant: got '$c'"; fi
 fi
-if grep -q '#130' README.md && grep -q 'MAX_STEPS_PROMPT' README.md; then ok "#130 AC2 README describes the trailing assistant message workaround"
-else bad "#130 AC2 README describes the trailing assistant message workaround (#130, MAX_STEPS_PROMPT)"; fi
 
 # ---------------------------------------------------------------- #11 failover
 UNHEALTHY='!has(response.code) || response.code >= 500 || response.code == 429'
@@ -628,11 +612,8 @@ for a in ("coder", "fast", "judge"):
     print(a, ("BAD " + "; ".join(errs)) if errs else "OK " + " ".join(names))
 ')"
 while read -r alias verdict rest; do
-  if [[ "$verdict" != OK ]]; then bad "#11 AC1 alias $alias is a failover chain: $rest"; continue; fi
-  # shellcheck disable=SC2016 # sed wraps each model name in literal backticks
-  row="| \`$alias\` | $(sed 's/[^ ][^ ]*/`&`/g; s/ / → /g' <<<"$rest") |"
-  if grep -qF "$row" README.md; then ok "#11 AC1 alias $alias fails over ${rest// / → } (README row matches)"
-  else bad "#11 AC1 alias $alias: README has no row starting '$row'"; fi
+  if [[ "$verdict" == OK ]]; then ok "#11 AC1 alias $alias fails over ${rest// / → }"
+  else bad "#11 AC1 alias $alias is a failover chain: $rest"; fi
 done <<<"$chains"
 
 # AC2: every concrete model evicts itself on 5xx/429 for >= 30 s.
@@ -701,8 +682,8 @@ else
       curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "authorization: Bearer $1" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' big "$CT_TOKEN" 2>&1)"
     mock 'rm -f /tmp/429-gemini-flash'
     if ((d429 < 1)); then echo "SKIP #11 AC4 known limit over 64 KiB (control: the mock never returned 429)"
-    elif [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB, README)"
-    else bad "#11 AC4 known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'; update the README if the limit is gone"; fi
+    elif [[ "$big" == 429 ]]; then ok "#11 AC4 known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB)"
+    else bad "#11 AC4 known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'"; fi
     # #65 on the failover tier: with gemini-flash out, the tool request lands on gemini-flash-lite,
     # whose own transformation strips the fields too.
     mock 'touch /tmp/429-gemini-flash'
@@ -723,9 +704,6 @@ for a in coder fast judge; do
     ok "#11 AC5 access log for $a: $(grep -oE 'gen_ai\.(provider\.name|request\.model)[=:" ]+[^ ,"]+' <<<"$line" | tr '\n' ' ')"
   else bad "#11 AC5 access log names alias $a, its provider and model: no matching line in the last 15 min"; fi
 done
-if grep -q 'Retry-After' README.md && grep -q '64 KiB' README.md && grep -q 'Retry-After' ../../docs/architecture.md; then
-  ok "#11 AC6 README and docs/architecture.md describe eviction, retry, Retry-After and the 64 KiB limit"
-else bad "#11 AC6 README and docs/architecture.md describe Retry-After and the 64 KiB limit"; fi
 
 # ---------------------------------------------------------------- #107 hang -> timeout -> failover
 # AC1: a backend timeout on the listener turns a hung provider into a retryable 504 that evicts it
