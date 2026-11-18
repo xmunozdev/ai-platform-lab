@@ -32,7 +32,7 @@ flowchart LR
       owui["Open WebUI + SearXNG"]
       ka["kagent [P8]"]
     end
-    hr["tools: contoso-hr MCP [P6]"]
+    hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     otel["observability: OTel collector"]
   end
 
@@ -48,14 +48,15 @@ flowchart LR
   pgw --> o2p -- "logged-in only" --> owui -- "static key" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
-  gw -. "token exchange [P5/6]" .-> hr
+  gw -. "token exchange [P6]" .-> hr
+  hr -- "JWKS" --> kc
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
   ka -.-> gw
   reg -.-> oc
 
   classDef planned stroke-dasharray: 5 4
-  class reg,hr,ka planned
+  class reg,ka planned
 ```
 
 ## Components → enterprise equivalent
@@ -65,6 +66,7 @@ flowchart LR
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http`, static key on `chat` | AI gateway (APIM AI Gateway) |
 | `platform/rovo-mcp` | Rovo MCP behind `/mcp`: credential injected, 6 read tools, tenant bound | MCP gateway, PEP |
+| `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab` + `code.lab` | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
@@ -73,7 +75,7 @@ flowchart LR
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills; golden sets | Catalog; release gates |
-| Planned | contoso-hr MCP [P6], agentregistry [P7], kagent [P8] | Data-level authz, API Center, Foundry agents |
+| Planned | agentregistry [P7], kagent [P8] | API Center, Foundry agents |
 
 ## Key flows
 
@@ -126,13 +128,14 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 |---|---|---|
 | platform/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
+| platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
 | platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi, searxng 160Mi/256Mi | 896 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
-| **All** (excl. Jobs) | | **4.34 GiB** |
+| **All** (excl. Jobs) | | **4.53 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -148,6 +151,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/agentgateway-crds | `agentgateway-crds` v1.7.0 | – |
 | platform/agentgateway | `agentgateway` v1.7.0 | `cr.agentgateway.dev/controller:v1.7.0` |
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
+| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |

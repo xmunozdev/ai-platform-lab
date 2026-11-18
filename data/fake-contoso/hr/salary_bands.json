@@ -1,0 +1,6 @@
+[
+  {"band": "B1", "titles": ["Service Desk Analyst", "Recruiter"], "min_eur": 26000, "max_eur": 34000},
+  {"band": "B2", "titles": ["Accountant", "Financial Analyst"], "min_eur": 32000, "max_eur": 44000},
+  {"band": "B3", "titles": ["HR Business Partner", "IT Lead"], "min_eur": 42000, "max_eur": 58000},
+  {"band": "B4", "titles": ["Finance Manager"], "min_eur": 55000, "max_eur": 75000}
+]

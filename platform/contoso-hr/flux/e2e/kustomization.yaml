@@ -1,0 +1,14 @@
+# e2e: source OCIRepository `lab` (the pushed tree). The image is the same tag, built from the
+# tree and imported into k3d by install.sh (IfNotPresent: never pulled).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: contoso-hr}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
