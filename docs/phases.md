@@ -20,14 +20,15 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a merge reaches the VM without SSH from Actions; manual change reverted; bad commit
   → red `vm-smoke` + `fix:` issue.
 - **5 Identity** — realm `contoso` (Ana/Luis/Marta), `lab login` + token proxy, gateway
-  validates JWTs. Left: token exchange (RFC 8693).
+  validates JWTs. Token exchange (RFC 8693) moved to Phase 6.
   *Verify:* no token → 401; Marta's token → 200; expired → 401.
 
 ## Next
 - **6 MCP gateway** (ADR 0025, #23–#27, #182–#185) — role `manager` + token exchange in
   realm `contoso`; `contoso-hr` MCP server (own image, validates its token, filters by subject);
   federated behind `/mcp` (FailOpen) with per-target exchange; CEL rules by role; revocation
-  ≤ 5 min; spike: Open WebUI forwards the user's token. Done: pseudonymous `sub` on spans.
+  ≤ 5 min; spike: Open WebUI forwards the user's token. Done: pseudonymous `sub` on spans;
+  role `manager` and Keycloak's exchange to `contoso-hr`.
   *Verify:* Marta can't see salary bands; Luis sees only his team; traces show the user.
 - **7 Catalog** — agentregistry (shared Postgres), publish contoso-hr + 2 skills with owner/tier/
   data class, `lab sync` → OpenCode.

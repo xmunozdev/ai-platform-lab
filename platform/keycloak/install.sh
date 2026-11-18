@@ -12,7 +12,12 @@ k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 source ../../scripts/lib/flux.sh
 flux_installed || { echo "keycloak: Flux applies it (#140): install platform/flux first" >&2; exit 1; }
 # e2e: the fake Secrets and the smoke helper policies stand in for the owner's step.
-if [[ "$LAB_ENV" == e2e ]]; then k apply --server-side --field-manager=lab-keycloak -k e2e/ >/dev/null; fi
+if [[ "$LAB_ENV" == e2e ]]; then
+  k apply --server-side --field-manager=lab-keycloak -k e2e/ >/dev/null
+  # Client lab-gateway-exchange's secret (#26): random, kept if it exists (realm import read it).
+  k -n identity get secret keycloak-gateway-exchange >/dev/null 2>&1 ||
+    k -n identity create secret generic keycloak-gateway-exchange --from-literal=client-secret="$(openssl rand -hex 32)" >/dev/null
+fi
 # The Secrets are the owner's (#78) and NodePort 30081 must answer on the VM's loopback only (#51,
 # ADR 0012). Flux applies regardless (smoke repeats both checks, #140 AC3); fail here first.
 ./check-secrets.sh identity

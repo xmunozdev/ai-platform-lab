@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # #79 AC1-AC6: Keycloak + its Postgres in identity, realm lab-admin (ADR 0016).
-# #20: realm contoso (fake users, client lab-cli).
+# #20: realm contoso (fake users, client lab-cli). #26: role manager, token exchange to contoso-hr.
 # #140 AC1-AC4: Flux applies it; Job keycloak-master-frontend-url (no exec) pins master to the
 # tunnel; the preflights are smoke checks; a second reconcile restarts nothing.
 # API checks run from a curl probe labelled lab.ai/keycloak-client=true, the way #80's proxy and
@@ -46,7 +46,7 @@ start_probe() { # name labels [image [command-json [pod-securityContext-json [en
     --overrides='{"spec":{"terminationGracePeriodSeconds":1,"securityContext":'"$psc"',"containers":[{"name":"c","image":"'"$img"'","command":'"$cmd"',"env":'"$env"','"$spec"'}]}}' >/dev/null 2>&1
 }
 sref() { echo '{"name":"'"$1"'","valueFrom":{"secretKeyRef":{"name":"'"$2"'","key":"'"$3"'"}}}'; }
-kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret),$(sref AN keycloak-contoso-users ana),$(sref LU keycloak-contoso-users luis),$(sref MA keycloak-contoso-users marta)]"
+kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret),$(sref AN keycloak-contoso-users ana),$(sref LU keycloak-contoso-users luis),$(sref MA keycloak-contoso-users marta),$(sref GX keycloak-gateway-exchange client-secret)]"
 start_probe smoke-kc "lab.ai/keycloak-client=true" "$CURL_IMAGE" '["sleep","900"]' '{}' "$kc_env"
 start_probe smoke-none "role=other"
 probes=("$I/smoke-kc" "$I/smoke-none")
@@ -239,7 +239,7 @@ print(d.get("iss"), "lab-gateway" in aud, d.get("exp", 0) - d.get("iat", 0), ","
 }
 if ((direct_ok == 0)); then bad "#20 AC1/AC2 tokens of Marta, Ana, Luis: couldn't create client smoke-direct ($(code "$out") $(brief "$out"))"
 else
-  for u in marta:MA:employee ana:AN:employee,hr luis:LU:employee,finance; do
+  for u in marta:MA:employee ana:AN:employee,hr luis:LU:employee,finance,manager; do
     IFS=: read -r user var want <<<"$u"
     got="$(login "$user" "$var")"
     if [[ "$got" == "200 $C_ISSUER True 300 $want" ]]; then ok "#20 AC1/AC2 $user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only"
@@ -251,6 +251,44 @@ else
   if [[ "$right" != 200* ]]; then echo "SKIP #20 AC2 a wrong password for Marta is refused (control: right password got '$right')"
   elif [[ "$wrong" == "400 invalid_grant Invalid user credentials" ]]; then ok "#20 AC2 a wrong password for Marta is refused (400 invalid_grant; control: right password 200)"
   else bad "#20 AC2 a wrong password for Marta is refused: got '$wrong'"; fi
+  # #26 token exchange (RFC 8693) of Marta's token, as client <1> for audience <2>: "200 <aud>
+  # <sub is Marta's> <lifetime ≤ 300>" or "<code> <error> <description>". lab-gateway-exchange authenticates with
+  # Secret keycloak-gateway-exchange (env GX in the probe); lab-cli is public (client_id only).
+  exch() {
+    # shellcheck disable=SC2016 # expanded by the probe's shell
+    out="$(k -n $I exec smoke-kc -- sh -c 't="$(curl -sS -m 30 -d grant_type=password -d client_id=smoke-direct -d scope=openid \
+        --data-urlencode username=marta --data-urlencode "password=$MA" "$KC/realms/contoso/protocol/openid-connect/token" |
+        sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p")"
+      echo "$t" | cut -d. -f2
+      if [ "$1" = lab-gateway-exchange ]; then set -- "$1" "$2" -u "$1:$GX"; else set -- "$1" "$2" -d "client_id=$1"; fi
+      curl -sS -m 30 -w "\n%{http_code}" "$3" "$4" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+        -d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$t" \
+        -d "audience=$2" "$KC/realms/contoso/protocol/openid-connect/token" |
+        sed "s/.*\"access_token\":\"[^.]*\.\([^.]*\)\..*/\1/"' exch "$1" "$2" 2>&1)"
+    echo "$(code "$out") $(sed '$d' <<<"$out" | python3 -c 'import base64, json, sys
+subj, s = (sys.stdin.read().strip().split("\n", 1) + [""])[:2]
+dec = lambda x: json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+try: msub = dec(subj).get("sub")
+except Exception: print("<no token for Marta>"); sys.exit()
+try: d = dec(s.strip())
+except Exception:
+    e = json.loads(s) if s.startswith("{") else {}
+    print(e.get("error", "<not a token>"), e.get("error_description", "")); sys.exit()
+life = d.get("exp", 0) - d.get("iat", 0)
+print(d.get("aud"), d.get("sub") == msub, 0 < life <= 300)' 2>&1)"
+  }
+  ex_ok=0
+  got="$(exch lab-gateway-exchange contoso-hr)"
+  if [[ "$got" == "200 contoso-hr True True" ]]; then ok "#26 AC2 lab-gateway-exchange swaps Marta's token for one with aud contoso-hr, her sub, ≤ 5 min"; ex_ok=1
+  else bad "#26 AC2 lab-gateway-exchange swaps Marta's token for aud contoso-hr, her sub, ≤ 5 min: got '$got'"; fi
+  # Keycloak 26.8's reasons: a public client may not exchange; only contoso-hr is an audience.
+  for c in "lab-cli:contoso-hr:Standard token exchange is not enabled" "lab-gateway-exchange:account:Requested audience not available"; do
+    IFS=: read -r cl aud why <<<"$c"
+    got="$(exch "$cl" "$aud")" what="#26 AC3 exchange as $cl for $aud is refused"
+    if ((ex_ok == 0)); then echo "SKIP $what (control: AC2 exchange failed)"
+    elif [[ "$got" == "400 invalid_request $why"* ]]; then ok "$what ($got; control: AC2 200)"
+    else bad "$what: got '$got'"; fi
+  done
 fi
 delete_direct >/dev/null 2>&1 && DIRECT_CREATED=0
 
