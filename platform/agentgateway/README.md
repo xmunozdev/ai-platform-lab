@@ -246,8 +246,8 @@ status. Every later cross-namespace policy ref (Phase 5 JWKS in `identity`) need
   `?key=` in the URL would leak it into spans, and smoke AC4 checks that the fake key never shows up.
 
 To find a request in Grafana: search Tempo for `service.name = lab-gateway`, then filter on
-`agw.ai.original_model`, `gen_ai.request.model` or `enduser.pseudo.id` (one user's calls). If the collector is down, the proxy drops the
-spans and requests are not affected.
+`agw.ai.original_model`, `gen_ai.request.model` or `enduser.pseudo.id` (one user's calls). If
+the collector is down, the proxy drops the spans and requests are not affected.
 
 ## Metrics (#71)
 
