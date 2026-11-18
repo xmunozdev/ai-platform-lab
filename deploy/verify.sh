@@ -19,6 +19,8 @@
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
 #   VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
 set -euo pipefail
+# No `| head`: systemd runs services with SIGPIPE ignored, so a writer cut off by head fails
+# (EPIPE) and pipefail stops the agent. Filters that read all their input (awk) instead.
 
 VERIFY_HOME="${VERIFY_HOME:-/var/lib/lab-verify}"
 TOKEN_FILE="${VERIFY_TOKEN_FILE:-/etc/ai-platform-lab/verify-token}"
@@ -105,7 +107,9 @@ for o in json.load(sys.stdin)["items"]:
     if why:
         print("%s/%s/%s: %s: %s" % (o["kind"], m["namespace"], m["name"], ", ".join(why), ready.get("message", "")[:300]))' "$rev"
 }
-if ! nr="$(not_ready 2>&1)"; then log "cannot read Flux objects: $(tail -1 <<<"$nr")"; exit 1; fi
+# stderr apart: a kubectl warning (k3s's own kubectl, before the pinned one is installed) is not an
+# object that isn't Ready.
+if ! nr="$(not_ready 2>"$work/not-ready.err")"; then log "cannot read Flux objects: $(tail -1 "$work/not-ready.err")"; exit 1; fi
 
 # ---------------------------------------------------------------- report
 # Namespaces (lab ones only) of what Kustomization $1 applied, HelmReleases' targets included.
@@ -128,9 +132,9 @@ inspect() {
   echo; echo "== warning events ($ns)"
   "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | tail -30
   "${ki[@]}" get pods --no-headers 2>/dev/null |
-    awk '{split($2, r, "/")} $3 == "Completed" {next} $3 != "Running" || r[1] != r[2] {print $1}' | head -5 |
+    awk '{split($2, r, "/")} $3 == "Completed" {next} ($3 != "Running" || r[1] != r[2]) && n++ < 5 {print $1}' |
     while read -r pod; do
-      echo; echo "== describe $pod"; "${ki[@]}" describe pod "$pod" 2>&1 | sed -n '/^Containers:/,$p' | head -80
+      echo; echo "== describe $pod"; "${ki[@]}" describe pod "$pod" 2>&1 | awk '/^Containers:/ {f = 1} f && n++ < 80'
       echo; echo "== logs $pod (last 60 lines per container)"
       "${ki[@]}" logs "$pod" --all-containers --tail=60 2>&1 || true
     done
@@ -171,9 +175,9 @@ if [[ -n "$nr" ]]; then
   {
     echo "The VM verify agent (deploy/verify.sh) found Flux not Ready at \`$rev\` after ${waited}s."
     echo; echo "### Flux objects not Ready"; echo '```'; echo "$nr"; echo '```'
-    for ks in $(sed -n 's|^Kustomization/flux-system/\([^:]*\):.*|\1|p' <<<"$nr" | head -3); do
+    while read -r ks; do
       for ns in $(namespaces_of "$ks"); do echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'; done
-    done
+    done < <(awk -F: '/^Kustomization\/flux-system\// && n++ < 3 {sub(/.*\//, "", $1); print $1}' <<<"$nr")
   } >"$work/body.md"
   fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(head -1 <<<"$nr" | cut -d: -f1)" "$work/body.md" || exit 1
   done_with
