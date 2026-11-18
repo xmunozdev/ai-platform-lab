@@ -118,13 +118,17 @@ Goal: identity comes from the token.
 **Verify:** request without token → 401; with Marta's token → 200; expired token → 401.
 
 ## Phase 6 — MCP gateway (deep dive)
-Goal: the three authorization levels and OBO, end to end.
-- [ ] Build `contoso-hr` MCP server (tools: `get_my_absences`, `get_team_absences`, `get_salary_bands`)
-- [ ] Federate it (and others) behind agentgateway's MCP endpoint
-- [ ] CEL `mcpAuthorization` rules by role (tool visibility + per-call)
-- [ ] Token exchange (RFC 8693) to mint a `contoso-hr`-scoped token; server filters data by subject
-- [ ] Revocation test: remove Ana's role → blocked after token refresh
-- [ ] Hosted chat (Open WebUI, phone) uses the gateway's `/mcp` with the user's identity, so jira-scout works on the phone (roadmap 2026-11-13; needs Phase 5 identity + the rules above)
+Goal: the three authorization levels and OBO, end to end (ADR 0025).
+- [ ] Secrets for token exchange; `contoso-hr` image public on GHCR (#182, human-task)
+- [ ] Realm `contoso`: role `manager` (Luis), token exchange to audience `contoso-hr` (#26)
+- [ ] `contoso-hr` MCP server in `tools`: validates its own token, filters rows by subject (#23)
+- [ ] Federate it behind `/mcp` (FailOpen) with per-target token exchange (RFC 8693) (#24)
+- [ ] CEL tool rules by role: visibility + per-call (#25)
+- [ ] Revocation: remove Ana's role → blocked after token refresh, lag ≤ 5 min (#27)
+- [ ] Pseudonymous `sub` on gateway spans (#183)
+- [ ] Spike: Open WebUI forwards the user's contoso token to `/mcp`, so jira-scout works on the
+  phone (#184; the build issue follows from it)
+- [ ] Owner verify (#185, human-task)
 
 **Verify:** Marta can't see `get_salary_bands`; Luis sees only his team; traces show user identity per call.
 
