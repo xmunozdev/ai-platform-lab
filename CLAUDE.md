@@ -22,6 +22,9 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 - PR/issue bodies ≤ 10 lines. Docs state what is true now; no issue numbers or history in docs.
 - Don't repeat CI: run `scripts/check.sh` before pushing; let CI run e2e (run it locally only
   to debug a red e2e).
+- **Learn once:** when CI, review or the owner catches a mistake that could recur, add one line
+  where it is read next time: the component README's Gotchas, the skill concerned, or here if it
+  applies everywhere. Keep this file ≤ 60 lines: merge or drop old rules rather than grow.
 
 ## Map
 
