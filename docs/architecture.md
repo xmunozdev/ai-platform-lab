@@ -512,4 +512,4 @@ flux v2.10.0, PyYAML 6.0.3, mermaid-cli 11.4.2.
 - **Control-plane API + UI** (after Phase 9): self-service for agents, tools, aliases, policies.
 
 ## 11. Decisions
-See `docs/adr/` (0001–0022).
+See `docs/adr/` (0001–0025).
