@@ -22,6 +22,8 @@ Atlassian Rovo and our `contoso-hr`. Config only, no pods. Clients hold no crede
 - `manifests/tenant-binding.yaml`: MCP guardrails set `arguments.cloudId` from Flux
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.
+- With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.7.0): match by
+  tool name there (tenant binding skips contoso-hr's three tools).
 - Retries/timeout of the listener apply to `/mcp`: revisit before allowing any write tool.
 - Flux `dependsOn: contoso-hr`: a contoso-hr that never gets Ready (bad image) also holds back
   changes here, although at runtime FailOpen keeps Rovo up.

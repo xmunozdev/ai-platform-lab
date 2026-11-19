@@ -22,10 +22,13 @@ spec:
     mcp:
       guardrails:
         processors:
-          # Set cloudId on every call to the Atlassian target (a Phase 6 target gets nothing).
+          # Set cloudId on every call except contoso-hr's tools. v1.7.0 resolves mcp.tool.target
+          # only after request guardrails once lab-mcp has two targets, so match by tool name; a
+          # new Rovo tool is bound by default.
           - methods: {tools/call: Request}
             expression:
-              condition: mcp.tool.target == 'atlassian'
+              condition: >-
+                !(mcp.tool.name in ['get_my_absences', 'get_team_absences', 'get_salary_bands'])
               transform: >-
                 mcp.params.with(p, p.merge({
                   'arguments': (has(p.arguments) ? p.arguments : {}).merge({
