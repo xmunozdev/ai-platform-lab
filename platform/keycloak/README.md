@@ -12,6 +12,10 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   Marta), `marta` (employee). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
   lab-gateway, lab-gateway-exchange`, the four roles). Token 5 min, SSO idle 30 min / max 10 h.
   OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` only.
+- **Revocation lag:** the gateway validates tokens offline, so a removed role still works until
+  the user's access token expires (≤ 5 min; contoso-hr's exchanged token is cached as long).
+  The next token (refresh or login) carries the new roles. Faster: end the user's SSO session
+  (console Users → Sessions → Sign out) so no new token is issued; or shorten the token lifetime.
 
 ## Gotchas (26.8)
 

@@ -16,6 +16,8 @@
 # #24 AC1-AC3: /mcp federates contoso-hr too; its calls carry a token exchanged for aud contoso-hr
 # (the server rejects Marta's gateway token: checked directly, control the call through /mcp);
 # with contoso-hr scaled to 0 (e2e) Rovo still lists and answers.
+# #27 AC1-AC2: Ana's hr role removed (admin API, restored on exit): her refreshed token loses
+# get_salary_bands; her token minted before keeps it until it expires.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 export LC_ALL=C # sort/comm order = Python's (names() below)
@@ -53,6 +55,7 @@ e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
   e2e && k -n tools scale deployment/contoso-hr --replicas=1 >/dev/null 2>&1 # #24 AC3
+  [[ -n "${HR_REVOKED:-}" ]] && ct_role add ana hr # #27
   ct_stop
   e2e && k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
   e2e && k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
@@ -407,6 +410,35 @@ if ! e2e && [[ " $luis " == *" get_team_absences "* && " $luis " == *" get_salar
   ok "#25 AC3 Luis's tools/list has $ROLE_TOOLS"
 elif [[ -n "$ALLOW" && "$luis" == "$ALLOW" ]]; then ok "#25 AC3 Luis's tools/list is the whole allowlist, with $ROLE_TOOLS"
 else bad "#25 AC3 Luis's tools/list is the whole allowlist: got '$luis', want '$ALLOW'"; fi
+
+# #27: revocation lags by the access token's lifetime (offline JWT validation). Ana logs in and
+# calls get_salary_bands (control); her hr role is removed; a refresh_token grant re-reads her
+# roles, so the new token neither lists nor calls it (AC1), while the old one still does (AC2).
+# Never on the VM: it changes a real user. The role is restored here and on exit.
+if ! e2e; then echo "SKIP #27 AC1 AC2 role revocation after token refresh (e2e only: never edit the VM's users)"
+else
+  read -r old refresh <<<"$(ct_login ana)"
+  BEARER="$old"; session "$C"; before="$(bands "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$SALARY")")")"
+  if [[ "${before:-0}" -le 0 || -z "$refresh" ]]; then echo "SKIP #27 AC1 AC2 role revocation (control: Ana's token couldn't call get_salary_bands: '$before')"
+  elif HR_REVOKED=1 && ! ct_role remove ana hr; then bad "#27 AC1 remove Ana's hr role via the admin API"
+  else
+    new="$(ct_renew "$refresh")"
+    BEARER="$new"; session "$C"; nlist="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
+    ncall="$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$SALARY")")"
+    if [[ -z "$new" || " $nlist " != *" get_my_absences "* ]]; then bad "#27 AC1 Ana's refreshed token lists her tools (control): token ${new:+ok}, tools '$nlist'"
+    elif [[ " $nlist " == *" get_salary_bands "* ]]; then bad "#27 AC1 Ana's refreshed token no longer lists get_salary_bands: '$nlist'"
+    elif [[ "$(text "$ncall")" == *"unknown resource"* && -z "$(iserr "$ncall")" ]]; then
+      ok "#27 AC1 after removing Ana's hr role, her refreshed token neither lists nor calls get_salary_bands (denied at the gateway)"
+    else bad "#27 AC1 Ana's refreshed token can't call get_salary_bands: $(cut -c1-200 <<<"$ncall")"; fi
+    BEARER="$old"; session "$C"; olist="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
+    n="$(bands "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$SALARY")")")"
+    if [[ " $olist " == *" get_salary_bands "* && "${n:-0}" -gt 0 ]]; then
+      ok "#27 AC2 Ana's token minted before the change still lists and calls get_salary_bands ($n bands) until it expires"
+    else bad "#27 AC2 Ana's old token still works until it expires: tools '$olist', bands '$n'"; fi
+    ct_role add ana hr && HR_REVOKED=""
+  fi
+  unset BEARER old refresh new
+fi
 
 # #129: the gateway binds every Rovo call to the site in ConfigMap lab-settings (ADR 0020).
 # AC1 / #139 AC5: check-site.sh accepts the owner's site and fails clearly when the ConfigMap is
