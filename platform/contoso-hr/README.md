@@ -25,6 +25,9 @@ digest in the job summary.
 
 - Changing `app/` or the data: bump the tag and drop the digest, or the VM keeps the old image;
   once the workflow has pushed it, a follow-up PR must pin the digest from its job summary.
+- Automerge's merges start no `push` workflows (`GITHUB_TOKEN`); Automerge dispatches
+  `contoso-hr-image` itself when the PR touched its paths. Change both path lists together.
+  If a dispatch is lost, run `contoso-hr-image` on `main` by hand; no new tag is needed.
 - The GHCR package must be public (no pull Secret); a private one leaves the pod in
   `ImagePullBackOff` and the Flux Kustomization not Ready.
 - e2e builds the image from the tree as `:e2e` and imports it into k3d (`install.sh`); the e2e
