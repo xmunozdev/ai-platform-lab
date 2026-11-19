@@ -1,13 +1,14 @@
-# Read-only tool allowlist for lab-mcp (#115, ADR 0003): the gateway is the policy enforcement
-# point, before any identity exists. The token's read scopes (#111) are the second layer.
+# MCP tool rules by role for lab-mcp (ADR 0003, ADR 0025): the gateway is the policy enforcement
+# point. Rovo's token scopes and contoso-hr's own row filter are the second layer.
 #
-# MCP authorization (agentgateway v1.7.0): with an Allow rule, tools/list is filtered to the
-# matching tools, and tools/call of any other tool is rejected before it reaches Rovo.
+# MCP authorization (agentgateway v1.7.0): matchExpressions are OR'd; tools/list is filtered to
+# the tools some rule allows for the caller, and tools/call of any other tool is rejected (JSON-RPC
+# error "unknown resource") before it reaches a target. `jwt` is the caller's validated
+# lab-gateway token; roles are Keycloak realm roles (`realm_access.roles`, Entra app roles).
 #
-# This is the one place the allowlist lives. check-allowlist.sh (run by install.sh and smoke)
-# fails unless the rule is exactly `mcp.tool.name in [...]` and no name starts with a write verb
-# (create, edit, update, delete, …). contoso-hr's three tools are reads too; its server filters
-# rows by the caller. Role-based rules come later (ADR 0025).
+# This is the one place the rules live. check-allowlist.sh (run by install.sh and smoke) fails
+# unless every rule is exactly `mcp.tool.name in [...] && jwt.realm_access.roles.exists(r, r in
+# [...])` and no tool name starts with a write verb (create, edit, update, delete, …).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: rovo-mcp-read-tools}
@@ -27,7 +28,11 @@ spec:
                 "searchConfluence",
                 "getConfluenceContent",
                 "listConfluenceSpaces",
-                "get_my_absences",
-                "get_team_absences",
-                "get_salary_bands"
-              ]
+                "get_my_absences"
+              ] && jwt.realm_access.roles.exists(r, r in ["employee"])
+            - |-
+              mcp.tool.name in ["get_team_absences"]
+                && jwt.realm_access.roles.exists(r, r in ["manager", "hr"])
+            - |-
+              mcp.tool.name in ["get_salary_bands"]
+                && jwt.realm_access.roles.exists(r, r in ["hr", "finance"])

@@ -84,13 +84,14 @@ flowchart LR
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
 - **Tool call:** `jira-scout` → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
-  allowlist → Rovo with the gateway's read-only token (ADRs 0019, 0020).
+  tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020).
 - **Phone chat:** `code.lab` → public-gateway → oauth2-proxy (Keycloak password + TOTP) →
   Open WebUI (trusts `X-Forwarded-Email` only from oauth2-proxy) → `lab-gateway` `chat`.
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
-  it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. Hiding
-  tools by role (CEL): [P6].
+  it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
+  rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads and
+  own absences; `manager`/`hr`: team absences; `hr`/`finance`: salary bands).
 
 ## Network and access
 

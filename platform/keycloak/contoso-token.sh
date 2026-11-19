@@ -1,14 +1,16 @@
 # shellcheck shell=bash
 # Sourced by smokes that call lab-gateway's `http` listener (#22): realm contoso access tokens for
-# Marta. The real client lab-cli needs a browser, so ct_start copies it (same scope mappings and
-# audience mapper) as a public direct-grant client, through the admin API from a probe in identity
-# that holds the admin and Marta's passwords as Secret env. Tokens are captured into variables,
+# Marta (Ana and Luis on request). The real client lab-cli needs a browser, so ct_start copies
+# it (same scope mappings and audience mapper) as a public direct-grant client, through the
+# admin API from a probe in identity
+# that holds the admin and the users' passwords as Secret env. Tokens are captured into variables,
 # never printed. Needs the caller's k(); smokes run on k3d only (ADR 0022).
 #
 #   ct_start <tag>           probe smoke-ct-<tag>; clients smoke-gw-<tag> (5 min) and -short (10 s)
 #   ct_refresh               CT_TOKEN = a token for smoke-gw-<tag>, re-minted after 240 s (cached
 #                            in a 0600 temp file, so calls from $(...) subshells share it)
-#   ct_mint [short]          prints a fresh token (the 10 s client with "short")
+#   ct_mint [short] [user]   prints a fresh token (the 10 s client with "short"; user marta (default),
+#                            ana or luis)
 #   ct_stop                  deletes the clients and the probe (call it from the EXIT trap)
 CT_TAG="" CT_FILE="" CT_TOKEN=""
 ct_spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
@@ -40,7 +42,7 @@ ct_start() {
   CT_TAG="$1"
   CT_FILE="$(mktemp)"
   local env lc roles c life id
-  env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(ct_sref KCU keycloak-admin username),$(ct_sref KCP keycloak-admin password),$(ct_sref MA keycloak-contoso-users marta)]"
+  env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(ct_sref KCU keycloak-admin username),$(ct_sref KCP keycloak-admin password),$(ct_sref MA keycloak-contoso-users marta),$(ct_sref AN keycloak-contoso-users ana),$(ct_sref LU keycloak-contoso-users luis)]"
   k -n identity delete pod "smoke-ct-$CT_TAG" --ignore-not-found --timeout=60s >/dev/null 2>&1
   k -n identity run "smoke-ct-$CT_TAG" --image=curlimages/curl:8.22.0 --restart=Never --labels="smoke=contoso-token,lab.ai/keycloak-client=true" \
     --overrides='{"spec":{"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"curlimages/curl:8.22.0","command":["sleep","1800"],"env":'"$env"','"$ct_spec"'}]}}' >/dev/null 2>&1
@@ -66,9 +68,10 @@ print(json.dumps(d))' "$lc" "$c" "$life")" >/dev/null
 ct_mint() {
   local c="smoke-gw-$CT_TAG${1:+-short}"
   # shellcheck disable=SC2016
-  ct_sh 'curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode username=marta \
-    --data-urlencode "password=$MA" "$KC/realms/contoso/protocol/openid-connect/token" |
-    sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p"' "$c"
+  ct_sh 'case "$2" in ana) PW="$AN" ;; luis) PW="$LU" ;; *) PW="$MA" ;; esac
+    curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode username="$2" \
+    --data-urlencode "password=$PW" "$KC/realms/contoso/protocol/openid-connect/token" |
+    sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p"' "$c" "${2:-marta}"
 }
 ct_refresh() {
   if [[ ! -s "$CT_FILE" ]] || (($(date +%s) - $(stat -c %Y "$CT_FILE") > 240)); then ct_mint >"$CT_FILE"; fi

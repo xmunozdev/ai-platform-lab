@@ -16,9 +16,12 @@ Atlassian Rovo and our `contoso-hr`. Config only, no pods. Clients hold no crede
   Keycloak as `lab-gateway-exchange`; contoso-hr gets only the `aud: contoso-hr` token. The
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
-- `manifests/tool-allowlist.yaml`: one CEL Allow rule on nine read tools (six Rovo, three HR);
-  filters `tools/list` and denies other calls. Rovo's token scopes are the second layer.
-  `check-allowlist.sh` rejects write verbs (runs before install).
+- `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
+  nine read tools: `employee` → six Rovo + `get_my_absences`; `manager`/`hr` →
+  `get_team_absences`; `hr`/`finance` → `get_salary_bands`. Filters `tools/list`; other calls
+  get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
+  contoso-hr's row filter are the second layer. `check-allowlist.sh` requires a role on every
+  rule and rejects write verbs (runs before install).
 - `manifests/tenant-binding.yaml`: MCP guardrails set `arguments.cloudId` from Flux
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.
