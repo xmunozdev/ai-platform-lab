@@ -13,7 +13,7 @@ Pod Security `baseline`; each arrow is an allow policy shipped with its componen
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop"]
-    oc["OpenCode<br/>coder · fast · judge · jira-scout"]
+    oc["OpenCode<br/>coder · fast · judge · contoso-assistant"]
     lab["lab CLI<br/>tunnel · login · proxy :8089"]
   end
   ph["Phone browser"]
@@ -83,7 +83,7 @@ flowchart LR
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
-- **Tool call:** `jira-scout` → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
+- **Tool call:** `contoso-assistant` (OpenCode, or the web chat with the same prompt) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020).
 - **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
   TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`

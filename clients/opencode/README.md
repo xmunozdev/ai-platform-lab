@@ -11,8 +11,8 @@ Pinned version: `VERSION`.
 | `judge` | evals |
 
 **MCP `lab-tools`** = the gateway's `/mcp` (`oauth: false`). Denied for every agent
-(`"lab-tools_*": "deny"`), so `build`/`plan` don't carry the schemas. Only `jira-scout` allows
-its six read tools one by one (last matching rule wins). `catalog/tests` enforces this.
+(`"lab-tools_*": "deny"`), so `build`/`plan` don't carry the schemas. Only `contoso-assistant`
+allows its read tools (Rovo's six, contoso-hr's three) one by one (last matching rule wins). `catalog/tests` enforces this.
 
 `baseURL` must end in `/v1`. Force a 429 to watch failover: ~40 quick `fast` requests through
 `127.0.0.1:8089/v1/chat/completions`.

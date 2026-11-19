@@ -365,6 +365,19 @@ class TestCatalogLinks(LabTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(dst.resolve(), src.resolve())
 
+    def test_link_gone_from_catalog_removed(self):
+        _, dst = self.links()[0]
+        dst.parent.mkdir(parents=True)
+        gone = dst.parent / "jira-scout.md"
+        gone.symlink_to(self.home / "old-checkout/catalog/agents/jira-scout.md")
+        foreign = dst.parent / "mine.md"
+        foreign.symlink_to(self.home / "my-agents/mine.md")
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(gone.is_symlink())
+        self.assertIn("jira-scout.md: removed (no longer in the catalog)", r.stdout)
+        self.assertTrue(foreign.is_symlink())  # dangling too, but not ours
+
     def test_foreign_link_left_alone(self):
         _, dst = self.links()[0]
         dst.parent.mkdir(parents=True)

@@ -168,6 +168,13 @@ def catalog_links() -> list[tuple[Path, Path]]:
 def link_catalog() -> list[tuple[str, str]]:
     """Symlink catalog agents and skills; never touch a real file or directory of the same name."""
     results = []
+    # Our links to an agent or skill that left the catalog (e.g. a rename) would dangle.
+    for d in (oc_dir() / "agents", oc_dir() / "skills"):
+        for link in sorted(d.glob("*")) if d.is_dir() else []:
+            target = Path(os.readlink(link)) if link.is_symlink() else None
+            if target and not link.exists() and target.parts[-3:-1] in (("catalog", "agents"), ("catalog", "skills")):
+                link.unlink()
+                results.append((f"~/{link.relative_to(home())}", "removed (no longer in the catalog)"))
     for src, dst in catalog_links():
         name = f"~/{dst.relative_to(home())}"
         if dst.is_symlink():

@@ -177,7 +177,7 @@ elif [[ "$(code "$m")" == 401 && "$(code "$me")" == 401 && "$(code "$si")" != 20
   ok "#202 AC3 X-Forwarded-Email alone: /api/models 401, /api/v1/auths/ 401, sign-in $(code "$si") (Marta's token: 200)"
 else bad "#202 AC3 X-Forwarded-Email alone gets 401: models $(code "$m"), auths $(code "$me"), sign-in $(code "$si")"; fi
 
-# turn <title>: a chat tool turn through the edge as the signed-in user, tool server lab-mcp, model
+# turn <title> [message]: a chat tool turn through the edge as the signed-in user, tool server lab-mcp, model
 # coder (the e2e Gemini mock calls the tool named in the message). Sets TURN (the saved chat's body).
 TURN=""
 turn() {
@@ -187,7 +187,7 @@ turn() {
   [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { TURN="no chat: $(brief "$out")"; return; }
   CHATS+=("$id")
   mid="$(python3 -c 'import uuid; print(uuid.uuid4())')"
-  bc j-202 -m 150 "${auth[@]}" -d '{"model":"coder","stream":true,"chat_id":"'"$id"'","id":"'"$mid"'","tool_ids":["server:mcp:lab-mcp"],"params":{"function_calling":"native"},"messages":[{"role":"user","content":"What are my absences? Use get_my_absences."}]}' \
+  bc j-202 -m 150 "${auth[@]}" -d '{"model":"coder","stream":true,"chat_id":"'"$id"'","id":"'"$mid"'","tool_ids":["server:mcp:lab-mcp"],"params":{"function_calling":"native"},"messages":[{"role":"user","content":"'"${2:-What are my absences? Use get_my_absences.}"'"}]}' \
     "https://$CODE/api/chat/completions" >/dev/null
   for _ in $(seq 1 30); do
     TURN="$(bc j-202 "${auth[@]}" "https://$CODE/api/v1/chats/$id")"
@@ -231,6 +231,19 @@ else
   else bad "#202 AC1 lab-gateway's tools/call span from Open WebUI carries Marta's sub '$MARTA_ID': got '$who'"; fi
 fi
 
+# #209 AC3: a model that keeps calling tools (the e2e mock, on "again and again") is stopped after 8
+# rounds, OpenCode's contoso-assistant step limit (control: AC1's turn, one round, completed).
+if ((AC1 == 0)); then echo "SKIP #209 AC3 tool rounds are capped at 8 (control: AC1 failed)"
+else
+  t2="$(date +%s)"
+  turn "smoke-209-loop" "Call get_my_absences again and again."
+  n=0
+  for _ in $(seq 1 10); do n="$(mcp_spans "$t2" | grep -c '^tools/call ')"; ((n >= 8)) && break; sleep 3; done
+  sleep 5; n="$(mcp_spans "$t2" | grep -c '^tools/call ')"
+  if [[ "$n" == 8 && "$TURN" != *"(not done)" ]]; then ok "#209 AC3 a model that never stops calling tools is cut off after 8 rounds (8 tools/call); the answer completes"
+  else bad "#209 AC3 tool rounds are capped at 8: $n tools/call spans$([[ "$TURN" == *"(not done)" ]] && echo ', the answer never completed')"; fi
+fi
+
 # AC2: with Marta's contoso session ended and her token due for refresh, the turn gets no tool and
 # no /mcp request leaves Open WebUI (control: AC1, same turn with a live session).
 if ((AC1 == 0)); then echo "SKIP #202 AC2 an ended contoso session sends no /mcp request (control: AC1 failed)"
@@ -261,6 +274,11 @@ reply="$(py '" ".join((d["choices"][0]["message"]["content"] or "").split())[:80
 chat_ok=0
 if [[ "$(code "$out")" == 200 ]] && { if e2e; then [[ "$reply" == "mock groq-"* ]]; else [[ -n "$reply" && "$reply" != "<"* ]]; fi; }; then
   ok "#88 AC2 a chat on fast through Open WebUI gets '$reply'"; chat_ok=1
+  # #209 AC2: lab-gateway prepended the catalog's assistant prompt (the mock echoes a system message).
+  if e2e; then
+    if grep -qF '(system: You are the Contoso Iberia assistant' <<<"$out"; then ok "#209 AC2 the model got the Contoso assistant prompt as its system message"
+    else bad "#209 AC2 the model got the Contoso assistant prompt as its system message: '$reply'"; fi
+  fi
 else bad "#88 AC2 a chat on fast through Open WebUI: $(code "$out") '$reply' $(abrief "$out")"; fi
 if ! e2e; then echo "SKIP #88 AC2 the gateway traced the chat (e2e reads Jaeger; on the VM see Grafana, #84)"
 elif ((chat_ok == 0)); then echo "SKIP #88 AC2 the gateway traced the chat (control: the chat failed)"
