@@ -47,8 +47,19 @@ exit 0
 class Stub(http.server.BaseHTTPRequestHandler):
     models = ["coder", "fast", "judge"]
     mcp = "json"  # how POST /mcp answers an initialize: json, sse or 404
+    status = 200  # what every call answers instead, e.g. 401 like lab proxy without a session
+
+    def refuse(self):
+        if self.status == 200:
+            return False
+        self.send_response(self.status)
+        self.send_header("content-length", "0")
+        self.end_headers()
+        return True
 
     def do_POST(self):  # noqa: N802 (stdlib name)
+        if self.refuse():
+            return
         req = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
         if self.path != "/mcp" or self.mcp == "404" or req.get("method") != "initialize":
             self.send_response(404)
@@ -64,6 +75,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802 (stdlib name)
+        if self.path != "/" and self.refuse():
+            return
         if self.path == "/v1/models":
             body = json.dumps({"object": "list", "data": [{"id": m, "object": "model"} for m in self.models]})
             self.send_response(200)
@@ -149,8 +162,8 @@ class LabTest(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("# lab harness config\n" + "".join(f"{k}={v}\n" for k, v in kv.items()))
 
-    def serve(self, models=("coder", "fast", "judge"), mcp="json"):
-        handler = type("H", (Stub,), {"models": list(models), "mcp": mcp})
+    def serve(self, models=("coder", "fast", "judge"), mcp="json", status=200):
+        handler = type("H", (Stub,), {"models": list(models), "mcp": mcp, "status": status})
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -511,11 +524,31 @@ class TestAC4Doctor(LabTest):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("WARN", r.stdout)
 
-    def test_gateway_unreachable(self):
+    def test_checks_go_through_lab_proxy(self):
+        """#174: the gateway answers 401 without a token, so doctor calls it the way OpenCode does."""
         url = self.ready()
-        self.config(**self.cfg(url, gateway_url=self.closed_port().rstrip("/"), code_url=self.closed_port()))
+        self.config(**self.cfg(url, gateway_url=self.closed_port().rstrip("/")))
         r, lines = self.doctor()
-        self.assert_fail(r, lines, "/v1/models", "")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
+
+    def test_proxy_not_running(self):
+        url = self.ready()
+        self.config(**self.cfg(url, proxy_port=self.closed_port().rstrip("/").rsplit(":", 1)[1]))
+        r, lines = self.doctor()
+        self.assert_fail(r, lines, "/v1/models", "lab proxy")
+
+    def test_no_session_at_proxy(self):
+        url = self.serve(status=401)
+        self.config(**self.cfg(url))
+        self.assertEqual(self.lab("setup").returncode, 0)
+        self.assertEqual(self.lab("tunnel", "up").returncode, 0)
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        out = r.stdout.splitlines()
+        models = next(line for line in out if "/v1/models" in line)
+        self.assertTrue(models.startswith("FAIL"), r.stdout)
+        self.assertIn("lab login", out[out.index(models) + 1])
 
     def test_public_endpoint_not_deployed_warns(self):
         url = self.ready()
