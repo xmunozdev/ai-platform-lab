@@ -22,13 +22,13 @@ if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-rovo-mcp -f e2e/lab-settings.yaml >/dev/null
   k -n platform rollout status deployment/rovo-mcp-mock --timeout=120s
   # The exchange client's secret: platform/keycloak's e2e install made a random one in identity;
-  # the gateway's copy must match it. Piped, never printed.
-  k -n platform get secret lab-gateway-exchange >/dev/null 2>&1 ||
-    k -n identity get secret keycloak-gateway-exchange -o go-template='{{index .data "client-secret" | base64decode}}' |
-    k -n platform create secret generic lab-gateway-exchange --from-file=client-secret=/dev/stdin >/dev/null
+  # the gateway's copy must match it (re-synced every run, for --reuse). Piped, never printed.
+  k -n identity get secret keycloak-gateway-exchange -o go-template='{{index .data "client-secret" | base64decode}}' |
+    k -n platform create secret generic lab-gateway-exchange --from-file=client-secret=/dev/stdin \
+      --dry-run=client -o yaml | k apply --server-side --field-manager=lab-rovo-mcp -f - >/dev/null
 fi
-# The Secret (#111) and the site (#152) are the owner's. Flux applies regardless (without the site
-# its build fails, naming lab-settings); fail here first with the message (smoke repeats both).
+# The Secrets (#111, #182) and the site (#152) are the owner's. Flux applies regardless (without
+# the site its build fails, naming lab-settings); fail here first with the message (smoke repeats).
 ./check-secret.sh platform
 ./check-site.sh flux-system >/dev/null
 flux_apply platform/rovo-mcp

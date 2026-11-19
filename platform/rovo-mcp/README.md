@@ -23,6 +23,8 @@ Atlassian Rovo and our `contoso-hr`. Config only, no pods. Clients hold no crede
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.
 - Retries/timeout of the listener apply to `/mcp`: revisit before allowing any write tool.
+- Flux `dependsOn: contoso-hr`: a contoso-hr that never gets Ready (bad image) also holds back
+  changes here, although at runtime FailOpen keeps Rovo up.
 
 ## Owner config
 

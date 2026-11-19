@@ -18,6 +18,7 @@
 # with contoso-hr scaled to 0 (e2e) Rovo still lists and answers.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
+export LC_ALL=C # sort/comm order = Python's (names() below)
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
@@ -475,7 +476,8 @@ fi
 
 # #24 AC2 denial: contoso-hr rejects Marta's gateway token (aud lab-gateway) sent directly, from
 # a probe with the proxy's label (contoso-hr admits only that). Control: the call through /mcp
-# above. Last gateway-related check: no /mcp call follows the probe.
+# above. Repeats contoso-hr's AC3 so this run alone proves /mcp exchanged the token (e2e smokes
+# no deps). Last gateway-related check: no /mcp call follows the probe.
 if ((ac24 == 0)); then echo "SKIP #24 AC2 contoso-hr rejects the user's gateway token (control: the /mcp call failed)"
 else
   start_probe smoke-mcp-proxylike "gateway.networking.k8s.io/gateway-name=lab-gateway"
