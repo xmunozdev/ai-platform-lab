@@ -546,7 +546,8 @@ fi
 
 # #217: web_search (platform/web-search, catalog auth: none: no credential to the server) through
 # /mcp. AC1: Marta's call returns result URLs (e2e: the SearXNG stand-in's) and, e2e, its span has
-# gen_ai.tool.name=web_search and enduser.pseudo.id = her token's sub. Denial: the same call
+# gen_ai.tool.name=web_search and enduser.pseudo.id = her token's sub (the gateway's span; the
+# server's own SDK span in the same trace has the tool name but no user). Denial: the same call
 # without a token gets 401 from the gateway (control: AC1 with one).
 WS_CALL='{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"web_search","arguments":{"query":"kubernetes release"}}}'
 TID3="$(hex 16)"
@@ -565,13 +566,18 @@ else
   ct_refresh
   sub="$(python3 -c 'import base64, json, sys
 p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub", ""))' "$CT_TOKEN" 2>/dev/null)"
-  got="$(jtrace "$TID3" | python3 -c 'import json, sys
+  # jtrace returns once any tool span is in; the gateway's may land a batch later than the server's.
+  for _ in 1 2 3 4 5; do
+    got="$(jtrace "$TID3" | python3 -c 'import json, sys
 try: t = json.load(sys.stdin)["data"][0]
 except Exception: print("none"); sys.exit()
 tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
-print(*[" ".join((g["gen_ai.tool.name"], g.get("enduser.pseudo.id", "-"))) for g in map(tags, t["spans"]) if "gen_ai.tool.name" in g][:1] or ["none"])')"
-  if [[ -n "$sub" && "$got" == "web_search $sub" ]]; then ok "#217 AC1 trace $TID3: span with gen_ai.tool.name=web_search and enduser.pseudo.id = Marta's sub"
-  else bad "#217 AC1 trace $TID3: span with web_search and Marta's sub: got '$got'"; fi
+g = [x for x in map(tags, t["spans"]) if x.get("gen_ai.tool.name") == "web_search"]
+print(*[x["enduser.pseudo.id"] for x in g if "enduser.pseudo.id" in x][:1] or ["none of %d web_search spans has one" % len(g)])')"
+    [[ "$got" == "$sub" ]] && break; sleep 3
+  done
+  if [[ -n "$sub" && "$got" == "$sub" ]]; then ok "#217 AC1 trace $TID3: span with gen_ai.tool.name=web_search and enduser.pseudo.id = Marta's sub"
+  else bad "#217 AC1 trace $TID3: web_search span with Marta's sub: got '$got'"; fi
 fi
 got="$(k -n $P exec "$C" -- curl -sS -m 10 -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' -d "$WS_CALL" "$URL" 2>&1)"

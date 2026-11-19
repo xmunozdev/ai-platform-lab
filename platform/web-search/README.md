@@ -26,6 +26,8 @@ job summary.
 
 ## Gotchas
 
+- The server exports its own MCP spans (tool name, no user) into the gateway's trace: pick the
+  gateway's span by `enduser.pseudo.id`, not the first span with `gen_ai.tool.name`.
 - Changing `app/`: bump the tag and drop the digest; once pushed, a follow-up PR pins the digest
   from the job summary. Automerge dispatches `web-search-image` (its path list must match).
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff`, Kustomization
