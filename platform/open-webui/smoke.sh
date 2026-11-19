@@ -136,8 +136,9 @@ else bad "#88 AC1 /api/config reports version $OW_VERSION: $(code "$out") '$v'";
 
 # ---------------------------------------------------------------- #202 sign-in as Marta
 # Before the other API checks: they use her token. The browser is browser.sh's, on the public path.
-# AC2 needs Open WebUI to refresh her token on every use (as with the realm's 5 min tokens), so the
-# client's 10 min lifespan is lowered to 5 min for this run (restored on exit).
+# AC2 is the SSO-idle case (30 min): by then her stored token is due for refresh (< 5 min left), so
+# Open WebUI must refresh it and can't. The smoke can't idle 30 min: it lowers client open-webui's
+# lifespan to 5 min for this run (restored on exit), so every use is a refresh, as after idling.
 SIGNED_IN=0
 if ! e2e; then echo "SKIP #202 sign-in through oauth2-proxy and contoso (e2e only: throwaway lab-admin user)"
 else
@@ -230,7 +231,7 @@ else
   else bad "#202 AC1 lab-gateway's tools/call span from Open WebUI carries Marta's sub '$MARTA_ID': got '$who'"; fi
 fi
 
-# AC2: with Marta's contoso session ended (her token can't be refreshed), the turn gets no tool and
+# AC2: with Marta's contoso session ended and her token due for refresh, the turn gets no tool and
 # no /mcp request leaves Open WebUI (control: AC1, same turn with a live session).
 if ((AC1 == 0)); then echo "SKIP #202 AC2 an ended contoso session sends no /mcp request (control: AC1 failed)"
 else

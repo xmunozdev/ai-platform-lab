@@ -53,7 +53,8 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-chat-client: "true"}}
       ports: [{port: 8080, protocol: TCP}]
-    # #202: Open WebUI's tool server, /mcp on listener http (JWT required there, as for every caller).
+    # #202: Open WebUI's tool server, /mcp on listener http. It also reaches that listener's model
+    # routes; a contoso JWT is required there, as for every caller.
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-mcp-client: "true"}}

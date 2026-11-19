@@ -12,7 +12,8 @@ v0.13.3 rejects a user whose email differs from it, so the two can't coexist.
 
 **Consequences:** two logins on the phone. After the contoso session ends (SSO idle 30 min),
 tool turns fail until the user signs in again; Open WebUI never falls back to a shared
-credential. Models stay on listener `chat` with the static key.
+credential. An explicit sign-out takes up to ~5 min (10 min token, refreshed at < 5 min left).
+Models stay on listener `chat` with the static key.
 
 **Enterprise:** a thin client carrying the user's Entra token to the gateway (Entra app
 registration for the chat; Conditional Access as the outer gate).

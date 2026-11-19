@@ -12,8 +12,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   Marta), `marta` (employee). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
   lab-gateway, lab-gateway-exchange`, the four roles). Token 5 min, SSO idle 30 min / max 10 h.
   OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` only.
-  Confidential `open-webui` (the hosted chat's sign-in): like `lab-cli`, plus realm roles as
-  claim `roles` in the ID token and userinfo; token 10 min.
+  Confidential `open-webui` (chat sign-in): as `lab-cli`, plus claim `roles`; token 10 min.
 - **Revocation lag:** the gateway validates tokens offline, so a removed role still works until
   the user's access token expires (≤ 5 min; contoso-hr's exchanged token is cached as long).
   The next token (refresh or login) carries the new roles. Faster: end the user's SSO session
@@ -25,8 +24,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
   `open-webui`.
-- Upgrades migrate the DB: reverting the image is not a rollback.
-- Both Deployments are `Recreate` (two Keycloaks would break the 1.5Gi quota): ~1 min downtime.
+- Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
+  ~1 min downtime.
 - Root FS stays writable: the stock image re-augments build options at each boot.
 - No `clientScopes` array in realm files (it would drop `realm_access` from tokens).
 - Admin console only via the tunnel (`localhost:8081`, NodePort 30081 on loopback). Job

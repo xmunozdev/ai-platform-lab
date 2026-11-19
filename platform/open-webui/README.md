@@ -2,7 +2,7 @@
 
 Hosted chat for the phone, in `agents` (ADRs 0018, 0026). A thin, untrusted client, like the
 Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authorizes. Deps:
-`agentgateway`, `contoso-hr`.
+`agentgateway`, `rovo-mcp` (the `/mcp` route; brings `contoso-hr`).
 
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
 - Login: oauth2-proxy (lab-admin + TOTP; ingress admits only `lab.ai/chat-client`), then native
@@ -19,10 +19,11 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - History: SQLite on PVC `open-webui-data` (prune disabled), `Recreate`.
 - Gotcha: after the contoso session ends (SSO idle 30 min / max 10 h) the chat stays signed in
   but tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the user signs out
-  and in again. No `/mcp` request is sent without a valid token.
+  and in again; no `/mcp` request is sent. Open WebUI refreshes the 10 min token only when
+  < 5 min are left, so after an explicit contoso sign-out tools keep working up to ~5 min.
 - Gotcha: `ENABLE_PLUGINS=false` also turns tool servers off; tools/functions are off one by one.
-- Gotcha: the client's token is 10 min: Open WebUI refreshes when < 5 min are left, so 5 min
-  tokens meant a refresh on every `/mcp` request.
+- The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
+  the DB); it only keeps the first contoso user from becoming admin.
 - Gotcha: realm import skips existing realms: on the VM the client was added in the console.
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).

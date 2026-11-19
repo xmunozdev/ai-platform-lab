@@ -1,2 +1,2 @@
-platform/agentgateway # models and /mcp via lab-gateway; brings Keycloak and observability (Jaeger in e2e)
-platform/contoso-hr # the /mcp tool the chat calls as the user (get_my_absences)
+platform/agentgateway # models via lab-gateway; brings Keycloak and observability (Jaeger in e2e)
+platform/rovo-mcp # lab-gateway's /mcp (route and backend lab-mcp); brings contoso-hr (get_my_absences)
