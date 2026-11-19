@@ -10,7 +10,7 @@
 //    function named like a word of the last text part, or ending in _<word> (#202), else the first;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall; then text,
 //    or the same functionCall again if the last text part says "again and again" (#209: a model
-//    that never stops calling tools);
+//    that never stops calling tools), signed "mock-sig-<model>-<round>" like Gemini signs each call;
 //  - 400 if `contents` ends with a model turn (#130, the real API rejects it);
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
 //    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
@@ -64,13 +64,14 @@ function reply_gemini(r) {
   var parts = [].concat.apply([], contents.map(function (c) { return c.parts || []; }));
   var call = parts.filter(function (p) { return p.functionCall; }).pop();
   if (parts.some(function (p) { return p.functionResponse; })) {
-    if (!call || call.thoughtSignature !== 'mock-sig-' + m) {
+    if (!call || !new RegExp('^mock-sig-' + m + '(-[0-9]+)?$').test(String(call.thoughtSignature))) {
       return err(r, 400, 'Function call is missing a thought_signature in functionCall parts. (mock: got ' +
         JSON.stringify(call && call.thoughtSignature) + ')');
     }
     var last_said = parts.filter(function (p) { return p.text; }).pop();
     if (req.tools && last_said && last_said.text.indexOf('again and again') >= 0) {
-      reply = [{functionCall: call.functionCall, thoughtSignature: 'mock-sig-' + m}];
+      var rounds = parts.filter(function (p) { return p.functionCall; }).length;
+      reply = [{functionCall: call.functionCall, thoughtSignature: 'mock-sig-' + m + '-' + (rounds + 1)}];
     } else {
       reply = [{text: 'mock ' + m + ' tool result ok'}];
     }
