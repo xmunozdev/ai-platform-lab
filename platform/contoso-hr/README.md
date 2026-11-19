@@ -17,14 +17,17 @@ validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloa
 
 ## Image
 
-`ghcr.io/xmunozdev/contoso-hr:<tag>`, the tag in `manifests/contoso-hr.yaml`. Workflow
-`contoso-hr-image` pushes it from `main`; a pushed tag is never overwritten.
+`ghcr.io/xmunozdev/contoso-hr:<tag>@<digest>`, pinned in `manifests/contoso-hr.yaml`. Workflow
+`contoso-hr-image` pushes the tag from `main` (a pushed tag is never overwritten) and prints its
+digest in the job summary.
 
 ## Gotchas
 
-- Changing `app/` or the data: bump the tag, or the VM keeps the old image.
+- Changing `app/` or the data: bump the tag and drop the digest, or the VM keeps the old image;
+  once the workflow has pushed it, a follow-up PR must pin the digest from its job summary.
 - The GHCR package must be public (no pull Secret); a private one leaves the pod in
   `ImagePullBackOff` and the Flux Kustomization not Ready.
-- e2e builds the image from the tree and imports it into k3d (`install.sh`).
+- e2e builds the image from the tree as `:e2e` and imports it into k3d (`install.sh`); the e2e
+  Flux overlay patches the Deployment to that image, without the digest.
 
 Docs: https://py.sdk.modelcontextprotocol.io/v2/ · https://pyjwt.readthedocs.io/en/2.15.1/
