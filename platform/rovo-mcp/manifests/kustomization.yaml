@@ -1,4 +1,4 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: platform
-resources: [mcp.yaml, tool-allowlist.yaml, tenant-binding.yaml]
+resources: [mcp.yaml, tool-allowlist.yaml, tenant-binding.yaml, token-exchange.yaml]

@@ -48,7 +48,7 @@ flowchart LR
   pgw --> o2p -- "logged-in only" --> owui -- "static key" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
-  gw -. "token exchange [P6]" .-> hr
+  gw -- "token exchange" --> hr
   hr -- "JWKS" --> kc
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
@@ -65,7 +65,7 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/rovo-mcp` | Rovo MCP behind `/mcp`: credential injected, 6 read tools, tenant bound | MCP gateway, PEP |
+| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound) and contoso-hr (token exchanged); 9 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab` + `code.lab` | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
@@ -87,9 +87,10 @@ flowchart LR
   allowlist → Rovo with the gateway's read-only token (ADRs 0019, 0020).
 - **Phone chat:** `code.lab` → public-gateway → oauth2-proxy (Keycloak password + TOTP) →
   Open WebUI (trusts `X-Forwarded-Email` only from oauth2-proxy) → `lab-gateway` `chat`.
-- **OBO [P6, ADR 0025]:** gateway hides tools by role (CEL), checks each call, exchanges the
-  user token (RFC 8693) for an `aud: contoso-hr` one; the server validates it and filters rows
-  by subject. `lab-mcp` is FailOpen: a target down hides its tools.
+- **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
+  (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
+  it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. Hiding
+  tools by role (CEL): [P6].
 
 ## Network and access
 

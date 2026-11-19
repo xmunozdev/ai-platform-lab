@@ -6,9 +6,13 @@
 # (the default location would add "Bearer "). Backend auth overwrites any Authorization the
 # client sent, so clients hold no Atlassian credential and can't pick another one (AC3).
 #
-# prefixMode Never: tool names stay as Rovo names them (searchJiraIssuesUsingJql), also once
-# Phase 6 adds a second target here (contoso-hr); names must then be unique across targets.
-# One backend for all MCP targets, so new targets go in this list.
+# prefixMode Never: tool names stay as each server names them (searchJiraIssuesUsingJql,
+# get_my_absences); they must be unique across targets. One backend for all MCP targets, so new
+# targets go in this list. FailOpen (ADR 0025): a target that is down is skipped and its tools are
+# missing; the others still list and answer.
+#
+# contoso-hr (platform/contoso-hr): our own server in tools, plain HTTP in-cluster. It gets no
+# static credential: token-exchange.yaml swaps the user's token for one with aud contoso-hr.
 #
 # Path /v2/mcp: the endpoint Atlassian documents for API-token (Basic) auth. #111 step 6 confirms it.
 apiVersion: agentgateway.dev/v1alpha1
@@ -17,6 +21,7 @@ metadata: {name: lab-mcp}
 spec:
   mcp:
     prefixMode: Never
+    failureMode: FailOpen
     targets:
       - name: atlassian
         static:
@@ -29,6 +34,12 @@ spec:
             auth:
               secretRef: {name: atlassian-mcp, key: authorization}
               location: {header: {name: Authorization}}
+      - name: contoso-hr
+        static:
+          host: contoso-hr.tools.svc.cluster.local
+          port: 8080
+          path: /mcp
+          protocol: StreamableHTTP
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

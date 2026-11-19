@@ -13,6 +13,9 @@
 # #22: /mcp is on listener http, so every gateway call carries Marta's token
 # (platform/keycloak/contoso-token.sh); that token is the client Authorization AC3 checks.
 # #183 AC1-AC2: the MCP span carries the token's sub as enduser.pseudo.id, no username/email/name.
+# #24 AC1-AC3: /mcp federates contoso-hr too; its calls carry a token exchanged for aud contoso-hr
+# (the server rejects Marta's gateway token: checked directly, control the call through /mcp);
+# with contoso-hr scaled to 0 (e2e) Rovo still lists and answers.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -33,6 +36,8 @@ CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
 MOCK_TOOLS="createJiraIssue editJiraIssue getConfluenceContent getJiraCurrentUser getJiraIssue listConfluenceSpaces searchConfluence searchJiraIssuesUsingJql" # e2e/mock.js
+HR_TOOLS="get_my_absences get_salary_bands get_team_absences" # platform/contoso-hr, the second target
+HR_URL=http://contoso-hr.tools.svc.cluster.local:8080/mcp
 WRITE_TOOLS="createJiraIssue editJiraIssue" # the stand-in's write tools, never allowed (#115)
 ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW="${ALLOW% }"
 CANARY="CANARY-ARG-4711"
@@ -44,6 +49,7 @@ e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   k delete pod -A -l smoke=rovo-mcp --ignore-not-found --timeout=60s >/dev/null 2>&1
+  e2e && k -n tools scale deployment/contoso-hr --replicas=1 >/dev/null 2>&1 # #24 AC3
   ct_stop
   e2e && k -n tools delete kustomization smoke-rovo-nosite --ignore-not-found --timeout=60s >/dev/null 2>&1
   e2e && k -n tools delete configmap lab-settings --ignore-not-found >/dev/null 2>&1
@@ -136,7 +142,7 @@ ac1=0
 if [[ "$init_line" != 200* ]] || ! grep -q '"serverInfo"' <<<"$INIT_OUT"; then
   bad "#114 AC1 initialize on $URL: '$(tr '\n' ' ' <<<"$INIT_OUT" | cut -c1-200)'"
 elif e2e && [[ -n "$got" && " $got " == *" getJiraIssue "* && " $got " == *" searchJiraIssuesUsingJql "* ]] &&
-  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS"))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's tools, unprefixed: $got"; ac1=1
+  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS $HR_TOOLS" | sort))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's (and contoso-hr's) tools, unprefixed: $got"; ac1=1
 elif ! e2e && [[ -n "$got" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return Rovo's tools ($(wc -w <<<"$got") tools)"; ac1=1
 else bad "#114 AC1 tools/list on /mcp returns the upstream's tools: got '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
 
@@ -324,6 +330,48 @@ elif extra="$(comm -23 <(tr ' ' '\n' <<<"$listed") <(tr ' ' '\n' <<<"$ALLOW"))";
   ok "#115 AC4 Rovo's tools/list through the gateway has only allowlisted tools: $listed"
 else bad "#115 AC4 Rovo's tools/list has tools outside the allowlist: $(tr '\n' ' ' <<<"$extra")"; fi
 
+# #24: contoso-hr federated behind /mcp with token exchange (ADR 0025).
+# AC1: tools/list with Marta's token has the six Rovo read tools and the three HR tools.
+if [[ -n "$ALLOW" && "$listed" == "$ALLOW" && " $listed " == *" get_my_absences "* ]]; then
+  ok "#24 AC1 tools/list with Marta's token has the Rovo read tools and contoso-hr's: $listed"
+else bad "#24 AC1 tools/list has the Rovo read tools and contoso-hr's: got '$listed', want '$ALLOW'"; fi
+# employees <tools/call reply>: the sorted employees of the rows, "error: …", or "".
+employees() {
+  printf '%s' "$1" | python3 -c 'import json, sys
+try:
+    m = json.load(sys.stdin)
+    if "error" in m: print("error: " + m["error"]["message"]); sys.exit()
+    r = m["result"]
+    rows = r["structuredContent"]["result"] if "structuredContent" in r else json.loads(r["content"][0]["text"])
+    print(("error: " if r.get("isError") else "") + ",".join(sorted({x["employee"] for x in rows})))
+except Exception as e: print("")'
+}
+# AC2: get_my_absences through the gateway returns Marta's rows only. contoso-hr accepts only
+# aud contoso-hr (the denial below), so this means the gateway sent an exchanged token.
+session "$C"
+out="$(post "$C" "$URL" "$SID" '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_my_absences","arguments":{}}}')"
+got="$(employees "$(tail -1 <<<"$out")")" ac24=0
+if [[ "$got" == marta ]]; then ok "#24 AC2 tools/call get_my_absences through /mcp returns Marta's rows only"; ac24=1
+else bad "#24 AC2 tools/call get_my_absences through /mcp returns Marta's rows: '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
+
+# AC3 (e2e): contoso-hr scaled to 0: Rovo still lists and answers. Control: its tools are gone.
+if ! e2e; then echo "SKIP #24 AC3 Rovo answers with contoso-hr down (e2e only: never scale the VM)"
+else
+  k -n tools scale deployment/contoso-hr --replicas=0 >/dev/null 2>&1
+  k -n tools wait pod -l app=contoso-hr --for=delete --timeout=60s >/dev/null 2>&1
+  session "$C"
+  down="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
+  out="$(post "$C" "$URL" "$SID" "$(call searchJiraIssuesUsingJql 'project = ITS')")"
+  got="$(text "$(tail -1 <<<"$out")")"
+  if [[ " $down " == *" get_my_absences "* ]]; then
+    echo "SKIP #24 AC3 Rovo answers with contoso-hr down (control: its tools are still listed: '$down')"
+  elif [[ " $down " == *" searchJiraIssuesUsingJql "* && "$got" == "mock searchJiraIssuesUsingJql auth-ok" ]]; then
+    ok "#24 AC3 with contoso-hr at 0 replicas, Rovo tools still list ($(wc -w <<<"$down")) and answer; HR tools hidden"
+  else bad "#24 AC3 with contoso-hr down Rovo still lists and answers: tools '$down', call '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
+  k -n tools scale deployment/contoso-hr --replicas=1 >/dev/null 2>&1
+  k -n tools rollout status deployment/contoso-hr --timeout=120s >/dev/null 2>&1
+fi
+
 # #129: the gateway binds every Rovo call to the site in ConfigMap lab-settings (ADR 0020).
 # AC1 / #139 AC5: check-site.sh accepts the owner's site and fails clearly when the ConfigMap is
 # missing (tools has none) or isn't a UUID.
@@ -423,6 +471,22 @@ else
   if [[ "$(iserr "$reply")" == false && "$got" == *"VPN drops every 10 minutes from home"* ]]; then
     ok "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture's summary through the gateway"
   else bad "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture: isError '$(iserr "$reply")', '$(cut -c1-200 <<<"$got")'"; fi
+fi
+
+# #24 AC2 denial: contoso-hr rejects Marta's gateway token (aud lab-gateway) sent directly, from
+# a probe with the proxy's label (contoso-hr admits only that). Control: the call through /mcp
+# above. Last gateway-related check: no /mcp call follows the probe.
+if ((ac24 == 0)); then echo "SKIP #24 AC2 contoso-hr rejects the user's gateway token (control: the /mcp call failed)"
+else
+  start_probe smoke-mcp-proxylike "gateway.networking.k8s.io/gateway-name=lab-gateway"
+  k -n $P wait pod/smoke-mcp-proxylike --for=condition=Ready --timeout=120s >/dev/null 2>&1; sleep "$SETTLE"
+  ct_refresh
+  got="$(k -n $P exec smoke-mcp-proxylike -- curl -sS -m 10 -o /dev/null -w '%{http_code}' -H "authorization: Bearer $CT_TOKEN" \
+    -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_my_absences","arguments":{}}}' "$HR_URL" 2>&1)"
+  k -n $P delete pod smoke-mcp-proxylike --ignore-not-found --timeout=60s >/dev/null 2>&1
+  if [[ "$got" == 401 ]]; then ok "#24 AC2 contoso-hr rejects Marta's un-exchanged gateway token (401), so /mcp sent an exchanged one"
+  else bad "#24 AC2 contoso-hr rejects Marta's gateway token sent directly: HTTP '$got'"; fi
 fi
 
 # #139 AC2: Kustomization rovo-mcp is Ready only once the backend is Accepted, the route has

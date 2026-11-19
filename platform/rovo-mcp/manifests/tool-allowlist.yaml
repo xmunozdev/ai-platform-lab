@@ -6,7 +6,8 @@
 #
 # This is the one place the allowlist lives. check-allowlist.sh (run by install.sh and smoke)
 # fails unless the rule is exactly `mcp.tool.name in [...]` and no name starts with a write verb
-# (create, edit, update, delete, …). Phase 6 (#25) adds role-based rules and contoso-hr's tools.
+# (create, edit, update, delete, …). contoso-hr's three tools are reads too; its server filters
+# rows by the caller. Role-based rules come later (ADR 0025).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: rovo-mcp-read-tools}
@@ -25,5 +26,8 @@ spec:
                 "getJiraCurrentUser",
                 "searchConfluence",
                 "getConfluenceContent",
-                "listConfluenceSpaces"
+                "listConfluenceSpaces",
+                "get_my_absences",
+                "get_team_absences",
+                "get_salary_bands"
               ]
