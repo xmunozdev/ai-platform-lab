@@ -2,7 +2,8 @@
 # only realm-contoso tokens with aud contoso-hr (validated offline against the realm's JWKS from
 # Keycloak's Service) and filters rows by the token's preferred_username. Code: app/; data:
 # data/fake-contoso/hr (baked in). The tag names the image; .github/workflows/contoso-hr-image.yml
-# pushes it from main and never overwrites a tag, so change app/ or the data → bump it here.
+# pushes it from main and never overwrites a tag, so change app/ or the data → bump it here. The
+# digest pins it (ADR 0025): the one the workflow's job summary prints for that tag.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: contoso-hr, namespace: tools}
@@ -33,7 +34,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: contoso-hr
-          image: ghcr.io/xmunozdev/contoso-hr:0.1.0
+          image: ghcr.io/xmunozdev/contoso-hr:0.1.0@sha256:6bdfa39c5bc92cb20efbae00bc5817ecda6e2ed43ba305f7041a5edeedb7055d
           imagePullPolicy: IfNotPresent
           env:
             - {name: ISSUER, value: https://auth.lab.xmunoz.dev/realms/contoso}
