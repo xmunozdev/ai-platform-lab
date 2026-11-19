@@ -26,6 +26,8 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.
 - Gotcha: realm import skips existing realms: on the VM the client was added in the console.
+- Smoke: signs in through the public edge, so run it with `platform/oauth2-proxy`
+  (`scripts/e2e.sh platform/open-webui platform/oauth2-proxy`); alone it fails at sign-in.
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).
 
