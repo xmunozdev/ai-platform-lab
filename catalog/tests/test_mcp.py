@@ -80,6 +80,21 @@ class McpCatalogTests(unittest.TestCase):
         self.rejects("atlassian-rovo.yaml: inline credential at token", rel="catalog/mcp/atlassian-rovo.yaml",
                      old="tenantBinding: true\n", new="tenantBinding: true\ntoken: fake\n")
 
+    def test_auth_none_only_for_public_data(self):
+        self.rejects("contoso-hr.yaml: auth: none needs dataClass: public (got 'confidential')",
+                     old="auth:\n  obo: {audience: contoso-hr}\n", new="auth: none\n")
+        self.setUp()
+        self.rejects("auth must be", old="auth:\n  obo: {audience: contoso-hr}\n", new="auth: anonymous\n")
+
+    def test_auth_none_server_gets_no_credential(self):
+        servers = mcp.load_all(ROOT)
+        ws = [s for s in servers if s["auth"] == "none"]
+        self.assertIn("web-search", [s["target"] for s in ws])
+        for s in ws:
+            target = mcp.targets([s])
+            self.assertFalse(any("auth" in l or "secretRef" in l for l in target), target)
+            self.assertEqual([], mcp.exchanges([s]))
+
     def test_obo_server_gets_an_exchange_and_skips_tenant_binding(self):
         servers = mcp.load_all(ROOT)
         self.assertEqual(["lab-mcp-contoso-hr-exchange"],

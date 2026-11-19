@@ -78,12 +78,16 @@ def load(path):
     if u.scheme not in ("http", "https") or not u.hostname or u.query or u.username or u.password:
         raise err(f"url {s['url']!r}: want http(s)://host[:port]/path")
     a = s["auth"]
-    if a == {"obo": a.get("obo")} and isinstance(a["obo"], dict) and set(a["obo"]) == {"audience"} and a["obo"]["audience"]:
+    if a == "none":
+        # No credential at all: the gateway still authenticates the user and applies the roles.
+        if s["dataClass"] != "public":
+            raise err(f"auth: none needs dataClass: public (got {s['dataClass']!r})")
+    elif isinstance(a, dict) and a == {"obo": a.get("obo")} and isinstance(a["obo"], dict) and set(a["obo"]) == {"audience"} and a["obo"]["audience"]:
         pass
-    elif a == {"secret": a.get("secret")} and isinstance(a["secret"], dict) and set(a["secret"]) == {"name", "key"}:
+    elif isinstance(a, dict) and a == {"secret": a.get("secret")} and isinstance(a["secret"], dict) and set(a["secret"]) == {"name", "key"}:
         pass
     else:
-        raise err("auth must be {obo: {audience: <client>}} or {secret: {name: <Secret>, key: <key>}}")
+        raise err("auth must be {obo: {audience: <client>}}, {secret: {name: <Secret>, key: <key>}} or none")
     if not isinstance(s["tenantBinding"], bool):
         raise err("tenantBinding must be true or false")
     if not isinstance(s["tools"], list) or not s["tools"]:
@@ -141,7 +145,7 @@ def targets(servers):
         policies = []
         if https:
             policies.append("tls: {}")
-        if "secret" in s["auth"]:
+        if isinstance(s["auth"], dict) and "secret" in s["auth"]:
             sec = s["auth"]["secret"]
             policies += ["auth:", f"  secretRef: {{name: {sec['name']}, key: {sec['key']}}}",
                          "  location: {header: {name: Authorization}}"]
@@ -174,7 +178,7 @@ def unbound(servers):
 def exchanges(servers):
     out = []
     for s in servers:
-        if "obo" not in s["auth"]:
+        if not isinstance(s["auth"], dict) or "obo" not in s["auth"]:
             continue
         if out:
             out.append("---")
@@ -200,8 +204,9 @@ def inventory(servers):
     out = ["| Server (`lab-mcp` target) | Owner | Tier | Data class | Auth | Tools: roles |",
            "|---|---|---|---|---|---|"]
     for s in servers:
-        auth = (f"OBO, aud `{s['auth']['obo']['audience']}`" if "obo" in s["auth"]
-                else f"Secret `{s['auth']['secret']['name']}`")
+        a = s["auth"]
+        auth = ("none (public)" if a == "none" else f"OBO, aud `{a['obo']['audience']}`" if "obo" in a
+                else f"Secret `{a['secret']['name']}`")
         ts = "<br>".join(f"`{t['name']}`: {', '.join(t['roles'])}" for t in s["tools"])
         out.append(f"| [{s['title']}](mcp/{s['file']}) (`{s['target']}`) | {s['owner']} | {s['tier']} | "
                    f"{s['dataClass']} | {auth} | {ts} |")

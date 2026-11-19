@@ -1,9 +1,10 @@
 # rovo-mcp
 
 `lab-gateway`'s `/mcp` (listener `http`, contoso JWT required): one MCP endpoint federating
-Atlassian Rovo and our `contoso-hr`. Config only, no pods. Clients hold no credential for either
-(MCP gateway, like APIM with a Key Vault credential for a SaaS and OBO for our API; ADRs 0019,
-0020, 0025). Deps: `agentgateway`, `observability`, `keycloak`, `contoso-hr`.
+Atlassian Rovo, our `contoso-hr` and our `web-search`. Config only, no pods. Clients hold no
+credential for any (MCP gateway, like APIM with a Key Vault credential for a SaaS and OBO for our
+API; ADRs 0019, 0020, 0025). Deps: `agentgateway`, `observability`, `keycloak`, `contoso-hr`,
+`web-search`.
 
 ## How it works
 
@@ -13,7 +14,8 @@ marked blocks here.
 
 - `manifests/mcp.yaml`: `AgentgatewayBackend lab-mcp` → `mcp.atlassian.com/v2/mcp`;
   HTTPRoute `/mcp`. Backend auth **overwrites** `Authorization` with Secret `atlassian-mcp`
-  (no prefix, so `Basic …` is sent as-is). Target `contoso-hr` → `contoso-hr.tools:8080/mcp`.
+  (no prefix, so `Basic …` is sent as-is). Target `contoso-hr` → `contoso-hr.tools:8080/mcp`;
+  `web-search` → `web-search.tools:8080/mcp` with no credential (`auth: none`).
   `prefixMode: Never` keeps the servers' tool names (unique across targets). `FailOpen`: a
   target that is down only hides its tools.
 - `manifests/token-exchange.yaml`: per-target (`sectionName: contoso-hr`) RFC 8693 exchange at
@@ -21,7 +23,7 @@ marked blocks here.
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
-  nine read tools: `employee` → six Rovo + `get_my_absences`; `manager`/`hr` →
+  ten read tools: `employee` → six Rovo + `get_my_absences` + `web_search`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`. Filters `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
   contoso-hr's row filter are the second layer. `check-allowlist.sh` requires a role on every
@@ -30,9 +32,9 @@ marked blocks here.
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.
 - With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.7.0): match by
-  tool name there (tenant binding skips contoso-hr's three tools).
+  tool name there (tenant binding skips the tools of every `tenantBinding: false` server).
 - Retries/timeout of the listener apply to `/mcp`: revisit before allowing any write tool.
-- Flux `dependsOn: contoso-hr`: a contoso-hr that never gets Ready (bad image) also holds back
+- Flux `dependsOn: contoso-hr, web-search`: one that never gets Ready (bad image) also holds back
   changes here, although at runtime FailOpen keeps Rovo up.
 
 ## Owner config
