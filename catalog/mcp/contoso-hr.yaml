@@ -1,0 +1,17 @@
+# contoso-hr (platform/contoso-hr): our own MCP server in namespace tools (ADR 0025). The gateway
+# exchanges the user's token for one with aud contoso-hr; the server filters rows by subject.
+# Edit this file, then run `python3 catalog/mcp.py`.
+target: contoso-hr
+title: Contoso HR
+description: Absences and salary bands of Contoso Iberia (fake data)
+owner: hr-platform
+tier: internal
+dataClass: confidential
+url: http://contoso-hr.tools.svc.cluster.local:8080/mcp
+auth:
+  obo: {audience: contoso-hr}
+tenantBinding: false
+tools:
+  - {name: get_my_absences, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: get_team_absences, access: read, roles: [manager, hr], agents: [contoso-assistant]}
+  - {name: get_salary_bands, access: read, roles: [hr, finance], agents: [contoso-assistant]}
