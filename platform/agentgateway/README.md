@@ -36,7 +36,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `Retry-After` is ignored when eviction `duration` is set (docs say otherwise).
 - Retry replays bodies ≤ 64 KiB only; LLM requests are capped at 2 MiB.
 - **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.7.0 forwards
-  (`ALLOWED_SCHEMA_FIELDS`). A `transformations` block on the Gemini models drops them.
+  (`ALLOWED_SCHEMA_FIELDS`), and an object schema without properties (tools without arguments,
+  e.g. contoso-hr's). A `transformations` block on the Gemini models drops both.
   Remove when upstream stops forwarding them.
 - **Groq `reasoning_content`:** Groq rejects it on later turns; a `messages` transformation on
   the Groq models drops it.

@@ -484,6 +484,32 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   elif (($(m400) == before400)); then ok "#65 AC1 the fields never reached the Gemini mock (no new 400)"
   else bad "#65 AC1 the fields never reached the Gemini mock: it answered 400"; fi
 fi
+# #207: an MCP tool without arguments (contoso-hr's) next to one with arguments. The e2e mock rejects
+# an object schema without properties like the Gemini API (control below) and names, in the call's
+# args, the declarations that still have parameters.
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP #207 AC1-AC2 coder with a tool without arguments (e2e mock)"
+else
+  empty='{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"get_my_absences","parameters":{"type":"object","properties":{}}}]}]}'
+  ctl="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "$empty" 2>&1 | tail -1)"
+  out="$(python3 -c 'import json
+page = {"type": "function", "function": {"name": "get_page", "description": "Get page n of the Contoso handbook",
+        "parameters": {"type": "object", "required": ["n"], "properties": {"n": {"type": "integer"}}}}}
+mine = {"type": "function", "function": {"name": "get_my_absences", "description": "My absences",
+        "parameters": {"type": "object", "properties": {}}}}
+print(json.dumps({"model": "coder", "max_tokens": 256, "tools": [page, mine], "tool_choice": "required",
+                  "messages": [{"role": "user", "content": "Call get_my_absences."}]}))' | post)"
+  got="$(sed '$d' <<<"$out" | python3 -c 'import json, sys
+try:
+    c = json.load(sys.stdin)["choices"][0]["message"]["tool_calls"][0]
+    print(c["function"]["name"], c["id"].split("__thought__")[-1], json.loads(c["function"]["arguments"]).get("params"))
+except Exception: print("none")')"
+  if [[ "$ctl" != rc=1 ]]; then echo "SKIP #207 AC1 coder calls a tool without arguments (control: the mock accepted an empty object schema: $ctl)"
+  elif [[ "$(code "$out")" == 200 && "$got" == "get_my_absences mock-sig-gemini-flash "* ]]; then
+    ok "#207 AC1 coder calls get_my_absences (no arguments) on gemini-flash; the mock rejects its raw schema (400)"
+  else bad "#207 AC1 coder calls a tool without arguments on gemini-flash: $(code "$out") '$got' $(brief "$out")"; fi
+  if [[ "$got" == *" get_page" ]]; then ok "#207 AC2 the tool with arguments kept its parameters (get_page), the empty one lost them"
+  else bad "#207 AC2 only get_page keeps parameters: got '$got'"; fi
+fi
 # AC2: the second turn echoes the tool call id (the gateway keeps the thought signature in it).
 if [[ -z "$id1" ]]; then echo "SKIP #65 AC2 second tool turn returns 200 (AC1 returned no tool call)"
 else

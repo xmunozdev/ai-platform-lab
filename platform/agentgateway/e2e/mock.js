@@ -4,7 +4,9 @@
 // gemini(r): the native generateContent API, strict where the real one is (#65):
 //  - 400 "Unknown name exclusiveMinimum ... Cannot find field" if a tool schema carries
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
-//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>", of the first declared
+//  - 400 like the real API if a declaration's parameters is an object without properties (#207);
+//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>" and args {n: 2, params:
+//    "<names of the declarations that have parameters, comma-separated>"}, of the first declared
 //    function named like a word of the last text part, or ending in _<word> (#202), else the first;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall;
 //  - 400 if `contents` ends with a model turn (#130, the real API rejects it);
@@ -44,6 +46,14 @@ function reply_gemini(r) {
     return err(r, 400, 'Invalid JSON payload received. Unknown name "' + bad[1] +
       '" at \'tools[0].function_declarations[0].parameters.properties[0].value\': Cannot find field.');
   }
+  var decls = [].concat.apply([], (req.tools || []).map(function (t) { return t.functionDeclarations || []; }));
+  for (var i = 0; i < decls.length; i++) {
+    var ps = decls[i].parameters;
+    if (ps && String(ps.type).toLowerCase() === 'object' && Object.keys(ps.properties || {}).length === 0) {
+      return err(r, 400, '* GenerateContentRequest.tools[0].function_declarations[' + i +
+        '].parameters.properties: should be non-empty for OBJECT type');
+    }
+  }
   var contents = req.contents || [], last = contents[contents.length - 1] || {};
   if (last.role === 'model') {
     return err(r, 400, 'Please ensure that multiturn requests end with a user role or a function response. (mock: last turn is model)');
@@ -63,7 +73,8 @@ function reply_gemini(r) {
     var fd = fds.filter(function (f) {
       return words.some(function (w) { return f.name === w || f.name.slice(-w.length - 1) === '_' + w; });
     })[0] || fds[0] || {name: 'none'};
-    reply = [{functionCall: {name: fd.name, args: {n: 2}}, thoughtSignature: 'mock-sig-' + m}];
+    var params = fds.filter(function (f) { return f.parameters; }).map(function (f) { return f.name; }).join(',');
+    reply = [{functionCall: {name: fd.name, args: {n: 2, params: params}}, thoughtSignature: 'mock-sig-' + m}];
   } else {
     var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
     var texts = parts.filter(function (p) { return p.text; });
