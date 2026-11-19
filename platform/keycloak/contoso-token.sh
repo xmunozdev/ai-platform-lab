@@ -11,6 +11,9 @@
 #                            in a 0600 temp file, so calls from $(...) subshells share it)
 #   ct_mint [short] [user]   prints a fresh token (the 10 s client with "short"; user marta (default),
 #                            ana or luis)
+#   ct_login [user]          prints "<access token> <refresh token>" (5 min client, password grant)
+#   ct_renew <refresh token> prints the access token of a refresh_token grant (roles re-read)
+#   ct_role add|remove <user> <realm role>   changes the user's realm role mapping
 #   ct_stop                  deletes the clients and the probe (call it from the EXIT trap)
 CT_TAG="" CT_FILE="" CT_TOKEN=""
 ct_spec='"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"32Mi"}},"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
@@ -72,6 +75,32 @@ ct_mint() {
     curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode username="$2" \
     --data-urlencode "password=$PW" "$KC/realms/contoso/protocol/openid-connect/token" |
     sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p"' "$c" "${2:-marta}"
+}
+ct_login() {
+  # shellcheck disable=SC2016
+  ct_sh 'case "$2" in ana) PW="$AN" ;; luis) PW="$LU" ;; *) PW="$MA" ;; esac
+    curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode username="$2" \
+    --data-urlencode "password=$PW" "$KC/realms/contoso/protocol/openid-connect/token"' "smoke-gw-$CT_TAG" "${1:-marta}" |
+    python3 -c 'import json, sys
+try: m = json.load(sys.stdin); print(m["access_token"], m["refresh_token"])
+except Exception: pass'
+}
+ct_renew() {
+  # shellcheck disable=SC2016
+  ct_sh 'curl -sS -m 30 -d grant_type=refresh_token -d client_id="$1" --data-urlencode "refresh_token=$2" \
+    "$KC/realms/contoso/protocol/openid-connect/token" | sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p"' \
+    "smoke-gw-$CT_TAG" "$1"
+}
+ct_role() { # add|remove <user> <role>; fails if the user or role isn't found
+  local uid role
+  uid="$(ct_adm GET "/users?username=$2&exact=true" | python3 -c 'import json, sys
+try: print(json.load(sys.stdin)[0]["id"])
+except Exception: pass')"
+  role="$(ct_adm GET "/roles/$3" | python3 -c 'import json, sys
+try: r = json.load(sys.stdin); print(json.dumps([{"id": r["id"], "name": r["name"]}]))
+except Exception: pass')"
+  [[ -n "$uid" && -n "$role" ]] || return 1
+  ct_adm "$([[ "$1" == add ]] && echo POST || echo DELETE)" "/users/$uid/role-mappings/realm" "$role" >/dev/null
 }
 ct_refresh() {
   if [[ ! -s "$CT_FILE" ]] || (($(date +%s) - $(stat -c %Y "$CT_FILE") > 240)); then ct_mint >"$CT_FILE"; fi
