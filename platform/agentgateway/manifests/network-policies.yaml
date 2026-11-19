@@ -28,7 +28,8 @@ spec:
 # Proxy of Gateway lab-gateway (#10, #50, ADR 0012):
 # - ingress: pods labelled lab.ai/gateway-client=true in platform on listener http's pod port 80
 #   (kube-router matches after DNAT, so the pod port, not the Service port), and pods labelled
-#   lab.ai/gateway-chat-client=true in agents (Open WebUI) on listener chat's 8080 only (#22);
+#   lab.ai/gateway-chat-client=true in agents (Open WebUI) on listener chat's 8080 (#22), and pods
+#   labelled lab.ai/gateway-mcp-client=true in agents (Open WebUI's /mcp with the user's token) on 80;
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
@@ -52,6 +53,12 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-chat-client: "true"}}
       ports: [{port: 8080, protocol: TCP}]
+    # #202: Open WebUI's tool server, /mcp on listener http. It also reaches that listener's model
+    # routes; a contoso JWT is required there, as for every caller.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
+          podSelector: {matchLabels: {lab.ai/gateway-mcp-client: "true"}}
+      ports: [{port: 80, protocol: TCP}]
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}

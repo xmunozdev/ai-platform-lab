@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # #88 AC1-AC9: Open WebUI (hosted chat) + SearXNG (its web search) in agents (ADR 0018).
-# The API checks run from a probe labelled lab.ai/chat-client=true, the way oauth2-proxy (#82) will
-# call it, and sign in with X-Forwarded-Email as the admin owner@lab.xmunoz.dev (created at start;
-# on the VM that is the owner's own account, so the smoke deletes the chat it creates).
-# e2e only: a second user (pending), the Jaeger trace, private-IP and ingress helper probes.
+# #202 (ADR 0026): the user signs in through the edge (oauth2-proxy: a throwaway lab-admin user with
+# TOTP, platform/oauth2-proxy/browser.sh) and then to realm contoso as Marta; her Open WebUI token
+# drives the API checks, which run from a probe labelled lab.ai/chat-client=true (oauth2-proxy's
+# label). A chat tool turn calls lab-gateway's /mcp with her token; with her contoso session ended,
+# none is sent. Smokes run on k3d only (ADR 0022).
 # #22: Open WebUI calls lab-gateway's keyed listener chat; other pods can't, a wrong key gets 401.
 # AC8: a real web search (required on the VM; in e2e only if the host has internet).
 # The probes carry label smoke=open-webui and are deleted on exit.
@@ -13,6 +14,8 @@ cd "$(dirname "$0")" || exit 1
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/smoke.sh
 source ../../scripts/lib/smoke.sh
+# shellcheck source=platform/oauth2-proxy/browser.sh
+source ../oauth2-proxy/browser.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -23,19 +26,40 @@ OW_VERSION=0.13.3
 SX_IMAGE=searxng/searxng:2026.11.9-57ff753ad@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2
 IMAGE=busybox:1.37
 CURL_IMAGE=curlimages/curl:8.22.0
-ADMIN=owner@lab.xmunoz.dev
 OW=http://open-webui:8080
+NODE=smoke-ow-node # browser.sh's browser
+U202=smoke-202
+MARTA=marta@contoso.example
 GWURL=http://lab-gateway.$P.svc.cluster.local:8080/v1
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 # Where a failed internet control must not hide a check: the VM and CI runners have direct internet.
 strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
 CHAT_ID=""
+CHATS=()
 TOKEN=""
+USER_CREATED=0
+OW_CID="" # client open-webui's id while its token lifespan is lowered (#202 AC2)
+# kca <kcadm args>: kcadm in the Keycloak pod as the bootstrap admin, on realm contoso (as browser.sh).
+kca() {
+  # shellcheck disable=SC2016 # expanded by the pod's bash
+  k -n identity exec deploy/keycloak -c keycloak -- bash -c '
+    kc=/opt/keycloak/bin/kcadm.sh cfg=/tmp/kcadm-smoke202.config
+    trap '\''rm -f "$cfg"'\'' EXIT
+    KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" $kc config credentials --config "$cfg" \
+      --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" >/dev/null 2>&1
+    $kc "$@" --config "$cfg" -r contoso' kca "$@" 2>&1
+}
+lifespan() { kca update "clients/$OW_CID" -s "attributes.\"access.token.lifespan\"=$1"; }
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
-  if [[ -n "$CHAT_ID" && -n "$TOKEN" ]]; then api DELETE "/api/v1/chats/$CHAT_ID" "$TOKEN" >/dev/null 2>&1; fi
-  k -n $A delete pod -l smoke=open-webui --ignore-not-found --timeout=60s >/dev/null 2>&1
+  local c
+  for c in "$CHAT_ID" "${CHATS[@]}"; do
+    if [[ -n "$c" && -n "$TOKEN" ]]; then api DELETE "/api/v1/chats/$c" "$TOKEN" >/dev/null 2>&1; fi
+  done
+  if [[ -n "$OW_CID" ]]; then lifespan 600 >/dev/null 2>&1; fi
+  if ((USER_CREATED)); then br_user delete "$U202" >/dev/null 2>&1; fi
+  for ns in $A $SMOKE_NODE_NS; do k -n "$ns" delete pod -l smoke=open-webui --ignore-not-found --timeout=60s >/dev/null 2>&1; done
   return 0
 }
 trap cleanup EXIT
@@ -52,6 +76,9 @@ start_probe smoke-chat "lab.ai/chat-client=true" "$CURL_IMAGE"
 start_probe smoke-none "role=other"
 probes=(smoke-chat smoke-none)
 if e2e; then
+  k -n $SMOKE_NODE_NS run $NODE --image=$CURL_IMAGE --restart=Never --labels="smoke=open-webui,role=browser" \
+    --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
+  k -n $SMOKE_NODE_NS wait "pod/$NODE" --for=condition=Ready --timeout=120s >/dev/null 2>&1
   start_probe smoke-target "smoke-role=egress-target" "$IMAGE" '["httpd","-f","-p","443","-h","/tmp"]' \
     '{"sysctls":[{"name":"net.ipv4.ip_unprivileged_port_start","value":"0"}]}'
   start_probe smoke-egress-ctl "smoke-role=egress-control"
@@ -80,7 +107,6 @@ api() {
   [[ -n "${5:-}" ]] && args+=(-H "X-Forwarded-Email: $5")
   k -n $A exec smoke-chat -- curl "${args[@]}" "$OW$2" 2>&1
 }
-code() { tail -1 <<<"$1"; }
 # jq-like: py <python expression over d> reads the body (all but the last line) of an api answer.
 py() {
   sed '$d' | python3 -c 'import json, sys
@@ -90,18 +116,7 @@ try: r = eval(sys.argv[1])
 except Exception as e: r = "<" + type(e).__name__ + ">"
 print(json.dumps(r) if isinstance(r, (list, dict)) else r)' "$1"
 }
-brief() { sed '$d' <<<"$1" | tr '\n' ' ' | cut -c1-160; }
-# signin <email>: "<role> <token>" (or "- -" plus the answer on failure). Retries while the pod starts.
-signin() {
-  local out
-  for _ in 1 2 3; do
-    out="$(api POST /api/v1/auths/signin "" '{"email":"","password":""}' "$1")"
-    [[ "$(code "$out")" == 200 ]] && break
-    sleep 5
-  done
-  if [[ "$(code "$out")" == 200 ]]; then py 'd["role"] + " " + d["token"]' <<<"$out"
-  else echo "- - $(code "$out") $(brief "$out")"; fi
-}
+abrief() { sed '$d' <<<"$1" | tr '\n' ' ' | cut -c1-160; }
 envof() { k -n $A get deployment "$1" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$2\")].value}" 2>&1; }
 
 # ---------------------------------------------------------------- AC1 deployment, image, secret
@@ -119,32 +134,115 @@ v="$(py 'd["version"]' <<<"$out")"
 if [[ "$(code "$out")" == 200 && "$v" == "$OW_VERSION" ]]; then ok "#88 AC1 /api/config reports version $v"
 else bad "#88 AC1 /api/config reports version $OW_VERSION: $(code "$out") '$v'"; fi
 
-# ---------------------------------------------------------------- AC4 trusted-header auth
-# Before any other API check: every later one needs the admin's token.
-out="$(api POST /api/v1/auths/signin "" '{"email":"","password":""}')"
-m="$(api GET /api/models)"
-c="$(api GET /api/v1/chats/)"
-if [[ "$(code "$out")" == 400 && "$(code "$m")" == 401 && "$(code "$c")" == 401 ]]; then
-  ok "#88 AC4 without the header: sign-in 400, /api/models 401, /api/v1/chats/ 401"
-else bad "#88 AC4 without the header: sign-in 400, /api/models 401, chats 401: got $(code "$out") $(code "$m") $(code "$c")"; fi
-read -r role TOKEN rest <<<"$(signin "$ADMIN")"
-if [[ "$role" == admin ]]; then ok "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin"
-else bad "#88 AC4 X-Forwarded-Email $ADMIN gets a session as admin: got '$role' $rest"; TOKEN=""; fi
-got="$(envof open-webui DEFAULT_USER_ROLE) $(envof open-webui WEBUI_ADMIN_EMAIL) [$(envof open-webui WEBUI_AUTH_TRUSTED_ROLE_HEADER)]"
-if [[ "$got" == "pending $ADMIN []" ]]; then ok "#88 AC4 new users default to pending; the admin is $ADMIN; no role header"
-else bad "#88 AC4 DEFAULT_USER_ROLE=pending, WEBUI_ADMIN_EMAIL=$ADMIN, no role header: got '$got'"; fi
-if ! e2e; then echo "SKIP #88 AC4 a second user is pending (e2e only: no extra users on the VM)"
+# ---------------------------------------------------------------- #202 sign-in as Marta
+# Before the other API checks: they use her token. The browser is browser.sh's, on the public path.
+# AC2 is the SSO-idle case (30 min): by then her stored token is due for refresh (< 5 min left), so
+# Open WebUI must refresh it and can't. The smoke can't idle 30 min: it lowers client open-webui's
+# lifespan to 5 min for this run (restored on exit), so every use is a refresh, as after idling.
+SIGNED_IN=0
+if ! e2e; then echo "SKIP #202 sign-in through oauth2-proxy and contoso (e2e only: throwaway lab-admin user)"
 else
-  read -r role2 tok2 rest <<<"$(signin "smoke-user@contoso.example")"
-  m2="$(api GET /api/models "$tok2")"
-  if [[ "$role2" == pending && "$(code "$m2")" == 401 ]]; then ok "#88 AC4 a second user is pending and can't list models (401)"
-  else bad "#88 AC4 a second user is pending and can't list models: '$role2' $rest, models $(code "$m2")"; fi
+  br_init
+  OW_CID="$(kca get clients -q clientId=open-webui --fields id --format csv --noquotes | tail -1)"
+  MARTA_ID="$(kca get users -q username=marta -q exact=true --fields id --format csv --noquotes | tail -1)"
+  [[ -n "$OW_CID" ]] && lifespan 300 >/dev/null
+  MP="$(k -n identity get secret keycloak-contoso-users -o jsonpath='{.data.marta}' 2>/dev/null | base64 -d)"
+  PW="Smoke-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')-202"
+  step="lab-admin user"
+  if [[ "$(br_user create "$U202" "$U202@contoso.example" "$PW")" == created ]]; then
+    USER_CREATED=1
+    br_login j-202 "$U202" "$PW"; step="lab-admin login: $BR_STEP"; r="$BR_R"
+  fi
+  if [[ "$BR_STEP" == home ]]; then
+    step="contoso login page"
+    r="$(follow j-202 "$(bc j-202 "https://$CODE/oauth/oidc/login")")"
+    [[ "$(hp 'form("password") is not None and "/realms/contoso/" in form("password")["action"]' <<<"$r")" == True ]] && {
+      step="contoso password"; r="$(follow j-202 "$(submit j-202 password "$r" "username=marta" "password=$MP")")"; }
+    [[ "$step" == "contoso password" && "$(hp 'st == 302 and loc.startswith("https://'"$CODE"'/oauth/oidc/callback?")' <<<"$r")" == True ]] && {
+      step="callback"; r="$(bc j-202 "$(hp loc <<<"$r")")"
+      TOKEN="$(hp 'next((c.split(";")[0].split("=", 1)[1] for c in SC if c.startswith("token=")), "")' <<<"$r")"; }
+  fi
+  me="$(api GET /api/v1/auths/ "$TOKEN")"
+  if [[ -n "$TOKEN" && "$(code "$me")" == 200 && "$(py 'd["email"] + " " + d["role"]' <<<"$me")" == "$MARTA user" ]]; then
+    SIGNED_IN=1; ok "#202 AC1 through oauth2-proxy (lab-admin + TOTP), then realm contoso as marta: Open WebUI user $MARTA, role user"
+  else bad "#202 AC1 sign-in through oauth2-proxy and contoso as marta: stopped at '$step': $(brief "$r") / me $(code "$me")"; TOKEN=""; fi
 fi
-if [[ -z "$TOKEN" ]]; then echo "SKIP #88 AC4 a token doesn't work under another user's header (no admin token)"
+
+# AC3: X-Forwarded-Email alone is no login (control: Marta's token gets 200 above).
+m="$(api GET /api/models "" "" "$MARTA")"
+me="$(api GET /api/v1/auths/ "" "" "$MARTA")"
+si="$(api POST /api/v1/auths/signin "" '{"email":"","password":""}' "$MARTA")"
+if ((SIGNED_IN == 0)); then echo "SKIP #202 AC3 X-Forwarded-Email alone gets 401 (control: no signed-in user)"
+elif [[ "$(code "$m")" == 401 && "$(code "$me")" == 401 && "$(code "$si")" != 200 ]]; then
+  ok "#202 AC3 X-Forwarded-Email alone: /api/models 401, /api/v1/auths/ 401, sign-in $(code "$si") (Marta's token: 200)"
+else bad "#202 AC3 X-Forwarded-Email alone gets 401: models $(code "$m"), auths $(code "$me"), sign-in $(code "$si")"; fi
+
+# turn <title>: a chat tool turn through the edge as the signed-in user, tool server lab-mcp, model
+# coder (the e2e Gemini mock calls the tool named in the message). Sets TURN (the saved chat's body).
+TURN=""
+turn() {
+  local out id mid ok_=0 auth=(-H 'content-type: application/json' -H "Authorization: Bearer $TOKEN")
+  out="$(bc j-202 "${auth[@]}" -d '{"chat":{"title":"'"$1"'","messages":[]}}' "https://$CODE/api/v1/chats/new")"
+  id="$(hp 'J()["id"]' <<<"$out")"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { TURN="no chat: $(brief "$out")"; return; }
+  CHATS+=("$id")
+  mid="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+  bc j-202 -m 150 "${auth[@]}" -d '{"model":"coder","stream":true,"chat_id":"'"$id"'","id":"'"$mid"'","tool_ids":["server:mcp:lab-mcp"],"params":{"function_calling":"native"},"messages":[{"role":"user","content":"What are my absences? Use get_my_absences."}]}' \
+    "https://$CODE/api/chat/completions" >/dev/null
+  for _ in $(seq 1 30); do
+    TURN="$(bc j-202 "${auth[@]}" "https://$CODE/api/v1/chats/$id")"
+    [[ "$(hp 'J()["chat"]["history"]["messages"]["'"$mid"'"].get("done") is True' <<<"$TURN")" == True ]] && { ok_=1; break; }
+    sleep 2
+  done
+  ((ok_)) || TURN+=$'\n(not done)'
+}
+abs() { hp '" ".join(sorted(set(re.findall(r"ABS-\d+", B)), key=lambda x: int(x[4:]))) or "none"' <<<"$1"; }
+# mcp_spans <since epoch>: "<mcp.method.name> <gen_ai.tool.name> <enduser.pseudo.id>" of lab-gateway's
+# MCP spans from Open WebUI's pod IP (Jaeger v3 API, OTLP JSON), one per line.
+mcp_spans() {
+  local ip from to
+  ip="$(k -n $A get pods -l app=open-webui -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)"
+  from="$(date -u -d "@$(($1 - 60))" +%Y-%m-%dT%H:%M:%SZ)"; to="$(date -u -d '+1 min' +%Y-%m-%dT%H:%M:%SZ)"
+  k get --raw "/api/v1/namespaces/observability/services/http:jaeger:16686/proxy/api/v3/traces?query.service_name=lab-gateway&query.start_time_min=$from&query.start_time_max=$to&query.search_depth=100" 2>/dev/null |
+    python3 -c 'import json, sys
+try: rs = json.load(sys.stdin)["result"]["resourceSpans"]
+except Exception: rs = []
+for r in rs:
+    for ss in r.get("scopeSpans", []):
+        for s in ss.get("spans", []):
+            a = {x["key"]: list(x["value"].values())[0] for x in s.get("attributes", [])}
+            if "mcp.method.name" in a and a.get("client.address") == sys.argv[1] and int(s["startTimeUnixNano"]) >= int(sys.argv[2]) * 10**9:
+                print(a["mcp.method.name"], a.get("gen_ai.tool.name", "-"), a.get("enduser.pseudo.id", "-"))' "$ip" "$1"
+}
+
+# AC1: the tool turn returns only Marta's rows; the gateway's MCP span carries her sub.
+AC1=0
+if ((SIGNED_IN == 0)); then echo "SKIP #202 AC1 a chat tool turn get_my_absences as Marta (no signed-in user)"
 else
-  m="$(api GET /api/models "$TOKEN" "" "someone-else@contoso.example")"
-  if [[ "$(code "$m")" == 401 ]]; then ok "#88 AC4 the admin's token is refused under another user's header (401)"
-  else bad "#88 AC4 the admin's token is refused under another user's header: $(code "$m")"; fi
+  t0="$(date +%s)"
+  turn "smoke-202-tool"
+  got="$(abs "$TURN")"
+  if [[ "$got" == "ABS-1 ABS-2 ABS-3" ]]; then AC1=1; ok "#202 AC1 a chat tool turn get_my_absences as Marta returns only her rows ($got)"
+  else bad "#202 AC1 a chat tool turn get_my_absences as Marta returns ABS-1 ABS-2 ABS-3: got '$got' $(brief "$TURN")"; fi
+  spans=""
+  for _ in $(seq 1 15); do spans="$(mcp_spans "$t0")"; grep -q "^tools/call " <<<"$spans" && break; sleep 3; done
+  who="$(awk '$1 == "tools/call" {print $2, $3; exit}' <<<"$spans")"
+  if [[ -n "$MARTA_ID" && "$who" == *"get_my_absences $MARTA_ID" ]]; then ok "#202 AC1 lab-gateway's tools/call span from Open WebUI carries Marta's sub ($MARTA_ID)"
+  else bad "#202 AC1 lab-gateway's tools/call span from Open WebUI carries Marta's sub '$MARTA_ID': got '$who'"; fi
+fi
+
+# AC2: with Marta's contoso session ended and her token due for refresh, the turn gets no tool and
+# no /mcp request leaves Open WebUI (control: AC1, same turn with a live session).
+if ((AC1 == 0)); then echo "SKIP #202 AC2 an ended contoso session sends no /mcp request (control: AC1 failed)"
+else
+  kca create "users/$MARTA_ID/logout" -b '{}' >/dev/null
+  t1="$(date +%s)"
+  turn "smoke-202-ended"
+  got="$(abs "$TURN")"
+  sleep 10 # the gateway's spans of a request reach Jaeger within seconds (AC1's did)
+  n="$(mcp_spans "$t1" | grep -c .)"
+  if [[ "$got" == none && "$n" == 0 ]]; then ok "#202 AC2 Marta's contoso session ended: the tool turn gets no rows and lab-gateway sees no /mcp request from Open WebUI"
+  else bad "#202 AC2 Marta's contoso session ended: no rows and no /mcp request: rows '$got', $n MCP spans from Open WebUI"; fi
 fi
 
 # ---------------------------------------------------------------- AC2 models via lab-gateway
@@ -163,7 +261,7 @@ reply="$(py '" ".join((d["choices"][0]["message"]["content"] or "").split())[:80
 chat_ok=0
 if [[ "$(code "$out")" == 200 ]] && { if e2e; then [[ "$reply" == "mock groq-"* ]]; else [[ -n "$reply" && "$reply" != "<"* ]]; fi; }; then
   ok "#88 AC2 a chat on fast through Open WebUI gets '$reply'"; chat_ok=1
-else bad "#88 AC2 a chat on fast through Open WebUI: $(code "$out") '$reply' $(brief "$out")"; fi
+else bad "#88 AC2 a chat on fast through Open WebUI: $(code "$out") '$reply' $(abrief "$out")"; fi
 if ! e2e; then echo "SKIP #88 AC2 the gateway traced the chat (e2e reads Jaeger; on the VM see Grafana, #84)"
 elif ((chat_ok == 0)); then echo "SKIP #88 AC2 the gateway traced the chat (control: the chat failed)"
 else
@@ -193,13 +291,13 @@ fi
 
 # ---------------------------------------------------------------- AC3 features off, search on
 cfg="$(api GET /api/config "$TOKEN")"
-want_off=(enable_code_execution enable_code_interpreter enable_direct_connections enable_community_sharing enable_image_generation enable_signup enable_login_form enable_version_update_check enable_plugins enable_tools enable_functions enable_memories enable_automations enable_api_keys)
+want_off=(enable_code_execution enable_code_interpreter enable_direct_connections enable_community_sharing enable_image_generation enable_signup enable_login_form enable_version_update_check enable_tools enable_functions enable_memories enable_automations enable_api_keys)
 feat="$(sed '$d' <<<"$cfg" | python3 -c 'import json, sys
 try: f = json.loads(sys.stdin.read())["features"]
 except Exception: f = {}
-print(" ".join("%s=%s" % (k, str(f.get(k)).lower()) for k in sys.argv[1:]))' "${want_off[@]}" enable_web_search auth_trusted_header)"
-want="$(for f in "${want_off[@]}"; do printf '%s=false ' "$f"; done)enable_web_search=true auth_trusted_header=true"
-if [[ "$feat" == "$want" ]]; then ok "#88 AC3 /api/config: code execution, interpreter, direct connections, sharing, images, signup, login form, update check, plugins/tools/functions, memories, automations, API keys off; web search and trusted header on"
+print(" ".join("%s=%s" % (k, str(f.get(k)).lower()) for k in sys.argv[1:]))' "${want_off[@]}" auth_trusted_header enable_web_search)"
+want="$(for f in "${want_off[@]}" auth_trusted_header; do printf '%s=false ' "$f"; done)enable_web_search=true"
+if [[ "$feat" == "$want" ]]; then ok "#88 AC3 /api/config: code execution, interpreter, direct connections, sharing, images, signup, login form, update check, tools/functions, memories, automations, API keys, trusted header off; web search on"
 else bad "#88 AC3 /api/config features: want '$want', got '$feat'"; fi
 got=""
 for v in OFFLINE_MODE SCARF_NO_ANALYTICS DO_NOT_TRACK ANONYMIZED_TELEMETRY ENABLE_PERSISTENT_CONFIG WEB_SEARCH_ENGINE \
@@ -220,7 +318,7 @@ title="smoke-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
 out="$(api POST /api/v1/chats/new "$TOKEN" '{"chat":{"title":"'"$title"'","messages":[]}}')"
 CHAT_ID="$(py 'd["id"]' <<<"$out")"
 if [[ "$(code "$out")" != 200 || -z "$CHAT_ID" || "$CHAT_ID" == "<"* ]]; then
-  bad "#88 AC5 a chat survives a restart: creating it failed: $(code "$out") $(brief "$out")"; CHAT_ID=""
+  bad "#88 AC5 a chat survives a restart: creating it failed: $(code "$out") $(abrief "$out")"; CHAT_ID=""
 else
   # Delete the pod (Recreate: the ReplicaSet starts a new one on the same PVC) rather than
   # `rollout restart`, which patches the Deployment: the VM verify identity may only touch pods (#142).
@@ -232,11 +330,10 @@ else
   done
   k -n $A wait pod -l app=open-webui --for=condition=Ready --timeout=300s >/dev/null 2>&1
   sleep "$SETTLE"
-  read -r role TOKEN rest <<<"$(signin "$ADMIN")"
   list="$(api GET /api/v1/chats/ "$TOKEN")"
   if [[ "$(code "$list")" == 200 ]] && py '[c["id"] for c in d]' <<<"$list" | grep -qF "\"$CHAT_ID\""; then
     ok "#88 AC5 chat '$title' is still listed after its pod is replaced"
-  else bad "#88 AC5 chat '$title' is still listed after its pod is replaced: $(code "$list") $(brief "$list")"; fi
+  else bad "#88 AC5 chat '$title' is still listed after its pod is replaced: $(code "$list") $(abrief "$list")"; fi
 fi
 
 # ---------------------------------------------------------------- AC6 + AC9 pod hardening
@@ -253,8 +350,8 @@ if [[ "$got" =~ ^true\ 65534\ RuntimeDefault\ false\ false\ true\ ALL\ [0-9]+m?/
   ok "#88 AC6 open-webui: non-root 65534, seccomp RuntimeDefault, no SA token, no privilege escalation, read-only root, drop ALL, requests and limits ($got)"
 else bad "#88 AC6 open-webui hardening: got '$got'"; fi
 got="$(refs open-webui)|$(empties open-webui)"
-if [[ "$got" == " lab-gateway-chat-key open-webui |static tmp " ]]; then ok "#88 AC6 open-webui references only Secrets open-webui and lab-gateway-chat-key; emptyDirs only static and tmp"
-else bad "#88 AC6 only Secrets open-webui and lab-gateway-chat-key, emptyDirs static and tmp: got '$got'"; fi
+if [[ "$got" == " lab-gateway-chat-key open-webui open-webui-oidc |static tmp " ]]; then ok "#88 AC6 open-webui references only Secrets open-webui, open-webui-oidc and lab-gateway-chat-key; emptyDirs only static and tmp"
+else bad "#88 AC6 only Secrets open-webui, open-webui-oidc and lab-gateway-chat-key, emptyDirs static and tmp: got '$got'"; fi
 got="$(k -n $A get deployment searxng -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1)"
 img="$(k -n $A get pods -l app=searxng -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
 if [[ " $got" == *" Available=True "* && "$img" == "$SX_IMAGE" ]]; then ok "#88 AC9 Deployment searxng is Available and runs $SX_IMAGE"
@@ -279,20 +376,20 @@ else bad "#88 AC9 SearXNG answers JSON to Open WebUI's pod: $sx"; fi
 node="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)"
 gw="$(ptcp open-webui lab-gateway.$P.svc 8080)"
 sxc="$(ptcp open-webui searxng 8080)"
-if [[ "$gw" == OPEN && "$sxc" == OPEN ]]; then ok "#88 AC7 Open WebUI reaches lab-gateway:8080 (chat) and searxng:8080"
-else bad "#88 AC7 Open WebUI reaches lab-gateway:8080 ($gw) and searxng:8080 ($sxc)"; fi
+mcp="$(ptcp open-webui lab-gateway.$P.svc 80) $(ptcp open-webui keycloak.identity.svc 8080)"
+if [[ "$gw" == OPEN && "$sxc" == OPEN && "$mcp" == "OPEN OPEN" ]]; then ok "#88 AC7 Open WebUI reaches lab-gateway:8080 (chat), :80 (/mcp, #202), keycloak:8080 (#202) and searxng:8080"
+else bad "#88 AC7 Open WebUI reaches lab-gateway:8080 ($gw), :80 and keycloak:8080 ($mcp), searxng:8080 ($sxc)"; fi
 if [[ "$gw" != OPEN ]]; then echo "SKIP #88 AC7 Open WebUI can't reach the node, the API server or other namespaces (control failed)"
 else
   open=""
   for t in "$node 6443" "$node 10250" "kubernetes.default.svc 443" "otel-collector.observability.svc 4317"; do
     [[ "$(ptcp open-webui "${t% *}" "${t#* }")" == OPEN ]] && open+=" $t"
   done
-  # Keycloak and its Postgres (#79) once deployed: every Service port in identity.
-  idsvc="$(k -n identity get services -o jsonpath='{range .items[*]}{.metadata.name}.identity.svc {.spec.ports[0].port}{"\n"}{end}' 2>/dev/null)"
+  # Every Service port in identity but Keycloak's own (#202: realm contoso).
+  idsvc="$(k -n identity get services -o jsonpath='{range .items[*]}{.metadata.name}.identity.svc {.spec.ports[0].port}{"\n"}{end}' 2>/dev/null | grep -v '^keycloak\(-nodeport\)\?\.identity\.svc ')"
   while read -r h p; do [[ -n "$h" && "$(ptcp open-webui "$h" "$p")" == OPEN ]] && open+=" $h:$p"; done <<<"$idsvc"
   if [[ -z "$open" ]]; then ok "#88 AC7 Open WebUI can't reach the node (6443, 10250), the API server, the collector${idsvc:+ or identity ($(wc -l <<<"$idsvc") Services)}"
   else bad "#88 AC7 Open WebUI can't reach the node, API server, collector or identity: open$open"; fi
-  [[ -z "$idsvc" ]] && echo "SKIP #88 AC7 Open WebUI can't reach Keycloak or Postgres (nothing in identity yet, #79)"
 fi
 pub="$(ptcp searxng 1.1.1.1 443)"
 if [[ "$pub" == OPEN ]]; then ok "#88 AC7 SearXNG reaches public 1.1.1.1:443"
@@ -359,7 +456,7 @@ done
 if [[ -n "$urls" && "$urls" != "<"* ]]; then ok "#88 AC8 a real web search via SearXNG returns $(wc -w <<<"$urls") result URLs (first: ${urls%% *})"
 elif e2e && [[ "$(code "$out")" == 404 ]] && grep -q "No results found from web search" <<<"$out"; then
   ok "#88 AC8 Open WebUI's web search reaches SearXNG (no internet here, so 'No results found'; URLs are required on the VM)"
-else bad "#88 AC8 a web search via SearXNG returns result URLs: $(code "$out") $(brief "$out")"; fi
+else bad "#88 AC8 a web search via SearXNG returns result URLs: $(code "$out") $(abrief "$out")"; fi
 
 # ---------------------------------------------------------------- #141 Flux applies it
 # shellcheck source=scripts/lib/flux.sh

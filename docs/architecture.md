@@ -85,8 +85,9 @@ flowchart LR
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
 - **Tool call:** `jira-scout` → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020).
-- **Phone chat:** `code.lab` → public-gateway → oauth2-proxy (Keycloak password + TOTP) →
-  Open WebUI (trusts `X-Forwarded-Email` only from oauth2-proxy) → `lab-gateway` `chat`.
+- **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
+  TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`
+  `chat` (static key); tools on `/mcp` with the user's own token.
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL

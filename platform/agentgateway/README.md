@@ -27,6 +27,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   `deploy/k3s-config.sh`); that bind plus SSH is the boundary.
 
 ## Gotchas (v1.7.0)
+- `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
+  depends on `rovo-mcp` (without it the proxy answers 404).
 
 - **Failover:** health `!has(response.code) || code >= 500 || code == 429`, evict 30 s
   (growing on repeats). Without `!has(...)` a hung model never evicts. Listener retry: 2
