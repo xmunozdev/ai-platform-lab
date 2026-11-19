@@ -1,0 +1,54 @@
+# Builds and pushes ghcr.io/xmunozdev/contoso-hr from main (ADR 0025). The tag is the one the
+# Deployment names (platform/contoso-hr/manifests/contoso-hr.yaml). A pushed tag is never
+# overwritten: when it already exists the job only warns, so a change to the code or data needs
+# a new tag in that manifest. The build runs the server's unit tests.
+name: contoso-hr image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - platform/contoso-hr/app/**
+      - platform/contoso-hr/manifests/contoso-hr.yaml
+      - data/fake-contoso/hr/**
+      - .github/workflows/contoso-hr-image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: contoso-hr-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  push:
+    name: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag from the manifest
+        id: tag
+        run: |
+          image="$(grep -oE 'ghcr\.io/xmunozdev/contoso-hr:[^ @"]+' platform/contoso-hr/manifests/contoso-hr.yaml)"
+          [[ -n "$image" ]] || { echo "::error::no ghcr.io/xmunozdev/contoso-hr:<tag> in the manifest"; exit 1; }
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Build and push (unless the tag exists)
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "::warning::$IMAGE already exists; not overwritten. Bump the tag to publish a change."
+            exit 0
+          fi
+          docker build -f platform/contoso-hr/app/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          echo "Pushed \`$IMAGE\` → \`$digest\`" >>"$GITHUB_STEP_SUMMARY"

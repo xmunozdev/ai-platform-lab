@@ -1,0 +1,3 @@
+platform/keycloak # realm contoso: JWKS, and the token exchange smoke uses
+platform/observability # OTel collector (spans)
+platform/agentgateway # lab-gateway, the only caller

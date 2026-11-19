@@ -7,6 +7,8 @@ sets. No real data; emails only `@contoso-iberia.example` (tested).
   renumber (golden sets cite keys and titles).
 - `pages/<space>/<slug>.md`: 11 pages in `HR`, `IT`, `FIN`. `IT/vpn-access-2023` deliberately
   conflicts with `IT/vpn-runbook`.
+- `hr/`: employees (Ana, Luis, Marta + non-login staff; Marta reports to Luis), absences and
+  salary bands, keyed by Keycloak `preferred_username`. Baked into the `contoso-hr` image.
 - `load.py`: loads them into Atlassian (stdlib). Idempotent, all checks before writes, never
   prints the token. Needs an empty `ITS` project with issue types `Incident`,
   `Service Request`, `Access Request` added.

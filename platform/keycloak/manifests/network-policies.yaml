@@ -16,7 +16,7 @@ spec:
 ---
 # Keycloak: from the node (NodePort 30081 via the SSH tunnel arrives from cni0, 10.42.0.1, as in
 # #51) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
-# proxy #80, oauth2-proxy #82); egress to its Postgres only.
+# proxy, oauth2-proxy, contoso-hr for the JWKS); egress to its Postgres only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: keycloak}
@@ -29,7 +29,7 @@ spec:
         - ipBlock: {cidr: 10.42.0.1/32}
         - namespaceSelector:
             matchExpressions:
-              - {key: kubernetes.io/metadata.name, operator: In, values: [identity, platform, agents]}
+              - {key: kubernetes.io/metadata.name, operator: In, values: [identity, platform, agents, tools]}
           podSelector: {matchLabels: {lab.ai/keycloak-client: "true"}}
       ports: [{port: 8080, protocol: TCP}]
   egress:

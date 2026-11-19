@@ -1,0 +1,9 @@
+[
+  {"username": "ana", "name": "Ana Garcia", "team": "People", "title": "HR Business Partner", "manager": null, "login": true},
+  {"username": "luis", "name": "Luis Martinez", "team": "Finance", "title": "Finance Manager", "manager": null, "login": true},
+  {"username": "marta", "name": "Marta Lopez", "team": "Finance", "title": "Financial Analyst", "manager": "luis", "login": true},
+  {"username": "jordi", "name": "Jordi Puig", "team": "Finance", "title": "Accountant", "manager": "luis", "login": false},
+  {"username": "carmen", "name": "Carmen Ruiz", "team": "People", "title": "Recruiter", "manager": "ana", "login": false},
+  {"username": "elena", "name": "Elena Navarro", "team": "IT", "title": "IT Lead", "manager": null, "login": false},
+  {"username": "pablo", "name": "Pablo Vidal", "team": "IT", "title": "Service Desk Analyst", "manager": "elena", "login": false}
+]

@@ -1,0 +1,59 @@
+# contoso-hr (ADR 0025): our MCP server, Streamable HTTP (stateless, JSON) on :8080/mcp. Accepts
+# only realm-contoso tokens with aud contoso-hr (validated offline against the realm's JWKS from
+# Keycloak's Service) and filters rows by the token's preferred_username. Code: app/; data:
+# data/fake-contoso/hr (baked in). The tag names the image; .github/workflows/contoso-hr-image.yml
+# pushes it from main and never overwrites a tag, so change app/ or the data → bump it here.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: contoso-hr, namespace: tools}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: contoso-hr, namespace: tools, labels: {app: contoso-hr}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector: {matchLabels: {app: contoso-hr}}
+  template:
+    metadata:
+      labels:
+        app: contoso-hr
+        # Egress to Keycloak (JWKS; Keycloak admits tools pods with this label) and the collector.
+        lab.ai/keycloak-client: "true"
+        lab.ai/otel-client: "true"
+    spec:
+      serviceAccountName: contoso-hr
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: contoso-hr
+          image: ghcr.io/xmunozdev/contoso-hr:0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: ISSUER, value: https://auth.lab.xmunoz.dev/realms/contoso}
+            - {name: JWKS_URL, value: http://keycloak.identity.svc.cluster.local:8080/realms/contoso/protocol/openid-connect/certs}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://otel-collector.observability.svc.cluster.local:4318}
+            - {name: OTEL_SERVICE_NAME, value: contoso-hr}
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 96Mi}
+            limits: {cpu: 300m, memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: contoso-hr, namespace: tools}
+spec:
+  selector: {app: contoso-hr}
+  ports: [{name: http, port: 8080, targetPort: http}]
