@@ -87,6 +87,9 @@ spec:
             - {name: DEFAULT_MODELS, value: coder}
             # Every signed-in user sees the gateway's aliases (otherwise non-admins see no models).
             - {name: BYPASS_MODEL_ACCESS_CONTROL, value: "true"}
+            # Every model: no built-in tools (knowledge, notes, calendar, chats, time...: the UI offers
+            # them to the model, which then picks those over ours), and tool server lab-mcp on by default.
+            - {name: DEFAULT_MODEL_METADATA, value: '{"capabilities": {"builtin_tools": false}, "toolIds": ["server:mcp:lab-mcp"]}'}
             # No code, no Python tools/functions, no side channels. ENABLE_PLUGINS gates tool servers too.
             - {name: ENABLE_CODE_EXECUTION, value: "false"}
             - {name: ENABLE_CODE_INTERPRETER, value: "false"}
