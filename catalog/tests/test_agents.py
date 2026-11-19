@@ -22,6 +22,10 @@ CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
 ALLOWLIST = ROOT / "platform" / "rovo-mcp" / "check-allowlist.sh"
 SERVER = "lab-tools"
 TOOLS_AGENT = "jira-scout"  # the only agent that may use lab-tools (#18)
+# contoso-hr's tools (platform/contoso-hr), allowlisted at /mcp too: jira-scout may use them but
+# needn't (it answers Jira/Confluence questions); every other allowlisted tool it must enable.
+# Source of truth: platform/rovo-mcp/manifests/tool-allowlist.yaml.
+HR_TOOLS = {"get_my_absences", "get_team_absences", "get_salary_bands"}
 # Agent keys 1.19.5 knows (core/src/v1/config/agent.ts KNOWN_KEYS, minus the deprecated
 # `tools`/`maxSteps`). Any other key is passed to the provider as a model option, silently.
 KNOWN_KEYS = {"name", "model", "variant", "prompt", "description", "temperature", "top_p", "mode",
@@ -123,7 +127,8 @@ def problems(name, text, allow, global_rules):
     # A wildcard allow (e.g. lab-tools_get*) would let in tools nobody reviewed.
     errs += [f"permission {k}: {a} on a pattern; allow allowlisted tools one by one"
              for k, _, a in ruleset if k.startswith(prefix) and a != "deny" and ("*" in k or "?" in k)]
-    errs += [f"{prefix}{t} (allowlisted) is not enabled" for t in allow if not enabled(prefix + t, ruleset)]
+    errs += [f"{prefix}{t} (allowlisted) is not enabled" for t in allow
+             if t not in HR_TOOLS and not enabled(prefix + t, ruleset)]
     errs += [f"write permission {p!r} is not always denied" for p in WRITE_PERMISSIONS if not always_denied(p, ruleset)]
     if front.get("model") != "lab/coder":
         errs.append(f"model is {front.get('model')!r}, want 'lab/coder' (Groq's 8K/min can't fit the tool schemas)")
