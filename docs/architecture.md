@@ -22,7 +22,6 @@ flowchart LR
     subgraph platform["platform"]
       gw["lab-gateway (agentgateway)<br/>model aliases + failover · /mcp<br/>JWT auth · CEL tool allowlist"]
       pgw["public-gateway<br/>:443 TLS · only public entry"]
-      reg["agentregistry [P7]"]
     end
     subgraph identity["identity"]
       kc["Keycloak + Postgres<br/>realms lab-admin · contoso"]
@@ -53,10 +52,9 @@ flowchart LR
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
   ka -.-> gw
-  reg -.-> oc
 
   classDef planned stroke-dasharray: 5 4
-  class reg,ka planned
+  class ka planned
 ```
 
 ## Components → enterprise equivalent
@@ -74,8 +72,8 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
-| `catalog/`, `evals/` | Agents, skills; golden sets | Catalog; release gates |
-| Planned | agentregistry [P7], kagent [P8] | API Center, Foundry agents |
+| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets | API Center / Backstage catalog (APIOps); release gates |
+| Planned | kagent [P8] | Foundry agents |
 
 ## Key flows
 

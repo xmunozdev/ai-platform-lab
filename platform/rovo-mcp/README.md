@@ -7,6 +7,10 @@ Atlassian Rovo and our `contoso-hr`. Config only, no pods. Clients hold no crede
 
 ## How it works
 
+Targets, role rules, tenant-binding skips and token exchanges are generated from
+`catalog/mcp/<server>.yaml` by `python3 catalog/mcp.py` (ADR 0027): edit those, not the
+marked blocks here.
+
 - `manifests/mcp.yaml`: `AgentgatewayBackend lab-mcp` → `mcp.atlassian.com/v2/mcp`;
   HTTPRoute `/mcp`. Backend auth **overwrites** `Authorization` with Secret `atlassian-mcp`
   (no prefix, so `Basic …` is sent as-is). Target `contoso-hr` → `contoso-hr.tools:8080/mcp`.

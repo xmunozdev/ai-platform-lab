@@ -30,9 +30,11 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   ≤ 5 min; Open WebUI signs in to `contoso` and calls `/mcp` as the user. Done: pseudonymous `sub` on spans;
   role `manager` and Keycloak's exchange to `contoso-hr`.
   *Verify:* Marta can't see salary bands; Luis sees only his team; traces show the user.
-- **7 Catalog** — agentregistry (shared Postgres), publish contoso-hr + 2 skills with owner/tier/
-  data class, `lab sync` → OpenCode.
-  *Verify:* a skill added to the registry appears in OpenCode after sync.
+- **7 Catalog** (ADR 0027) — catalog as code: one `catalog/mcp/<server>.yaml` per MCP server
+  (owner, tier, data class, auth, tools with roles) generates the gateway's targets, role rules,
+  tenant binding, token exchange and agent tool lists; inventory table in `catalog/README.md`;
+  `lab sync` → OpenCode. agentregistry not adopted for now (no gateway config, no authz).
+  *Verify:* a tool added in one catalog file is listed for its role and denied to others.
 - **8 Autonomous agent** — kagent (minimal), nightly Jira digest → GitHub comment, own Keycloak
   client, least privilege, step/budget limits.
   *Verify:* runs with my laptop off; traces show the agent identity.

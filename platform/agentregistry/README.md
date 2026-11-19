@@ -1,4 +1,4 @@
 # agentregistry
 
-Planned (Phase 7). Catalog of MCP servers, skills, prompts and agents with owner, tier and data
-classification (like API Center / Agent 365).
+Not adopted for now (ADR 0027): the MCP catalog is code in `catalog/mcp/`. Kept as a placeholder
+for a read-only browse UI fed from those files, if one is needed.
