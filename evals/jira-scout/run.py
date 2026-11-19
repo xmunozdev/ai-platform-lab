@@ -3,7 +3,7 @@
 
     python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show]
 
-For each case in golden.jsonl it runs `opencode run --agent jira-scout --format json <question>`
+For each case in golden.jsonl it runs `opencode run --agent contoso-assistant --format json <question>`
 and scores the answer: a case passes when every expected source is cited (Jira key or
 Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
 Prints a table and the score; exits 1 when the score is below --min, 2 on bad input.
@@ -92,7 +92,7 @@ def score(case, answer, error):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--golden", type=Path, default=GOLDEN)
-    p.add_argument("--agent", default="jira-scout")
+    p.add_argument("--agent", default="contoso-assistant")
     p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
     p.add_argument("--min", type=int, default=8, help="minimum passing cases (default 8)")
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")

@@ -2,7 +2,7 @@
 
 Golden sets now; LLM judge and CI gate in Phase 9 (release gates, like continuous evaluation).
 
-**`jira-scout/`**: 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
+**`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
 conflicting VPN pages. A case passes when every expected source is cited (no judge yet).
 `test_golden.py` fails if a fixture key or title changes.
 

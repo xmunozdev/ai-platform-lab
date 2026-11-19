@@ -84,7 +84,7 @@ class Runner(unittest.TestCase):
         self.run_evals(GOOD)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(len(calls), 10)
-        self.assertEqual(calls[0]["argv"], ["run", "--agent", "jira-scout", "--format", "json",
+        self.assertEqual(calls[0]["argv"], ["run", "--agent", "contoso-assistant", "--format", "json",
                                             "What are my open VPN tickets?"])
         repo = str(HERE.parents[1])
         self.assertTrue(all(not c["cwd"].startswith(repo) for c in calls), calls[0]["cwd"])

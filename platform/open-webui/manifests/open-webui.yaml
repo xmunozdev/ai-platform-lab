@@ -99,6 +99,8 @@ spec:
             - {name: ENABLE_TOOL_SERVERS, value: "true"}
             # The one tool server: lab-gateway's /mcp (listener http) with the signed-in user's contoso
             # access token (system_oauth). Without a valid contoso session no request is sent.
+            # OpenCode's contoso-assistant has 8 steps (#209); same cap on tool rounds per answer.
+            - {name: CHAT_RESPONSE_MAX_TOOL_CALL_ITERATIONS, value: "8"}
             - name: TOOL_SERVER_CONNECTIONS
               value: >-
                 [{"type": "mcp", "url": "http://lab-gateway.platform.svc.cluster.local/mcp", "auth_type": "system_oauth",
