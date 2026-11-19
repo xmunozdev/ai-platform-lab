@@ -4,11 +4,13 @@
 // gemini(r): the native generateContent API, strict where the real one is (#65):
 //  - 400 "Unknown name exclusiveMinimum ... Cannot find field" if a tool schema carries
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
-//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>";
+//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>", of the first declared
+//    function named like a word of the last text part, or ending in _<word> (#202), else the first;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall;
 //  - 400 if `contents` ends with a model turn (#130, the real API rejects it);
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
-//    plus " (last user turn: <first 32 chars of the last text part>)" if there are several.
+//    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
+//  - streamGenerateContent (#202): the same reply as one SSE event.
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
@@ -55,7 +57,12 @@ function reply_gemini(r) {
     }
     reply = [{text: 'mock ' + m + ' tool result ok'}];
   } else if (req.tools) {
-    var fd = (req.tools[0].functionDeclarations || [])[0] || {name: 'none'};
+    var fds = req.tools[0].functionDeclarations || [];
+    var said = parts.filter(function (p) { return p.text; }).pop();
+    var words = ((said && said.text) || '').match(/\w+/g) || [];
+    var fd = fds.filter(function (f) {
+      return words.some(function (w) { return f.name === w || f.name.slice(-w.length - 1) === '_' + w; });
+    })[0] || fds[0] || {name: 'none'};
     reply = [{functionCall: {name: fd.name, args: {n: 2}}, thoughtSignature: 'mock-sig-' + m}];
   } else {
     var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
@@ -63,8 +70,13 @@ function reply_gemini(r) {
     if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
     reply = [{text: text}];
   }
-  r.return(200, JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
-    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m}));
+  var out = JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
+    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m});
+  if (r.uri.indexOf(':streamGenerateContent') >= 0) {
+    r.headersOut['Content-Type'] = 'text/event-stream';
+    return r.return(200, 'data: ' + out + '\r\n\r\n');
+  }
+  r.return(200, out);
 }
 function reply_openai(r) {
   var m = r.variables.m, req = body(r);

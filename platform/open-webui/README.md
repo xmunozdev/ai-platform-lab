@@ -1,22 +1,34 @@
 # Open WebUI + SearXNG
 
-Hosted chat for the phone, in `agents` (ADR 0018). A thin, untrusted client, like the Copilot
-UI: the edge logs the user in, the gateway authorizes model calls. Deps: `agentgateway`.
+Hosted chat for the phone, in `agents` (ADRs 0018, 0026). A thin, untrusted client, like the
+Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authorizes. Deps:
+`agentgateway`, `contoso-hr`.
 
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
-- Trusts only `X-Forwarded-Email` (from oauth2-proxy; ingress admits only `lab.ai/chat-client`).
-  `owner@lab.xmunoz.dev` is admin, anyone else `pending`.
+- Login: oauth2-proxy (lab-admin + TOTP; ingress admits only `lab.ai/chat-client`), then native
+  OIDC to realm `contoso` (client `open-webui`, auto-redirect, PKCE). `employee` → `user`,
+  others `pending`; nobody is admin. `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `chat` with the static key (the gateway sees "Open WebUI", not
-  the user). Only `coder`/`fast`/`judge`.
-- Off: code execution, plugins/tools, image gen, memories, background title/tag calls,
+  the user). Only `coder`/`fast`/`judge`, for every user (`BYPASS_MODEL_ACCESS_CONTROL`).
+- Tools: one tool server, `lab-mcp` = `lab-gateway` `/mcp` (listener `http` :80) with the
+  user's contoso access token (`system_oauth`); gateway rules and the contoso-hr exchange apply.
+- Off: code execution, Python tools/functions, image gen, memories, background title/tag calls,
   telemetry, Hugging Face downloads.
 - Web search via in-cluster SearXNG (the only pod here with internet egress, :443); results go
   to the model as-is (no embeddings). Not traced at the gateway until search is an MCP tool.
 - History: SQLite on PVC `open-webui-data` (prune disabled), `Recreate`.
+- Gotcha: after the contoso session ends (SSO idle 30 min / max 10 h) the chat stays signed in
+  but tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the user signs out
+  and in again. No `/mcp` request is sent without a valid token.
+- Gotcha: `ENABLE_PLUGINS=false` also turns tool servers off; tools/functions are off one by one.
+- Gotcha: the client's token is 10 min: Open WebUI refreshes when < 5 min are left, so 5 min
+  tokens meant a refresh on every `/mcp` request.
+- Gotcha: realm import skips existing realms: on the VM the client was added in the console.
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).
 
-**Secrets** (owner, ns `agents`): `open-webui` (`secret-key`), `lab-gateway-chat-key` (`key`).
+**Secrets** (owner, ns `agents`): `open-webui` (`secret-key`), `lab-gateway-chat-key` (`key`),
+`open-webui-oidc` (`client-secret`, = `identity/keycloak-open-webui`).
 Rotating `secret-key` logs everyone out.
 
 Docs: https://github.com/open-webui/open-webui/tree/v0.13.3 ·

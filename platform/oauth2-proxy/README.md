@@ -8,8 +8,10 @@ v1.7.0 has no browser-login policy, hence this. Deps: `public-gateway`, `open-we
 - No hairpin: `--skip-oidc-discovery`; browser uses the public login URL, redeem/JWKS go to
   `keycloak.identity.svc:8080`. It has no network path to the public entry.
 - Cookie `Secure`/`HttpOnly`/`SameSite=Lax`, 12 h, refreshed every 4 min (access token is 5 min).
-- Sets `X-Forwarded-Email` etc. and strips client copies. No session: pages → 302 login,
-  `/api/*`, `/ws/*` → 401.
+- Sets `X-Forwarded-Email` etc. and strips client copies (Open WebUI ignores them: it signs the
+  user in to realm `contoso` itself, ADR 0026). No session: pages → 302 login, `/api/*`,
+  `/ws/*` → 401.
+- `browser.sh`: the smokes' browser on the public path (lab-admin login with TOTP enrolment).
 - The HTTPRoute `public-gateway-code` ships here (+ ReferenceGrant in `agents`).
 - Egress only to Keycloak and Open WebUI. Taking `code.lab` off: empty `manifests/`.
 

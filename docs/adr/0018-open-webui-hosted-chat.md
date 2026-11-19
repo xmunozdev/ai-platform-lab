@@ -1,6 +1,7 @@
 # ADR 0018: Open WebUI, not OpenCode, as the hosted chat
 
-**Status:** Accepted · 2026-11-11 (supersedes the hosted OpenCode in ADR 0016)
+**Status:** Accepted · 2026-11-11 (supersedes the hosted OpenCode in ADR 0016; login amended
+by ADR 0026)
 
 **Context:** OpenCode's server API runs shell commands, PTYs and local MCP servers for any
 logged-in client, whatever its tool config. A coding agent is a shell by design.
