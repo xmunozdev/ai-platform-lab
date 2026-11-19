@@ -41,6 +41,8 @@ HR_TOOLS="get_my_absences get_salary_bands get_team_absences" # platform/contoso
 HR_URL=http://contoso-hr.tools.svc.cluster.local:8080/mcp
 WRITE_TOOLS="createJiraIssue editJiraIssue" # the stand-in's write tools, never allowed (#115)
 ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW="${ALLOW% }"
+ROLE_TOOLS="get_salary_bands get_team_absences" # #25: not for employee alone (Marta)
+MARTA_ALLOW="$(tr ' ' '\n' <<<"$ALLOW" | grep -vxF -f <(tr ' ' '\n' <<<"$ROLE_TOOLS") | tr '\n' ' ')"; MARTA_ALLOW="${MARTA_ALLOW% }"
 CANARY="CANARY-ARG-4711"
 ERR_CANARY="CANARY-ERR-4712"
 CLIENT_AUTH='Basic Zm9vOmJhcg==' # foo:bar
@@ -74,13 +76,15 @@ sleep "$SETTLE"
 ct_start rovo-mcp || bad "#22 smoke clients for Marta's tokens in realm contoso: couldn't create them"
 
 # post <probe> <url> <session id> <JSON-RPC body> [curl args]: prints "<status> <session id>",
+# (gateway calls carry Marta's token, or $BEARER when set)
 # then the JSON-RPC message (from a JSON body or the last SSE data: line), or "-". Never truncated:
 # Rovo's tools/list is tens of KB, and a cut reply isn't JSON (#114 VM deploy).
 post() {
   local from=$1 url=$2 sid=$3 body=$4 hs=()
   shift 4
   [[ -n "$sid" && "$sid" != - ]] && hs=(-H "mcp-session-id: $sid")
-  if [[ "$url" == "$URL" ]]; then ct_refresh; hs+=(-H "authorization: Bearer $CT_TOKEN"); fi
+  if [[ "$url" == "$URL" && -n "${BEARER:-}" ]]; then hs+=(-H "authorization: Bearer $BEARER")
+  elif [[ "$url" == "$URL" ]]; then ct_refresh; hs+=(-H "authorization: Bearer $CT_TOKEN"); fi
   k -n $P exec "$from" -- curl -sS -m "$TIMEOUT" -D - -H 'content-type: application/json' \
     -H 'accept: application/json, text/event-stream' "${hs[@]}" "$@" -d "$body" "$url" 2>&1 | python3 -c '
 import sys
@@ -279,11 +283,12 @@ fi
 # lab-mcp): tools/list is filtered to it and tools/call of any other tool is denied.
 session "$C"
 listed="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"
-# AC1 (e2e): tools/list returns exactly the allowlist; the stand-in's write tools are absent.
-if ! e2e; then echo "SKIP #115 AC1 tools/list equals the allowlist against the stand-in (e2e only; AC4 on the VM)"
+# AC1 (e2e) / #25 AC1: Marta's (employee) tools/list is exactly the allowlist minus the tools for
+# other roles; the stand-in's write tools are absent.
+if ! e2e; then echo "SKIP #115 AC1 #25 AC1 Marta's tools/list equals her allowlist against the stand-in (e2e only; AC4 on the VM)"
 elif [[ -z "$ALLOW" ]]; then bad "#115 AC1 tools/list equals the allowlist: no allowlist (check-allowlist.sh --names)"
-elif [[ "$listed" == "$ALLOW" ]]; then ok "#115 AC1 tools/list returns exactly the allowlist ($(wc -w <<<"$ALLOW") tools), without $WRITE_TOOLS"
-else bad "#115 AC1 tools/list returns exactly the allowlist: got '$listed', want '$ALLOW'"; fi
+elif [[ "$listed" == "$MARTA_ALLOW" ]]; then ok "#115 AC1 #25 AC1 Marta's tools/list is exactly her allowlist ($(wc -w <<<"$listed") tools), without $WRITE_TOOLS or $ROLE_TOOLS"
+else bad "#115 AC1 #25 AC1 Marta's tools/list is exactly her allowlist: got '$listed', want '$MARTA_ALLOW'"; fi
 
 # AC2 (e2e): tools/call of a write tool is denied by the gateway and never reaches the stand-in.
 # The stand-in counts calls per tool since it started (GET /calls), so compare before and after.
@@ -332,10 +337,10 @@ elif extra="$(comm -23 <(tr ' ' '\n' <<<"$listed") <(tr ' ' '\n' <<<"$ALLOW"))";
 else bad "#115 AC4 Rovo's tools/list has tools outside the allowlist: $(tr '\n' ' ' <<<"$extra")"; fi
 
 # #24: contoso-hr federated behind /mcp with token exchange (ADR 0025).
-# AC1: tools/list with Marta's token has the six Rovo read tools and the three HR tools.
-if [[ -n "$ALLOW" && "$listed" == "$ALLOW" && " $listed " == *" get_my_absences "* ]]; then
-  ok "#24 AC1 tools/list with Marta's token has the Rovo read tools and contoso-hr's: $listed"
-else bad "#24 AC1 tools/list has the Rovo read tools and contoso-hr's: got '$listed', want '$ALLOW'"; fi
+# AC1: Marta's tools/list has contoso-hr's get_my_absences next to Rovo's (her role's rest: #25).
+if [[ " $listed " == *" get_my_absences "* && " $listed " == *" getJiraIssue "* ]]; then
+  ok "#24 AC1 tools/list with Marta's token has the Rovo read tools and contoso-hr's get_my_absences"
+else bad "#24 AC1 tools/list has the Rovo read tools and contoso-hr's: got '$listed'"; fi
 # employees <tools/call reply>: the sorted employees of the rows, "error: …", or "".
 employees() {
   printf '%s' "$1" | python3 -c 'import json, sys
@@ -372,6 +377,36 @@ else
   k -n tools scale deployment/contoso-hr --replicas=1 >/dev/null 2>&1
   k -n tools rollout status deployment/contoso-hr --timeout=120s >/dev/null 2>&1
 fi
+
+# #25: MCP tool rules by role (manifests/tool-allowlist.yaml). AC1 is with #115 AC1 above.
+# AC2: Marta's direct tools/call get_salary_bands is a JSON-RPC error from the gateway; had it
+# reached contoso-hr, its own refusal would be a tool result (isError). Control: Ana (hr) gets rows.
+SALARY='{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_salary_bands","arguments":{}}}'
+bands() { # tools/call reply -> number of band rows of a successful result, "" otherwise
+  printf '%s' "$1" | python3 -c 'import json, sys
+try:
+    r = json.load(sys.stdin)["result"]
+    rows = r["structuredContent"]["result"] if "structuredContent" in r else json.loads(r["content"][0]["text"])
+    print("" if r.get("isError") else len(rows))
+except Exception: print("")'
+}
+session "$C"
+out="$(post "$C" "$URL" "$SID" "$SALARY")"
+marta="$(tail -1 <<<"$out")"
+BEARER="$(ct_mint '' ana)"; session "$C"; ana="$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$SALARY")")"; unset BEARER
+n="$(bands "$ana")"
+if [[ "${n:-0}" -gt 0 ]]; then ok "#25 AC2 Ana's (hr) tools/call get_salary_bands returns $n bands"
+else bad "#25 AC2 Ana's (hr) tools/call get_salary_bands returns bands: $(cut -c1-200 <<<"$ana")"; fi
+if [[ "${n:-0}" -le 0 ]]; then echo "SKIP #25 AC2 Marta's get_salary_bands is denied at the gateway (control: Ana's call failed)"
+elif [[ "$(text "$marta")" == *"unknown resource"* && -z "$(iserr "$marta")" ]]; then
+  ok "#25 AC2 Marta's tools/call get_salary_bands is denied at the gateway ($(text "$marta")), not by contoso-hr"
+else bad "#25 AC2 Marta's tools/call get_salary_bands is denied at the gateway: $(tr '\n' ' ' <<<"$out" | cut -c1-200)"; fi
+# AC3: Luis (employee, manager, finance) sees every listed tool, team absences and bands included.
+BEARER="$(ct_mint '' luis)"; session "$C"; luis="$(names "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$LIST")")")"; unset BEARER
+if ! e2e && [[ " $luis " == *" get_team_absences "* && " $luis " == *" get_salary_bands "* ]]; then
+  ok "#25 AC3 Luis's tools/list has $ROLE_TOOLS"
+elif [[ -n "$ALLOW" && "$luis" == "$ALLOW" ]]; then ok "#25 AC3 Luis's tools/list is the whole allowlist, with $ROLE_TOOLS"
+else bad "#25 AC3 Luis's tools/list is the whole allowlist: got '$luis', want '$ALLOW'"; fi
 
 # #129: the gateway binds every Rovo call to the site in ConfigMap lab-settings (ADR 0020).
 # AC1 / #139 AC5: check-site.sh accepts the owner's site and fails clearly when the ConfigMap is

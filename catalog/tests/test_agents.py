@@ -22,7 +22,7 @@ CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
 ALLOWLIST = ROOT / "platform" / "rovo-mcp" / "check-allowlist.sh"
 SERVER = "lab-tools"
 TOOLS_AGENT = "jira-scout"  # the only agent that may use lab-tools (#18)
-# contoso-hr's tools (platform/contoso-hr), allowlisted at /mcp too: jira-scout may use them but
+# contoso-hr's tools (platform/contoso-hr), allowlisted at /mcp too (by role, #25): jira-scout may use them but
 # needn't (it answers Jira/Confluence questions); every other allowlisted tool it must enable.
 # Source of truth: platform/rovo-mcp/manifests/tool-allowlist.yaml.
 HR_TOOLS = {"get_my_absences", "get_team_absences", "get_salary_bands"}
