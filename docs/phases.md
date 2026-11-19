@@ -29,7 +29,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   federated behind `/mcp` (FailOpen) with per-target exchange; CEL rules by role; revocation
   ≤ 5 min; Open WebUI signs in to `contoso` and calls `/mcp` as the user. Done: pseudonymous `sub` on spans;
   role `manager` and Keycloak's exchange to `contoso-hr`.
-  *Verify:* Marta can't see salary bands; Luis sees only his team; traces show the user.
+  Web research as `/mcp` tools (#217–#220): `web_search` + `web_fetch` on our own server with
+  SearXNG in `tools`, the chat drops its built-in search, a `web-research` skill in `contoso-assistant`.
+  *Verify:* Marta can't see salary bands; Luis sees only his team; traces show the user; a research
+  question is answered from several cited web sources, traced per user.
 - **7 Catalog** (ADR 0027) — catalog as code: one `catalog/mcp/<server>.yaml` per MCP server
   (owner, tier, data class, auth, tools with roles) generates the gateway's targets, role rules,
   tenant binding, token exchange and agent tool lists; inventory table in `catalog/README.md`;
