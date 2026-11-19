@@ -12,7 +12,8 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
   the user). Only `coder`/`fast`/`judge`, for every user (`BYPASS_MODEL_ACCESS_CONTROL`).
 - Tools: one tool server, `lab-mcp` = `lab-gateway` `/mcp` (listener `http` :80) with the
   user's contoso access token (`system_oauth`); gateway rules and the contoso-hr exchange apply.
-- Off: code execution, Python tools/functions, image gen, memories, background title/tag calls,
+- Off: built-in tools (`DEFAULT_MODEL_METADATA`; `lab-mcp` is on by default), code execution,
+  Python tools/functions, image gen, memories, background title/tag calls,
   telemetry, Hugging Face downloads.
 - Web search via in-cluster SearXNG (the only pod here with internet egress, :443); results go
   to the model as-is (no embeddings). Not traced at the gateway until search is an MCP tool.
