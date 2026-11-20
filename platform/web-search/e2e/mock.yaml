@@ -1,6 +1,7 @@
 # SearXNG stand-in (e2e only): nginx answers GET /search with the fixed JSON of results.json
-# (7 results, one non-http URL, one long snippet), whatever the query. The e2e Flux overlay
-# points web-search's SEARXNG_URL here; the real SearXNG still runs (no internet in k3d).
+# (7 results, one non-http URL, one long snippet), whatever the query; on port 80 it also serves
+# web_fetch's stand-in page and redirects (nginx.conf). The e2e Flux overlay points web-search's
+# SEARXNG_URL here; the real SearXNG still runs (no internet in k3d).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: searxng-mock, namespace: tools, labels: {app: searxng-mock}}
@@ -29,6 +30,7 @@ spec:
           volumeMounts:
             - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
             - {name: conf, mountPath: /srv/results.json, subPath: results.json}
+            - {name: conf, mountPath: /srv/page.html, subPath: page.html}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: conf, configMap: {name: searxng-mock}}
@@ -39,4 +41,5 @@ kind: Service
 metadata: {name: searxng-mock, namespace: tools}
 spec:
   selector: {app: searxng-mock}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  # 8080 for SearXNG's API; 80 for web_fetch (it allows only the scheme's default port).
+  ports: [{name: http, port: 8080, targetPort: http}, {name: web, port: 80, targetPort: http}]

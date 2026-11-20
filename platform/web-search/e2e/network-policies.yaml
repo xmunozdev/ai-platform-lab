@@ -1,4 +1,4 @@
-# e2e only. web-search reaches the SearXNG stand-in (both sides). AC3: probes whose own egress
+# e2e only. web-search reaches the SearXNG stand-in (both sides). Probes whose own egress
 # allows web-search and SearXNG, one in agents with the gateway proxy's label, one in platform
 # without it; when they can't connect, the ingress rules stopped them.
 apiVersion: networking.k8s.io/v1
@@ -58,3 +58,19 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
           podSelector: {matchLabels: {app: searxng}}
       ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {smoke-role: web-search-egress-target}}
+      ports: [{port: 80, protocol: TCP}]
+---
+# #218 AC3: a private target on :80 that admits anyone, so only the caller's egress decides
+# (the control above reaches it; web-search, whose egress is public :80/:443 only, must not).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-web-search-egress-target, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: web-search-egress-target}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 80, protocol: TCP}]

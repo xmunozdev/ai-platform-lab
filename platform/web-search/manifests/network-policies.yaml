@@ -1,8 +1,9 @@
 # web-search traffic on top of the tools and platform default-deny. DNS comes from infra/k3s.
 #
 # web-search: only the lab-gateway proxy in platform may connect (it authenticates the user,
-# applies the tool allowlist and traces the call). Egress: SearXNG and the OTel collector (OTLP
-# HTTP; the collector admits lab.ai/otel-client pods). No internet.
+# applies the tool allowlist and traces the call). Egress: SearXNG, the OTel collector (OTLP
+# HTTP; the collector admits lab.ai/otel-client pods) and, for web_fetch, public :443/:80 with the
+# same private ranges excluded as SearXNG (the server also refuses them, per redirect hop).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: web-search, namespace: tools}
@@ -23,6 +24,11 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
       ports: [{port: 4318, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}, {port: 80, protocol: TCP}]
 ---
 # SearXNG: queried by web-search only; reaches the search engines on public 443. Private, CGNAT,
 # link-local and loopback ranges are excluded (same list as lab-gateway-proxy), so it can't reach

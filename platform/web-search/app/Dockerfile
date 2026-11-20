@@ -2,7 +2,7 @@
 #   docker build -f platform/web-search/app/Dockerfile -t ghcr.io/xmunozdev/web-search:<tag> .
 FROM python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
 LABEL org.opencontainers.image.source=https://github.com/xmunozdev/ai-platform-lab \
-      org.opencontainers.image.description="web-search MCP server (web_search over SearXNG)"
+      org.opencontainers.image.description="web-search MCP server (web_search over SearXNG, web_fetch)"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
 COPY platform/web-search/app/requirements.txt .

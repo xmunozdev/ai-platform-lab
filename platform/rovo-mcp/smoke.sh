@@ -42,7 +42,7 @@ SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/RE
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
 MOCK_TOOLS="createJiraIssue editJiraIssue getConfluenceContent getJiraCurrentUser getJiraIssue listConfluenceSpaces searchConfluence searchJiraIssuesUsingJql" # e2e/mock.js
 HR_TOOLS="get_my_absences get_salary_bands get_team_absences" # platform/contoso-hr, the second target
-WS_TOOLS="web_search" # platform/web-search (catalog auth: none)
+WS_TOOLS="web_fetch web_search" # platform/web-search (catalog auth: none)
 HR_URL=http://contoso-hr.tools.svc.cluster.local:8080/mcp
 WRITE_TOOLS="createJiraIssue editJiraIssue" # the stand-in's write tools, never allowed (#115)
 ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW="${ALLOW% }"

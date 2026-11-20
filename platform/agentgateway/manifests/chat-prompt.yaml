@@ -35,6 +35,7 @@ spec:
               - Cite the Jira issue key, Confluence page title or HR record id for every fact.
               - Use `web_search` only for public topics, never to look up Contoso data, and never put
                 personal or internal details in a query. Cite the result URL for every fact from it.
+              - Use `web_fetch` to read a result page only when its snippet is not enough; cite that page's URL.
               - If the tools return nothing relevant, or you have no tool for the question (e.g. another
                 team's data), answer "I don't know" ("No lo sé" in Spanish). Never invent issues, pages,
                 people, dates or figures.
