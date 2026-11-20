@@ -1,0 +1,9 @@
+# e2e only: the SearXNG stand-in and the policies the smoke needs, applied before manifests/.
+# Each object sets its own namespace (tools, agents).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [mock.yaml, network-policies.yaml]
+configMapGenerator:
+  - name: searxng-mock
+    namespace: tools
+    files: [nginx.conf, results.json]

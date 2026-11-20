@@ -1,0 +1,15 @@
+# Applies manifests/: web-search and SearXNG (Deployments, Services, settings) and their
+# NetworkPolicies. wait: Ready once both Deployments are Available (kstatus reads them). Orphan:
+# removing this object deletes nothing. The image comes from GHCR (public package, no pull Secret).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: web-search}
+spec:
+  dependsOn: [{name: observability}, {name: agentgateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/web-search/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 5m

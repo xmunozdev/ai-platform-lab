@@ -16,6 +16,8 @@
 # #24 AC1-AC3: /mcp federates contoso-hr too; its calls carry a token exchanged for aud contoso-hr
 # (the server rejects Marta's gateway token: checked directly, control the call through /mcp);
 # with contoso-hr scaled to 0 (e2e) Rovo still lists and answers.
+# #217: web_search (platform/web-search) through /mcp: results and a span with the user's
+# pseudonymous id with a token, 401 without one.
 # #27 AC1-AC2: Ana's hr role removed (admin API, restored on exit): her refreshed token loses
 # get_salary_bands; her token minted before keeps it until it expires.
 # Probe pods carry label smoke=rovo-mcp and are deleted on exit.
@@ -40,6 +42,7 @@ SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/RE
 TIMEOUT=10; [[ "${LAB_ENV:-}" == vm ]] && TIMEOUT=60
 MOCK_TOOLS="createJiraIssue editJiraIssue getConfluenceContent getJiraCurrentUser getJiraIssue listConfluenceSpaces searchConfluence searchJiraIssuesUsingJql" # e2e/mock.js
 HR_TOOLS="get_my_absences get_salary_bands get_team_absences" # platform/contoso-hr, the second target
+WS_TOOLS="web_search" # platform/web-search (catalog auth: none)
 HR_URL=http://contoso-hr.tools.svc.cluster.local:8080/mcp
 WRITE_TOOLS="createJiraIssue editJiraIssue" # the stand-in's write tools, never allowed (#115)
 ALLOW="$(./check-allowlist.sh --names 2>/dev/null | sort | tr '\n' ' ')"; ALLOW="${ALLOW% }"
@@ -150,7 +153,7 @@ ac1=0
 if [[ "$init_line" != 200* ]] || ! grep -q '"serverInfo"' <<<"$INIT_OUT"; then
   bad "#114 AC1 initialize on $URL: '$(tr '\n' ' ' <<<"$INIT_OUT" | cut -c1-200)'"
 elif e2e && [[ -n "$got" && " $got " == *" getJiraIssue "* && " $got " == *" searchJiraIssuesUsingJql "* ]] &&
-  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS $HR_TOOLS" | sort))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's (and contoso-hr's) tools, unprefixed: $got"; ac1=1
+  [[ -z "$(comm -23 <(tr ' ' '\n' <<<"$got") <(tr ' ' '\n' <<<"$MOCK_TOOLS $HR_TOOLS $WS_TOOLS" | sort))" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return the stand-in's (and contoso-hr's, web-search's) tools, unprefixed: $got"; ac1=1
 elif ! e2e && [[ -n "$got" ]]; then ok "#114 AC1 initialize + tools/list on /mcp return Rovo's tools ($(wc -w <<<"$got") tools)"; ac1=1
 else bad "#114 AC1 tools/list on /mcp returns the upstream's tools: got '$got' ($(tr '\n' ' ' <<<"$out" | cut -c1-200))"; fi
 
@@ -540,6 +543,47 @@ else
     ok "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture's summary through the gateway"
   else bad "#129 AC3 getJiraIssue ITS-1 without cloudId returns the fixture: isError '$(iserr "$reply")', '$(cut -c1-200 <<<"$got")'"; fi
 fi
+
+# #217: web_search (platform/web-search, catalog auth: none: no credential to the server) through
+# /mcp. AC1: Marta's call returns result URLs (e2e: the SearXNG stand-in's) and, e2e, its span has
+# gen_ai.tool.name=web_search and enduser.pseudo.id = her token's sub (the gateway's span; the
+# server's own SDK span in the same trace has the tool name but no user). Denial: the same call
+# without a token gets 401 from the gateway (control: AC1 with one).
+WS_CALL='{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"web_search","arguments":{"query":"kubernetes release"}}}'
+TID3="$(hex 16)"
+session "$C"
+urls="$(text "$(tail -1 <<<"$(post "$C" "$URL" "$SID" "$WS_CALL" -H "traceparent: 00-$TID3-$(hex 8)-01")")" | python3 -c 'import json, sys
+try: print(" ".join(r["url"] for r in json.loads(sys.stdin.read())["results"]))
+except Exception: print("")')"
+ws=0
+if e2e && [[ "$urls" == "https://news.example.org/fake-1 "* ]]; then ws=1
+elif ! e2e && [[ "$urls" == http* ]]; then ws=1; fi
+if ((ws)); then ok "#217 AC1 Marta's web_search through /mcp returns $(wc -w <<<"$urls") result URLs (first: ${urls%% *})"
+else bad "#217 AC1 Marta's web_search through /mcp returns result URLs: got '$urls'"; fi
+if ! e2e; then echo "SKIP #217 AC1 the web_search span carries the user's pseudonymous id (e2e only: trace stand-in)"
+elif ((ws == 0)); then echo "SKIP #217 AC1 the web_search span carries the user's pseudonymous id (control: the call failed)"
+else
+  ct_refresh
+  sub="$(python3 -c 'import base64, json, sys
+p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub", ""))' "$CT_TOKEN" 2>/dev/null)"
+  # jtrace returns once any tool span is in; the gateway's may land a batch later than the server's.
+  for _ in 1 2 3 4 5; do
+    got="$(jtrace "$TID3" | python3 -c 'import json, sys
+try: t = json.load(sys.stdin)["data"][0]
+except Exception: print("none"); sys.exit()
+tags = lambda s: {x["key"]: x["value"] for x in s.get("tags", [])}
+g = [x for x in map(tags, t["spans"]) if x.get("gen_ai.tool.name") == "web_search"]
+print(*[x["enduser.pseudo.id"] for x in g if "enduser.pseudo.id" in x][:1] or ["none of %d web_search spans has one" % len(g)])')"
+    [[ "$got" == "$sub" ]] && break; sleep 3
+  done
+  if [[ -n "$sub" && "$got" == "$sub" ]]; then ok "#217 AC1 trace $TID3: span with gen_ai.tool.name=web_search and enduser.pseudo.id = Marta's sub"
+  else bad "#217 AC1 trace $TID3: web_search span with Marta's sub: got '$got'"; fi
+fi
+got="$(k -n $P exec "$C" -- curl -sS -m 10 -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' -d "$WS_CALL" "$URL" 2>&1)"
+if ((ws == 0)); then echo "SKIP #217 web_search without a token gets 401 (control: AC1 with a token failed)"
+elif [[ "$got" == 401 ]]; then ok "#217 web_search through /mcp without a token gets 401 (with Marta's: results)"
+else bad "#217 web_search through /mcp without a token gets 401: got '$got'"; fi
 
 # #24 AC2 denial: contoso-hr rejects Marta's gateway token (aud lab-gateway) sent directly, from
 # a probe with the proxy's label (contoso-hr admits only that). Control: the call through /mcp

@@ -2,8 +2,8 @@
 # pulls main; the VM verify agent reports `vm-smoke` (ADR 0021).
 # Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
 # be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
-# A GITHUB_TOKEN merge starts no `push` workflows, so the image workflow (contoso-hr-image) is
-# dispatched here (workflow_dispatch is the exception GITHUB_TOKEN may start).
+# A GITHUB_TOKEN merge starts no `push` workflows, so the image workflows (contoso-hr-image,
+# web-search-image) are dispatched here (workflow_dispatch is the exception GITHUB_TOKEN may start).
 name: Automerge
 
 on:
@@ -57,6 +57,11 @@ jobs:
           if jq -e '.files[].path | select(test("^platform/contoso-hr/app/|^platform/contoso-hr/manifests/contoso-hr\\.yaml$|^data/fake-contoso/hr/"))' \
               <<<"$info" >/dev/null; then
             gh workflow run contoso-hr-image.yml --ref main
+          fi
+          # Keep in sync with the push paths of web-search-image.yml.
+          if jq -e '.files[].path | select(test("^platform/web-search/app/|^platform/web-search/manifests/web-search\\.yaml$"))' \
+              <<<"$info" >/dev/null; then
+            gh workflow run web-search-image.yml --ref main
           fi
           # Merges made with GITHUB_TOKEN don't close the PR's "Closes #n" issues, so close those here.
           for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do

@@ -2,3 +2,4 @@ platform/agentgateway # lab-gateway, the proxy that serves /mcp
 platform/observability # OTel collector and the Jaeger stand-in for AC6 (MCP spans)
 platform/keycloak # token endpoint of the contoso-hr exchange (lab-gateway-exchange)
 platform/contoso-hr # the second MCP target
+platform/web-search # the third MCP target

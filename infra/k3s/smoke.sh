@@ -13,7 +13,7 @@ ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 
 NAMESPACES=(platform identity tools agents observability cert-manager flux-system)
-declare -A QUOTA=([platform]=1536Mi [identity]=1536Mi [agents]=1536Mi [tools]=512Mi [observability]=512Mi [cert-manager]=768Mi [flux-system]=1536Mi)
+declare -A QUOTA=([platform]=1536Mi [identity]=1536Mi [agents]=1536Mi [tools]=1Gi [observability]=512Mi [cert-manager]=768Mi [flux-system]=1536Mi)
 IMAGE=busybox:1.37 # same as e2e-hello; server dry-run never pulls it
 tmp="$(mktemp -d)"
 # shellcheck disable=SC2329 # invoked by the EXIT trap

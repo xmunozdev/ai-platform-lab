@@ -1,0 +1,2 @@
+platform/observability # OTel collector (spans)
+platform/agentgateway # lab-gateway, the only caller
