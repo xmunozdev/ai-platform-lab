@@ -65,9 +65,9 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 10 read tools | MCP gateway, PEP |
+| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 11 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
-| `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG, ≤ 5 short results labelled untrusted | APIM in front of a search API (Bing grounding) |
+| `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab` + `code.lab` | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
@@ -93,7 +93,7 @@ flowchart LR
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
   rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
-  absences and `web_search`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands).
+  absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands).
 
 ## Network and access
 
@@ -162,7 +162,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim`, `searxng/searxng:2026.11.9-57ff753ad` |
-| platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.1.0`, `searxng/searxng:2026.11.9-57ff753ad` |
+| platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.0`, `searxng/searxng:2026.11.9-57ff753ad` |
 <!-- /generated -->
 
 ## Open questions
