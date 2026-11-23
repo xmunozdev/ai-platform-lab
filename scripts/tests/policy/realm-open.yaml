@@ -1,0 +1,6 @@
+# expect: realm
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: keycloak-realms, namespace: identity}
+data:
+  contoso.json: '{"realm": "contoso", "registrationAllowed": true, "bruteForceProtected": true}'

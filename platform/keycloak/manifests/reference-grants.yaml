@@ -1,4 +1,4 @@
-# #80 (ADR 0015): HTTPRoutes in platform (public-gateway's auth route) may send to Service keycloak.
+# (ADR 0015): HTTPRoutes in platform (public-gateway's auth route) may send to Service keycloak.
 # Only that Service, only from that namespace and kind. The route itself limits the paths.
 apiVersion: gateway.networking.k8s.io/v1
 kind: ReferenceGrant
@@ -9,7 +9,7 @@ spec:
   to:
     - {group: "", kind: Service, name: keycloak}
 ---
-# #22: lab-gateway's JWT policy (platform) reads realm contoso's JWKS from Service keycloak. The
+# Lab-gateway's JWT policy (platform) reads realm contoso's JWKS from Service keycloak. The
 # agentgateway controller fetches it (AGW_BACKEND_REF_GRANT_MODE route-and-policy needs this grant).
 # The MCP token exchange policy (platform/rovo-mcp) calls the token endpoint through it too.
 apiVersion: gateway.networking.k8s.io/v1

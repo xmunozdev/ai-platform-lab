@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# check-secrets.sh <namespace>: the provider Secrets agentgateway needs (#50 AC7) exist, each with
+# check-secrets.sh <namespace>: the provider Secrets agentgateway needs exist, each with
 # a non-empty key Authorization, and listener chat's Secret lab-gateway-chat-key has a non-empty
-# key `key` (#22). Prints names only, never values. Created by the owner (#9, #170).
+# key `key`. Prints names only, never values. Created by the owner.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secrets.sh <namespace>}"
@@ -15,7 +15,7 @@ for s in llm-groq llm-gemini llm-openrouter; do has "$s" Authorization || missin
 has lab-gateway-chat-key key || missing+=(lab-gateway-chat-key)
 if ((${#missing[@]})); then
   echo "ERROR: Secret(s) missing in namespace $ns, or without their key: ${missing[*]}." >&2
-  echo "Create them on the VM as in issues #9 and #170 (see platform/agentgateway/README.md, Secrets). Values never go in Git." >&2
+  echo "Create them on the VM (see platform/agentgateway/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
 echo "Secrets present in $ns: llm-groq llm-gemini llm-openrouter lab-gateway-chat-key"

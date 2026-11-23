@@ -1,4 +1,4 @@
-# Flux traffic on top of the flux-system default-deny (#136 AC2). DNS comes from infra/k3s's
+# Flux traffic on top of the flux-system default-deny. DNS comes from infra/k3s's
 # allow-dns. Metrics (8080) and health (9440) get no rule: nothing scrapes them yet.
 #
 # All three controllers watch and change objects through the API server. kube-router matches

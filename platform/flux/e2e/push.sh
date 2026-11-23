@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# e2e only (#136 AC4/AC5): push the working tree as the OCI artifact `lab:e2e` to the k3d registry
+# e2e only: push the working tree as the OCI artifact `lab:e2e` to the k3d registry
 # that scripts/e2e.sh starts. Prints the pushed manifest digest (sha256:…).
 #   push.sh            the tree as it is (git-tracked + untracked, not ignored)
 #   push.sh --no-fixture   same, but platform/flux/e2e/fixture/ emptied (`resources: []`), to prove

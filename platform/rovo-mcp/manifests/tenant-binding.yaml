@@ -1,4 +1,4 @@
-# Tenant binding for lab-mcp's Atlassian target (#129, ADR 0020): the gateway sets every Rovo
+# Tenant binding for lab-mcp's Atlassian target (ADR 0020): the gateway sets every Rovo
 # tools/call's cloudId from ConfigMap lab-settings, so agents never know the site and can't
 # pick another one (merge: the right side wins, a client's cloudId is overwritten).
 #
@@ -11,7 +11,7 @@
 #  - trace attributes are captured before the transform: the site never reaches a trace.
 #
 # ${cloudId} below is substituted by Flux from ConfigMap flux-system/lab-settings, key cloudId
-# (#139, #152; platform/rovo-mcp/flux/sync.yaml). Without it the Flux build fails: nothing applies.
+# (platform/rovo-mcp/flux/sync.yaml). Without it the Flux build fails: nothing applies.
 # It is the only ${…} allowed in manifests/; a literal one would be written $${…}.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

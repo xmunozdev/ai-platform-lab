@@ -1,4 +1,4 @@
-# Mock model provider (e2e only, #50 AC6, #65): nginx + njs (mock.js) with OpenAI/Gemini replies.
+# Mock model provider (e2e only): nginx + njs (mock.js) with OpenAI/Gemini replies.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: llm-mock, labels: {app: llm-mock}}

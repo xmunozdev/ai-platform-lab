@@ -670,7 +670,7 @@ def check_mcp(cfg):
 
 
 def check_public(cfg):
-    """code.lab answers with a valid certificate and redirects to the auth host. WARN-only (#82)."""
+    """code.lab answers with a valid certificate and redirects to the auth host. WARN-only."""
     url, auth = cfg["code_url"], cfg["auth_host"]
     opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     host = urllib.parse.urlsplit(url).hostname

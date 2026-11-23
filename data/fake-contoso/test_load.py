@@ -1,4 +1,4 @@
-"""Tests for data/fake-contoso/load.py (#113). Stdlib only; no network.
+"""Tests for data/fake-contoso/load.py. Stdlib only; no network.
 
 Each test runs load.py as a subprocess against a local stub HTTP server that keeps a tiny
 in-memory Jira + Confluence and logs every request.
@@ -181,7 +181,7 @@ class Base(unittest.TestCase):
         return [(m, p) for m, p, _ in self.st.log if m != "GET"]
 
 
-class AC1Env(Base):
+class Env(Base):
     def test_each_missing_variable_exits_2_naming_it(self):
         for var in ("ATLASSIAN_SITE", "ATLASSIAN_EMAIL", "ATLASSIAN_API_TOKEN"):
             with self.subTest(var):
@@ -204,7 +204,7 @@ class AC1Env(Base):
         self.assertIn("https", out)
 
 
-class AC2DryRun(Base):
+class DryRun(Base):
     def test_dry_run_plans_everything_with_get_only(self):
         rc, out = self.run_load("--dry-run")
         self.assertEqual(rc, 0, out)
@@ -224,7 +224,7 @@ class AC2DryRun(Base):
         self.assertEqual(self.writes(), [])
 
 
-class AC3Create(Base):
+class Create(Base):
     def test_full_load(self):
         rc, out = self.run_load()
         self.assertEqual(rc, 0, out)
@@ -270,7 +270,7 @@ class AC3Create(Base):
             load.md_to_storage(body, meta["title"], meta["updated"])
 
 
-class AC4Mismatch(Base):
+class Mismatch(Base):
     def assert_refused(self, *needles):
         rc, out = self.run_load()
         self.assertEqual(rc, 1, out)
@@ -309,7 +309,7 @@ class AC4Mismatch(Base):
         self.assertEqual(self.writes(), [])
 
 
-class AC5Idempotent(Base):
+class Idempotent(Base):
     def test_second_run_is_unchanged(self):
         self.assertEqual(self.run_load()[0], 0)
         before = len(self.writes())

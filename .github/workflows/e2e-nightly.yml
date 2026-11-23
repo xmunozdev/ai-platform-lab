@@ -1,4 +1,4 @@
-# Nightly full regression (#94): PR runs smoke only the changed components (dependents are installed);
+# Nightly full regression: PR runs smoke only the changed components (dependents are installed);
 # this run installs and smokes every component on main. On failure it opens a `fix:` bug issue
 # for /nightly, or comments on the one that is still open.
 name: E2E nightly

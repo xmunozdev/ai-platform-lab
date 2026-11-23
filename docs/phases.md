@@ -24,12 +24,12 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* no token → 401; Marta's token → 200; expired → 401.
 
 ## Next
-- **6 MCP gateway** (ADR 0025, #23–#27, #182–#185, #202–#203) — role `manager` + token exchange in
+- **6 MCP gateway** (ADR 0025) — role `manager` + token exchange in
   realm `contoso`; `contoso-hr` MCP server (own image, validates its token, filters by subject);
   federated behind `/mcp` (FailOpen) with per-target exchange; CEL rules by role; revocation
   ≤ 5 min; Open WebUI signs in to `contoso` and calls `/mcp` as the user. Done: pseudonymous `sub` on spans;
   role `manager` and Keycloak's exchange to `contoso-hr`.
-  Web research as `/mcp` tools (#217–#220): `web_search` + `web_fetch` on our own server with
+  Web research as `/mcp` tools: `web_search` + `web_fetch` on our own server with
   SearXNG in `tools`, the chat drops its built-in search, a `web-research` skill in `contoso-assistant`.
   *Verify:* Marta can't see salary bands; Luis sees only his team; traces show the user; a research
   question is answered from several cited web sources, traced per user.

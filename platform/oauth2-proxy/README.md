@@ -11,7 +11,8 @@ v1.7.0 has no browser-login policy, hence this. Deps: `public-gateway`, `open-we
 - Sets `X-Forwarded-Email` etc. and strips client copies (Open WebUI ignores them: it signs the
   user in to realm `contoso` itself, ADR 0026). No session: pages → 302 login, `/api/*`,
   `/ws/*` → 401.
-- `browser.sh`: the smokes' browser on the public path (lab-admin login with TOTP enrolment).
+- The smokes' browser on the public path (lab-admin login with TOTP enrolment) is `Browser` in
+  `scripts/lib/smoke.py`.
 - The HTTPRoute `public-gateway-code` ships here (+ ReferenceGrant in `agents`).
 - Egress only to Keycloak and Open WebUI. Taking `code.lab` off: empty `manifests/`.
 

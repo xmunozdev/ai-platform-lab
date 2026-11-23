@@ -1,4 +1,4 @@
-"""Checks the Contoso Iberia fixtures (#112). Stdlib only; run from anywhere:
+"""Checks the Contoso Iberia fixtures. Stdlib only; run from anywhere:
 
     python3 -m unittest discover -s data/fake-contoso -p 'test_*.py'
 """

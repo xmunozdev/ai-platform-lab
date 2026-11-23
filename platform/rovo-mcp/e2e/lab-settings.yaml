@@ -1,5 +1,5 @@
-# e2e only (#139): the owner's lab-settings ConfigMap with a fake site id; on the VM the owner
-# creates it (#152). In flux-system, where Flux reads substituteFrom, so install.sh applies this
+# e2e only: the owner's lab-settings ConfigMap with a fake site id; on the VM the owner
+# creates it. In flux-system, where Flux reads substituteFrom, so install.sh applies this
 # file on its own (e2e/kustomization.yaml sets namespace platform).
 apiVersion: v1
 kind: ConfigMap

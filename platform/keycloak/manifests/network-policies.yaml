@@ -1,4 +1,4 @@
-# Keycloak + its Postgres on top of the identity default-deny (#79 AC6, ADR 0016). DNS comes from
+# Keycloak + its Postgres on top of the identity default-deny (ADR 0016). DNS comes from
 # infra/k3s's allow-dns.
 #
 # Postgres: Keycloak only, no egress.
@@ -14,8 +14,8 @@ spec:
         - podSelector: {matchLabels: {app: keycloak}}
       ports: [{port: 5432, protocol: TCP}]
 ---
-# Keycloak: from the node (NodePort 30081 via the SSH tunnel arrives from cni0, 10.42.0.1, as in
-# #51) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
+# Keycloak: from the node (NodePort 30081 via the SSH tunnel arrives from cni0, 10.42.0.1, as for
+# lab-gateway) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
 # proxy, oauth2-proxy, the agentgateway controller and lab-gateway proxy, contoso-hr); egress to
 # its Postgres only.
 apiVersion: networking.k8s.io/v1

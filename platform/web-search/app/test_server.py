@@ -1,4 +1,4 @@
-"""Unit tests run at image build (Dockerfile): result shaping (#217 AC2) without a cluster."""
+"""Unit tests run at image build (Dockerfile): result shaping without a cluster."""
 
 import unittest
 from unittest import mock

@@ -1,4 +1,4 @@
-# e2e only. web-search reaches the SearXNG stand-in (both sides). AC3: probes whose own egress
+# e2e only. web-search reaches the SearXNG stand-in (both sides). Probes whose own egress
 # allows web-search and SearXNG, one in agents with the gateway proxy's label, one in platform
 # without it; when they can't connect, the ingress rules stopped them.
 apiVersion: networking.k8s.io/v1

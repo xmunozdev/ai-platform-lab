@@ -8,7 +8,7 @@ Each namespace gets:
 - **Pod Security** `baseline` enforced, `restricted` warn/audit.
 - **LimitRange** `container-defaults`: 50m/64Mi requests, 500m/256Mi limits, max 2Gi.
 - **ResourceQuota** `memory` (`manifests/<ns>.yaml`; requests = limits, 20 pods). Ceilings,
-  not reservations. Raise it in the PR that grows the component, and update `QUOTA` in `smoke.sh`.
+  not reservations. Raise it in the PR that grows the component.
 - **NetworkPolicies** `default-deny` + `allow-dns`. Components ship their own allows.
 
 ## Gotchas

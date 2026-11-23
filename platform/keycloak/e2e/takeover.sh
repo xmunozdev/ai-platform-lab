@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# takeover.sh before|after <dir> (#140 AC5): called by scripts/e2e.sh --takeover around the switch
+# takeover.sh before|after <dir>: called by scripts/e2e.sh --takeover around the switch
 # from the old install.sh to Flux. before: create user takeover-user in realm lab-admin and record
 # its id in <dir>. after: the same user (same id) still exists; then delete it (the realm has no
-# users in e2e, #79 AC3). Admin REST calls run in a labelled curl probe that gets the Secret as env:
+# users in e2e). Admin REST calls run in a labelled curl probe that gets the Secret as env:
 # the value never reaches this script's output.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
@@ -34,14 +34,14 @@ case "$step" in
     out="$(adm POST /users '{"username":"takeover-user","enabled":true,"email":"takeover-user@contoso.example"}')"
     id="$(user_id)"
     if [[ "$(tail -1 <<<"$out")" != 201 || -z "$id" ]]; then
-      echo "FAIL #140 AC5 create takeover-user before the switch: $(tr '\n' ' ' <<<"$out" | cut -c1-160)"; exit 1
+      echo "FAIL create takeover-user before the switch: $(tr '\n' ' ' <<<"$out" | cut -c1-160)"; exit 1
     fi
     echo "$id" >"$dir/keycloak-takeover-user"
     echo "takeover: created lab-admin user takeover-user ($id) the old way" ;;
   after)
     want="$(cat "$dir/keycloak-takeover-user" 2>/dev/null)" got="$(user_id)"
     [[ -n "$got" ]] && adm DELETE "/users/$got" >/dev/null
-    if [[ -n "$want" && "$got" == "$want" ]]; then echo "ok #140 AC5 realm lab-admin and user takeover-user survived the switch to Flux (same id $got)"
-    else echo "FAIL #140 AC5 user takeover-user survived the switch to Flux: before '$want', after '$got'"; exit 1; fi ;;
+    if [[ -n "$want" && "$got" == "$want" ]]; then echo "ok realm lab-admin and user takeover-user survived the switch to Flux (same id $got)"
+    else echo "FAIL user takeover-user survived the switch to Flux: before '$want', after '$got'"; exit 1; fi ;;
   *) echo "usage: takeover.sh before|after <dir>" >&2; exit 2 ;;
 esac

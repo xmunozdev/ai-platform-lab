@@ -1,5 +1,5 @@
-"""Unit tests run at image build (Dockerfile): token validation (#23 AC3) and row filtering
-(AC1, AC2) without a cluster. The e2e smoke proves the same through Keycloak's real tokens."""
+"""Unit tests run at image build (Dockerfile): token validation and row filtering
+ without a cluster. The e2e smoke proves the same through Keycloak's real tokens."""
 
 import os
 import time

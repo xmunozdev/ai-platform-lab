@@ -1,4 +1,4 @@
-# e2e only (#13): the collector exports to the Jaeger stand-in instead of Grafana Cloud.
+# e2e only: the collector exports to the Jaeger stand-in instead of Grafana Cloud.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: otel-collector-e2e-jaeger}
@@ -23,7 +23,7 @@ spec:
     - from: [{podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}}]
       ports: [{port: 4318, protocol: TCP}]
 ---
-# AC5 private target: a pod listening on 443 that accepts anyone, so only the caller's egress
+# Private target: a pod listening on 443 that accepts anyone, so only the caller's egress
 # decides. The control probe may reach it; the collector-labelled probe must not.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -36,7 +36,7 @@ spec:
     - ports: [{port: 443, protocol: TCP}]
 ---
 # The control probe may also send to the collector, so the collector's ingress rule alone must
-# stop it (AC4: ingress is selective, not just the client's default-deny egress).
+# stop it (ingress is selective, not just the client's default-deny egress).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: smoke-egress-control}

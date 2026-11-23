@@ -1,4 +1,4 @@
-# OpenTelemetry collector (#13), chart opentelemetry-collector 0.178.2.
+# OpenTelemetry collector, chart opentelemetry-collector 0.178.2.
 # Keys checked against `helm show values` for 0.178.2. `config` is deep-merged with the chart's
 # defaults, so the defaults we don't want (Jaeger/Zipkin receivers, the debug exporter, the logs
 # pipeline) are removed with null. Lists replace the defaults (the self-scrape job included).
@@ -11,7 +11,7 @@ image:
   tag: 0.163.2
 command:
   name: otelcol-k8s
-# No presets and no ClusterRole: the collector needs no Kubernetes API access (AC1).
+# No presets and no ClusterRole: the collector needs no Kubernetes API access.
 clusterRole:
   create: false
 serviceAccount:
@@ -39,7 +39,7 @@ ports:
   jaeger-thrift: {enabled: false}
   jaeger-grpc: {enabled: false}
   zipkin: {enabled: false}
-# AC6: Secret grafana-cloud-otlp is created by the owner (#70); only its name is here.
+# Secret grafana-cloud-otlp is created by the owner; only its name is here.
 extraEnvs:
   - name: GRAFANA_OTLP_ENDPOINT
     valueFrom: {secretKeyRef: {name: grafana-cloud-otlp, key: endpoint}}
@@ -56,7 +56,7 @@ config:
   receivers:
     jaeger: null
     zipkin: null
-    # #71: scrape the agentgateway proxy every 30 s through one static target (no Kubernetes
+    # Scrape the agentgateway proxy every 30 s through one static target (no Kubernetes
     # service discovery, so no RBAC). `$` in this block must be written `$$` (collector env syntax).
     prometheus:
       config:
@@ -66,9 +66,9 @@ config:
             scrape_timeout: 10s
             static_configs:
               - targets: [lab-gateway-metrics.platform.svc.cluster.local:15020]
-            # AC4: stay far below 1000 series from the gateway (Grafana Cloud free: 10k in total).
+            # Stay far below 1000 series from the gateway (Grafana Cloud free: 10k in total).
             # Only whole metric names are dropped; _sum and _count stay, so averages and rates
-            # still work. smoke.sh applies these rules to the proxy's /metrics to count series.
+            # still work. smoke.py applies these rules to the proxy's /metrics to count series.
             metric_relabel_configs:
               # HTTP latency buckets per backend × status × 15 buckets: the largest set, and it
               # grows with every status code. Per-model latency percentiles come from
@@ -82,7 +82,7 @@ config:
                 regex: agentgateway_((request|response)_processing_seconds|upstream_(connect|call)_duration_seconds)_bucket
                 action: drop
               # Process memory and tokio runtime internals (~30 series): resource use is read
-              # with `kubectl top`, and node/runtime metrics are out of scope (#71).
+              # with `kubectl top`, and node/runtime metrics are out of scope.
               - source_labels: [__name__]
                 regex: agentgateway_(process|tokio)_.*
                 action: drop

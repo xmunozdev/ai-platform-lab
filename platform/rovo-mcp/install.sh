@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Atlassian Rovo MCP behind lab-gateway at /mcp (#114, ADR 0019): an MCP backend + HTTPRoute on
+# Atlassian Rovo MCP behind lab-gateway at /mcp (ADR 0019): an MCP backend + HTTPRoute on
 # the existing proxy. No pods of its own on the VM.
-# Flux applies it (#139): flux/ holds a Kustomization (dependsOn = deps, wait: true, health checks
+# Flux applies it: flux/ holds a Kustomization (dependsOn = deps, wait: true, health checks
 # for the backend, route and policies) on manifests/, with ${cloudId} substituted from ConfigMap
-# flux-system/lab-settings (#152, ADR 0020). This script applies those Flux objects (the e2e
+# flux-system/lab-settings (ADR 0020). This script applies those Flux objects (the e2e
 # overlay on k3d) and waits until they are Ready at the current revision. On the VM, lab-root
 # applies them and install.sh doesn\'t run there.
 set -euo pipefail
@@ -12,8 +12,8 @@ cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "rovo-mcp: Flux applies it (#139): install platform/flux first" >&2; exit 1; }
-# The read-only tool allowlist (#115): stop before changing anything if it lists a write tool.
+flux_installed || { echo "rovo-mcp: Flux applies it: install platform/flux first" >&2; exit 1; }
+# The read-only tool allowlist: stop before changing anything if it lists a write tool.
 ./check-allowlist.sh
 # e2e: the fake Secret, the Rovo stand-in and the fake site first; flux/e2e points the backend's
 # target at the stand-in.
@@ -27,8 +27,8 @@ if [[ "$LAB_ENV" == e2e ]]; then
     k -n platform create secret generic lab-gateway-exchange --from-file=client-secret=/dev/stdin \
       --dry-run=client -o yaml | k apply --server-side --field-manager=lab-rovo-mcp -f - >/dev/null
 fi
-# The Secrets (#111, #182) and the site (#152) are the owner's. Flux applies regardless (without
-# the site its build fails, naming lab-settings); fail here first with the message (smoke repeats).
+# The Secrets and the site are the owner's. Flux applies regardless (without
+# the site its build fails, naming lab-settings); fail here first with the message.
 ./check-secret.sh platform
 ./check-site.sh flux-system >/dev/null
 flux_apply platform/rovo-mcp

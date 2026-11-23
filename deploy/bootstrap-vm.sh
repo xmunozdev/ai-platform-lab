@@ -14,9 +14,9 @@
 #      80/443 are public through ServiceLB (public-gateway, ADR 0016), not through ufw.
 #   3. ServiceAccounts + kubeconfigs: lab-inspector (read-only) and lab-smoke (the verify agent;
 #      its rights are in infra/k3s, applied by Flux)
-#   4. removes the SSH push path if the VM still has it (#146): user `labdeploy` and its deploy
+#   4. removes the SSH push path if the VM still has it: user `labdeploy` and its deploy
 #      key, ServiceAccount `lab-deployer`, the ssh-entry forced command
-#   5. user `labverify` + lab-verify.timer: the verify agent (verify.sh, #142), outbound only; it
+#   5. user `labverify` + lab-verify.timer: the verify agent (verify.sh), outbound only; it
 #      reads its GitHub token from /etc/ai-platform-lab/verify-token (root:labverify 0640, owner step)
 #      and keeps the last verified trees in /srv/ai-platform-lab (current -> releases/<sha>)
 #   6. prints the GitHub secret the Edge check needs
@@ -48,7 +48,7 @@ c_info() { printf '\033[36m•\033[0m %s\n' "$*"; }
 c_warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
 die() { printf '\033[31m✘ %s\033[0m\n' "$*" >&2; exit 1; }
 # After k3s (re)starts, wait until the API answers, the node is Ready and kube-proxy has written
-# its iptables chains, so ufw doesn't reload in the middle of k3s rewriting iptables (#59).
+# its iptables chains, so ufw doesn't reload in the middle of k3s rewriting iptables.
 k3s_settle() {
   for _ in $(seq 1 60); do k3s kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
   k3s kubectl wait --for=condition=Ready node --all --timeout=120s >/dev/null ||
@@ -149,7 +149,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata: {name: lab-inspector, namespace: kube-system}
 ---
-# The verify agent's identity (#142): every right it has is in infra/k3s/manifests/lab-smoke.yaml.
+# The verify agent's identity: every right it has is in infra/k3s/manifests/lab-smoke.yaml.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: lab-smoke, namespace: kube-system}
@@ -186,7 +186,7 @@ EOF
   c_ok "ServiceAccounts lab-inspector (view, no Secrets), lab-smoke (reads, no Secrets)"
 fi
 
-# ---------------------------------------------------------------- 4. remove the SSH push path (#146)
+# ---------------------------------------------------------------- 4. remove the SSH push path
 # Flux pulls main and the verify agent reports (ADR 0021): nothing logs in from GitHub Actions.
 # Each removal runs only if the thing is there, and says so. /srv/ai-platform-lab stays (the verify
 # agent keeps its trees there, step 5), without the old key, kubeconfigs and tools.
@@ -208,7 +208,7 @@ if allow="$(sshd -T 2>/dev/null | awk '/^allowusers /{$1=""; print}')" && [[ " $
   c_warn "sshd still lists labdeploy in 'AllowUsers$allow': remove it and reload ssh"
 fi
 
-# ---------------------------------------------------------------- 5. verify agent (#142)
+# ---------------------------------------------------------------- 5. verify agent
 id "$VERIFY_USER" >/dev/null 2>&1 || { useradd --system --create-home --home-dir "$VERIFY_HOME" --shell /usr/sbin/nologin "$VERIFY_USER"; c_ok "Created user $VERIFY_USER"; }
 install -d -o "$VERIFY_USER" -g "$VERIFY_USER" -m 700 "$VERIFY_HOME" "$VERIFY_HOME/.kube" "$VERIFY_HOME/bin"
 install -d -o root -g "$VERIFY_USER" -m 750 "$(dirname "$VERIFY_TOKEN")"

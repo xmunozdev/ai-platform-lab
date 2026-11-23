@@ -1,4 +1,4 @@
-# Who may call lab-gateway (#22, ADR 0024). Identity comes from the token, not the network.
+# Who may call lab-gateway (ADR 0024). Identity comes from the token, not the network.
 #
 # `http` (models, /mcp; laptop via `lab proxy`): only valid realm-contoso access tokens. The
 # controller fetches the JWKS from Keycloak's Service (ReferenceGrant in identity, controller
@@ -23,7 +23,7 @@ spec:
               cacheDuration: 5m
 ---
 # `chat` (Open WebUI only): a service credential, like an APIM subscription key. The owner's
-# Secret lab-gateway-chat-key (key `key`, #170) holds it; Open WebUI sends it as Bearer.
+# Secret lab-gateway-chat-key (key `key`) holds it; Open WebUI sends it as Bearer.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-chat-key}

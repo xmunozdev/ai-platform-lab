@@ -3,7 +3,7 @@
 # the proxy Deployment lab-gateway at runtime, so they are in no inventory and `wait: true` (which
 # checks the inventory only and ignores healthChecks) can't see them. Hence wait: false and the
 # explicit healthChecks below: Ready only once the controller is up (HelmRelease), the class is
-# Accepted, the Gateway Programmed and the proxy Available (#139 AC2; install.sh waited for these).
+# Accepted, the Gateway Programmed and the proxy Available .
 # Orphan: removing this object never uninstalls the gateway.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

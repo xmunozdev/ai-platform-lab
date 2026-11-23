@@ -14,12 +14,14 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 4. **Fake data, no secrets in Git.** Secrets are made by the owner and referenced by name.
 5. **One issue = one small PR** from a `claude/` branch, Conventional Commits. Never push `main`.
 6. **Prove outcomes, not config:** happy path + a denial with a control per new security
-   boundary, in `smoke.sh` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover.
+   boundary, in `smoke.py` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover;
+   `check.sh` rejects smoke reads of images, resources, pins and policy specs (`code_rules.py`).
 
 ## Output
 
 - Work quietly. Report the result and blockers only, a few lines.
-- PR/issue bodies ≤ 10 lines. Docs state what is true now; no issue numbers or history in docs.
+- PR/issue bodies ≤ 10 lines. Code, comments, check names and docs say what is true now: no
+  issue or AC numbers, no history (`check.sh` enforces). Issue numbers go in commits and PRs.
 - Don't repeat CI: run `scripts/check.sh` before pushing; let CI run e2e (run it locally only
   to debug a red e2e).
 - **Learn once:** when CI, review or the owner catches a mistake that could recur, add one line

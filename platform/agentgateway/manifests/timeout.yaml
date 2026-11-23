@@ -1,4 +1,4 @@
-# Backend timeout on the Gateway listener (#107). A provider that never answers would otherwise hold
+# Backend timeout on the Gateway listener. A provider that never answers would otherwise hold
 # the request until the client gives up: eviction and retry only react to a response. With this,
 # an attempt with no response headers after 30 s fails as 504 UpstreamCallTimeout. The retry
 # policy (retry.yaml) re-sends it, and the health condition (models.yaml) evicts the model, so the

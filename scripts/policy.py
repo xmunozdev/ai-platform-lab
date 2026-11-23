@@ -5,7 +5,7 @@ Errors fail the check; warnings are printed for the reviewer. A component can ex
 object from one rule in its `policy-exemptions` file: `<rule> <Kind>/<name>  # reason`
 (the reason is required). Those files are guarded: the owner approves every exemption (ADR 0023).
 """
-import argparse, sys, yaml
+import argparse, json, sys, yaml
 
 NAMESPACES = {"platform", "identity", "tools", "agents", "observability", "cert-manager", "flux-system", "lab-smoke"}
 CLUSTER_SCOPED = {
@@ -34,6 +34,8 @@ SAFE_CLUSTER_ROLES = {"view"}  # built-in roles a binding may use without defini
 PSA_OK = {"baseline", "restricted"}
 PUBLIC_PREFIX = 8  # an ipBlock wider than /8 counts as the internet
 PUBLIC_EGRESS_PORTS = {"443", "https", "6443"}  # HTTPS out; the API server (no selector reaches it)
+PAID_RISK_PROVIDERS = {"Openrouter"}  # pay-per-token unless the model ID ends in :free
+OWNER_REALM = "lab-admin"  # the owner's admin login (ADR 0016): every user enrols TOTP
 
 
 def builtin(group):
@@ -118,6 +120,45 @@ def workload_findings(spec, ns, local_sas):
     return out
 
 
+def model_findings(objs):
+    """(ref, message) for Openrouter models that could cost money or take traffic before a free tier."""
+    models = {(o.get("metadata") or {}).get("name"): o.get("spec") or {} for o in objs if o["kind"] == "AgentgatewayModel"}
+    out = []
+    for name, s in models.items():
+        ref = f"AgentgatewayModel/{name}"
+        if s.get("provider") in PAID_RISK_PROVIDERS and not str((s.get("match") or {}).get("model", "")).endswith(":free"):
+            out.append((ref, f"{s['provider']} model '{(s.get('match') or {}).get('model')}' is not a ':free' one"))
+        targets = ((s.get("virtualModel") or {}).get("failover") or {}).get("targets") or []
+        prios = [t.get("priority", 0) for t in targets]
+        for t in targets:
+            target = (t.get("modelRef") or {}).get("name")
+            p = t.get("priority", 0)
+            if (models.get(target) or {}).get("provider") in PAID_RISK_PROVIDERS and (p != max(prios) or prios.count(p) > 1):
+                out.append((ref, f"failover target {target} must be alone in the last priority (quota of last resort)"))
+    return out
+
+
+def realm_findings(obj):
+    """Messages for Keycloak realm files (ConfigMap data *.json) that let strangers in."""
+    out = []
+    for key, val in (obj.get("data") or {}).items():
+        try:
+            r = json.loads(val) if key.endswith(".json") else None
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or "realm" not in r:
+            continue
+        if r.get("registrationAllowed") is not False:
+            out.append(f"{key}: realm {r['realm']} needs registrationAllowed: false")
+        if r.get("bruteForceProtected") is not True:
+            out.append(f"{key}: realm {r['realm']} needs bruteForceProtected: true")
+        totp = any(a.get("alias") == "CONFIGURE_TOTP" and a.get("enabled") and a.get("defaultAction")
+                   for a in r.get("requiredActions") or [])
+        if r["realm"] == OWNER_REALM and not totp:
+            out.append(f"{key}: realm {OWNER_REALM} needs CONFIGURE_TOTP as an enabled default required action")
+    return out
+
+
 def pod_spec(obj):
     spec = obj.get("spec") or {}
     if obj["kind"] == "Pod":
@@ -173,9 +214,14 @@ def main():
                 m = o.get("metadata") or {}
                 n = "-" if o["kind"] in CLUSTER_SCOPED else m.get("namespace") or a.default_namespace or "?"
                 f.write(f"{o['kind']} {n} {m.get('name', '?')}\n")
+    for ref, msg in model_findings(objs):
+        report("error", "model-cost", ref, msg)
     for obj in objs:
         kind, meta = obj["kind"], obj.get("metadata") or {}
         ref = f"{kind}/{meta.get('name', '?')}"
+        if kind == "ConfigMap":
+            for msg in realm_findings(obj):
+                report("error", "realm", ref, msg)
 
         if kind in CLUSTER_SCOPED:
             warnings.append(f"warning: [cluster-scoped] {ref}: say in the PR why it is cluster-wide")

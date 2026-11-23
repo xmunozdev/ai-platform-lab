@@ -4,7 +4,7 @@ kind: Kustomization
 resources: [platform.yaml, identity.yaml, agents.yaml, tools.yaml, observability.yaml,
   cert-manager.yaml, flux-system.yaml, network-policies.yaml, lab-smoke.yaml]
 patches:
-  # #138: Flux never prunes a namespace (deleting one deletes everything in it).
+  # Flux never prunes a namespace (deleting one deletes everything in it).
   - target: {kind: Namespace}
     patch: |-
       - op: add

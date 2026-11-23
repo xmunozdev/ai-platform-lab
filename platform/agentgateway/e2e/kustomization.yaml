@@ -1,4 +1,4 @@
-# e2e only (#50 AC6): stand-ins applied before manifests/. Fake provider Secrets, an
+# e2e only: stand-ins applied before manifests/. Fake provider Secrets, an
 # OpenAI/Gemini-style mock, and the policies the smoke checks need. The models themselves come
 # from overlay/ (manifests/ with only baseURL pointed at the mock).
 apiVersion: kustomize.config.k8s.io/v1beta1

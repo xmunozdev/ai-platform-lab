@@ -1,8 +1,8 @@
-# #140 AC2: pins realm master's frontend URL to the tunnel, declaratively (it was a kcadm exec in
+# Pins realm master's frontend URL to the tunnel, declaratively (it was a kcadm exec in
 # install.sh). KC_HOSTNAME_ADMIN moves only the console and the admin API; master's own endpoints
 # (login, token, the console's 3p-cookie iframe) follow the realm's frontendUrl, else KC_HOSTNAME
 # (keycloak.org/server/hostname, 26.8, "URL resolution"), and the iframe times out off the tunnel
-# (#96). frontendUrl is a realm attribute in Postgres that no server option sets, and
+#. frontendUrl is a realm attribute in Postgres that no server option sets, and
 # --import-realm skips master (it exists), hence this Job.
 # - curl, not kcadm (a JVM): the identity memory quota has no room for it.
 # - The admin password comes from Secret keycloak-admin as env and reaches curl on stdin, never on
@@ -68,7 +68,7 @@ spec:
               if [ "$got" = "$want" ]; then echo "realm master: frontendUrl already $WANT"; exit 0; fi
               t="$(tok)"; [ -n "$t" ] || { echo "no admin token (check Secret keycloak-admin)"; exit 1; }
               # A partial representation: Keycloak updates the fields and attribute keys it carries
-              # (kcadm -s sent the merged realm); the smoke's #96 checks prove the effect.
+              # (kcadm -s sent the merged realm); the smoke's checks prove the effect.
               code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $t" \
                 -H 'content-type: application/json' -d "{\"attributes\":{\"frontendUrl\":\"$WANT\"}}" \
                 "$KC/admin/realms/master")"

@@ -1,0 +1,6 @@
+# expect: realm
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: keycloak-realms, namespace: identity}
+data:
+  lab-admin.json: '{"realm": "lab-admin", "registrationAllowed": false, "bruteForceProtected": true, "requiredActions": [{"alias": "CONFIGURE_TOTP", "enabled": true, "defaultAction": false}]}'

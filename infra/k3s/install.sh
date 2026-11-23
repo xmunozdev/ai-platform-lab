@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lab namespaces with Pod Security labels, LimitRange defaults and memory quotas (ADR 0011).
-# Flux applies them (#138, flux/): this script applies the Flux objects and waits for them. Only
+# Flux applies them (flux/): this script applies the Flux objects and waits for them. Only
 # before Flux exists (a fresh k3d, where platform/flux needs flux-system first) does it apply
 # manifests/ itself; scripts/e2e.sh re-runs it once Flux is up, which hands the objects over.
 set -euo pipefail

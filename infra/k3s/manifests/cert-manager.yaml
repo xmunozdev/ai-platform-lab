@@ -1,4 +1,4 @@
-# Namespace cert-manager (#80): certificates for public-gateway. Its own namespace because it
+# Namespace cert-manager: certificates for public-gateway. Its own namespace because it
 # holds cluster-wide rights and the ACME account key. Same baseline as the others (ADR 0011).
 apiVersion: v1
 kind: Namespace

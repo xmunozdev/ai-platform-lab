@@ -1,4 +1,4 @@
-# Every minute (#142 AC1). systemd never starts the service while a run is still going; verify.sh
+# Every minute. systemd never starts the service while a run is still going; verify.sh
 # also holds a lock.
 [Unit]
 Description=AI Platform Lab: run lab-verify every minute

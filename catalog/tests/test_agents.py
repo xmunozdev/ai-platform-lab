@@ -1,4 +1,4 @@
-"""Static checks of catalog/agents/*.md for OpenCode 1.19.5 (#18 AC1-AC3, #209). No OpenCode needed.
+"""Static checks of catalog/agents/*.md for OpenCode 1.19.5. No OpenCode needed.
 
 An agent's tool rules are the global config's `permission` (clients/opencode/opencode.json.example)
 followed by its frontmatter `permission`, in file order; the last rule whose permission matches
@@ -21,12 +21,12 @@ SKILLS = ROOT / "catalog" / "skills"
 CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
 ALLOWLIST = ROOT / "platform" / "rovo-mcp" / "check-allowlist.sh"
 SERVER = "lab-tools"
-TOOLS_AGENT = "contoso-assistant"  # the only agent that may use lab-tools (#18, #209)
-# contoso-hr's tools (platform/contoso-hr), allowlisted at /mcp by role (#25). The assistant enables
+TOOLS_AGENT = "contoso-assistant"  # the only agent that may use lab-tools
+# contoso-hr's tools (platform/contoso-hr), allowlisted at /mcp by role. The assistant enables
 # every allowlisted tool, these included; the gateway decides per user.
 # Source of truth: platform/rovo-mcp/manifests/tool-allowlist.yaml.
 HR_TOOLS = {"get_my_absences", "get_team_absences", "get_salary_bands"}
-CHAT_PROMPT = ROOT / "catalog" / "chat_prompt.py"  # the hosted chat's copy of the prompt (#209)
+CHAT_PROMPT = ROOT / "catalog" / "chat_prompt.py"  # the hosted chat's copy of the prompt
 # Agent keys 1.19.5 knows (core/src/v1/config/agent.ts KNOWN_KEYS, minus the deprecated
 # `tools`/`maxSteps`). Any other key is passed to the provider as a model option, silently.
 KNOWN_KEYS = {"name", "model", "variant", "prompt", "description", "temperature", "top_p", "mode",
@@ -35,7 +35,7 @@ KNOWN_KEYS = {"name", "model", "variant", "prompt", "description", "temperature"
 WRITE_PERMISSIONS = ["edit", "bash", "webfetch", "websearch", "task"]
 WRITE_VERB = re.compile(r"^(create|edit|update|delete|add|transition|manage|move|copy|archive|set|upload)", re.I)
 # Tools a server could offer beyond the allowlist: Rovo's write tools (the e2e stand-in has the first two).
-# A site id (Atlassian cloudId) or any UUID: tenant binding lives at the gateway (#129, ADR 0020).
+# A site id (Atlassian cloudId) or any UUID: tenant binding lives at the gateway (ADR 0020).
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 PROBES = ["createJiraIssue", "editJiraIssue", "transitionJiraIssue", "addCommentToJiraIssue",
           "createConfluencePage", "updateConfluencePage", "deleteJiraIssue"]
@@ -123,7 +123,7 @@ def problems(name, text, allow, global_rules):
     if name != TOOLS_AGENT:
         errs += [f"{prefix}{t} is enabled; only {TOOLS_AGENT} may use {SERVER}" for t in seen]
         return errs
-    errs += [f"{prefix}{t} is enabled but not in the #115 allowlist" for t in seen if t not in allow]
+    errs += [f"{prefix}{t} is enabled but not in the allowlist" for t in seen if t not in allow]
     errs += [f"{prefix}{t} is enabled and starts with a write verb" for t in seen if WRITE_VERB.match(t)]
     # A wildcard allow (e.g. lab-tools_get*) would let in tools nobody reviewed.
     errs += [f"permission {k}: {a} on a pattern; allow allowlisted tools one by one"
@@ -147,7 +147,7 @@ def problems(name, text, allow, global_rules):
 
 
 def uuid_files(paths):
-    """Catalog files that carry a UUID: a site or tenant id belongs in gateway config (#129)."""
+    """Catalog files that carry a UUID: a site or tenant id belongs in gateway config."""
     return [str(f.relative_to(ROOT)) for f in paths if f.is_file() and UUID.search(f.read_text(errors="replace"))]
 
 
@@ -189,12 +189,12 @@ class AgentTests(unittest.TestCase):
         self.assertIn("prompt lacks 'the platform fills in `cloudId`'", self.check(text))
 
     def test_default_agents_have_no_lab_tools(self):
-        # build/plan get the global rules only (#116): none of the server's tools.
+        # build/plan get the global rules only: none of the server's tools.
         on = [t for t in self.allow + PROBES if enabled(f"{SERVER}_{t}", self.global_rules)]
         self.assertEqual(on, [])
 
     def test_contoso_hr_tools_enabled(self):
-        # #209 AC1: the assistant may call contoso-hr's tools (the allowlist has them).
+        # The assistant may call contoso-hr's tools (the allowlist has them).
         front, _ = parse_agent(self.scout)
         ruleset = self.global_rules + rules(front["permission"])
         self.assertTrue(HR_TOOLS <= set(self.allow))
@@ -203,7 +203,7 @@ class AgentTests(unittest.TestCase):
                          "lab-tools_get_my_absences (allowlisted) is not enabled")
 
     def test_chat_prompt_is_fresh(self):
-        # #209 AC2: the hosted chat's prompt is generated from this agent and the skill.
+        # The hosted chat's prompt is generated from this agent and the skill.
         out = subprocess.run(["python3", str(CHAT_PROMPT), "--check"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
 

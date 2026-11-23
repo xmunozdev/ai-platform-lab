@@ -1,15 +1,15 @@
-# The lab's one Gateway (#10, ADR 0012). The controller deploys its proxy (Deployment and Service
-# `lab-gateway`) from the AgentgatewayParameters below. Models attach to the listener (#50).
+# The lab's one Gateway (ADR 0012). The controller deploys its proxy (Deployment and Service
+# `lab-gateway`) from the AgentgatewayParameters below. Models attach to the listener.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters
 metadata: {name: lab-gateway}
 spec:
-  # AC5: the proxy container's requests/limits. Idle ~9Mi on k3d; re-size from `kubectl top`.
+  # The proxy container's requests/limits. Idle ~9Mi on k3d; re-size from `kubectl top`.
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
   # The chart default is LoadBalancer, and k3s ServiceLB would bind host :80 ahead of ufw.
-  # Laptop access is the loopback NodePort lab-gateway-nodeport (nodeport.yaml, #51).
+  # Laptop access is the loopback NodePort lab-gateway-nodeport (nodeport.yaml).
   service:
     spec: {type: ClusterIP}
   # k3s here is IPv4 single-stack; with IPv6 on, the proxy can't bind where the kernel lacks it.
@@ -40,13 +40,13 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
-      # Models must be listed to attach (#50); HTTPRoute stays allowed for MCP/A2A later.
+      # Models must be listed to attach; HTTPRoute stays allowed for MCP/A2A later.
       allowedRoutes:
         namespaces: {from: Same}
         kinds:
           - {group: agentgateway.dev, kind: AgentgatewayModel}
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
-    # #22: Open WebUI's listener. A static key (auth.yaml) and the NetworkPolicy admit only Open
+    # Open WebUI's listener. A static key (auth.yaml) and the NetworkPolicy admit only Open
     # WebUI; models only, no MCP. Pod port = Service port 8080.
     - name: chat
       protocol: HTTP

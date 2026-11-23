@@ -1,4 +1,4 @@
-# What Kustomization observability applies (#139). The Flux objects set their own namespace.
+# What Kustomization observability applies. The Flux objects set their own namespace.
 # values.yaml and values-e2e.yaml stay the one copy of the values (render.sh and check.sh read
 # them): the HelmRelease reads values.yaml from this ConfigMap, and the e2e overlay adds
 # values-e2e.yaml on top. Flux builds with no load restrictions, so ../../ is allowed.
