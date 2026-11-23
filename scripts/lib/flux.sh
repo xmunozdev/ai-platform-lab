@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Flux-managed components (ADR 0021; k8s-component skill, "Flux"). Sourced by their
-# install.sh (flux_apply) and smoke.sh (flux_ready). Needs KUBE_CONTEXT and LAB_ENV.
+# install.sh (flux_apply) and smoke.py (flux_ready). Needs KUBE_CONTEXT and LAB_ENV.
 #   e2e: the Flux objects come from <c>/flux/e2e and read OCIRepository `lab` (the pushed tree).
 #   vm:  lab-root applies <c>/flux from GitRepository `lab` (main); install.sh doesn't run there.
 
@@ -72,7 +72,7 @@ flux_apply() {
   else echo "flux: $(flux_name "$c") not Ready at ${rev:-?} in ${secs}s: $out" >&2; return 1; fi
 }
 
-# smoke.sh of a Flux-managed component <c> (with and on the live objects):
+# smoke.py of a Flux-managed component <c> (Smoke.flux_ready), on the live objects:
 # prints ok/FAIL lines, returns 1 if any failed.
 flux_ready() {
   local c="${1%/}" name rev out

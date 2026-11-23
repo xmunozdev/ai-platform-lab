@@ -20,7 +20,7 @@ except through the blocked protocol (`steward` skill). GitHub: `gh` if present, 
    plan first with the `Plan` agent. Keep the diff to the issue (≈ ≤ 400 lines); other ideas →
    new `idea` issue. Wrong/contradictory AC or product unlike its docs → blocked protocol.
    Missing Secret/account/laptop step → `human-task` issue with exact steps, e2e stand-in.
-4. **Checks:** the issue's "Checks" in `smoke.sh` (happy path + a denial with a control per new
+4. **Checks:** the issue's "Checks" in `smoke.py` (happy path + a denial with a control per new
    boundary, ≤ 5), each named by its outcome; no issue/AC numbers in code or comments. Update the component README and `docs/architecture.md` only where the
    change makes them wrong (tables are generated).
 5. **Verify:** `scripts/check.sh` green (commit the regenerated tables). Run `scripts/e2e.sh`

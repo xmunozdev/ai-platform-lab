@@ -40,7 +40,7 @@ marked blocks here.
 ## Owner config
 
 - Secret `platform/atlassian-mcp`, key `authorization` = `Basic base64(email:token)`,
-  read-only scoped token, 90-day expiry. Expired token → the smoke's tools/list check fails: renew it first.
+  read-only scoped token, 90-day expiry. Expired token → Rovo's tools fail on /mcp: renew it first.
 - Secret `platform/lab-gateway-exchange`, key `client-secret` = `identity/keycloak-gateway-exchange`'s.
   Wrong/missing → contoso-hr tools fail (Rovo unaffected).
 - ConfigMap `flux-system/lab-settings`, key `cloudId` (site UUID). Missing → Kustomization not

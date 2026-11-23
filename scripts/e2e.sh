@@ -5,7 +5,7 @@
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked (the nightly --all smokes them)
 #   scripts/e2e.sh --all               install and smoke every component (nightly), with the
-#                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.sh)
+#                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.py)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
 #                                      then this tree through Flux: same objects, no duplicates;
 #                                      a target's e2e/takeover.sh before|after <dir> adds its own
@@ -58,7 +58,7 @@ case "${1:-}" in
 esac
 if ((${#targets[@]} == 0)); then log "no components to test"; exit 0; fi
 targets=("${targets[@]%/}")
-smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped dependencies
+smoke_all() { # runs the smoke.py of each `smoke` line; logs the skipped dependencies
   local line c failed=0
   for line in "${plan[@]}"; do
     c="${line#* }"
@@ -70,7 +70,7 @@ smoke_all() { # runs the smoke.sh of each `smoke` line; logs the skipped depende
 }
 smoke_one() { # <component>: prints its FAIL and SKIP lines (every non-ok line if it failed), then one summary
   local c="$1" t=$SECONDS out rc=0
-  out="$("./$c/smoke.sh" 2>&1)" || rc=$?
+  out="$("./$c/smoke.py" 2>&1)" || rc=$?
   if ((rc)); then grep -v '^ok ' <<<"$out" || true; else grep '^SKIP' <<<"$out" || true; fi
   count() { grep -c "^$1" <<<"$out" || true; }
   log "smoke $c: $(count "ok ") ok, $(count SKIP) skip, $(count FAIL) fail ($((SECONDS - t))s)$( ((rc)) && echo ' FAILED')"

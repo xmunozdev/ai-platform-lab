@@ -322,7 +322,7 @@ grep -qx 'OnCalendar=minutely' deploy/lab-verify.timer && grep -qx 'User=labveri
   pass "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap" ||
   fail "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap"
 
-# --- scripts/lib/code_rules.py: issue numbers anywhere; config reads and check count in smoke.sh ---
+# --- scripts/lib/code_rules.py: issue numbers anywhere; config reads and check count in smoke.py ---
 cr="$tmp/cr"; mkdir -p "$cr/platform/x" "$cr/docs"
 cr_run() { (cd "$cr" && python3 "$OLDPWD/scripts/lib/code_rules.py" "$@" 2>&1); }
 # The rejected samples are assembled at run time, so this file passes the rules itself.
@@ -334,16 +334,18 @@ crout="$(cr_run platform/x/install.sh)" && fail "code rules reject an issue numb
   { grep -q "issue reference" <<<"$crout" && pass "code rules reject an issue number in a comment" || fail "code rules reject an issue number in a comment" "$crout"; }
 cr_run docs/notes.md >/dev/null && fail "code rules reject an AC label" || pass "code rules reject an AC label"
 crout="$(cr_run platform/x/README.md)" && pass "code rules pass plain text, \${#arr[@]} and colors" || fail "code rules pass plain text" "$crout"
-# shellcheck disable=SC2016 # the sample's $(...) is text for the rules, not for this shell
-printf 'img="$(k get pods -o jsonpath={.items[*].spec.containers[*].image})"\n' >"$cr/platform/x/smoke.sh"
-crout="$(cr_run platform/x/smoke.sh)" && fail "code rules reject an image read in smoke.sh" ||
-  { grep -q 'container image' <<<"$crout" && pass "code rules reject an image read in smoke.sh" || fail "code rules reject an image read in smoke.sh" "$crout"; }
+# shellcheck disable=SC2016 # Python text for the rules, not for this shell
+printf 'img = s.out("get", "pods", "-o", "jsonpath={.items[*].spec.containers[*].image}")\n' >"$cr/platform/x/smoke.py"
+crout="$(cr_run platform/x/smoke.py)" && fail "code rules reject an image read in smoke.py" ||
+  { grep -q 'container image' <<<"$crout" && pass "code rules reject an image read in smoke.py" || fail "code rules reject an image read in smoke.py" "$crout"; }
+printf 'np = s.get("-n", "x", "networkpolicy", "default-deny")\n' >"$cr/platform/x/smoke.py"
+cr_run platform/x/smoke.py >/dev/null && fail "code rules reject a NetworkPolicy read in smoke.py" || pass "code rules reject a NetworkPolicy read in smoke.py"
 # shellcheck disable=SC2016 # as above
-printf 'v="$(k get pod p -o jsonpath={.spec.containers[0].resources.limits.memory})" # lint-ok: the default the LimitRange set\n' >"$cr/platform/x/smoke.sh"
-cr_run platform/x/smoke.sh >/dev/null && pass "code rules accept a config read marked lint-ok" || fail "code rules accept a config read marked lint-ok"
-for i in $(seq 1 61); do echo "if true; then ok \"check $i\"; fi"; done >"$cr/platform/x/smoke.sh"
-crout="$(cr_run platform/x/smoke.sh)" && fail "code rules cap smoke.sh at 60 checks" ||
-  { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.sh at 60 checks" || fail "code rules cap smoke.sh at 60 checks" "$crout"; }
+printf 'v = s.out("get", "pod", "p", "-o", "jsonpath={.spec.containers[0].resources.limits.memory}")  # lint-ok: the default the LimitRange set\n' >"$cr/platform/x/smoke.py"
+cr_run platform/x/smoke.py >/dev/null && pass "code rules accept a config read marked lint-ok" || fail "code rules accept a config read marked lint-ok"
+for i in $(seq 1 61); do echo "s.check(\"check $i\", True)"; done >"$cr/platform/x/smoke.py"
+crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
+  { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"

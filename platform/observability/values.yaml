@@ -68,7 +68,7 @@ config:
               - targets: [lab-gateway-metrics.platform.svc.cluster.local:15020]
             # Stay far below 1000 series from the gateway (Grafana Cloud free: 10k in total).
             # Only whole metric names are dropped; _sum and _count stay, so averages and rates
-            # still work. smoke.sh applies these rules to the proxy's /metrics to count series.
+            # still work. smoke.py applies these rules to the proxy's /metrics to count series.
             metric_relabel_configs:
               # HTTP latency buckets per backend × status × 15 buckets: the largest set, and it
               # grows with every status code. Per-model latency percentiles come from

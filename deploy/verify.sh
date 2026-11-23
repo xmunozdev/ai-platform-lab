@@ -9,7 +9,7 @@
 #      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
 #   4. Keep that tree as VERIFY_TREES/releases/<sha> and point VERIFY_TREES/current at it (the
 #      owner re-runs current/deploy/bootstrap-vm.sh from there); keep the 5 newest trees.
-# It runs no smoke.sh: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
+# It runs no smoke.py: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
 # Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
 # output (lab-inspector) for their namespaces, scanned by gitleaks first.
 # A commit is saved as verified only after its report is posted: a failed POST is retried next minute.

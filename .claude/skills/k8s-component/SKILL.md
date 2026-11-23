@@ -1,6 +1,6 @@
 ---
 name: k8s-component
-description: The ai-platform-lab component contract - folder layout, install.sh, smoke.sh, deps, e2e stand-ins, limits, pinning, NetworkPolicies, secrets, Flux wiring. Load before adding or changing anything under infra/ or platform/.
+description: The ai-platform-lab component contract - folder layout, install.sh, smoke.py, deps, e2e stand-ins, limits, pinning, NetworkPolicies, secrets, Flux wiring. Load before adding or changing anything under infra/ or platform/.
 ---
 
 # Component contract
@@ -19,7 +19,7 @@ README.md          ≤ 40 lines: what + enterprise equivalent, deps, gotchas, ow
 install.sh         e2e installer: e2e/ stand-ins → check-secret.sh → flux_apply <component>;
                    `set -euo pipefail`, uses KUBE_CONTEXT + LAB_ENV, idempotent, never
                    creates real Secrets
-smoke.sh           outcome checks (k3d only)
+smoke.py           outcome checks on k3d (scripts/lib/smoke.py), executable
 deps               components needed first, one per line
 chart.env          charts only: CHART_REPO, CHART, CHART_VERSION, RELEASE, NAMESPACE (the one pin)
 values.yaml        and/or manifests/kustomization.yaml (sets namespace)
@@ -29,18 +29,22 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
                    component), release/ for charts, e2e/ overlay
 ```
 
-## smoke.sh
+## smoke.py
 
-- `set -uo pipefail`; prints `ok …`/`FAIL …`/`SKIP …`; runs all checks; non-zero on any FAIL.
+- Python 3, standard library, on `scripts/lib/smoke.py` (copy a small one, e.g.
+  `platform/cert-manager/smoke.py`): `s.probe(...)` + `s.ready(...)` for settled probe pods,
+  `s.check(what, cond, why)`, `s.denial(what, control=..., blocked=...)` (control fails → SKIP,
+  never ok), `s.internet(...)`, `Contoso` for realm contoso tokens, `Browser` for the public
+  path, `s.flux_ready()`, `s.done()`. Runs on k3d only (e2e); there is no VM branch.
 - ≤ 5 new checks per issue: one request through the real path; per new security boundary the
-  denial **plus a control** in the same run (control fails → SKIP, never ok).
+  denial **plus a control** in the same run.
 - Never check: fields from our own manifests (images, limits, ports…), upstream product
-  behaviour, docs text, VM-only things. Probe from settled in-cluster pods.
-- Slow checks (minutes of waiting) that aren't a boundary's only proof: `if smoke_full; then …
-  else echo "SKIP … (nightly: SMOKE_FULL=1)"; fi`.
+  behaviour, docs text. Probe from settled in-cluster pods.
+- Slow checks (minutes of waiting) that aren't a boundary's only proof: `if not s.full:
+  s.skip(what, "nightly: SMOKE_FULL=1")`.
 - Name a check by what it proves ("no token → 401"), never by issue or AC number.
 - `scripts/lib/code_rules.py` (in `check.sh`) rejects the "never" reads and > 60 checks per
-  smoke.sh; a read that is itself an outcome (a dry-run pod's defaults, drift Flux must revert)
+  smoke.py; a read that is itself an outcome (a dry-run pod's defaults, drift Flux must revert)
   ends with `# lint-ok: <why>`. A check of the "never" kind that breaks → delete it.
 
 ## Rules
@@ -48,7 +52,7 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 - **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability` (+ `cert-manager`,
   `flux-system`, `lab-smoke` for their owners only).
 - **Resources:** requests + limits on every container; fit the namespace quota (`infra/k3s`),
-  plus one rolling-update surge pod; raising it → also `QUOTA` in `infra/k3s/smoke.sh`.
+  plus one rolling-update surge pod.
   `docs/architecture.md` tables regenerate from the render.
 - **Pins:** exact chart versions and image tags; read that version's docs first.
 - **Network:** namespaces are default-deny. Ship the allows the component needs (both sides of

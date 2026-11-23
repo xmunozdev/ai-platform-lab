@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static checks: what CI runs before e2e (ADR 0009). Runs every step, then fails if any failed.
-#   ShellCheck · code rules · tooling self-tests · per component: contract files, render, policy, kubeconform
+#   ShellCheck · Python compiles · code rules · tooling self-tests · per component: contract files, render, policy, kubeconform
 #   · clusters/vm (Flux root) · vendored Flux export unedited
 #   · generated tables in docs/architecture.md · Mermaid diagrams render · gitleaks
 # Env: CHECK_SKIP_MERMAID=1 skips the diagram render (needs Node + a Chrome for puppeteer).
@@ -17,7 +17,11 @@ step "shellcheck"
 mapfile -t shells < <(git ls-files '*.sh'; git ls-files --others --exclude-standard '*.sh')
 shellcheck -x "${shells[@]}" || fail "shellcheck"
 
-step "code rules (no issue numbers; smoke.sh proves outcomes, not config)"
+step "Python compiles (smoke.py files, scripts/lib)"
+mapfile -t pys < <(git ls-files '*.py'; git ls-files --others --exclude-standard '*.py')
+if python3 -m py_compile "${pys[@]}"; then echo "${#pys[@]} files"; else fail "Python compile"; fi
+
+step "code rules (no issue numbers; smoke.py proves outcomes, not config)"
 python3 scripts/lib/code_rules.py || fail "code rules (scripts/lib/code_rules.py)"
 
 step "tooling self-tests"
@@ -42,8 +46,8 @@ kubeconform_args=(-strict -summary -ignore-missing-schemas
 
 for c in $(list_components); do
   step "component $c"
-  for f in README.md install.sh smoke.sh; do [[ -f "$c/$f" ]] || fail "$c: missing $f"; done
-  for f in install.sh smoke.sh; do [[ -f "$c/$f" && ! -x "$c/$f" ]] && fail "$c: $f not executable"; done
+  for f in README.md install.sh smoke.py; do [[ -f "$c/$f" ]] || fail "$c: missing $f"; done
+  for f in install.sh smoke.py; do [[ -f "$c/$f" && ! -x "$c/$f" ]] && fail "$c: $f not executable"; done
   ns=""
   [[ -f "$c/chart.env" ]] && ns="$(sed -n 's/^NAMESPACE=//p' "$c/chart.env")"
   [[ -z "$ns" && -f "$c/manifests/kustomization.yaml" ]] && ns="$(sed -n 's/^namespace:[[:space:]]*//p' "$c/manifests/kustomization.yaml")"

@@ -14,7 +14,7 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 4. **Fake data, no secrets in Git.** Secrets are made by the owner and referenced by name.
 5. **One issue = one small PR** from a `claude/` branch, Conventional Commits. Never push `main`.
 6. **Prove outcomes, not config:** happy path + a denial with a control per new security
-   boundary, in `smoke.sh` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover;
+   boundary, in `smoke.py` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover;
    `check.sh` rejects smoke reads of images, resources, pins and policy specs (`code_rules.py`).
 
 ## Output

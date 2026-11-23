@@ -1,5 +1,5 @@
 # The VM verify agent's identity (ADR 0021): ServiceAccount kube-system/lab-smoke reads the
-# Flux objects (deploy/verify.sh); it runs no smoke.sh (ADR 0022). Its SA, token and kubeconfig come
+# Flux objects (deploy/verify.sh); it runs no smoke.py (ADR 0022). Its SA, token and kubeconfig come
 # from deploy/bootstrap-vm.sh (like lab-inspector); what it may do lives here: read everything
 # except Secrets, nothing else.
 #
