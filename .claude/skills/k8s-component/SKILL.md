@@ -6,7 +6,8 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 # Component contract
 
 `scripts/check.sh` enforces the mechanical parts (files, renders, `policy.py`: limits, pins,
-namespaces, RBAC, open policies, no Secret values; kubeconform; Flux rules in
+namespaces, RBAC, open policies, no Secret values, Openrouter `:free` and last in failover,
+realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 `scripts/lib/flux_check.py`). Copy an existing component of the same shape: chart →
 `platform/observability`; manifests → `platform/oauth2-proxy`; controller-created workload →
 `platform/public-gateway`.

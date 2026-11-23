@@ -1,0 +1,25 @@
+# expect: model-cost
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: openrouter-free, namespace: platform}
+spec:
+  match: {model: "google/gemma-4-31b-it:free"}
+  provider: Openrouter
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: groq, namespace: platform}
+spec:
+  match: {model: openai/gpt-oss-20b}
+  provider: Groq
+---
+# Openrouter before the last priority: it would take traffic while Groq still has quota.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: coder, namespace: platform}
+spec:
+  virtualModel:
+    failover:
+      targets:
+        - {modelRef: {name: openrouter-free}, priority: 0}
+        - {modelRef: {name: groq}, priority: 1}

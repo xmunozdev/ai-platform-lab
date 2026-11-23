@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Repo rules that review keeps missing. Run by scripts/check.sh; exits 1 on any finding.
 
-  code_rules.py [file ...]   check these files (default: every tracked file)
+  code_rules.py [file ...]   check these files (default: tracked and new untracked files)
 
-1. No issue references: `#12`, `#12 AC3`, `AC1-AC4` in code, comments, configs, docs and check
-   names. Say what a line does, not which ticket asked for it: tickets close, the code stays.
-   Commit messages and PR bodies are where issue numbers go.
+1. No issue references (a hash and an issue number, or an acceptance-criterion label: AC plus a
+   number) in code, comments, configs, docs and check names. Say what a line does, not which
+   ticket asked for it: tickets close, the code stays. Issue numbers go in commits and PRs.
 2. smoke.sh proves outcomes (a request works, a denial holds), never reads desired state back:
    no image tags, resources, securityContext, chart pins, NetworkPolicy or Flux specs, Flux
    annotations. Git, scripts/policy.py and Flux already cover those (k8s-component skill).
@@ -37,7 +37,9 @@ MAX_CHECKS = 60
 
 
 def tracked():
-    return subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+    """Tracked files plus new ones not yet added, so a local run sees what CI will."""
+    git = lambda *a: subprocess.run(["git", "ls-files", *a], capture_output=True, text=True, check=True).stdout.split()
+    return sorted(set(git() + git("--others", "--exclude-standard")))
 
 
 def main(paths):
