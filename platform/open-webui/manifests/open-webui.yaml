@@ -1,9 +1,9 @@
-# Open WebUI, the hosted chat (#88, ADR 0018). Env vars are those of v0.13.3 (config.py/env.py at
+# Open WebUI, the hosted chat (ADR 0018). Env vars are those of v0.13.3 (config.py/env.py at
 # that tag; README lists each). ENABLE_PERSISTENT_CONFIG=false: env is the only truth, admin UI
 # changes last until the next restart.
 apiVersion: v1
 kind: PersistentVolumeClaim
-# Never pruned (#141 AC7): chat history survives a bad commit that drops it.
+# Never pruned: chat history survives a bad commit that drops it.
 metadata:
   name: open-webui-data
   annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
@@ -45,7 +45,7 @@ spec:
             - name: WEBUI_SECRET_KEY
               valueFrom: {secretKeyRef: {name: open-webui, key: secret-key}}
             - {name: ENABLE_PERSISTENT_CONFIG, value: "false"}
-            # Auth: oauth2-proxy (#82) sets X-Forwarded-Email; only it may connect (NetworkPolicy).
+            # Auth: oauth2-proxy sets X-Forwarded-Email; only it may connect (NetworkPolicy).
             # No role header: a header must never grant admin.
             - {name: WEBUI_AUTH_TRUSTED_EMAIL_HEADER, value: X-Forwarded-Email}
             - {name: WEBUI_ADMIN_EMAIL, value: owner@lab.xmunoz.dev}
@@ -57,8 +57,8 @@ spec:
             - {name: ENABLE_API_KEYS, value: "false"}
             - {name: JWT_EXPIRES_IN, value: 12h}
             - {name: CORS_ALLOW_ORIGIN, value: https://code.lab.xmunoz.dev}
-            # Models: the gateway aliases only, on lab-gateway's keyed listener chat (#22). The key is
-            # the owner's Secret lab-gateway-chat-key (#170), sent as Authorization: Bearer.
+            # Models: the gateway aliases only, on lab-gateway's keyed listener chat. The key is
+            # the owner's Secret lab-gateway-chat-key, sent as Authorization: Bearer.
             - {name: ENABLE_OLLAMA_API, value: "false"}
             - {name: ENABLE_OPENAI_API, value: "true"}
             - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local:8080/v1}

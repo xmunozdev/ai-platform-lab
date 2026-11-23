@@ -1,16 +1,16 @@
-# Atlassian Rovo MCP behind lab-gateway at /mcp (#114, ADR 0019). MCP clients call
+# Atlassian Rovo MCP behind lab-gateway at /mcp (ADR 0019). MCP clients call
 # http://lab-gateway.platform/mcp; the proxy is an MCP server to them and a client to Rovo.
 #
 # Credential: the proxy sets Authorization to Secret atlassian-mcp, key authorization (owner,
-# #111), as-is: `location.header` without `prefix` writes the raw "Basic base64(email:token)"
+# ), as-is: `location.header` without `prefix` writes the raw "Basic base64(email:token)"
 # (the default location would add "Bearer "). Backend auth overwrites any Authorization the
-# client sent, so clients hold no Atlassian credential and can't pick another one (AC3).
+# client sent, so clients hold no Atlassian credential and can't pick another one.
 #
 # prefixMode Never: tool names stay as Rovo names them (searchJiraIssuesUsingJql), also once
 # Phase 6 adds a second target here (contoso-hr); names must then be unique across targets.
 # One backend for all MCP targets, so new targets go in this list.
 #
-# Path /v2/mcp: the endpoint Atlassian documents for API-token (Basic) auth. #111 step 6 confirms it.
+# Path /v2/mcp: the endpoint Atlassian documents for API-token (Basic) auth. step 6 confirms it.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayBackend
 metadata: {name: lab-mcp}

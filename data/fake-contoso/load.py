@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load the Contoso Iberia fixtures (#112) into an Atlassian Cloud site (#113). Stdlib only.
+"""Load the Contoso Iberia fixtures into an Atlassian Cloud site. Stdlib only.
 
   ATLASSIAN_SITE=x.atlassian.net ATLASSIAN_EMAIL=... ATLASSIAN_API_TOKEN=... \\
     python3 data/fake-contoso/load.py [--dry-run]
@@ -29,7 +29,7 @@ PROJECT = "ITS"
 SPACES = {"HR": "Human Resources", "IT": "IT", "FIN": "Finance"}
 ENV = ("ATLASSIAN_SITE", "ATLASSIAN_EMAIL", "ATLASSIAN_API_TOKEN")
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
-RESET = f"keys only line up on an empty project: recreate {PROJECT} empty (#117) and run again"
+RESET = f"keys only line up on an empty project: recreate {PROJECT} empty and run again"
 
 
 class LoadError(Exception):
@@ -260,12 +260,12 @@ def fix(http: Http, key: str, t: dict, me: str, changes: list):
 def plan_jira(http: Http, tickets: list, me: str) -> list:
     """GET-only checks. Returns [(ticket, None | drift list)]: None = create. Raises on foreign issues."""
     if http.get(f"/rest/api/3/project/{PROJECT}", missing_ok=True) is None:
-        raise LoadError(f"Jira project {PROJECT} not found: create it first (#111 step 2)")
+        raise LoadError(f"Jira project {PROJECT} not found: create it first (data/fake-contoso/README.md)")
     types = issue_types(http)
     missing = sorted({t["type"] for t in tickets} - set(types))
     if missing:
         raise LoadError(f"project {PROJECT} lacks issue types {', '.join(missing)}: add them in "
-                        f"Project settings → Issue types (#117), then run again")
+                        f"Project settings → Issue types, then run again")
     fixture_keys = {t["key"] for t in tickets}
     foreign = [k for k in project_keys(http) if k not in fixture_keys]
     if foreign:
@@ -326,7 +326,7 @@ def run(http: Http, dry_run: bool) -> int:
     for key in new_spaces:
         if not dry_run:
             http.post("/wiki/rest/api/space", {"key": key, "name": SPACES[key], "description": {
-                "plain": {"value": f"Contoso Iberia {SPACES[key]} (fake data, #112)", "representation": "plain"}}})
+                "plain": {"value": f"Contoso Iberia {SPACES[key]} (fake data)", "representation": "plain"}}})
             ids[key] = space_id(http, key)
         print(f"{verb} space {key}")
     for space, slug, meta, body in new_pages:
@@ -361,7 +361,7 @@ def run(http: Http, dry_run: bool) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="load.py", description="Load the Contoso Iberia fixtures into Atlassian (#113).")
+    p = argparse.ArgumentParser(prog="load.py", description="Load the Contoso Iberia fixtures into Atlassian.")
     p.add_argument("--dry-run", action="store_true", help="print the planned actions; only GET requests")
     args = p.parse_args(argv)
     missing = [v for v in ENV if not os.environ.get(v)]

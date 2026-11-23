@@ -1,16 +1,16 @@
-// Rovo MCP stand-in for e2e (njs, #114). A minimal StreamableHTTP MCP server:
+// Rovo MCP stand-in for e2e (njs). A minimal StreamableHTTP MCP server:
 //  - every request: 401 unless Authorization equals env ATLASSIAN_AUTH (the Secret's value), so a
-//    200 proves the gateway injected the Secret and dropped what the client sent (AC2, AC3);
+//    200 proves the gateway injected the Secret and dropped what the client sent;
 //  - initialize (echoes protocolVersion, sets Mcp-Session-Id), notifications → 202,
-//    tools/list (the six read tools of the #115 allowlist and two write tools, Rovo's names),
+//    tools/list (the six read tools of the allowlist and two write tools, Rovo's names),
 //    tools/call → text "mock <tool> auth-ok";
 //  - every tools/call is counted per tool (shared dict `calls`); GET /calls returns the counts,
-//    so smoke can prove a denied call never reached upstream (#115 AC2);
+//    so smoke can prove a denied call never reached upstream;
 //  - tools/list is padded past 128 KiB, like Rovo's real list (tens of KB): smoke must parse a
-//    big reply whole (#114: a 4000-char cut broke the first VM deploy);
+//    big reply whole (a 4000-char cut once broke a VM deploy);
 //  - every tools/call records the cloudId it arrived with (shared dict `cloudids`, keyed by
 //    arguments.issueIdOrKey, else the tool name; "(none)" if absent); GET /cloudids returns them,
-//    so smoke can prove the gateway set the site (#129 AC2);
+//    so smoke can prove the gateway set the site;
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
 //    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014).
 var TOOLS = [
@@ -72,13 +72,13 @@ function mcp(r) {
       return error(r, req.id, -32601, 'mock: method not found ' + req.method);
   }
 }
-// GET /calls: {"<tool>": <tools/call count>} since the stand-in started (#115 AC2).
+// GET /calls: {"<tool>": <tools/call count>} since the stand-in started.
 function calls(r) {
   var out = {};
   ngx.shared.calls.keys().forEach(function (k) { out[k] = ngx.shared.calls.get(k); });
   send(r, 200, out);
 }
-// GET /cloudids: {"<issueIdOrKey or tool>": "<cloudId it arrived with>"} (#129 AC2).
+// GET /cloudids: {"<issueIdOrKey or tool>": "<cloudId it arrived with>"}.
 function cloudids(r) {
   var out = {};
   ngx.shared.cloudids.keys().forEach(function (k) { out[k] = ngx.shared.cloudids.get(k); });

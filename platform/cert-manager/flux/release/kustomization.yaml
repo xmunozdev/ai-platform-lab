@@ -1,4 +1,4 @@
-# What Kustomization cert-manager applies (#138). The Flux objects set their own namespace.
+# What Kustomization cert-manager applies. The Flux objects set their own namespace.
 # values.yaml stays the one copy of the values (render.sh and check.sh read it): the HelmRelease
 # reads it from this ConfigMap. Flux builds with no load restrictions, so ../../ is allowed
 # (kubectl needs --load-restrictor LoadRestrictionsNone).

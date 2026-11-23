@@ -1,4 +1,4 @@
-# oauth2-proxy v7.15.6 (#82, ADRs 0016, 0018): the OIDC code flow (Keycloak realm lab-admin, client
+# oauth2-proxy v7.15.6 (ADRs 0016, 0018): the OIDC code flow (Keycloak realm lab-admin, client
 # opencode-web, PKCE S256) in front of Open WebUI. Flags are those of v7.15.6 (`--help` of the
 # pinned image; README links the docs).
 apiVersion: apps/v1
@@ -14,7 +14,7 @@ spec:
         app: oauth2-proxy
         # NetworkPolicies select this one; the Service selects `app`, so smoke probes can copy it.
         app.kubernetes.io/name: oauth2-proxy
-        # AC6: Keycloak's ingress admits these pods; Open WebUI's admits chat clients.
+        # Keycloak's ingress admits these pods; Open WebUI's admits chat clients.
         lab.ai/keycloak-client: "true"
         lab.ai/chat-client: "true"
     spec:
@@ -29,7 +29,7 @@ spec:
         - name: oauth2-proxy
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
           args:
-            # AC1/AC5: the issuer checked in the ID token is the public one; the browser goes to the
+            # The issuer checked in the ID token is the public one; the browser goes to the
             # public login page; token redeem and JWKS go to Keycloak's Service, never the public IP.
             - --provider=keycloak-oidc
             - --client-id=opencode-web
@@ -43,7 +43,7 @@ spec:
             - --scope=openid email profile
             # Any verified email of realm lab-admin (only the owner exists there).
             - --email-domain=*
-            # AC1: cookie scoped to code.lab only, at most 12 h. Sessions end at the access token's
+            # Cookie scoped to code.lab only, at most 12 h. Sessions end at the access token's
             # expiry (Keycloak: 5 min) unless refreshed, so refresh before that.
             - --cookie-secure=true
             - --cookie-httponly=true
@@ -51,7 +51,7 @@ spec:
             - --cookie-domain=code.lab.xmunoz.dev
             - --cookie-expire=12h
             - --cookie-refresh=4m
-            # AC2: X-Forwarded-User/-Email/-Preferred-Username/-Groups from the session; a client's
+            # X-Forwarded-User/-Email/-Preferred-Username/-Groups from the session; a client's
             # own copies are deleted first. No tokens or basic auth go upstream, so Open WebUI's own
             # Bearer token passes through untouched.
             - --upstream=http://open-webui:8080/
@@ -63,7 +63,7 @@ spec:
             - --pass-authorization-header=false
             - --set-xauthrequest=false
             - --skip-jwt-bearer-tokens=false
-            # AC3: browsers go straight to Keycloak; API calls get 401, not a login page.
+            # Browsers go straight to Keycloak; API calls get 401, not a login page.
             - --skip-provider-button=true
             - --api-route=^/api/
             - --api-route=^/ws/

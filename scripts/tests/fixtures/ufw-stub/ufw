@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test stub for deploy/firewall.sh (#59). State lives in $UFW_STUB_DIR:
+# Test stub for deploy/firewall.sh. State lives in $UFW_STUB_DIR:
 #   fail_left  number of calls (other than `status`) that still fail, like the real
 #              "ERROR: Could not load logging rules"
 #   no_enable  if present, `--force enable` "succeeds" but the firewall stays inactive

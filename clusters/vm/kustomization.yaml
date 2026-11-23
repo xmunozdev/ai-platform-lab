@@ -1,4 +1,4 @@
-# The VM's Flux root (#136, ADR 0021). platform/flux/install.sh applies it on each VM deploy (#137);
+# The VM's Flux root (ADR 0021). platform/flux/install.sh applies it on each VM deploy;
 # once GitHub accepts the deploy key, Kustomization `flux-system` (sync.yaml) reconciles it from `main`: Flux itself from
 # platform/flux/manifests, its own sync objects, and lab-root for the components.
 apiVersion: kustomize.config.k8s.io/v1beta1

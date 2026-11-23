@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Flux-managed components (#138, ADR 0021; k8s-component skill, "Flux"). Sourced by their
+# Flux-managed components (ADR 0021; k8s-component skill, "Flux"). Sourced by their
 # install.sh (flux_apply) and smoke.sh (flux_ready). Needs KUBE_CONTEXT and LAB_ENV.
 #   e2e: the Flux objects come from <c>/flux/e2e and read OCIRepository `lab` (the pushed tree).
 #   vm:  lab-root applies <c>/flux from GitRepository `lab` (main); install.sh doesn't run there.
@@ -72,17 +72,17 @@ flux_apply() {
   else echo "flux: $(flux_name "$c") not Ready at ${rev:-?} in ${secs}s: $out" >&2; return 1; fi
 }
 
-# smoke.sh of a Flux-managed component <c> (#138 AC6, with AC1-AC4 and AC7 on the live objects):
+# smoke.sh of a Flux-managed component <c> (with and on the live objects):
 # prints ok/FAIL lines, returns 1 if any failed.
 flux_ready() {
   local c="${1%/}" name rev out
   name="$(flux_name "$c")"
   rev="$(flux_expected_rev)"
-  if [[ -z "$rev" ]]; then echo "FAIL #138 AC6 $c: no revision to check (lab source not ready)"; return 1; fi
+  if [[ -z "$rev" ]]; then echo "FAIL $c: no revision to check (lab source not ready)"; return 1; fi
   if ! out="$(flux_wait "$name" "${FLUX_READY_TIMEOUT:-300}" "$rev")"; then
-    echo "FAIL #138 AC6 Kustomization $name is Ready at $rev: $out"; return 1
+    echo "FAIL Kustomization $name is Ready at $rev: $out"; return 1
   fi
-  echo "ok #138 AC6 Kustomization $name is Ready at $out"
+  echo "ok Kustomization $name is Ready at $out"
   python3 "$FLUX_LIB/flux_ready.py" "$c" "$name"
 }
 

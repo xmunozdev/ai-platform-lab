@@ -1,4 +1,4 @@
-# Admin console through the owner's SSH tunnel (#79 AC5, ADR 0016), like #51's lab-gateway-nodeport.
+# Admin console through the owner's SSH tunnel (ADR 0016), like lab-gateway-nodeport.
 # k3s runs kube-proxy with nodeport-addresses=127.0.0.1/32 (install.sh checks it first), so this
 # answers on the VM's loopback only: `ssh -N -L 8081:127.0.0.1:30081 <vm>`, then
 # http://localhost:8081/admin/ (Keycloak's admin hostname).

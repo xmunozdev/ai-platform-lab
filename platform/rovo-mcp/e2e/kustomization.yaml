@@ -1,6 +1,6 @@
-# e2e only (#114): the fake Secret, a Rovo MCP stand-in and the policies the smoke checks need,
+# e2e only: the fake Secret, a Rovo MCP stand-in and the policies the smoke checks need,
 # applied before the component. The backend itself comes from flux/e2e (manifests/ with the
-# target pointed at the stand-in); the fake site from lab-settings.yaml (flux-system, #139).
+# target pointed at the stand-in); the fake site from lab-settings.yaml (flux-system).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: platform

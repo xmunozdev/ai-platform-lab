@@ -1,4 +1,4 @@
-# Let's Encrypt issuers (#80 AC3). No email: no expiry mails, and nothing personal in Git. The ACME
+# Let's Encrypt issuers. No email: no expiry mails, and nothing personal in Git. The ACME
 # account key is created by cert-manager in Secret cert-manager/<name>-account.
 # The solver creates, per challenge, a pod + Service + HTTPRoute in the Certificate's namespace;
 # the HTTPRoute attaches to public-gateway's `http` listener. ClusterIP: the default is NodePort.

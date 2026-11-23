@@ -1,4 +1,4 @@
-# SearXNG settings on top of the image's defaults (#88 AC9). Internal only, behind Open WebUI.
+# SearXNG settings on top of the image's defaults. Internal only, behind Open WebUI.
 use_default_settings: true
 general:
   instance_name: lab-search

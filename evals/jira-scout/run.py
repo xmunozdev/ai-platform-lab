@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the jira-scout golden set through OpenCode on the laptop (#19). Stdlib only.
+"""Run the jira-scout golden set through OpenCode on the laptop. Stdlib only.
 
     python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show]
 
@@ -7,7 +7,7 @@ For each case in golden.jsonl it runs `opencode run --agent jira-scout --format 
 and scores the answer: a case passes when every expected source is cited (Jira key or
 Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
 Prints a table and the score; exits 1 when the score is below --min, 2 on bad input.
-No LLM judge: that is Phase 9 (#33-#35).
+No LLM judge: that is Phase 9.
 """
 
 import argparse

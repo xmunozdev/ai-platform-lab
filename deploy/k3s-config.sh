@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the lab's k3s config file (ADR 0012, #51) and prints `changed` or `unchanged`, so
+# Writes the lab's k3s config file (ADR 0012) and prints `changed` or `unchanged`, so
 # bootstrap-vm.sh restarts k3s only when it changed. A different existing file is kept as
 # <file>.bak.<UTC timestamp>. scripts/e2e.sh passes the same kube-proxy arg to k3d
 # (scripts/tests/run.sh checks they match).

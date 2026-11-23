@@ -1,4 +1,4 @@
-"""Runs evals/jira-scout/run.py against a stub `opencode` on PATH (#19 AC4). No network, no model.
+"""Runs evals/jira-scout/run.py against a stub `opencode` on PATH. No network, no model.
 
     python3 -m unittest discover -s evals/jira-scout -p 'test_*.py'
 """

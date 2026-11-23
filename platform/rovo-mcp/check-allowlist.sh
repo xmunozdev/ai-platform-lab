@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Static check of the read-only tool allowlist (#115 AC3). No cluster needed.
+# Static check of the read-only tool allowlist. No cluster needed.
 #   check-allowlist.sh [--names] [file]   (file: manifests/tool-allowlist.yaml)
 # Fails unless the file's one MCP authorization rule is exactly
 #   action: Allow, matchExpressions: [mcp.tool.name in ["<tool>", …]]

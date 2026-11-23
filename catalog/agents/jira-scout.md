@@ -1,12 +1,12 @@
 ---
 description: Read-only assistant for questions about Contoso Iberia Jira issues and Confluence pages
 mode: primary
-# Groq (lab/fast) allows ~8K tokens/minute: the prompt plus the tool schemas don't fit (#67).
+# Groq (lab/fast) allows ~8K tokens/minute: the prompt plus the tool schemas don't fit.
 model: lab/coder
 steps: 8
-# OpenCode 1.19.5: rules apply after the global config's (`lab-tools_*: deny`, #116), in file
+# OpenCode 1.19.5: rules apply after the global config's (`lab-tools_*: deny`), in file
 # order, and the last matching rule wins. Everything is off, then the cite-sources skill and the
-# gateway's read-only allowlist (platform/rovo-mcp/manifests/tool-allowlist.yaml, #115) are
+# gateway's read-only allowlist (platform/rovo-mcp/manifests/tool-allowlist.yaml) are
 # turned back on. catalog/tests/test_agents.py fails if a tool here isn't on that allowlist.
 # Convenience, not control: the gateway enforces the allowlist (ADR 0003).
 permission:

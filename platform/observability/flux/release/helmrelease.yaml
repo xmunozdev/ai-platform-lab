@@ -11,7 +11,7 @@ spec:
 # releaseName, targetNamespace and storageNamespace are the ones `helm upgrade --install` used,
 # so helm-controller adopts the existing release instead of installing a second one. A missing
 # Secret grafana-cloud-otlp leaves the pod in CreateContainerConfigError: the upgrade times out,
-# rolls back and the HelmRelease is not Ready (smoke runs check-secret.sh, #139 AC5).
+# rolls back and the HelmRelease is not Ready (smoke runs check-secret.sh).
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata: {name: otel-collector, namespace: flux-system}

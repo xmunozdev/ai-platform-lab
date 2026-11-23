@@ -618,7 +618,7 @@ def check_models(cfg):
 
 
 def check_mcp(cfg):
-    """An MCP `initialize` on <gateway_url>/mcp answers. WARN-only until #114 is deployed."""
+    """An MCP `initialize` on <gateway_url>/mcp answers. WARN-only until rovo-mcp is deployed."""
     url = cfg["gateway_url"].rstrip("/") + "/mcp"
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
@@ -647,7 +647,7 @@ def check_mcp(cfg):
 
 
 def check_public(cfg):
-    """code.lab answers with a valid certificate and redirects to the auth host. WARN-only (#82)."""
+    """code.lab answers with a valid certificate and redirects to the auth host. WARN-only."""
     url, auth = cfg["code_url"], cfg["auth_host"]
     opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     host = urllib.parse.urlsplit(url).hostname

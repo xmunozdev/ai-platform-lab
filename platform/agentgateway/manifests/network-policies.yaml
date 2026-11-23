@@ -1,7 +1,7 @@
-# agentgateway traffic on top of the platform default-deny (#8, #10, #50, #51).
+# agentgateway traffic on top of the platform default-deny.
 #
 # Controller: watches the API server and serves xDS (9978) to the proxies. It fetches realm
-# contoso's JWKS from Keycloak (#22): label lab.ai/keycloak-client (values.yaml) for Keycloak's
+# contoso's JWKS from Keycloak: label lab.ai/keycloak-client (values.yaml) for Keycloak's
 # ingress, and the egress rule below.
 # The API server is reached through the `kubernetes` Service (443), but kube-router matches
 # after DNAT, so the rule names the real port 6443. The node IP differs between k3d and the VM,
@@ -25,17 +25,17 @@ spec:
           podSelector: {matchLabels: {app: keycloak}}
       ports: [{port: 8080, protocol: TCP}]
 ---
-# Proxy of Gateway lab-gateway (#10, #50, ADR 0012):
+# Proxy of Gateway lab-gateway (ADR 0012):
 # - ingress: pods labelled lab.ai/gateway-client=true in platform on listener http's pod port 80
 #   (kube-router matches after DNAT, so the pod port, not the Service port), and pods labelled
-#   lab.ai/gateway-chat-client=true in agents (Open WebUI) on listener chat's 8080 only (#22);
+#   lab.ai/gateway-chat-client=true in agents (Open WebUI) on listener chat's 8080 only;
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
-# - egress: OTLP gRPC 4317 to the OTel collector in observability, for traces (#14). The
+# - egress: OTLP gRPC 4317 to the OTel collector in observability, for traces. The
 #   collector's own ingress policy admits the proxy on 4317 only (platform/observability);
 # - ingress: the metrics port 15020 from the OTel collector only, which scrapes it through
-#   Service lab-gateway-metrics (#71).
+#   Service lab-gateway-metrics.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: lab-gateway-proxy}
@@ -47,7 +47,7 @@ spec:
     - from:
         - podSelector: {matchLabels: {lab.ai/gateway-client: "true"}}
       ports: [{port: 80, protocol: TCP}]
-    # #22: Open WebUI, on chat only; agents has its own client egress policy (platform/open-webui).
+    # Open WebUI, on chat only; agents has its own client egress policy (platform/open-webui).
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-chat-client: "true"}}
@@ -70,7 +70,7 @@ spec:
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
       ports: [{port: 4317, protocol: TCP}]
 ---
-# Gateway clients (#50): pods in platform labelled lab.ai/gateway-client=true may call the proxy.
+# Gateway clients: pods in platform labelled lab.ai/gateway-client=true may call the proxy.
 # Other namespaces get their own client policy when they need one (kagent, Phase 8).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -84,7 +84,7 @@ spec:
         - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
       ports: [{port: 80, protocol: TCP}]
 ---
-# Laptop access through the loopback NodePort lab-gateway-nodeport (#51). kube-proxy masquerades
+# Laptop access through the loopback NodePort lab-gateway-nodeport. kube-proxy masquerades
 # a request to 127.0.0.1:30080, so the proxy sees the node's cni0 address (first IP of the node's
 # pod subnet 10.42.0.0/24, on k3d and the VM). Kubernetes always admits traffic from a pod's own
 # node, so on this single node the rule states the path rather than gating it.

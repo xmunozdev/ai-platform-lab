@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VM verify agent (#142, ADR 0021). bootstrap-vm.sh installs it root-owned as
+# VM verify agent (ADR 0021). bootstrap-vm.sh installs it root-owned as
 # /usr/local/lib/ai-platform-lab/verify; lab-verify.timer runs it every minute as user labverify.
 # It only calls out (the cluster API on 127.0.0.1, source-controller, api.github.com):
 #   1. GitRepository lab is at a commit not verified yet (state file) -> status vm-smoke `pending`.
@@ -201,7 +201,7 @@ INSTALL_ONLY="kubectl gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools
   fetch_failed "installing the pinned kubectl/gitleaks failed"
 status "$sha" success "Flux applied ${sha:0:7}: every Kustomization and HelmRelease is Ready" || exit 1
 
-# ---------------------------------------------------------------- last verified tree (#146)
+# ---------------------------------------------------------------- last verified tree
 # Only green commits get here, so `current` is always the last verified commit. A problem keeping
 # the tree only warns: it must not turn vm-smoke red.
 keep_tree() {

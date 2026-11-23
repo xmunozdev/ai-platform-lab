@@ -1,4 +1,4 @@
-# #14: AgentgatewayPolicies in platform may name Service otel-collector as their backend (the
+# AgentgatewayPolicies in platform may name Service otel-collector as their backend (the
 # gateway's frontend.tracing). Only that Service, only from that namespace and kind.
 apiVersion: gateway.networking.k8s.io/v1
 kind: ReferenceGrant

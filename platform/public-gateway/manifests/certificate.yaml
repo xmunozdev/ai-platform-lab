@@ -1,6 +1,6 @@
-# AC3: one certificate for both public names, in the Secret the https listener serves. VM: Let's
-# Encrypt via HTTP-01 through this Gateway's http listener. Issued by staging first (#80), then
-# switched to production once the path was proven on the VM (#101).
+# One certificate for both public names, in the Secret the https listener serves. VM: Let's
+# Encrypt via HTTP-01 through this Gateway's http listener. Issued by staging first, then
+# switched to production once the path was proven on the VM.
 # e2e: overlay points it at the Pebble stand-in.
 apiVersion: cert-manager.io/v1
 kind: Certificate

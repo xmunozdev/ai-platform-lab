@@ -20,7 +20,7 @@ a SaaS API with a Key Vault credential; ADRs 0019, 0020). Deps: `agentgateway`, 
 ## Owner config
 
 - Secret `platform/atlassian-mcp`, key `authorization` = `Basic base64(email:token)`,
-  read-only scoped token, 90-day expiry. Expired token → `FAIL #114 AC1`: renew it first.
+  read-only scoped token, 90-day expiry. Expired token → the smoke's tools/list check fails: renew it first.
 - ConfigMap `flux-system/lab-settings`, key `cloudId` (site UUID). Missing → Kustomization not
   Ready, message names `lab-settings`.
 - In substituted manifests write a literal `${…}` as `$${…}`.

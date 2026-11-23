@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #142 AC8: deploy/verify.sh against a fake kubectl, a stub GitHub API (which also serves the Flux
+# Deploy/verify.sh against a fake kubectl, a stub GitHub API (which also serves the Flux
 # artifact) and a fake tree. The agent runs no smoke (ADR 0022): it reports Flux health only.
 # Run by scripts/tests/run.sh; prints ok/FAIL lines, exits 1 on any failure.
 # pass/fail always return 0, so `cond && pass || fail` is a safe if/else here.

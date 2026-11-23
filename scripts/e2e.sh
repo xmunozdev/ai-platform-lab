@@ -4,18 +4,18 @@
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked (the nightly --all smokes them)
-#   scripts/e2e.sh --all               install and smoke every component (nightly, #94), with the
+#   scripts/e2e.sh --all               install and smoke every component (nightly), with the
 #                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.sh)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
-#                                      then this tree through Flux: same objects, no duplicates (#138);
+#                                      then this tree through Flux: same objects, no duplicates;
 #                                      a target's e2e/takeover.sh before|after <dir> adds its own
-#                                      data check around the switch (#140)
-#   scripts/e2e.sh --reuse <component> [...]   local inner loop (#153): on the cluster a previous
+#                                      data check around the switch
+#   scripts/e2e.sh --reuse <component> [...]   local inner loop: on the cluster a previous
 #                                      E2E_KEEP=1 run kept, re-push the tree (Flux-managed), reinstall
 #                                      only these, smoke only these. No deps, never in CI.
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      SMOKE_FULL=1 runs the slow smoke checks without --all.
-#      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux (#136).
+#      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
 # failed) and one summary line.
@@ -28,7 +28,7 @@ source scripts/lib/components.sh
 K3S_IMAGE="rancher/k3s:v1.36.5-k3s1" # same as the VM (deploy/bootstrap-vm.sh)
 CLUSTER=lab-e2e
 CTX="k3d-$CLUSTER"
-# platform/flux (#136): a local registry for the OCI artifact of the working tree. Inside the
+# platform/flux: a local registry for the OCI artifact of the working tree. Inside the
 # cluster it is k3d-lab-e2e-registry:5000 (platform/flux/e2e/source.yaml).
 REGISTRY_IMAGE="registry:3.0.0"
 REGISTRY=k3d-lab-e2e-registry
@@ -41,7 +41,7 @@ takeover=""
 reuse=0
 if [[ "${1:-}" == --takeover ]]; then takeover="${2:?--takeover needs a git ref}"; shift 2; fi
 if [[ "${1:-}" == --reuse ]]; then
-  # #153 AC4: CI always pays for a fresh cluster; it is the gate, reuse is only for local retries.
+  # CI always pays for a fresh cluster; it is the gate, reuse is only for local retries.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "FAIL --reuse is for local runs only: CI runs the full e2e"; exit 2; fi
   [[ -z "$takeover" ]] || { echo "--reuse and --takeover don't combine: a takeover needs a fresh cluster"; exit 2; }
   reuse=1; shift
@@ -109,13 +109,13 @@ dump_state() { # what a failed run leaves behind: pods, warning events, logs of 
 }
 
 if ((reuse)); then
-  # #153: the targets only, in install order; no cluster, no registry, no deps.
+  # The targets only, in install order; no cluster, no registry, no deps.
   mapfile -t order < <(flux_order "${targets[@]}")
   installs=()
   for c in "${order[@]}"; do [[ " ${targets[*]} " == *" $c "* ]] && installs+=("$c"); done
   plan=(); for c in "${installs[@]}"; do plan+=("smoke $c"); done
   flux=0; for c in "${installs[@]}"; do flux_managed "$c" && flux=1; done
-  # AC3: fail fast (a few seconds) when there is nothing to reuse.
+  # Fail fast (a few seconds) when there is nothing to reuse.
   if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1 ||
     ! kubectl --context "$CTX" get --raw=/readyz --request-timeout=3s >/dev/null 2>&1; then
     echo "FAIL --reuse: no kept cluster $CTX. Create it once with: E2E_KEEP=1 scripts/e2e.sh ${targets[*]}"
@@ -132,7 +132,7 @@ if ((reuse)); then
     log "kept cluster $CTX (delete with: k3d cluster delete $CLUSTER)"; log "done (exit $rc)"' EXIT
   export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
   if ((flux)); then
-    # AC2: the tree as it is now, so flux_apply/flux_ready wait for this digest.
+    # The tree as it is now, so flux_apply/flux_ready wait for this digest.
     kubectl --context "$CTX" get crd kustomizations.kustomize.toolkit.fluxcd.io >/dev/null 2>&1 ||
       { echo "FAIL --reuse: platform/flux is not on $CTX; run E2E_KEEP=1 scripts/e2e.sh ${targets[*]} first"; exit 1; }
     log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
@@ -162,7 +162,7 @@ if ((reuse)); then
   exit 0
 fi
 
-# Flux-managed components (#138, listed in clusters/vm/components) need platform/flux, right
+# Flux-managed components (listed in clusters/vm/components) need platform/flux, right
 # after infra/k3s; infra/k3s is installed again once Flux is up, which hands it over to Flux.
 mapfile -t order < <(flux_order "${targets[@]}")
 installs=()
@@ -191,7 +191,7 @@ fi
 work="$(mktemp -d)"
 args=(cluster create "$CLUSTER" --image "$K3S_IMAGE" --no-lb --wait --timeout 180s
   --k3s-arg "--disable=traefik@server:0"
-  # NodePorts on loopback only, as deploy/k3s-config.sh sets on the VM (#51, ADR 0012).
+  # NodePorts on loopback only, as deploy/k3s-config.sh sets on the VM (ADR 0012).
   --k3s-arg "--kube-proxy-arg=nodeport-addresses=127.0.0.1/32@server:0")
 if [[ "$(stat -fc %T /sys/fs/cgroup)" != cgroup2fs ]]; then
   log "cgroup v1 host: kubelet fail-cgroupv1=false"
@@ -255,14 +255,14 @@ if ((flux)); then
 fi
 
 export KUBE_CONTEXT="$CTX" LAB_ENV=e2e
-# --takeover (#138 AC7): <ref>'s install.sh first, as the VM ran them before Flux.
+# --takeover: <ref>'s install.sh first, as the VM ran them before Flux.
 snapshot() { # kind namespace name uid of the objects a takeover must keep
   kubectl --context "$CTX" get namespaces,crd,deployments,networkpolicies,resourcequotas,persistentvolumeclaims -A --no-headers \
     -o custom-columns=K:.kind,NS:.metadata.namespace,N:.metadata.name,U:.metadata.uid | sort
 }
 if [[ -n "$takeover" ]]; then
   git worktree add --detach "$work/old" "$takeover" >/dev/null 2>&1 || { log "git worktree $takeover failed"; exit 1; }
-  # <ref>'s own order: flux_order once it has one (#139), so its Flux-managed deps find Flux, and
+  # <ref>'s own order: flux_order once it has one, so its Flux-managed deps find Flux, and
   # infra/k3s again right after platform/flux when <ref> has it on Flux (as `installs` above).
   # shellcheck disable=SC2016 # expanded by the inner bash
   mapfile -t old < <(cd "$work/old" && bash -c 'source scripts/lib/components.sh
@@ -277,7 +277,7 @@ if [[ -n "$takeover" ]]; then
     "$work/old/$c/install.sh"
   done
   snapshot >"$work/before"
-  # Data a target must keep across the switch (#140 AC5): written now, checked after the Flux installs.
+  # Data a target must keep across the switch: written now, checked after the Flux installs.
   for c in "${targets[@]}"; do
     [[ -x "$c/e2e/takeover.sh" ]] || continue
     log "takeover: $c data before"; "./$c/e2e/takeover.sh" before "$work"
@@ -302,16 +302,16 @@ smoke_all || { log "smoke checks failed"; exit 1; }
 if [[ -n "$takeover" ]]; then
   # Same objects (UIDs) as before the takeover, and each Helm release upgraded in place.
   gone="$(comm -23 "$work/before" <(snapshot))"
-  if [[ -n "$gone" ]]; then echo "FAIL #138 AC7 objects replaced or deleted by the takeover:"; echo "$gone"; exit 1; fi
-  echo "ok #138 AC7 takeover from $takeover: all $(wc -l <"$work/before") namespaces, CRDs, Deployments, policies, quotas, PVCs kept (same UIDs)"
+  if [[ -n "$gone" ]]; then echo "FAIL objects replaced or deleted by the takeover:"; echo "$gone"; exit 1; fi
+  echo "ok takeover from $takeover: all $(wc -l <"$work/before") namespaces, CRDs, Deployments, policies, quotas, PVCs kept (same UIDs)"
   for c in "${targets[@]}"; do
     [[ -f "$c/chart.env" ]] || continue
     rel="$(sed -n 's/^RELEASE=//p' "$c/chart.env")" ns="$(sed -n 's/^NAMESPACE=//p' "$c/chart.env")"
     h="$(helm --kube-context "$CTX" -n "$ns" history "$rel" -o json | python3 -c 'import json,sys
 h=json.load(sys.stdin); print(len(h), h[0]["description"], "->", h[-1]["status"], h[-1]["description"])')"
     if [[ "$h" =~ ^([2-9]|[1-9][0-9]+)\ Install\ complete\ -\>\ deployed\ Upgrade ]]; then
-      echo "ok #138 AC7 Helm release $ns/$rel adopted by helm-controller: $h"
-    else echo "FAIL #138 AC7 Helm release $ns/$rel adopted (upgraded in place): history $h"; exit 1; fi
+      echo "ok Helm release $ns/$rel adopted by helm-controller: $h"
+    else echo "FAIL Helm release $ns/$rel adopted (upgraded in place): history $h"; exit 1; fi
   done
 fi
 log "all smoke checks passed"

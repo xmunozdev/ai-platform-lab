@@ -1,4 +1,4 @@
-# e2e only (#71 AC3): the Jaeger stand-in stores traces only, so metrics go to a `debug` exporter
+# e2e only: the Jaeger stand-in stores traces only, so metrics go to a `debug` exporter
 # (one summary line per batch); smoke reads its sent counter. Everything else is values.yaml.
 config:
   exporters:

@@ -1,7 +1,7 @@
-# Applies manifests/: Open WebUI (its PVC never pruned, #141 AC7), SearXNG and its settings, and the
-# NetworkPolicies (#141 AC2). wait: Ready only once both Deployments are Available (install.sh
+# Applies manifests/: Open WebUI (its PVC never pruned), SearXNG and its settings, and the
+# NetworkPolicies. wait: Ready only once both Deployments are Available (install.sh
 # waited for both rollouts).
-# Orphan: removing this object deletes nothing. The Secret open-webui stays the owner's (#87).
+# Orphan: removing this object deletes nothing. The Secret open-webui stays the owner's.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: open-webui}

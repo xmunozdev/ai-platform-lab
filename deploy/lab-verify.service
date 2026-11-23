@@ -1,4 +1,4 @@
-# VM verify agent (#142): see deploy/verify.sh. Installed by bootstrap-vm.sh; started by lab-verify.timer.
+# VM verify agent: see deploy/verify.sh. Installed by bootstrap-vm.sh; started by lab-verify.timer.
 [Unit]
 Description=AI Platform Lab: verify the Flux-applied commit and report vm-smoke to GitHub
 After=network-online.target k3s.service

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# check-secrets.sh <namespace>: the Secrets Keycloak needs exist there with non-empty keys (#79).
-# Prints names only, never values. Created by the owner (#78, #170).
+# check-secrets.sh <namespace>: the Secrets Keycloak needs exist there with non-empty keys.
+# Prints names only, never values. Created by the owner.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secrets.sh <namespace>}"
@@ -16,7 +16,7 @@ for want in keycloak-admin:username keycloak-admin:password keycloak-db:password
 done
 if ((${#missing[@]})); then
   echo "ERROR: missing in namespace $ns (Secret/key): ${missing[*]}" >&2
-  echo "Create them on the VM as in issues #78 and #170 (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
+  echo "Create them on the VM (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
 echo "Secrets keycloak-admin, keycloak-db, keycloak-clients, keycloak-contoso-users present in $ns"

@@ -1,4 +1,4 @@
 infra/k3s
 platform/agentgateway-crds # Gateway API + agentgateway CRDs
-platform/observability # OTel collector: the gateway's traces go there (#14)
-platform/keycloak # JWKS of realm contoso for JWT validation (#22)
+platform/observability # OTel collector: the gateway's traces go there
+platform/keycloak # JWKS of realm contoso for JWT validation

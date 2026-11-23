@@ -1,4 +1,4 @@
-# Retry on the Gateway listener (#11, ADR 0012): a request that gets a 5xx or 429 is sent again,
+# Retry on the Gateway listener (ADR 0012): a request that gets a 5xx or 429 is sent again,
 # and the failover picks the next healthy priority, so the client doesn't see the error. The
 # backoff lets the 429's eviction land before the retry. v1.7.0 buffers the body for replay only
 # up to 64 KiB (hard-coded): a bigger request that hits a 429 returns it once (README). Policies

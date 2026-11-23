@@ -71,7 +71,7 @@ changed_components() {
   return 0
 }
 
-# What e2e smoke-tests (#94): `smoke <c>` or `skip <c>` for every component in resolve_order.
+# What e2e smoke-tests: `smoke <c>` or `skip <c>` for every component in resolve_order.
 # Mode `all` smokes everything; mode `targets` smokes only the given targets, not their deps.
 smoke_plan() {
   local mode="$1" c t order
@@ -84,7 +84,7 @@ smoke_plan() {
   done
 }
 
-# True when Flux applies component <c> on the VM (#136, ADR 0021): clusters/vm/components lists
+# True when Flux applies component <c> on the VM (ADR 0021): clusters/vm/components lists
 # its Flux objects as `- ../../../<c>/flux` (check.sh requires it of every component).
 flux_managed() {
   local f="$LAB_ROOT/clusters/vm/components/kustomization.yaml" c="${1%/}"
@@ -92,7 +92,7 @@ flux_managed() {
 }
 
 # resolve_order, but when a Flux-managed component is in the set, platform/flux comes right
-# after infra/k3s (#138): Flux must exist before anything it applies, and infra/k3s must exist
+# after infra/k3s: Flux must exist before anything it applies, and infra/k3s must exist
 # before Flux (namespace flux-system).
 flux_order() {
   local c

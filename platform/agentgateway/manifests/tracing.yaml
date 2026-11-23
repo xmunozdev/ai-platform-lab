@@ -1,9 +1,9 @@
-# Traces (#14, ADR 0014): every request on lab-gateway gets a span, exported over OTLP gRPC to the
+# Traces (ADR 0014): every request on lab-gateway gets a span, exported over OTLP gRPC to the
 # collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: v1.7.0 adds prompt or response
-# text only through CEL attributes (smoke AC4 proves none leaks); the one we add is the caller's
+# text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
 # pseudonymous id. Two default attributes can carry upstream or client text, so they are removed
-# (below; rovo-mcp AC6).
+# (below; the rovo-mcp smoke proves it).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-tracing}
@@ -14,11 +14,11 @@ spec:
       backendRef: {name: otel-collector, namespace: observability, port: 4317}
       protocol: GRPC
       randomSampling: "true"
-      # #114: mcp.error.message is the upstream's JSON-RPC error text, which can echo the tool
+      # Mcp.error.message is the upstream's JSON-RPC error text, which can echo the tool
       # arguments (a JQL error quotes the query); mcp.resource.uri is client-chosen (resources/read)
       # and can carry query text. The method, tool and status stay.
       attributes:
-        # #183: who called, pseudonymously: the token's `sub` (a Keycloak user UUID, resolvable
+        # Who called, pseudonymously: the token's `sub` (a Keycloak user UUID, resolvable
         # only in the IdP). No other claim: no username, email or name in the trace store. On
         # listener `chat` there is no `jwt`, the CEL fails and v1.7.0 leaves the pair out.
         add:

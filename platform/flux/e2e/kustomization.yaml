@@ -1,4 +1,4 @@
-# e2e only (#136 AC4/AC5): the source Flux reads on k3d (the working tree, pushed by
+# e2e only: the source Flux reads on k3d (the working tree, pushed by
 # scripts/e2e.sh with push.sh), a fixture Kustomization applied from it, and the registry egress.
 # fixture/ is Flux's payload, not listed here.
 apiVersion: kustomize.config.k8s.io/v1beta1

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by smokes that call lab-gateway's `http` listener (#22): realm contoso access tokens for
+# Sourced by smokes that call lab-gateway's `http` listener: realm contoso access tokens for
 # Marta. The real client lab-cli needs a browser, so ct_start copies it (same scope mappings and
 # audience mapper) as a public direct-grant client, through the admin API from a probe in identity
 # that holds the admin and Marta's passwords as Secret env. Tokens are captured into variables,

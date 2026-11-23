@@ -1,5 +1,5 @@
-# e2e only (#50): the proxy reaches the mock instead of the public providers, and two smoke
-# helpers prove that the proxy's 443 egress excludes private IPs (AC5).
+# e2e only: the proxy reaches the mock instead of the public providers, and two smoke
+# helpers prove that the proxy's 443 egress excludes private IPs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: lab-gateway-proxy-e2e-mock}
@@ -22,7 +22,7 @@ spec:
     - from: [{podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}}]
       ports: [{port: 8080, protocol: TCP}]
 ---
-# AC5 private target: a pod listening on 443 that accepts anyone, so only the caller's egress
+# Private target: a pod listening on 443 that accepts anyone, so only the caller's egress
 # decides. The control probe may reach it; the proxy-labelled probe must not.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -35,7 +35,7 @@ spec:
     - ports: [{port: 443, protocol: TCP}]
 ---
 # The control probe may also send to the proxy (listener and metrics port), so the proxy's
-# ingress rule alone must stop it (#50 AC4, #71 AC5: ingress is selective, not just the client's
+# ingress rule alone must stop it (ingress is selective, not just the client's
 # default-deny egress).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

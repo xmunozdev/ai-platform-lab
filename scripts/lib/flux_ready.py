@@ -1,13 +1,13 @@
-"""Live checks of a Flux-managed component (#138), after flux_ready saw its Kustomization Ready.
+"""Live checks of a Flux-managed component, after flux_ready saw its Kustomization Ready.
 
 usage: flux_ready.py <component> <kustomization name>   (env KUBE_CONTEXT)
 Prints `ok`/`FAIL` lines; exit 1 if any failed. Reads the Kustomization's inventory, so it checks
 exactly the objects Flux applied:
-  AC1/AC2  dependsOn = the component's deps, wait: true (or wait: false + healthChecks, #139);
-  AC2      CRDs Established, quotas have a status, HelmReleases Ready on their current spec;
-  AC3      Namespaces, CRDs and PVCs (#141 AC7) carry kustomize.toolkit.fluxcd.io/prune: disabled;
-  AC4      HelmReleases: one Helm release of that name, in its own namespace, rollback, drift;
-  AC7      no object keeps a lab-* field manager (install.sh's) next to kustomize-controller.
+  dependsOn = the component's deps, wait: true (or wait: false + healthChecks);
+  CRDs Established, quotas have a status, HelmReleases Ready on their current spec;
+  Namespaces, CRDs and PVCs carry kustomize.toolkit.fluxcd.io/prune: disabled;
+  HelmReleases: one Helm release of that name, in its own namespace, rollback, drift;
+  no object keeps a lab-* field manager (install.sh's) next to kustomize-controller.
 """
 import json
 import os
@@ -22,13 +22,13 @@ failed = False
 
 
 def ok(msg):
-    print(f"ok #138 {msg}")
+    print(f"ok {msg}")
 
 
 def bad(msg):
     global failed
     failed = True
-    print(f"FAIL #138 {msg}")
+    print(f"FAIL {msg}")
 
 
 def kubectl(*args):
@@ -54,14 +54,14 @@ if deps_file.exists():
     deps = [l.split("#")[0].strip() for l in deps_file.read_text().splitlines()]
 want = sorted(flux_name(d) for d in deps if d)
 got = sorted(d["name"] for d in ks["spec"].get("dependsOn", []))
-# wait: true, or (#139) wait: false with explicit healthChecks for objects in no inventory.
+# wait: true, or wait: false with explicit healthChecks for objects in no inventory.
 hcs = ks["spec"].get("healthChecks") or []
 waits = ks["spec"].get("wait") is True or (ks["spec"].get("wait") is False and hcs)
 how = "wait: true" if ks["spec"].get("wait") else f"{len(hcs)} healthChecks"
 if got == want and waits:
-    ok(f"AC1 Kustomization {name}: dependsOn {got} = deps, {how}")
+    ok(f"Kustomization {name}: dependsOn {got} = deps, {how}")
 else:
-    bad(f"AC1 Kustomization {name}: dependsOn {got} = deps {want}, wait: true or healthChecks: "
+    bad(f"Kustomization {name}: dependsOn {got} = deps {want}, wait: true or healthChecks: "
         f"wait={ks['spec'].get('wait')} healthChecks={len(hcs)}")
 
 # Inventory ids: <namespace>_<name>_<group>_<Kind>.
@@ -75,11 +75,11 @@ for ns, refs in sorted(by_ns.items()):
     try:
         out = kubectl(*(["-n", ns] if ns else []), "get", *refs, "-o", "json")
     except RuntimeError as e:
-        bad(f"AC6 inventory of {name} readable ({ns or 'cluster'}): {e}")
+        bad(f"inventory of {name} readable ({ns or 'cluster'}): {e}")
         continue
     objs += out["items"] if out.get("kind") == "List" else [out]
 if not objs:
-    bad(f"AC6 Kustomization {name} has an inventory")
+    bad(f"Kustomization {name} has an inventory")
 
 notready, unannotated, managers, quotas, crds = [], [], [], 0, 0
 for o in objs:
@@ -106,20 +106,20 @@ for hr in hrs:
     if cond(hr, "Ready") != "True" or st.get("observedGeneration") != hr["metadata"]["generation"]:
         notready.append(f"HelmRelease/{hr['metadata']['name']}")
 if notready:
-    bad(f"AC2 {name}: everything it waits for is ready: not ready: {' '.join(notready)}")
+    bad(f"{name}: everything it waits for is ready: not ready: {' '.join(notready)}")
 else:
-    ok(f"AC2 {name}: {crds} CRDs Established, {quotas} quotas with status, {len(hrs)} HelmReleases Ready")
+    ok(f"{name}: {crds} CRDs Established, {quotas} quotas with status, {len(hrs)} HelmReleases Ready")
 if unannotated:
-    bad(f"AC3 {name}: Namespaces, CRDs and PVCs carry prune: disabled: missing on {' '.join(unannotated)}")
+    bad(f"{name}: Namespaces, CRDs and PVCs carry prune: disabled: missing on {' '.join(unannotated)}")
 else:
-    ok(f"AC3 {name}: every Namespace, CRD and PVC it applies carries prune: disabled")
+    ok(f"{name}: every Namespace, CRD and PVC it applies carries prune: disabled")
 if managers:
-    bad(f"AC7 {name}: no lab-* field manager left: {' '.join(managers)}")
+    bad(f"{name}: no lab-* field manager left: {' '.join(managers)}")
 else:
-    ok(f"AC7 {name}: {len(objs)} objects, no lab-* field manager left (kustomize-controller owns them)")
+    ok(f"{name}: {len(objs)} objects, no lab-* field manager left (kustomize-controller owns them)")
 
 def secrets_listable():
-    """Helm keeps releases in Secrets; the VM verify identity lab-smoke can't list them (#142)."""
+    """Helm keeps releases in Secrets; the VM verify identity lab-smoke can't list them."""
     r = subprocess.run(["kubectl", "--context", ctx, "auth", "can-i", "list", "secrets", "-A"],
                        capture_output=True, text=True)
     return r.stdout.strip() == "yes"
@@ -141,9 +141,9 @@ for hr in hrs:
                s.get("driftDetection", {}).get("mode") == "enabled")
     if spec_ok and where == [(ns, "deployed")]:
         how = "" if helm_readable else " (from HelmRelease status: this identity can't read Helm's release Secrets)"
-        ok(f"AC4 HelmRelease {n}: one Helm release {rel} in {ns}, deployed; upgrade rollback, drift detection on{how}")
+        ok(f"HelmRelease {n}: one Helm release {rel} in {ns}, deployed; upgrade rollback, drift detection on{how}")
     else:
-        bad(f"AC4 HelmRelease {n}: one release {rel} in {ns} with rollback and drift: releases {where} "
+        bad(f"HelmRelease {n}: one release {rel} in {ns} with rollback and drift: releases {where} "
             f"storage={s.get('storageNamespace')} upgrade={s.get('upgrade')} drift={s.get('driftDetection')}")
 
 sys.exit(1 if failed else 0)

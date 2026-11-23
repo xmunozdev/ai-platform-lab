@@ -24,7 +24,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* no token → 401; Marta's token → 200; expired → 401.
 
 ## Next
-- **6 MCP gateway** (ADR 0025, #23–#27, #182–#185) — role `manager` + token exchange in
+- **6 MCP gateway** (ADR 0025) — role `manager` + token exchange in
   realm `contoso`; `contoso-hr` MCP server (own image, validates its token, filters by subject);
   federated behind `/mcp` (FailOpen) with per-target exchange; CEL rules by role; revocation
   ≤ 5 min; spike: Open WebUI forwards the user's token. Done: pseudonymous `sub` on spans.

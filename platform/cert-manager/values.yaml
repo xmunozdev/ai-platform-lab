@@ -1,4 +1,4 @@
-# cert-manager v1.21.3 (#80). Values: https://artifacthub.io/packages/helm/cert-manager/cert-manager/1.21.3
+# cert-manager v1.21.3. Values: https://artifacthub.io/packages/helm/cert-manager/cert-manager/1.21.3
 # CRDs ship with the release and stay when it is uninstalled (deleting them deletes every
 # Certificate and the ACME account).
 crds: {enabled: true, keep: true}
@@ -19,7 +19,7 @@ extraArgs:
   - --acme-http01-solver-resource-request-memory=32Mi
   - --acme-http01-solver-resource-limits-cpu=100m
   - --acme-http01-solver-resource-limits-memory=64Mi
-# AC1: requests and limits on every pod. Re-size from `kubectl top` on the VM.
+# Requests and limits on every pod. Re-size from `kubectl top` on the VM.
 resources:
   requests: {cpu: 10m, memory: 64Mi}
   limits: {cpu: 200m, memory: 128Mi}

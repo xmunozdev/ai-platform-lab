@@ -1,4 +1,4 @@
-"""Tests for clients/lab/lab.py (#83, #116, #21). Stdlib only; no network, no cluster.
+"""Tests for clients/lab/lab.py. Stdlib only; no network, no cluster.
 
 Each test runs lab.py as a subprocess with a fake HOME, stub `opencode` and `ssh` on PATH and,
 where needed, a local stub HTTP server standing in for the gateway and the public endpoint.
@@ -247,7 +247,7 @@ class TestAC2Setup(LabTest):
 
 
 class TestProxy(LabTest):
-    """#21 AC2: the proxy overwrites Authorization with a refreshed token, or answers 401."""
+    """The proxy overwrites Authorization with a refreshed token, or answers 401."""
 
     def start(self, token_ok=True):
         handler = type("G", (GatewayStub,), {"token_ok": token_ok})
@@ -313,7 +313,7 @@ class TestProxy(LabTest):
 
 
 class TestTemplate(unittest.TestCase):
-    """#51, #21: models via the lab proxy, no client key; #116 AC1: lab-tools on, no OAuth, denied."""
+    """Models via the lab proxy, no client key; lab-tools on, no OAuth, denied."""
 
     def test_models_through_proxy_without_key(self):
         oc = json.loads(TEMPLATE.read_text())
@@ -334,7 +334,7 @@ class TestTemplate(unittest.TestCase):
 
 
 class TestCatalogLinks(LabTest):
-    """#116 AC2: catalog agents and skills symlinked into ~/.config/opencode."""
+    """Catalog agents and skills symlinked into ~/.config/opencode."""
 
     def links(self):
         return ([(a, self.home / ".config/opencode/agents" / a.name) for a in AGENTS]

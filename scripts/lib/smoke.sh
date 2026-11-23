@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by smoke.sh files (#142). The same smokes run as the deploy identity (e2e, Deploy) and as
+# Shared by smoke.sh files. The same smokes run as the deploy identity (e2e, Deploy) and as
 # lab-smoke (the VM verify agent: no Secrets, probe pods only in the lab namespaces and lab-smoke).
 # Needs KUBE_CONTEXT.
 # shellcheck disable=SC2034 # the variables are used by the smokes that source this file

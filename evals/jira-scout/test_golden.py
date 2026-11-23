@@ -1,4 +1,4 @@
-"""Checks the jira-scout golden set (#19 AC1-2) against the Contoso Iberia fixtures (#112).
+"""Checks the jira-scout golden set against the Contoso Iberia fixtures.
 
     python3 -m unittest discover -s evals/jira-scout -p 'test_*.py'
 """
@@ -64,7 +64,7 @@ class Golden(unittest.TestCase):
                         "a case must cite both conflicting VPN pages")
 
     def test_no_site_in_questions(self):
-        # The gateway sets the Atlassian site (#129, ADR 0020): questions never carry it.
+        # The gateway sets the Atlassian site (ADR 0020): questions never carry it.
         uuid = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
         for c in self.cases:
             self.assertNotIn("cloudid", c["question"].lower(), c["id"])
