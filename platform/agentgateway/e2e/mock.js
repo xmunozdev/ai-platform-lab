@@ -4,12 +4,19 @@
 // gemini(r): the native generateContent API, strict where the real one is:
 //  - 400 "Unknown name exclusiveMinimum ... Cannot find field" if a tool schema carries
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
-//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>";
-//  - with a functionResponse: 400 unless that signature came back on the functionCall;
+//  - 400 like the real API if a declaration's parameters is an object without properties;
+//  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>" and args {n: 2, params:
+//    "<names of the declarations that have parameters, comma-separated>"}, of the first declared
+//    function named like a word of the last text part, or ending in _<word>, else the first;
+//  - with a functionResponse: 400 unless that signature came back on the functionCall; then text,
+//    or the same functionCall again if the last text part says "again and again" (a model
+//    that never stops calling tools), signed "mock-sig-<model>-<round>" like Gemini signs each call;
 //  - 400 if `contents` ends with a model turn (the real API rejects it);
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
-//    plus " (last user turn: <first 32 chars of the last text part>)" if there are several.
-// openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus
+//    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
+//  - streamGenerateContent: the same reply as one SSE event.
+// openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus " (system: <first 40
+//  chars of a leading system message>)" if there is one, plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
@@ -42,6 +49,14 @@ function reply_gemini(r) {
     return err(r, 400, 'Invalid JSON payload received. Unknown name "' + bad[1] +
       '" at \'tools[0].function_declarations[0].parameters.properties[0].value\': Cannot find field.');
   }
+  var decls = [].concat.apply([], (req.tools || []).map(function (t) { return t.functionDeclarations || []; }));
+  for (var i = 0; i < decls.length; i++) {
+    var ps = decls[i].parameters;
+    if (ps && String(ps.type).toLowerCase() === 'object' && Object.keys(ps.properties || {}).length === 0) {
+      return err(r, 400, '* GenerateContentRequest.tools[0].function_declarations[' + i +
+        '].parameters.properties: should be non-empty for OBJECT type');
+    }
+  }
   var contents = req.contents || [], last = contents[contents.length - 1] || {};
   if (last.role === 'model') {
     return err(r, 400, 'Please ensure that multiturn requests end with a user role or a function response. (mock: last turn is model)');
@@ -49,22 +64,39 @@ function reply_gemini(r) {
   var parts = [].concat.apply([], contents.map(function (c) { return c.parts || []; }));
   var call = parts.filter(function (p) { return p.functionCall; }).pop();
   if (parts.some(function (p) { return p.functionResponse; })) {
-    if (!call || call.thoughtSignature !== 'mock-sig-' + m) {
+    if (!call || !new RegExp('^mock-sig-' + m + '(-[0-9]+)?$').test(String(call.thoughtSignature))) {
       return err(r, 400, 'Function call is missing a thought_signature in functionCall parts. (mock: got ' +
         JSON.stringify(call && call.thoughtSignature) + ')');
     }
-    reply = [{text: 'mock ' + m + ' tool result ok'}];
+    var last_said = parts.filter(function (p) { return p.text; }).pop();
+    if (req.tools && last_said && last_said.text.indexOf('again and again') >= 0) {
+      var rounds = parts.filter(function (p) { return p.functionCall; }).length;
+      reply = [{functionCall: call.functionCall, thoughtSignature: 'mock-sig-' + m + '-' + (rounds + 1)}];
+    } else {
+      reply = [{text: 'mock ' + m + ' tool result ok'}];
+    }
   } else if (req.tools) {
-    var fd = (req.tools[0].functionDeclarations || [])[0] || {name: 'none'};
-    reply = [{functionCall: {name: fd.name, args: {n: 2}}, thoughtSignature: 'mock-sig-' + m}];
+    var fds = req.tools[0].functionDeclarations || [];
+    var said = parts.filter(function (p) { return p.text; }).pop();
+    var words = ((said && said.text) || '').match(/\w+/g) || [];
+    var fd = fds.filter(function (f) {
+      return words.some(function (w) { return f.name === w || f.name.slice(-w.length - 1) === '_' + w; });
+    })[0] || fds[0] || {name: 'none'};
+    var params = fds.filter(function (f) { return f.parameters; }).map(function (f) { return f.name; }).join(',');
+    reply = [{functionCall: {name: fd.name, args: {n: 2, params: params}}, thoughtSignature: 'mock-sig-' + m}];
   } else {
     var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
     var texts = parts.filter(function (p) { return p.text; });
     if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
     reply = [{text: text}];
   }
-  r.return(200, JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
-    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m}));
+  var out = JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
+    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m});
+  if (r.uri.indexOf(':streamGenerateContent') >= 0) {
+    r.headersOut['Content-Type'] = 'text/event-stream';
+    return r.return(200, 'data: ' + out + '\r\n\r\n');
+  }
+  r.return(200, out);
 }
 function reply_openai(r) {
   var m = r.variables.m, req = body(r);
@@ -81,6 +113,7 @@ function reply_openai(r) {
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
   var prev = msgs.filter(function (x) { return x && x.role === 'assistant'; }).pop();
   if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
+  if (msgs[0] && msgs[0].role === 'system') saw += ' (system: ' + String(msgs[0].content).slice(0, 40) + ')';
   r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
     choices: [{index: 0, message: {role: 'assistant', content: 'mock ' + m + saw}, finish_reason: 'stop'}],
     usage: {prompt_tokens: 3, completion_tokens: 2, total_tokens: 5}}));

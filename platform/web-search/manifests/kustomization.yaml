@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No `namespace:` here: the server and SearXNG live in tools, the gateway's egress rule in
+# platform. Each object sets its own.
+resources: [web-search.yaml, searxng.yaml, network-policies.yaml]
+# The hash suffix restarts SearXNG when its settings change.
+configMapGenerator:
+  - name: searxng-settings
+    namespace: tools
+    files: [settings.yml=searxng-settings.yml]

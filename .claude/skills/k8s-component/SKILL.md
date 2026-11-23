@@ -47,7 +47,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 
 - **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability` (+ `cert-manager`,
   `flux-system`, `lab-smoke` for their owners only).
-- **Resources:** requests + limits on every container; fit the namespace quota (`infra/k3s`).
+- **Resources:** requests + limits on every container; fit the namespace quota (`infra/k3s`),
+  plus one rolling-update surge pod; raising it → also `QUOTA` in `infra/k3s/smoke.sh`.
   `docs/architecture.md` tables regenerate from the render.
 - **Pins:** exact chart versions and image tags; read that version's docs first.
 - **Network:** namespaces are default-deny. Ship the allows the component needs (both sides of

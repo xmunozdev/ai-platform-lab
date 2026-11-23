@@ -1,0 +1,55 @@
+# Builds and pushes ghcr.io/xmunozdev/web-search from main. The tag is the one the
+# Deployment names (platform/web-search/manifests/web-search.yaml). A pushed tag is never
+# overwritten: when it already exists the job only warns, so a change to the code needs
+# a new tag in that manifest. The build runs the server's unit tests.
+# Automerge's GITHUB_TOKEN merges trigger no `push` run; Automerge dispatches this workflow for
+# them, so keep its path filter in sync with the paths below.
+name: web-search image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - platform/web-search/app/**
+      - platform/web-search/manifests/web-search.yaml
+      - .github/workflows/web-search-image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: web-search-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  push:
+    name: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag from the manifest
+        id: tag
+        run: |
+          image="$(grep -oE 'ghcr\.io/xmunozdev/web-search:[^ @"]+' platform/web-search/manifests/web-search.yaml)"
+          [[ -n "$image" ]] || { echo "::error::no ghcr.io/xmunozdev/web-search:<tag> in the manifest"; exit 1; }
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Build and push (unless the tag exists)
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "::warning::$IMAGE already exists; not overwritten. Bump the tag to publish a change."
+            exit 0
+          fi
+          docker build -f platform/web-search/app/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          echo "Pushed \`$IMAGE\` → \`$digest\`" >>"$GITHUB_STEP_SUMMARY"

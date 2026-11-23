@@ -22,11 +22,14 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `http` :80 — laptop (`lab proxy`) and `lab.ai/gateway-client` pods; Strict JWT, issuer
   `…/realms/contoso`, aud `lab-gateway`. The controller fetches JWKS in-cluster (fails closed
   until it has them); the proxy strips the token upstream. `/mcp` lives here (`platform/rovo-mcp`).
-- `chat` :8080 — Open WebUI only; static key from Secret `lab-gateway-chat-key`.
+- `chat` :8080 — Open WebUI only; static key from Secret `lab-gateway-chat-key`. Every request
+  gets the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).
 - Laptop path: NodePort 30080 bound to 127.0.0.1 only (kube-proxy `nodeport-addresses`, set by
   `deploy/k3s-config.sh`); that bind plus SSH is the boundary.
 
 ## Gotchas (v1.7.0)
+- `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
+  depends on `rovo-mcp` (without it the proxy answers 404).
 
 - **Failover:** health `!has(response.code) || code >= 500 || code == 429`, evict 30 s
   (growing on repeats). Without `!has(...)` a hung model never evicts. Listener retry: 2
@@ -34,7 +37,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `Retry-After` is ignored when eviction `duration` is set (docs say otherwise).
 - Retry replays bodies ≤ 64 KiB only; LLM requests are capped at 2 MiB.
 - **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.7.0 forwards
-  (`ALLOWED_SCHEMA_FIELDS`). A `transformations` block on the Gemini models drops them.
+  (`ALLOWED_SCHEMA_FIELDS`), and an object schema without properties (tools without arguments,
+  e.g. contoso-hr's). A `transformations` block on the Gemini models drops both.
   Remove when upstream stops forwarding them.
 - **Groq `reasoning_content`:** Groq rejects it on later turns; a `messages` transformation on
   the Groq models drops it.

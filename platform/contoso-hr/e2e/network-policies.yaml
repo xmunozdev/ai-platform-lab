@@ -1,0 +1,14 @@
+# e2e only: a probe outside platform carrying the gateway proxy's label, whose own egress
+# allows contoso-hr. When it can't connect, contoso-hr's ingress rule stopped it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control-contoso-hr}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: contoso-hr-egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: contoso-hr}}
+      ports: [{port: 8080, protocol: TCP}]

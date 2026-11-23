@@ -9,7 +9,7 @@ rule is enforced on the VM. Install: see the root README.
 | `lab tunnel up\|status\|down` | SSH tunnel: `localhost:8080` → gateway, `localhost:8081` → Keycloak admin. |
 | `lab login [--user U]` | Realm `contoso`, client `lab-cli`, PKCE; refresh token in `~/.config/lab/token.json` (0600). Default user `marta`. |
 | `lab proxy [--port P]` | `127.0.0.1:8089` → gateway, adds a fresh access token to every call. No session → 401 "run lab login". Rejects browser requests (Origin, `Sec-Fetch-*`, foreign Host). |
-| `lab doctor` | PASS/WARN/FAIL per check (OpenCode pin, config, web search, tunnel, login, `/v1/models`, MCP `initialize`, `code.lab` login redirect), with a `fix:` line. |
+| `lab doctor` | PASS/WARN/FAIL per check (OpenCode pin, config, web search, tunnel, login, `/v1/models` and MCP `initialize` through `lab proxy` (the gateway needs a token), `code.lab` login redirect), with a `fix:` line. |
 
 Config `~/.config/lab/config` (`key=value`): `ssh_target` (required), `gateway_url`,
 `code_url`, `auth_host`, `issuer`, `login_user`, `proxy_port`.

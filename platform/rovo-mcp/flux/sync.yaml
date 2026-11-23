@@ -1,5 +1,6 @@
-# Applies manifests/: the MCP backend lab-mcp, its HTTPRoute and the two policies, on the existing
-# proxy (no pods). wait: Ready only once the health checks below hold. Orphan: removing this object deletes nothing.
+# Applies manifests/: the MCP backend lab-mcp (Rovo, contoso-hr, web-search), its HTTPRoute, its policies
+# and the proxy's egress to Keycloak, on the existing proxy (no pods). wait: Ready only once the
+# health checks below hold. Orphan: removing this object deletes nothing.
 #
 # Site binding (ADR 0020): ${cloudId} in manifests/tenant-binding.yaml comes from
 # ConfigMap lab-settings in flux-system, the owner's ConfigMap for every value Flux writes into
@@ -12,7 +13,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: rovo-mcp}
 spec:
-  dependsOn: [{name: agentgateway}, {name: observability}]
+  dependsOn: [{name: agentgateway}, {name: observability}, {name: keycloak}, {name: contoso-hr}, {name: web-search}]
   sourceRef: {kind: GitRepository, name: lab}
   path: ./platform/rovo-mcp/manifests
   prune: true

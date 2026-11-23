@@ -29,7 +29,10 @@ echo "sha256:$(sha256sum "$FAKE/lab.tar.gz" | cut -d' ' -f1)" >"$FAKE/digest"
 cat >"$tmp/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE/kubectl.log"
+# k3s's own kubectl warns on stderr when /etc/rancher/k3s/config.yaml isn't readable.
+[[ -f "$FAKE/warn" ]] && echo 'WARN[0000] open /etc/rancher/k3s/config.yaml: permission denied' >&2
 case "$*" in
+  *"--kubeconfig"*"describe pod"*) [[ -f "$FAKE/big" ]] && { echo Containers:; seq 1 100000; } || echo "fake-inspect: $*" ;;
   *"get gitrepository lab"*) echo "main@sha1:$(cat "$FAKE/sha") $(cat "$FAKE/digest") http://source-controller.flux-system.svc.cluster.local./artifact/lab.tar.gz" ;;
   *"get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases"*) cat "$FAKE/flux.json" ;;
   *"get kustomization "*) echo '{"status":{"inventory":{"entries":[{"id":"platform_b_apps_Deployment","v":"v1"},{"id":"kube-system_x_apps_Deployment","v":"v1"}]}}}' ;;
@@ -160,6 +163,20 @@ sleep 0.5
 run env; rc=$?
 wait "$holder"
 [[ $rc == 0 && ! -s "$FAKE/api.log" && ! -s "$FAKE/kubectl.log" ]] && pass "at most one run at a time (lock)" || fail "lock" "rc=$rc $(calls)"
+
+# 8. kubectl warnings on stderr don't count as not-Ready objects.
+echo $sha2 >"$FAKE/sha"; flux_json True; touch "$FAKE/warn"; rm -f "$tmp/home/state"
+run env; rc=$?
+[[ $rc == 0 && "$(states)" == "pending success " ]] &&
+  pass "a kubectl warning on stderr doesn't block success" || fail "kubectl stderr warning blocks success" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
+
+# 9. Under systemd (SIGPIPE ignored), a long describe cut to 80 lines still reports.
+echo $sha3 >"$FAKE/sha"; flux_json False "health check failed"; touch "$FAKE/big"
+run bash -c 'trap "" PIPE; exec "$@"' _ env VERIFY_READY_TIMEOUT=0; rc=$?
+body="$(grep '^POST /repos/o/r/issues' "$FAKE/api.log" | cut -d' ' -f3-)"
+[[ $rc == 0 && "$(states)" == "pending failure " && "$body" == *"== describe b-1"* && "$body" != *'\n81\n'* ]] &&
+  pass "SIGPIPE ignored: the report is cut to 80 lines and posted" || fail "SIGPIPE ignored: report posted" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
+rm -f "$FAKE/warn" "$FAKE/big"
 
 # 7. The token never reaches a command line or the output.
 grep -q fake-token "$FAKE/out" && fail "token not in the output" || pass "token not in the output"

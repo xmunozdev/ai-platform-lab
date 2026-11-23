@@ -1,0 +1,26 @@
+# e2e: source OCIRepository `lab` (the pushed tree). The image is `:e2e` (patched in), built from
+# the tree and imported into k3d by install.sh under that same name (IfNotPresent: never pulled).
+# web-search queries the SearXNG stand-in (e2e/mock.yaml): k3d has no internet.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: web-search}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: Deployment, name: web-search}
+            patch: |-
+              - op: replace
+                path: /spec/template/spec/containers/0/image
+                value: ghcr.io/xmunozdev/web-search:e2e
+              - op: replace
+                path: /spec/template/spec/containers/0/env/0/value
+                value: http://searxng-mock.tools.svc.cluster.local:8080

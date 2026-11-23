@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# lab-gateway in platform: only aliases coder/fast/judge answer, only labelled clients with a valid
-# realm-contoso token (Strict JWT) get in, only the proxy reaches the providers, and the NodePort
-# 30080 for the laptop's SSH tunnel answers on loopback only. A 429 or a hung provider fails over
-# (e2e flips the mock per model). Provider quirks are absorbed: Gemini tool schemas and a trailing
-# assistant message, Groq reasoning_content (2 real Gemini and 1 Groq call on the VM; the e2e mock
-# rejects them like the providers do). Traces and metrics reach the collector, metadata only.
-# Calls on http carry Marta's token (platform/keycloak/contoso-token.sh).
+# controller + Gateway lab-gateway in platform (AC1 is in platform/agentgateway-crds).
+# model aliases coder/fast/judge, gateway clients, gateway-only egress, Secrets.
+# loopback-only NodePort 30080 for the laptop's SSH tunnel, checked from the node.
+# failover chains, health/eviction, retry. e2e flips the mock to 429 per model.
+# OpenCode-style tools with exclusiveMinimum work on the Gemini models (2 real
+# Gemini calls on the VM). The e2e mock rejects those fields the way the Gemini API does.
+# traces to the OTel collector, metadata only; e2e reads them from the Jaeger stand-in.
+# a second turn carrying reasoning_content works on the Groq models (1 real call on
+# the VM). The e2e mock rejects reasoning_content on Groq paths the way Groq does.
+# the collector scrapes the proxy's metrics (Service lab-gateway-metrics:15020).
+# a request ending with an assistant message (OpenCode's last step) works on Gemini.
+# a provider that hangs is cut by the backend timeout and failed over; e2e flips the mock
+# to "hang" per model.
+# listener http admits only valid realm-contoso tokens (Strict JWT); the other
+# calls on http carry Marta's token (platform/keycloak/contoso-token.sh).
 # Slow, wait-based checks run with SMOKE_FULL=1 only (nightly e2e --all; scripts/lib/smoke.sh).
 # The network checks start long-lived probe pods (label smoke=agentgateway) and delete them on exit.
 # With LAB_ENV=vm, calls the real providers (3 small requests per run).
@@ -20,9 +28,13 @@ source ../keycloak/contoso-token.sh
 fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
+# shellcheck disable=SC1091
+source ./chart.env
 P=platform
 CTRL_SEL=app.kubernetes.io/name=agentgateway,app.kubernetes.io/instance=agentgateway
 PROXY_SEL=gateway.networking.k8s.io/gateway-name=lab-gateway
+CTRL_IMAGE=cr.agentgateway.dev/controller:v1.7.0
+PROXY_IMAGE=cr.agentgateway.dev/agentgateway:v1.7.0
 IMAGE=busybox:1.37
 CURL_IMAGE=curlimages/curl:8.22.0
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
@@ -31,7 +43,7 @@ cleanup() {
   k delete pod -A -l smoke=agentgateway --ignore-not-found --timeout=60s >/dev/null 2>&1
   ct_stop
   [[ "${LAB_ENV:-}" == e2e ]] && k -n platform exec deploy/llm-mock -- sh -c 'rm -f /tmp/429-* /tmp/hang-*' >/dev/null 2>&1
-  # Deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
+  # deletes the ReferenceGrant in e2e; put it back even if smoke is interrupted.
   [[ "${LAB_ENV:-}" == e2e ]] && restore_grant
   return 0
 }
@@ -44,7 +56,32 @@ restore_grant() {
 }
 trap cleanup EXIT
 cleanup # leftovers of an interrupted run
+cond() { k "$@" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {end}' 2>&1; }
 
+# AC2
+got="$(cond get gatewayclass agentgateway)"
+if [[ " $got" == *" Accepted=True "* ]]; then ok "GatewayClass agentgateway is Accepted=True"
+else bad "GatewayClass agentgateway is Accepted=True: $got"; fi
+
+# Programmed alone is not enough (it was seen True while the proxy crash-looped).
+got="$(cond -n $P get gateway lab-gateway)"
+if [[ " $got" == *" Programmed=True "* ]]; then ok "Gateway platform/lab-gateway is Programmed=True"
+else bad "Gateway platform/lab-gateway is Programmed=True: $got"; fi
+got="$(cond -n $P get deployment lab-gateway)"
+ready="$(k -n $P get deployment lab-gateway -o jsonpath='{.status.readyReplicas}' 2>/dev/null)"
+if [[ " $got" == *" Available=True "* && "${ready:-0}" -ge 1 ]]; then ok "proxy Deployment lab-gateway is Available ($ready ready)"
+else bad "proxy Deployment lab-gateway is Available: $got, ready=${ready:-0}"; fi
+
+# AC4
+if out="$(k get namespace agentgateway-system 2>&1)"; then bad "namespace agentgateway-system does not exist: $out"
+elif grep -q NotFound <<<"$out"; then ok "namespace agentgateway-system does not exist"
+else bad "namespace agentgateway-system does not exist: $out"; fi
+n_ctrl="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" --field-selector=status.phase=Running -o name 2>/dev/null | wc -l)"
+n_proxy="$(k -n $P get pods -l "$PROXY_SEL" --field-selector=status.phase=Running -o name 2>/dev/null | wc -l)"
+elsewhere="$(k get pods -A -l "$CTRL_SEL" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null; k get pods -A -l "$PROXY_SEL" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' 2>/dev/null)"
+if ((n_ctrl >= 1 && n_proxy >= 1)) && ! grep -qv "^$P\$" <<<"$elsewhere"; then
+  ok "controller and proxy pods run in $P only"
+else bad "controller and proxy pods run in $P only: controller=$n_ctrl proxy=$n_proxy, namespaces: $(sort -u <<<"$elsewhere" | tr '\n' ' ')"; fi
 SA=system:serviceaccount:$P:agentgateway
 # A SubjectAccessReview, not `auth can-i --as`: the VM verify identity can't impersonate.
 mine="$(can_as "$SA" create deployments $P apps)"
@@ -52,6 +89,31 @@ other="$(can_as "$SA" create deployments tools apps)"
 if [[ "$mine" != yes ]]; then bad "controller can't create Deployments outside $P: control failed, can't in $P either ($mine)"
 elif [[ "$other" == no ]]; then ok "controller can create Deployments in $P but not in tools"
 else bad "controller can't create Deployments outside $P: tools says '$other'"; fi
+
+# requests and limits on every container of both pods; proxy's equal AgentgatewayParameters;
+# the sum of memory limits leaves >= 1Gi of the 1536Mi quota for agentregistry and Postgres.
+RES='{range .items[*].spec.initContainers[*]}{.name} {.resources.requests.cpu} {.resources.requests.memory} {.resources.limits.cpu} {.resources.limits.memory}{"\n"}{end}{range .items[*].spec.containers[*]}{.name} {.resources.requests.cpu} {.resources.requests.memory} {.resources.limits.cpu} {.resources.limits.memory}{"\n"}{end}'
+rows="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath="$RES" 2>&1; k -n $P get pods -l "$PROXY_SEL" -o jsonpath="$RES" 2>&1)"
+missing="$(awk 'NF && NF < 5 {print $1}' <<<"$rows" | sort -u | tr '\n' ' ')"
+if [[ -n "$rows" && -z "$missing" ]]; then ok "every controller and proxy container has CPU/memory requests and limits"
+else bad "every controller and proxy container has CPU/memory requests and limits: missing on '${missing:-no pods}'"; fi
+want="$(k -n $P get agentgatewayparameters lab-gateway -o jsonpath='{.spec.resources.requests.cpu} {.spec.resources.requests.memory} {.spec.resources.limits.cpu} {.spec.resources.limits.memory}' 2>&1)"
+got="$(k -n $P get deployment lab-gateway -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory} {.spec.template.spec.containers[0].resources.limits.cpu} {.spec.template.spec.containers[0].resources.limits.memory}' 2>&1)"
+if [[ -n "${want// /}" && "$want" == "$got" ]]; then ok "proxy resources come from AgentgatewayParameters ($got)"
+else bad "proxy resources come from AgentgatewayParameters: parameters '$want', proxy '$got'"; fi
+# Memory limits of the running pods, in Mi (the values here use Mi; anything else fails the check).
+sum="$(awk 'NF == 5 {v=$5; if (v ~ /Mi$/) s += v+0; else bad=1} END {print bad ? "?" : s+0}' <<<"$rows")"
+if [[ "$sum" != "?" ]] && ((sum > 0 && sum <= 512)); then ok "memory limits total ${sum}Mi <= 512Mi (>= 1Gi of the 1536Mi quota left)"
+else bad "memory limits total <= 512Mi: got '${sum}' (Mi; ? = a unit other than Mi)"; fi
+
+# running images and the Helm release are exactly v1.7.0.
+imgs="$(k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1) | $(k -n $P get pods -l "$PROXY_SEL" -o jsonpath='{.items[*].spec.containers[*].image}' 2>&1)"
+if [[ "$imgs" == "$CTRL_IMAGE | $PROXY_IMAGE" ]]; then ok "controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE"
+else bad "controller and proxy run $CTRL_IMAGE and $PROXY_IMAGE: got $imgs"; fi
+got="$(helm_list "$NAMESPACE" "$RELEASE")"
+if grep -q "\"chart\":\"agentgateway-$CHART_VERSION\"" <<<"$got" && grep -q '"status":"deployed"' <<<"$got"; then
+  ok "Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed"
+else bad "Helm release $RELEASE is chart agentgateway-$CHART_VERSION, deployed: $got"; fi
 
 # NetworkPolicies. Probes run from pods that have been up for $SETTLE s: a fresh pod is open
 # until the policy controller programs it. Restricted-compliant, with the labels under test.
@@ -68,10 +130,10 @@ start_probe $P smoke-ctrl "$CTRL_SEL"
 start_probe $P smoke-proxy "$PROXY_SEL,gateway.networking.k8s.io/gateway-class-name=agentgateway"
 start_probe $P smoke-none "role=other"
 start_probe tools smoke-client "role=client"
-# A gateway client (curl), and in e2e a private target listening on 443 plus its control.
+# a gateway client (curl), and in e2e a private target listening on 443 plus its control.
 start_probe $P smoke-gw-client "lab.ai/gateway-client=true" "$CURL_IMAGE"
 probes=("$P/smoke-ctrl" "$P/smoke-proxy" "$P/smoke-none" tools/smoke-client "$P/smoke-gw-client")
-# A curl pod in the node's network namespace, i.e. "on the VM" (where sshd lands the tunnel).
+# a curl pod in the node's network namespace, i.e. "on the VM" (where sshd lands the tunnel).
 # hostNetwork needs a privileged namespace (the lab ones enforce baseline): lab-smoke (scripts/lib/smoke.sh).
 k -n $SMOKE_NODE_NS run smoke-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=agentgateway" \
   --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","600"],'"$spec"'}]}}' >/dev/null 2>&1
@@ -86,7 +148,7 @@ for p in "${probes[@]}"; do
   k -n "${p%/*}" wait "pod/${p#*/}" --for=condition=Ready --timeout=120s >/dev/null 2>&1
 done
 sleep "$SETTLE"
-# Smoke-only copies of lab-cli in realm contoso (5 min and 10 s tokens), deleted on exit.
+# smoke-only copies of lab-cli in realm contoso (5 min and 10 s tokens), deleted on exit.
 ct_start agentgateway || bad "smoke clients for Marta's tokens in realm contoso: couldn't create them"
 # TCP connect test: prints OPEN or CLOSED.
 tcp() { k -n "$1" exec "$2" -- sh -c "nc -z -w 5 $3 $4 && echo OPEN || echo CLOSED" 2>&1 | tail -1; }
@@ -103,6 +165,9 @@ elif [[ "$(tcp $P smoke-none kubernetes.default.svc 443)" == CLOSED && "$(tcp $P
 else bad "other platform pods reach neither the API server nor xDS: one is open"; fi
 # Blocked check: tools -> proxy. Control: the API server's service proxy reaches the listener
 # from the node (not subject to pod NetworkPolicies) and gets agentgateway's answer.
+svc_type="$(k -n $P get service lab-gateway -o jsonpath='{.spec.type}' 2>&1)"
+if [[ "$svc_type" == ClusterIP ]]; then ok "proxy Service lab-gateway is ClusterIP (no host port)"
+else bad "proxy Service lab-gateway is ClusterIP: got $svc_type"; fi
 control="$(k get --raw "/api/v1/namespaces/$P/services/http:lab-gateway:80/proxy/" -v=8 2>&1)"
 if ! grep -q "route not found" <<<"$control"; then
   echo "SKIP a pod in tools can't reach the proxy (control: the listener didn't answer via the API server: $(grep -m1 -oE 'Response Status: .*' <<<"$control"))"
@@ -123,6 +188,7 @@ groq-qwen-27b Groq llm-groq qwen/qwen3.8-27b
 gemini-flash Gemini llm-gemini gemini-3.6-flash
 gemini-flash-lite Gemini llm-gemini gemini-3.5-flash-lite
 openrouter-gemma Openrouter llm-openrouter google/gemma-4-31b-it:free"
+NMODELS=$(($(wc -l <<<"$CONCRETE") + 3))
 ALIASES="coder gemini-flash
 fast groq-gpt-oss-20b
 judge groq-gpt-oss-120b"
@@ -147,6 +213,22 @@ try: print(" ".join((json.load(sys.stdin)["choices"][0]["message"]["content"] or
 except Exception: print("")'; }
 brief() { sed '$d' <<<"$1" | tr '\n' ' ' | cut -c1-160; }
 
+# concrete models Internal with provider + Secret; aliases public virtual models.
+while read -r name prov secret match; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.policies.auth.secretRef.name}|{.spec.policies.auth.secretRef.key}|{.spec.match.model}' 2>&1)"
+  if [[ "$got" == "Internal|$prov|$secret||$match" || "$got" == "Internal|$prov|$secret|Authorization|$match" ]]; then
+    ok "$name is Internal, $prov $match, key Authorization of Secret $secret"
+  else bad "$name is Internal, $prov $match, key Authorization of Secret $secret: got '$got'"; fi
+done <<<"$CONCRETE"
+while read -r alias target; do
+  got="$(k -n $P get agentgatewaymodel "$alias" -o jsonpath='{.spec.visibility}|{.spec.provider}|{.spec.virtualModel.failover.targets[?(@.priority==0)].modelRef.name}' 2>&1)"
+  if [[ "$got" == "||$target" || "$got" == "Public||$target" ]]; then ok "alias $alias is a public virtual model -> $target (priority 0)"
+  else bad "alias $alias is a public virtual model -> $target (priority 0): got '$got'"; fi
+done <<<"$ALIASES"
+got="$(k -n $P get agentgatewaymodel -o jsonpath='{range .items[*]}{.metadata.name}:{range .status.parents[*].conditions[*]}{.type}={.status},{end} {end}' 2>&1)"
+notready="$(tr ' ' '\n' <<<"$got" | awk -F: 'NF && !($2 ~ /Accepted=True/ && $2 ~ /ResolvedRefs=True/) {print $1}' | tr '\n' ' ')"
+if [[ $(wc -w <<<"$got") -eq $NMODELS && -z "$notready" ]]; then ok "all $NMODELS models are Accepted and ResolvedRefs (Secrets resolved)"
+else bad "all $NMODELS models are Accepted and ResolvedRefs: '${notready:-$got}'"; fi
 ct_refresh
 ids="$(k -n $P exec smoke-gw-client -- curl -sS -m "$TIMEOUT" -H "authorization: Bearer $CT_TOKEN" "$GW/v1/models" 2>&1 | python3 -c 'import json, sys
 try: print(" ".join(sorted(m["id"] for m in json.load(sys.stdin)["data"])))
@@ -193,7 +275,7 @@ else
   fi
 fi
 
-# Each alias answers 200 with content. e2e: the mock names the concrete model that served it.
+# each alias answers 200 with content. e2e: the mock names the concrete model that served it.
 fast_ok=0
 while read -r alias target; do
   out="$(chat "$alias")"; c="$(content "$out")"
@@ -202,7 +284,7 @@ while read -r alias target; do
   else ok "model $alias returns 200 with content ('$c')"; [[ $alias == fast ]] && fast_ok=1; fi
 done <<<"$ALIASES"
 
-# Concrete model IDs and unknown names are rejected. Control: alias fast works.
+# concrete model IDs and unknown names are rejected. Control: alias fast works.
 for m in openai/gpt-oss-20b gemini-3.6-flash no-such-model; do
   if ((fast_ok == 0)); then echo "SKIP model $m is rejected (control: fast failed)"; continue; fi
   out="$(chat "$m")"
@@ -210,7 +292,7 @@ for m in openai/gpt-oss-20b gemini-3.6-flash no-such-model; do
   else bad "model $m is rejected: $(code "$out") $(brief "$out")"; fi
 done
 
-# Only labelled clients reach the proxy. Control: the labelled client got 200.
+# only labelled clients reach the proxy. Control: the labelled client got 200.
 # smoke-none has no egress at all (default-deny); in e2e, smoke-egress-ctl may send to the proxy
 # (e2e policy), so its CLOSED proves the proxy's own ingress rule is selective.
 if ((fast_ok == 0)); then echo "SKIP an unlabelled platform pod can't connect to the proxy (control: labelled client failed)"
@@ -223,7 +305,7 @@ elif [[ "$(tcp $P smoke-egress-ctl lab-gateway.$P.svc 80)" == CLOSED ]]; then
   ok "proxy ingress rejects unlabelled pods whose egress allows it"
 else bad "proxy ingress rejects unlabelled pods whose egress allows it: it connected"; fi
 
-# Only the proxy reaches public 443, and never private IPs.
+# only the proxy reaches public 443, and never private IPs.
 pub="$(tcp $P smoke-proxy 1.1.1.1 443)"
 if [[ "$pub" == OPEN ]]; then ok "a proxy-labelled pod reaches public 1.1.1.1:443"
 elif strict; then bad "a proxy-labelled pod reaches public 1.1.1.1:443: $pub"
@@ -241,6 +323,13 @@ else
   else bad "a proxy-labelled pod can't reach a private pod IP on 443: reached $tip"; fi
 fi
 
+# e2e models differ from the VM only in baseURL (the mock); the VM uses provider defaults.
+while read -r name prov _; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.provider} {.spec.baseURL}' 2>&1)"
+  want="$prov "; [[ "${LAB_ENV:-}" == e2e ]] && want="$prov http://llm-mock.$P.svc.cluster.local:8080/$name"
+  if [[ "$got" == "$want" ]]; then ok "$name: provider $prov, baseURL '${got#* }'"
+  else bad "$name: want '$want', got '$got'"; fi
+done <<<"$CONCRETE"
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   log="$(k -n $P logs deployment/llm-mock --tail=200 2>&1)"
   if grep -q 'POST /gemini-flash/v1beta/models/gemini-3.6-flash:generateContent HTTP/1.1" 200' <<<"$log" &&
@@ -249,16 +338,48 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   else bad "the mock served Gemini and Groq requests: $(tail -3 <<<"$log" | tr '\n' ' ')"; fi
 fi
 
-# ---------------------------------------------------------------- loopback NodePort
+# missing provider Secrets are reported with a pointer to #9. Read-only: the check runs
+# against tools (which has none) with platform as the control.
+if ! secrets_readable $P; then echo "SKIP AC7, the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if ! ./check-secrets.sh $P >/dev/null 2>&1; then bad "check-secrets.sh fails without the Secrets: control failed, it fails in $P too"
+  elif out="$(./check-secrets.sh tools 2>&1)"; then bad "check-secrets.sh fails without the Secrets: passed in tools"
+  elif ! grep -q '#9' <<<"$out"; then bad "check-secrets.sh fails without the Secrets: message doesn't point to #9: $out"
+  else ok "check-secrets.sh fails without the Secrets and points to (passes in $P)"; fi
+  # Flux applies the models whatever the Secrets; the preflight is now this smoke check,
+  # with check-secrets.sh's own message.
+  if out="$(./check-secrets.sh $P 2>&1)"; then ok "the provider Secrets are present in $P ($out)"
+  else bad "the provider Secrets are present in $P: $out"; fi
+fi
 
-# From the node, 127.0.0.1:30080 answers model fast with 200.
+# ---------------------------------------------------------------- loopback NodePort
+# (kube-proxy nodeport-addresses=127.0.0.1/32 on k3d and the VM) is what + observe;
+# the config file logic is tested in scripts/tests/run.sh.
+NP=lab-gateway-nodeport
+# NodePort 30080 -> the proxy's port 80, selecting exactly what the proxy Service selects.
+got="$(k -n $P get service $NP -o jsonpath='{.spec.type} {.spec.ports[*].nodePort} {.spec.ports[*].targetPort}' 2>&1)"
+sel="$(k -n $P get service $NP -o jsonpath='{.spec.selector}' 2>&1)"
+want_sel="$(k -n $P get service lab-gateway -o jsonpath='{.spec.selector}' 2>&1)"
+if [[ "$got" == "NodePort 30080 80" && -n "$want_sel" && "$sel" == "$want_sel" ]]; then
+  ok "Service $NP is NodePort 30080 -> proxy port 80 (selector of Service lab-gateway)"
+else bad "Service $NP is NodePort 30080 -> proxy port 80: got '$got', selector '$sel' (want '$want_sel')"; fi
+eps="$(k -n $P get endpointslices -l kubernetes.io/service-name=$NP -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+proxy_ips="$(k -n $P get pods -l "$PROXY_SEL,app.kubernetes.io/name=lab-gateway" -o jsonpath='{.items[*].status.podIP}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+if [[ -n "$eps" && "$eps" == "$proxy_ips" ]]; then ok "Service $NP routes to the proxy pods only ($eps)"
+else bad "Service $NP routes to the proxy pods only: endpoints '$eps', proxy pods '$proxy_ips'"; fi
+got="$(k -n $P get networkpolicy $NP -o jsonpath='{.spec.podSelector.matchLabels}|{.spec.policyTypes}|{.spec.ingress[*].from[*].ipBlock.cidr}|{.spec.ingress[*].ports[*].port}' 2>&1)"
+if [[ "$got" == '{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}|["Ingress"]|10.42.0.1/32|80' ]]; then
+  ok "NetworkPolicy $NP allows the node (10.42.0.1) to the proxy's port 80"
+else bad "NetworkPolicy $NP allows the node (10.42.0.1) to the proxy's port 80: got '$got'"; fi
+
+# from the node, 127.0.0.1:30080 answers model fast with 200.
 lo_ok=0
 out="$(chat fast $SMOKE_NODE_NS/smoke-node http://127.0.0.1:30080)"; c="$(content "$out")"
 if [[ "$(code "$out")" == 200 && -n "$c" ]]; then ok "from the node, 127.0.0.1:30080 model fast returns 200 ('$c')"; lo_ok=1
 else bad "from the node, 127.0.0.1:30080 model fast returns 200: $(code "$out") $(brief "$out")"; fi
 
-# Every InternalIP of the node (the VM has an IPv4 and an IPv6 one, both public) refuses
-# :30080 (curl exit 7). Control: the loopback request above. curl's stderr goes to its stdout inside the pod, so its
+# every InternalIP of the node (the VM has an IPv4 and an IPv6 one, both public) refuses
+# :30080 (curl exit 7). Control: AC3. curl's stderr goes to its stdout inside the pod, so its
 # error text can't interleave with the trailing " rc=N" across the two exec streams.
 node_ips="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>&1)"
 if ((lo_ok == 0)); then echo "SKIP the node's InternalIPs refuse :30080 (control: 127.0.0.1:30080 failed)"
@@ -274,6 +395,13 @@ else
     else bad "the node's InternalIP $host:30080 refuses the connection: $(tr '\n' ' ' <<<"$out")"; fi
   done
 fi
+
+# gate: every node binds NodePorts to loopback, so the NodePort is never public (e.g. a deploy
+# before #52's bootstrap). Unit-tested in scripts/tests/run.sh. AC5: Flux applies the Service
+# whatever the node args, so this preflight is a smoke check with check-nodeports.sh's message;
+# above proves the port refuses every non-loopback address.
+if out="$(./check-nodeports.sh 2>&1)"; then ok "every node runs kube-proxy nodeport-addresses=127.0.0.1/32 (k3s.io/node-args)"
+else bad "every node runs kube-proxy nodeport-addresses=127.0.0.1/32: $out"; fi
 
 # ---------------------------------------------------------------- Gemini tool schemas
 # post: POST the JSON on stdin as the gateway client (stdin, not argv: bodies over 128 KB);
@@ -317,7 +445,7 @@ except Exception: print("")'; }
 GEMINI_400='POST /gemini-flash/v1beta/models/gemini-3.6-flash:generateContent HTTP/1.1" 400'
 m400() { k -n $P logs deployment/llm-mock --tail=-1 2>/dev/null | grep -c "$GEMINI_400"; }
 
-# Control (e2e): the mock rejects exclusiveMinimum like the Gemini API, and accepts the rest.
+# control (e2e): the mock rejects exclusiveMinimum like the Gemini API, and accepts the rest.
 mock_ok=1
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   # shellcheck disable=SC2016 # $1 expands in the mock pod's sh
@@ -328,7 +456,16 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "control: the e2e Gemini mock rejects exclusiveMinimum (400) and accepts the same tool without it"
   else bad "control: the mock rejects exclusiveMinimum: with '$with', without '$without'"; mock_ok=0; fi
 fi
-# Coder (Gemini first) answers a tool request with a tool call.
+# config: the workaround sits on the Gemini models only.
+# (#65: tools on Gemini, #130: plus messages; #67: messages on Groq; OpenRouter: none.)
+for name in gemini-flash gemini-flash-lite groq-gpt-oss-20b groq-gpt-oss-120b groq-qwen-27b openrouter-gemma; do
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.transformations[*].field}' 2>&1)"
+  want=""; tag="AC1"
+  case "$name" in gemini-*) want="tools messages" tag="AC1, AC2" ;; groq-*) want=messages tag="AC2" ;; esac
+  if [[ "$got" == "$want" ]]; then ok "$tag $name: transformations on '${want:-nothing}'"
+  else bad "$tag $name: transformations on '${want:-nothing}', got '$got'"; fi
+done
+# coder (Gemini first) answers a tool request with a tool call.
 before400=$(m400)
 out1="$(toolreq coder | post)"; tc="$(toolcall "$out1")"; id1="${tc% *}"
 if [[ "$(code "$out1")" == 200 && "${tc#* }" == get_page ]]; then
@@ -347,8 +484,34 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   elif (($(m400) == before400)); then ok "the fields never reached the Gemini mock (no new 400)"
   else bad "the fields never reached the Gemini mock: it answered 400"; fi
 fi
-# The second turn echoes the tool call id (the gateway keeps the thought signature in it).
-if [[ -z "$id1" ]]; then echo "SKIP second tool turn returns 200 (the first turn returned no tool call)"
+# an MCP tool without arguments (contoso-hr's) next to one with arguments. The e2e mock rejects
+# an object schema without properties like the Gemini API (control below) and names, in the call's
+# args, the declarations that still have parameters.
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP coder with a tool without arguments (e2e mock)"
+else
+  empty='{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"get_my_absences","parameters":{"type":"object","properties":{}}}]}]}'
+  ctl="$(k -n $P exec deploy/llm-mock -- sh -c "$gem" _ "$empty" 2>&1 | tail -1)"
+  out="$(python3 -c 'import json
+page = {"type": "function", "function": {"name": "get_page", "description": "Get page n of the Contoso handbook",
+        "parameters": {"type": "object", "required": ["n"], "properties": {"n": {"type": "integer"}}}}}
+mine = {"type": "function", "function": {"name": "get_my_absences", "description": "My absences",
+        "parameters": {"type": "object", "properties": {}}}}
+print(json.dumps({"model": "coder", "max_tokens": 256, "tools": [page, mine], "tool_choice": "required",
+                  "messages": [{"role": "user", "content": "Call get_my_absences."}]}))' | post)"
+  got="$(sed '$d' <<<"$out" | python3 -c 'import json, sys
+try:
+    c = json.load(sys.stdin)["choices"][0]["message"]["tool_calls"][0]
+    print(c["function"]["name"], c["id"].split("__thought__")[-1], json.loads(c["function"]["arguments"]).get("params"))
+except Exception: print("none")')"
+  if [[ "$ctl" != rc=1 ]]; then echo "SKIP coder calls a tool without arguments (control: the mock accepted an empty object schema: $ctl)"
+  elif [[ "$(code "$out")" == 200 && "$got" == "get_my_absences mock-sig-gemini-flash "* ]]; then
+    ok "coder calls get_my_absences (no arguments) on gemini-flash; the mock rejects its raw schema (400)"
+  else bad "coder calls a tool without arguments on gemini-flash: $(code "$out") '$got' $(brief "$out")"; fi
+  if [[ "$got" == *" get_page" ]]; then ok "the tool with arguments kept its parameters (get_page), the empty one lost them"
+  else bad "only get_page keeps parameters: got '$got'"; fi
+fi
+# the second turn echoes the tool call id (the gateway keeps the thought signature in it).
+if [[ -z "$id1" ]]; then echo "SKIP second tool turn returns 200 (AC1 returned no tool call)"
 else
   out2="$(toolreq coder 0 "$id1" 'Page 2: holidays are in August.' | post)"; c2="$(content "$out2")"
   # A real model may answer the second turn with another tool call instead of text: also fine.
@@ -364,7 +527,7 @@ else
   fi
 fi
 # (e2e): other providers get the tools unchanged; message text is never touched.
-if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP Groq gets tools unchanged, message text untouched (e2e; the alias checks are the VM control)"
+if [[ "${LAB_ENV:-}" != e2e ]]; then echo "SKIP Groq gets tools unchanged, message text untouched (e2e; is the VM control)"
 else
   c="$(content "$(toolreq fast | post)")"
   if [[ "$c" == "mock groq-gpt-oss-20b saw exclusiveMinimum" ]]; then ok "fast (Groq) still receives exclusiveMinimum"
@@ -396,7 +559,7 @@ if len(sys.argv) > 2:
 msgs.append({"role": "user", "content": "Reply with one word: ok"})
 print(json.dumps({"model": sys.argv[1], "max_tokens": 1024, "messages": msgs}))' "$@"
 }
-# Control (e2e): the mock rejects reasoning_content on a Groq path like Groq, accepts it without.
+# control (e2e): the mock rejects reasoning_content on a Groq path like Groq, accepts it without.
 if [[ "${LAB_ENV:-}" == e2e ]]; then
   # shellcheck disable=SC2016 # $1 expands in the mock pod's sh
   grq='wget -q -O /dev/null --header "authorization: Bearer fake" --header "content-type: application/json" --post-data "$1" http://127.0.0.1:8080/groq-gpt-oss-20b/chat/completions 2>&1; echo rc=$?'
@@ -406,7 +569,7 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "control: the e2e Groq mock rejects reasoning_content (400) and accepts the same turn without it"
   else bad "control: the Groq mock rejects reasoning_content: with '$with', without '$without'"; fi
 fi
-# Second turns on fast (and judge in e2e) return 200, with content and tool calls kept.
+# second turns on fast (and judge in e2e) return 200. AC2: content and tool calls survive.
 for alias in fast judge; do
   if [[ "${LAB_ENV:-}" != e2e && "$alias" == judge ]]; then echo "SKIP judge second turn (VM call budget: fast covers the Groq path)"; continue; fi
   out="$(turn2 "$alias" | post)"; c="$(content "$out")"
@@ -436,7 +599,7 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
   if [[ "$with" == rc=1 && "$without" == rc=0 ]]; then ok "control: the e2e Gemini mock rejects contents ending with a model turn (400) and accepts it ending with user"
   else bad "control: the Gemini mock rejects a trailing model turn: with '$with', without '$without'"; fi
 fi
-# Coder answers a request ending with an assistant message; in e2e the reply shows the
+# coder answers a request ending with an assistant message; in e2e the reply shows the
 # max-steps text reached gemini-flash as the last (user) turn.
 out="$(laststep coder | post)"; c="$(content "$out")"
 if [[ "$(code "$out")" != 200 || -z "$c" ]]; then bad "coder request ending with an assistant message returns 200: $(code "$out") $(brief "$out")"
@@ -451,6 +614,45 @@ if [[ "${LAB_ENV:-}" == e2e ]]; then
 fi
 
 # ---------------------------------------------------------------- failover
+UNHEALTHY='!has(response.code) || response.code >= 500 || response.code == 429'
+# each alias is a failover chain: >= 3 priorities, another provider than priority 0's,
+# OpenRouter (:free, 50 requests/day) only alone in the last priority; README lists the chain.
+chains="$(k -n $P get agentgatewaymodel -o json 2>&1 | python3 -c '
+import json, sys
+try: by = {i["metadata"]["name"]: i["spec"] for i in json.load(sys.stdin)["items"]}
+except Exception as e: print("all BAD unreadable:", e); sys.exit()
+for a in ("coder", "fast", "judge"):
+    fo = (by.get(a, {}).get("virtualModel") or {}).get("failover")
+    if not fo: print(a, "BAD no virtualModel.failover"); continue
+    t = sorted(fo["targets"], key=lambda x: x.get("priority", 0))
+    pr = [x.get("priority", 0) for x in t]
+    names = [x["modelRef"]["name"] for x in t]
+    prov = [by.get(n, {}).get("provider") for n in names]
+    errs = []
+    if len(set(pr)) < 3: errs.append("fewer than 3 priorities")
+    first = {p for p, q in zip(prov, pr) if q == pr[0]}
+    if not any(p not in first for p in prov): errs.append("no provider other than priority 0s")
+    for n, p, q in zip(names, prov, pr):
+        if p == "Openrouter" and (q != pr[-1] or pr.count(q) != 1): errs.append(n + " not alone in the last priority")
+        if p == "Openrouter" and not by[n]["match"]["model"].endswith(":free"): errs.append(n + " not :free")
+    print(a, ("BAD " + "; ".join(errs)) if errs else "OK " + " ".join(names))
+')"
+while read -r alias verdict rest; do
+  if [[ "$verdict" == OK ]]; then ok "alias $alias fails over ${rest// / → }"
+  else bad "alias $alias is a failover chain: $rest"; fi
+done <<<"$chains"
+
+# every concrete model evicts itself on 5xx/429 for >= 30 s.
+while read -r name _; do
+  # "@@" separates the fields: the condition itself contains "||".
+  got="$(k -n $P get agentgatewaymodel "$name" -o jsonpath='{.spec.policies.health.unhealthyCondition}@@{.spec.policies.health.eviction.duration}' 2>&1)"
+  secs="$(python3 -c 'import re, sys
+m = re.fullmatch(r"((\d+)h)?((\d+)m(?!s))?((\d+)s)?((\d+)ms)?", sys.argv[1] or "x")
+print(-1 if not m else int(m[2] or 0) * 3600 + int(m[4] or 0) * 60 + int(m[6] or 0))' "${got#*@@}")"
+  if [[ "${got%%@@*}" == "$UNHEALTHY" ]] && ((secs >= 30)); then ok "$name: unhealthy on '$UNHEALTHY', evicted ${got#*@@}"
+  else bad "$name: want '$UNHEALTHY' and eviction >= 30s, got '$got'"; fi
+done <<<"$CONCRETE"
+
 # (e2e): flip coder's priority-0 mock to "always 429" (with Retry-After: 1).
 mock() { k -n $P exec deploy/llm-mock -- sh -c "$1" >/dev/null 2>&1; }
 mocklog() { k -n $P logs deployment/llm-mock --tail=-1 2>/dev/null | grep -c "$1"; }
@@ -459,11 +661,12 @@ P1='POST /gemini-flash-lite/v1beta/models/gemini-3.5-flash-lite:generateContent 
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   echo "SKIP coder fails over to gemini-flash-lite and back (e2e: needs the switchable mock)"
   echo "SKIP the first request that hits a 429 still returns 200 (e2e)"
-elif ! smoke_full; then echo "SKIP failover, eviction and tools on the failover tier (waits ~40 s; nightly: SMOKE_FULL=1)"
+  echo "SKIP Retry-After doesn't shorten the 30 s eviction (e2e)"
+elif ! smoke_full; then echo "SKIP AC6, failover, eviction, the 64 KiB limit and tools on the failover tier (waits ~40 s; nightly: SMOKE_FULL=1)"
 else
   out="$(CHAT_TRIES=1 chat coder)"
   if [[ "$(code "$out")" != 200 || "$(content "$out")" != "mock gemini-flash" ]]; then
-    echo "SKIP failover checks (control: coder isn't served by gemini-flash before the 429: $(code "$out") $(content "$out"))"
+    for a in AC6; do echo "SKIP $a failover checks (control: coder isn't served by gemini-flash before the 429: $(code "$out") $(content "$out"))"; done
   else
     p0_429=$(mocklog "$P0 429"); p1_200=$(mocklog "$P1 200")
     mock 'touch /tmp/429-gemini-flash'; t0=$SECONDS
@@ -491,7 +694,23 @@ else
       echo "SKIP Retry-After doesn't shorten the eviction (control: no eviction happened)"
     elif [[ -z "$back" ]]; then bad "coder returns to gemini-flash after the eviction: still not after 80 s"
     else ok "coder is back on gemini-flash ${back}s after the first 429"; fi
-    # On the failover tier: with gemini-flash out, the tool request lands on gemini-flash-lite,
+    if ((d429 < 1)); then :
+    # A shortened eviction would re-probe gemini-flash during the 10 requests: exactly one 429.
+    elif [[ -n "$back" ]] && ((back >= 25 && d429 == 1)); then ok "the mock's Retry-After: 1 didn't shorten the 30 s eviction (one 429 in 10 requests, back after ${back}s)"
+    else bad "eviction lasts ~30 s despite Retry-After: 1: $d429 x 429 in 10 requests, back after '${back:-never}' s"; fi
+    # Known v1.7.0 limit (README, owner decision on #11): bodies over 64 KiB aren't buffered for
+    # retry, so that first request returns the 429. Fails if a future version lifts the limit.
+    mock 'touch /tmp/429-gemini-flash'
+    ct_refresh
+    # shellcheck disable=SC2016 # $pad and $(...) expand inside the client pod
+    big="$(k -n $P exec smoke-gw-client -- sh -c 'pad=$(head -c 70000 /dev/zero | tr "\0" a)
+      printf "{\"model\":\"coder\",\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}" "$pad" |
+      curl -sS -m 10 -o /dev/null -w "%{http_code}" -H "authorization: Bearer $1" -H "content-type: application/json" --data-binary @- '"$GW"'/v1/chat/completions' big "$CT_TOKEN" 2>&1)"
+    mock 'rm -f /tmp/429-gemini-flash'
+    if ((d429 < 1)); then echo "SKIP known limit over 64 KiB (control: the mock never returned 429)"
+    elif [[ "$big" == 429 ]]; then ok "known limit: a 70 KB request that hits the 429 gets it (no retry over 64 KiB)"
+    else bad "known limit: a 70 KB request that hits the 429 returns 429 (v1.7.0 doesn't retry over 64 KiB): got '$big'"; fi
+    # on the failover tier: with gemini-flash out, the tool request lands on gemini-flash-lite,
     # whose own transformation strips the fields too.
     mock 'touch /tmp/429-gemini-flash'
     outf="$(toolreq coder | post)"; tcf="$(toolcall "$outf")"
@@ -502,7 +721,7 @@ else
   fi
 fi
 
-# The proxy's access log names the alias, the provider and the provider model per request
+# the proxy's access log names the alias, the provider and the provider model per request
 # (fields agw.ai.original_model, gen_ai.provider.name, gen_ai.request.model).
 plog="$(k -n $P logs deployment/lab-gateway --since=15m 2>&1)"
 for a in coder fast judge; do
@@ -513,13 +732,17 @@ for a in coder fast judge; do
 done
 
 # ---------------------------------------------------------------- hang -> timeout -> failover
-# A backend timeout on the listener turns a hung provider into a retryable 504 that evicts it
+# a backend timeout on the listener turns a hung provider into a retryable 504 that evicts it
 # (v1.7.0 has no timeout on AgentgatewayModel). 30 s + 0.5 s backoff + the next tier < 60 s.
+BACKEND_TIMEOUT=30s
+got="$(k -n $P get agentgatewaypolicy lab-gateway-timeout -o jsonpath='{.spec.targetRefs[0].name}/{.spec.targetRefs[0].sectionName} {.spec.backend.http.requestTimeout}' 2>&1)"
+if [[ "$got" == "lab-gateway/http $BACKEND_TIMEOUT" ]]; then ok "AgentgatewayPolicy lab-gateway-timeout: backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http"
+else bad "AgentgatewayPolicy lab-gateway-timeout sets backend requestTimeout $BACKEND_TIMEOUT on lab-gateway/http: got '$got'"; fi
 if [[ "${LAB_ENV:-}" != e2e ]]; then
-  echo "SKIP coder fails over when gemini-flash hangs (e2e: needs the switchable mock; the alias checks cover the VM)"
+  echo "SKIP coder fails over when gemini-flash hangs (e2e: needs the switchable mock; is the VM check)"
 elif ! smoke_full; then echo "SKIP coder fails over when gemini-flash hangs (waits for the 30 s timeout; nightly: SMOKE_FULL=1)"
 else
-  # Control: coder is back on gemini-flash (the 429s above evict it for >= 30 s).
+  # Control: coder is back on gemini-flash (#11 and above evict it for >= 30 s).
   t0=$SECONDS out=""
   while ((SECONDS - t0 < 100)); do
     out="$(CHAT_TRIES=1 chat coder)"
@@ -527,7 +750,7 @@ else
     sleep 3
   done
   if [[ "$(content "$out")" != "mock gemini-flash" ]]; then
-    # The mock is always there in e2e, so a failed control is a failure, not a SKIP that hides the failover check.
+    # The mock is always there in e2e, so a failed control is a failure, not a SKIP that hides AC1.
     bad "coder fails over when gemini-flash hangs: control failed, coder not back on gemini-flash after 100 s: $(code "$out") '$(content "$out")'"
   else
     mock 'touch /tmp/hang-gemini-flash'
@@ -594,13 +817,35 @@ print("attempts", *kids)' "$1" "$2"; }
 # The provider model of the concrete model named in the mock's reply ("mock <name>").
 provider_model() { awk -v n="${1#mock }" '$1 == n {print $4}' <<<"$CONCRETE"; }
 
-# The proxy reaches the collector on 4317, not 4318 (that is for lab.ai/otel-client pods).
+# the policy on the Gateway, Accepted; the only ReferenceGrant in observability; the
+# controller enforces grants for policy backendRefs (owner decision; v1.7.0's default ignores them).
+T='{.spec.frontend.tracing'
+got="$(k -n $P get agentgatewaypolicy lab-gateway-tracing -o jsonpath="{.spec.targetRefs[*].kind}/{.spec.targetRefs[*].name}/{.spec.targetRefs[*].sectionName} $T.backendRef.namespace}/$T.backendRef.name}:$T.backendRef.port} $T.protocol} $T.randomSampling}" 2>&1)"
+want="Gateway/lab-gateway/ observability/otel-collector:4317 GRPC true"
+acc="$(k -n $P get agentgatewaypolicy lab-gateway-tracing -o jsonpath='{range .status.ancestors[*].conditions[*]}{.type}={.status} {end}' 2>&1)"
+if [[ "$got" == "$want" && " $acc" == *" Accepted=True "* ]]; then
+  ok "AgentgatewayPolicy lab-gateway-tracing: Gateway lab-gateway -> otel-collector.$O:4317 gRPC, randomSampling true, Accepted"
+else bad "AgentgatewayPolicy lab-gateway-tracing: want '$want' and Accepted=True, got '$got' / '$acc'"; fi
+got="$(k -n $O get referencegrants -o jsonpath='{range .items[*]}{.metadata.name}: {range .spec.from[*]}{.group}/{.kind}/{.namespace} {end}-> {range .spec.to[*]}{.group}/{.kind}/{.name} {end}{"\n"}{end}' 2>&1)"
+if [[ "$got" == "agentgateway-tracing: agentgateway.dev/AgentgatewayPolicy/platform -> /Service/otel-collector " ]]; then
+  ok "the only ReferenceGrant in $O lets AgentgatewayPolicies in $P name Service otel-collector"
+else bad "one ReferenceGrant in $O, AgentgatewayPolicy in $P -> Service otel-collector only: got '$got'"; fi
+got="$(k -n $P get deployment agentgateway -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="AGW_BACKEND_REF_GRANT_MODE")].value}' 2>&1)"
+if [[ "$got" == route-and-policy ]]; then ok "the controller enforces ReferenceGrants for policy backendRefs (route-and-policy)"
+else bad "controller AGW_BACKEND_REF_GRANT_MODE=route-and-policy: got '$got'"; fi
+
+# the proxy reaches the collector on 4317 and nothing new: its egress rules are xDS, public
+# 443 and 4317; the collector admits it on 4317 only (4318 is for lab.ai/otel-client pods).
+got="$(k -n $P get networkpolicy lab-gateway-proxy -o jsonpath='{range .spec.egress[*]}{.ports[*].port}{" "}{end}' 2>&1)"
 otel4317="$(tcp $P smoke-proxy otel-collector.$O.svc 4317)"
-if [[ "$otel4317" == OPEN ]]; then ok "a proxy-labelled pod reaches the collector on 4317"
-else bad "a proxy-labelled pod reaches the collector on 4317: $otel4317"; fi
+if [[ "$got" == "9978 443 4317 " && "$otel4317" == OPEN ]]; then ok "proxy egress is xDS, public 443 and the collector's 4317 (a proxy-labelled pod connects)"
+else bad "proxy egress ports '9978 443 4317' and 4317 reachable: got '$got', 4317 $otel4317"; fi
 if [[ "$otel4317" != OPEN ]]; then echo "SKIP the proxy can't reach the collector on 4318 (control: 4317 failed)"
 elif [[ "$(tcp $P smoke-proxy otel-collector.$O.svc 4318)" == CLOSED ]]; then ok "the proxy can't reach the collector on 4318 (4317 only)"
 else bad "the proxy can't reach the collector on 4318: it connected"; fi
+got="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.ingress[*]}{.from[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep gateway-name)"
+if [[ "$got" == '{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}4317' ]]; then ok "the collector admits the proxy on 4317 only"
+else bad "the collector's ingress rule for the proxy is 4317 only: got '$got'"; fi
 
 # (VM and e2e): one `fast` request without traceparent (randomSampling) -> the collector's
 # exporter sends spans and fails none. Self-metrics through the API server's pod proxy.
@@ -634,11 +879,11 @@ fi
 
 if [[ "${LAB_ENV:-}" != e2e ]]; then
   for a in "a missing ReferenceGrant stops the traces" "the trace has the LLM span" "no prompt or reply text in the trace" "a failed-over request's span names the model that served it"; do
-    echo "SKIP ${a%% *} ${a#* } (e2e: reads the Jaeger stand-in; the VM checks the exporter counters)"
+    echo "SKIP ${a%% *} ${a#* } (e2e: reads the Jaeger stand-in; the VM checks AC6)"
   done
 else
-  # Coder with our traceparent; the trace has one LLM span with alias, provider model,
-  # tokens (the mock's usage: 3 in, 2 out) and a duration. The failover checks may have evicted gemini-flash, so
+  # coder with our traceparent; the trace has one LLM span with alias, provider model,
+  # tokens (the mock's usage: 3 in, 2 out) and a duration. may have evicted gemini-flash, so
   # the expected provider model comes from the reply.
   TID="$(hex 16)" SID="$(hex 8)" CANARY="canary-$(hex 16)"
   out="$(tchat coder "$TID" "$SID" "Contoso smoke $CANARY: reply with one word")"
@@ -651,7 +896,7 @@ else
     ok "trace $TID: service lab-gateway, agw.ai.original_model=coder, gen_ai.request.model=$pm, tokens in 3 / out 2, ${dur} µs"; ac3=1
   else bad "trace $TID has the LLM span (want lab-gateway parent=true coder gcp.gemini $pm 3 2 >0): '$(head -1 <<<"$span")'"; fi
 
-  # Neither the canary, nor the reply text, nor the fake provider key is anywhere in that
+  # neither the canary, nor the reply text, nor the fake provider key is anywhere in that
   # trace (span tags, events, process). Control: found the trace in this run.
   if ((ac3 == 0)); then echo "SKIP no prompt or reply text in the trace (control: found no trace)"
   else
@@ -659,7 +904,7 @@ else
     for s in "$CANARY" "$reply" AIza-fake-e2e; do grep -qF -- "$s" <<<"$trace" && leaks+=" '$s'"; done
     if [[ -z "$leaks" ]]; then ok "the trace holds neither the prompt's canary, the reply text '$reply' nor the provider key"
     else bad "the trace contains:$leaks"; fi
-    # The model span says who called by the token's sub (the rovo-mcp smoke checks the MCP span).
+    # the model span says who called by the token's sub (rovo-mcp smoke: MCP span, AC2).
     ct_refresh
     sub="$(python3 -c 'import base64, json, sys
 p = sys.argv[1].split(".")[1]; print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub", ""))' "$CT_TOKEN" 2>/dev/null)"
@@ -670,8 +915,8 @@ print(*[tags(s).get("enduser.pseudo.id", "-") for s in t["spans"] if "gen_ai.req
     else bad "the model span carries enduser.pseudo.id = the token's sub: got '$who'"; fi
   fi
 
-  # Fast with groq-gpt-oss-20b at 429 fails over to groq-qwen-27b; the LLM span names the
-  # model that served it, and its upstream attempts are 429 then 200. (fast, not coder:
+  # fast with groq-gpt-oss-20b at 429 fails over to groq-qwen-27b; the LLM span names the
+  # model that served it, and its upstream attempts are 429 then 200. (fast, not coder: #11
   # already took gemini-flash out of service for 30 s.)
   out="$(CHAT_TRIES=1 chat fast)"
   if [[ "$(content "$out")" != "mock groq-gpt-oss-20b" ]]; then
@@ -714,6 +959,7 @@ fi
 # in e2e (values-e2e.yaml; the Jaeger stand-in stores traces only).
 MEXP=otlp_http/grafana; [[ "${LAB_ENV:-}" == e2e ]] && MEXP=debug
 MSVC=lab-gateway-metrics
+TARGET=$MSVC.$P.svc.cluster.local:15020
 gwpod="$(k -n $P get pods -l "$PROXY_SEL,app.kubernetes.io/name=lab-gateway" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
 # The proxy's /metrics and the collector's self-metrics, through the API server's pod proxy.
 pmetrics() { k get --raw "/api/v1/namespaces/$P/pods/http:$gwpod:15020/proxy/metrics" 2>/dev/null; }
@@ -731,10 +977,30 @@ tokens_by_model() {
 }
 cvals=""; secrets_readable $O && cvals="$(helm --kube-context "$KUBE_CONTEXT" -n $O get values otel-collector --all -o json 2>&1)"
 
-# One coder request raises the proxy's request series for backend platform/coder and the
+# one static scrape job every 30 s (no service discovery, so no RBAC), in the metrics
+# pipeline; Service lab-gateway-metrics exposes the proxy's metrics port 15020.
+got="$(python3 -c '
+import json, sys
+c = json.loads(sys.argv[1])["config"]
+jobs = c["receivers"]["prometheus"]["config"]["scrape_configs"]
+sd = sorted(k for j in jobs for k in j if k.endswith("_sd_configs"))
+print(len(jobs), *(jobs[0].get(k) for k in ("job_name", "scrape_interval")),
+      ",".join(t for s in jobs[0].get("static_configs", []) for t in s["targets"]), "sd=" + ",".join(sd),
+      "pipeline=" + ",".join(c["service"]["pipelines"]["metrics"]["receivers"]))' "$cvals" 2>&1 | tail -1)"
+if [[ "$got" == "1 agentgateway 30s $TARGET sd= pipeline=otlp,prometheus" ]]; then
+  ok "the collector scrapes $TARGET every 30 s (static, no service discovery), metrics pipeline"
+elif [[ -z "$cvals" ]]; then echo "SKIP scrape job from the collector's Helm values ($SMOKE_NO_HELM)"
+else bad "one static scrape job every 30s to $TARGET in the metrics pipeline: got '$got'"; fi
+got="$(k -n $P get service $MSVC -o jsonpath='{.spec.type} {.spec.ports[*].port}->{.spec.ports[*].targetPort}' 2>&1)"
+eps="$(k -n $P get endpointslices -l kubernetes.io/service-name=$MSVC -o jsonpath='{.items[*].endpoints[*].addresses[*]}' 2>&1 | tr ' ' '\n' | sort | xargs)"
+if [[ "$got" == "ClusterIP 15020->15020" && -n "$eps" && "$eps" == "$proxy_ips" ]]; then
+  ok "Service $MSVC is ClusterIP 15020 -> the proxy pods' metrics port ($eps)"
+else bad "Service $MSVC is ClusterIP 15020 -> proxy pods: got '$got', endpoints '$eps' (proxy pods '$proxy_ips')"; fi
+
+# one coder request raises the proxy's request series for backend platform/coder and the
 # token-usage series of the provider model that served it; then the collector's next scrape
 # raises otelcol_receiver_accepted_metric_points{receiver="prometheus"}.
-# Then the metrics exporter's sent counter rises; on the VM its failed counter doesn't.
+# then the metrics exporter's sent counter rises; on the VM its failed counter doesn't.
 before="$(pmetrics)"
 acc0="$(selfm otelcol_receiver_accepted_metric_points 'receiver="prometheus"')"
 sent0="$(selfm otelcol_exporter_sent_metric_points "exporter=\"$MEXP\"")"
@@ -770,7 +1036,7 @@ elif [[ "$sent" -gt "$sent0" && "$failed" == "$failed0" ]]; then
   ok "$MEXP sent metric points $sent0 -> $sent, send_failed stays $failed"
 else bad "$MEXP sent metric points rise and send_failed doesn't: sent $sent0 -> $sent, failed $failed0 -> $failed"; fi
 
-# At most 1000 series from the gateway: the samples on /metrics minus the metric names the
+# at most 1000 series from the gateway: the samples on /metrics minus the metric names the
 # live drop rules (helm get values) remove. Only `__name__` drop rules are allowed, so this count
 # is exactly what the scrape keeps.
 got="$(python3 -c '
@@ -789,6 +1055,14 @@ if [[ "$kept" =~ ^[0-9]+$ ]] && ((raw > 0 && kept <= 1000)); then
 elif [[ -z "$cvals" ]]; then echo "SKIP series count against the Helm values' drop rules ($SMOKE_NO_HELM)"
 else bad "at most 1000 series kept from the gateway: got '$got'"; fi
 
+# only the collector reaches the metrics port. The proxy admits 15020 from the collector
+# only; the collector's egress allows it. Control: the collector's scrape worked above.
+got="$(k -n $P get networkpolicy lab-gateway-proxy -o jsonpath='{range .spec.ingress[*]}{.from[*].namespaceSelector.matchLabels}{.from[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep 15020)"
+eg="$(k -n $O get networkpolicy otel-collector -o jsonpath='{range .spec.egress[*]}{.to[*].namespaceSelector.matchLabels}{.to[*].podSelector.matchLabels}{.ports[*].port}{"\n"}{end}' 2>&1 | grep 15020)"
+if [[ "$got" == '{"kubernetes.io/metadata.name":"observability"}{"lab.ai/otel-collector":"true"}15020' &&
+  "$eg" == '{"kubernetes.io/metadata.name":"platform"}{"gateway.networking.k8s.io/gateway-name":"lab-gateway"}15020' ]]; then
+  ok "the proxy admits 15020 from the collector only, and the collector may send there"
+else bad "proxy ingress on 15020 from the collector only, collector egress to it: got '$got' / '$eg'"; fi
 if ((scraped == 0)); then echo "SKIP an unlabelled platform pod can't reach the metrics port (control: the scrape failed)"
 elif [[ "$(tcp $P smoke-none $MSVC.$P.svc 15020)" == CLOSED ]]; then
   ok "an unlabelled platform pod can't reach the metrics port (the collector's scrape works)"
@@ -799,6 +1073,36 @@ elif [[ "$(tcp $P smoke-egress-ctl $MSVC.$P.svc 15020)" == CLOSED ]]; then
   ok "proxy ingress rejects an unlabelled pod on 15020 whose egress allows it"
 else bad "proxy ingress rejects an unlabelled pod on 15020 whose egress allows it: it connected"; fi
 
+# a second install.sh changes nothing (objects keep their generation, pods keep their UIDs).
+# e2e only: on the VM smoke.sh stays read-only (no extra Helm revision per deploy).
+snap() {
+  k -n $P get deployment/agentgateway deployment/lab-gateway agentgatewayparameters/lab-gateway gateway/lab-gateway \
+    networkpolicy/agentgateway-controller networkpolicy/lab-gateway-proxy networkpolicy/lab-gateway-clients \
+    networkpolicy/lab-gateway-nodeport service/lab-gateway-nodeport service/lab-gateway-metrics \
+    deployment/llm-mock agentgatewaymodel/coder agentgatewaymodel/fast agentgatewaymodel/judge \
+    agentgatewaymodel/groq-gpt-oss-20b agentgatewaymodel/groq-gpt-oss-120b agentgatewaymodel/gemini-flash \
+    agentgatewaymodel/openrouter-gemma agentgatewaymodel/groq-qwen-27b \
+    agentgatewaymodel/gemini-flash-lite agentgatewaypolicy/lab-gateway-retry agentgatewaypolicy/lab-gateway-timeout \
+    agentgatewaypolicy/lab-gateway-tracing \
+    -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}={.metadata.generation} {end}' 2>&1
+  k -n $P get pods -l "$CTRL_SEL,agentgateway=agentgateway" -o jsonpath='{.items[*].metadata.uid}' 2>&1
+  k -n $P get pods -l "$PROXY_SEL" -o jsonpath=' {.items[*].metadata.uid}' 2>&1
+}
+if [[ "${LAB_ENV:-}" != e2e ]]; then
+  echo "SKIP a second install.sh changes nothing (checked in e2e; smoke is read-only on the VM)"
+elif before="$(snap)"; ! out="$(./install.sh 2>&1)"; then bad "a second install.sh changes nothing: install failed: $(tail -3 <<<"$out")"
+elif after="$(snap)"; [[ "$before" == "$after" ]]; then ok "a second install.sh changes nothing"
+else bad "a second install.sh changes nothing: before '$before', after '$after'"; fi
+
+# Flux applies this component; its objects are Ready at the current revision,
+# and the Kustomization's health checks are exactly what install.sh used to wait for.
+hc="$(k -n flux-system get kustomization agentgateway -o jsonpath='{range .spec.healthChecks[*]}{.kind}/{.namespace}/{.name} {end}' 2>&1)"
+want="HelmRelease/flux-system/agentgateway GatewayClass//agentgateway Gateway/platform/lab-gateway Deployment/platform/lab-gateway "
+# kstatus calls a GatewayClass/Gateway Current at once: the exprs must ask for Accepted/Programmed.
+ex="$(k -n flux-system get kustomization agentgateway -o jsonpath='{range .spec.healthCheckExprs[*]}{.kind}:{.current};{end}' 2>&1)"
+if [[ "$hc" == "$want" && "$ex" == *"GatewayClass:"*"'Accepted' && c.status == 'True'"*";Gateway:"*"'Programmed' && c.status == 'True'"* ]]; then
+  ok "Kustomization agentgateway health-checks the controller release, GatewayClass Accepted, Gateway Programmed and proxy Deployment"
+else bad "Kustomization agentgateway health-checks the controller release, GatewayClass Accepted, Gateway Programmed and proxy Deployment: '$hc' exprs '$ex'"; fi
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh # smoke.sh runs from its own folder
 flux_ready platform/agentgateway || fail=1

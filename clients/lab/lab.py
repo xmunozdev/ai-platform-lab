@@ -168,6 +168,13 @@ def catalog_links() -> list[tuple[Path, Path]]:
 def link_catalog() -> list[tuple[str, str]]:
     """Symlink catalog agents and skills; never touch a real file or directory of the same name."""
     results = []
+    # Our links to an agent or skill that left the catalog (e.g. a rename) would dangle.
+    for d in (oc_dir() / "agents", oc_dir() / "skills"):
+        for link in sorted(d.glob("*")) if d.is_dir() else []:
+            target = Path(os.readlink(link)) if link.is_symlink() else None
+            if target and not link.exists() and target.parts[-3:-1] in (("catalog", "agents"), ("catalog", "skills")):
+                link.unlink()
+                results.append((f"~/{link.relative_to(home())}", "removed (no longer in the catalog)"))
     for src, dst in catalog_links():
         name = f"~/{dst.relative_to(home())}"
         if dst.is_symlink():
@@ -602,24 +609,40 @@ def check_login(cfg):
     return "PASS", f"login: {user}, session until {clock(exp)} (extends with use); lab proxy on :{port}", None
 
 
+def via_proxy(cfg) -> str:
+    """The gateway as OpenCode reaches it: through `lab proxy`, which adds the user's token (the
+    gateway answers 401 without one)."""
+    return f"http://127.0.0.1:{int(cfg['proxy_port'])}"
+
+
+def proxy_fix(e: Exception) -> str:
+    if isinstance(e, urllib.error.HTTPError) and e.code == 401:
+        return "lab login"
+    if isinstance(e, urllib.error.HTTPError) and e.code == 502:
+        return "lab tunnel up; if it is up, check the gateway (kubectl -n platform get pods over the tunnel)"
+    if isinstance(e, urllib.error.URLError) and isinstance(e.reason, ConnectionRefusedError):
+        return "lab proxy (in another terminal, or lab proxy &)"
+    return "lab tunnel up; lab proxy; if both run, check the gateway (kubectl -n platform get pods over the tunnel)"
+
+
 def check_models(cfg):
-    url = cfg["gateway_url"].rstrip("/") + "/v1/models"
+    url = via_proxy(cfg) + "/v1/models"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never send localhost to a proxy
-    fix = "lab tunnel up; if it is up, check the gateway (kubectl -n platform get pods over the tunnel)"
     try:
         with opener.open(url, timeout=5) as r:
             ids = {m.get("id") for m in json.load(r).get("data", [])}
     except (OSError, ValueError, AttributeError) as e:
-        return "FAIL", f"GET {url}: {e}", fix
+        return "FAIL", f"GET {url}: {e}", proxy_fix(e)
     missing = [m for m in MODELS if m not in ids]
     if missing:
-        return "FAIL", f"GET {url}: missing {', '.join(missing)}", fix
-    return "PASS", f"GET {url} lists {', '.join(MODELS)}", None
+        return "FAIL", f"GET {url}: missing {', '.join(missing)}", \
+            "check the gateway's model aliases (kubectl -n platform get pods over the tunnel)"
+    return "PASS", f"GET {url} lists {', '.join(MODELS)} (via lab proxy)", None
 
 
 def check_mcp(cfg):
-    """An MCP `initialize` on <gateway_url>/mcp answers. WARN-only until rovo-mcp is deployed."""
-    url = cfg["gateway_url"].rstrip("/") + "/mcp"
+    """An MCP `initialize` on /mcp answers, through `lab proxy`. WARN-only: the tools are optional."""
+    url = via_proxy(cfg) + "/mcp"
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": {"name": "lab-doctor", "version": "1"}}}).encode()
@@ -638,7 +661,7 @@ def check_mcp(cfg):
             else:
                 msg = json.load(r)
     except (OSError, ValueError) as e:
-        return "WARN", f"MCP initialize on {url}: {e} (not deployed yet?)", None
+        return "WARN", f"MCP initialize on {url}: {e} (fix: {proxy_fix(e)})", None
     result = msg.get("result") if isinstance(msg, dict) else None
     if not isinstance(result, dict) or not result.get("protocolVersion"):
         return "WARN", f"MCP initialize on {url}: no result in the answer", None

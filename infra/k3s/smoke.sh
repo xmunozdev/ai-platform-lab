@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Outcomes of the namespace baseline: admission enforces defaults, quotas and Pod Security, and
-# default-deny blocks traffic. The admission test pods are server-side dry runs (nothing is
-# stored). The network checks need real traffic, so they start short-lived pods (label
-# smoke=k3s-net) and delete them on exit.
+# One check per acceptance criterion of (namespaces, defaults, quotas, Pod Security) and #8
+# (network baseline). The test pods are server-side dry runs: admission (LimitRanger,
+# ResourceQuota, PodSecurity) runs, nothing is stored. The checks need real traffic, so they
+# start short-lived pods (label smoke=k3s-net) and delete them on exit.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
@@ -13,6 +13,7 @@ ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 
 NAMESPACES=(platform identity tools agents observability cert-manager flux-system)
+declare -A QUOTA=([platform]=1536Mi [identity]=1536Mi [agents]=1536Mi [tools]=1Gi [observability]=512Mi [cert-manager]=768Mi [flux-system]=1536Mi)
 IMAGE=busybox:1.37 # same as e2e-hello; server dry-run never pulls it
 tmp="$(mktemp -d)"
 # shellcheck disable=SC2329 # invoked by the EXIT trap
@@ -22,7 +23,7 @@ cleanup() {
   k delete pod -A -l smoke=k3s-net --ignore-not-found --timeout=60s >/dev/null 2>&1
 }
 trap cleanup EXIT
-RES='{.spec.containers[0].resources.requests.cpu}/{.spec.containers[0].resources.requests.memory} {.spec.containers[0].resources.limits.cpu}/{.spec.containers[0].resources.limits.memory}' # lint-ok: the LimitRange's defaults on an admitted dry-run pod
+RES='{.spec.containers[0].resources.requests.cpu}/{.spec.containers[0].resources.requests.memory} {.spec.containers[0].resources.limits.cpu}/{.spec.containers[0].resources.limits.memory}'
 
 # Dry-run a pod in namespace $1 with extra container fields $2; prints the admitted pod's
 # resources (requests cpu/memory, limits cpu/memory) on stdout, warnings/errors on stderr.
@@ -48,7 +49,12 @@ to_mi() {
 }
 
 for ns in "${NAMESPACES[@]}"; do
-  # A container without resources gets the defaults (also the control for the rejections).
+  # namespace exists with the Pod Security labels.
+  labels="$(k get namespace "$ns" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce} {.metadata.labels.pod-security\.kubernetes\.io/warn} {.metadata.labels.pod-security\.kubernetes\.io/audit}' 2>&1)"
+  if [[ "$labels" == "baseline restricted restricted" ]]; then ok "$ns exists with PSA enforce=baseline warn/audit=restricted"
+  else bad "$ns exists with PSA enforce=baseline warn/audit=restricted: got '$labels'"; fi
+
+  # a container without resources gets the defaults (also the control for the rejections).
   # It breaks only `restricted` (root allowed, no seccomp, …), so it doubles as the warning case.
   admitted=0
   if res="$(dry_pod "$ns" '"command":["true"]' 2>"$tmp/$ns.err")"; then
@@ -60,13 +66,17 @@ for ns in "${NAMESPACES[@]}"; do
   if ((admitted == 0)); then
     echo "SKIP $ns rejections (the plain pod was not admitted, so a rejection proves nothing)"
   else
-    # More than 2Gi memory is rejected by the LimitRange max.
+    # more than 2Gi memory is rejected by the LimitRange max.
     if err="$(dry_pod "$ns" '"resources":{"limits":{"memory":"3Gi"}}' 2>&1 >/dev/null)"; then
       bad "$ns container asking 3Gi memory is rejected: admitted"
     elif grep -q "maximum memory usage" <<<"$err"; then ok "$ns container asking 3Gi memory is rejected"
     else bad "$ns container asking 3Gi memory is rejected: unexpected error: $err"; fi
 
-    # A limit 1Mi above what is left of the quota right now is rejected.
+    # quota values (keep QUOTA in sync with manifests/), and a limit 1Mi above what is
+    # left of the quota right now is rejected.
+    hard="$(k -n "$ns" get resourcequota memory -o jsonpath='{.spec.hard.requests\.memory} {.spec.hard.limits\.memory} {.spec.hard.pods}' 2>&1)"
+    if [[ "$hard" == "${QUOTA[$ns]} ${QUOTA[$ns]} 20" ]]; then ok "$ns quota requests/limits.memory ${QUOTA[$ns]}, pods 20"
+    else bad "$ns quota requests/limits.memory ${QUOTA[$ns]}, pods 20: got '$hard'"; fi
     read -r q_hard q_used < <(k -n "$ns" get resourcequota memory -o jsonpath='{.status.hard.limits\.memory} {.status.used.limits\.memory}')
     over=$(($(to_mi "$q_hard") - $(to_mi "${q_used:-0}") + 1))
     if ((over > 2048)); then
@@ -76,7 +86,7 @@ for ns in "${NAMESPACES[@]}"; do
     elif grep -q "exceeded quota" <<<"$err"; then ok "$ns pod above the remaining quota (${over}Mi) is rejected with 'exceeded quota'"
     else bad "$ns pod above the remaining quota (${over}Mi) is rejected: unexpected error: $err"; fi
 
-    # Privileged is rejected (baseline enforced); breaking only restricted is a warning.
+    # privileged is rejected (baseline enforced); breaking only restricted is a warning.
     if err="$(dry_pod "$ns" '"command":["true"],"securityContext":{"privileged":true}' 2>&1 >/dev/null)"; then
       bad "$ns privileged pod is rejected: admitted"
     elif grep -q 'violates PodSecurity "baseline' <<<"$err"; then ok "$ns privileged pod is rejected"
@@ -106,6 +116,18 @@ in_pod() { k -n "$1" exec "$2" -- sh -c "$3" 2>&1; }
 # Leftovers of an interrupted run would make `kubectl run` fail with AlreadyExists.
 k delete pod -A -l smoke=k3s-net --ignore-not-found --timeout=60s >/dev/null 2>&1
 
+# both baseline policies exist in every lab namespace, with exactly the expected spec.
+DENY_WANT='{"podSelector":{},"policyTypes":["Ingress","Egress"]}'
+DNS_WANT='{"egress":[{"ports":[{"port":53,"protocol":"UDP"},{"port":53,"protocol":"TCP"}],"to":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"kube-system"}},"podSelector":{"matchLabels":{"k8s-app":"kube-dns"}}}]}],"podSelector":{},"policyTypes":["Egress"]}'
+for ns in "${NAMESPACES[@]}"; do
+  got="$(k -n "$ns" get networkpolicy default-deny -o jsonpath='{.spec}' 2>&1)"
+  if [[ "$got" == "$DENY_WANT" ]]; then ok "$ns default-deny: all pods, Ingress and Egress, no rules"
+  else bad "$ns default-deny: all pods, Ingress and Egress, no rules: got '$got'"; fi
+  got="$(k -n "$ns" get networkpolicy allow-dns -o jsonpath='{.spec}' 2>&1)"
+  if [[ "$got" == "$DNS_WANT" ]]; then ok "$ns allow-dns: egress UDP/TCP 53 to kube-dns in kube-system only"
+  else bad "$ns allow-dns: egress UDP/TCP 53 to kube-dns in kube-system only: got '$got'"; fi
+done
+
 # Test pods: a client in tools, web servers in platform and tools, a control client in lab-smoke
 # (no NetworkPolicy there).
 # Probes run from pods that have been up for $SETTLE s, never from fresh `kubectl run --rm` pods:
@@ -131,7 +153,7 @@ else bad "a pod in tools resolves kubernetes.default.svc.cluster.local: $(tail -
 # Where a failed control must not hide a check: the VM and CI runners have everything it needs.
 strict() { [[ "${LAB_ENV:-}" == vm || "${GITHUB_ACTIONS:-}" == true ]]; }
 
-# The tools client can't reach a web server in platform, nor one in tools. The client's own
+# the tools client can't reach a web server in platform, nor one in tools. The client's own
 # egress is already denied by default-deny, so this proves "can't reach", not the server-side
 # ingress deny on its own (the AC asks for the former).
 for ns in platform tools; do
@@ -148,7 +170,7 @@ for ns in platform tools; do
   else ok "tools can't reach a web server in $ns"; fi
 done
 
-# No internet from tools. The control pod in lab-smoke (no policies) must get through, or the
+# no internet from tools. The control pod in lab-smoke (no policies) must get through, or the
 # check proves nothing. A sandbox without direct internet SKIPs; CI runners and the VM must not.
 INET='wget -q -T 10 -O /dev/null https://example.com && echo REACHED'
 out=""; ((control == 1)) && out="$(in_pod "$SMOKE_NODE_NS" smoke-control "$INET")"

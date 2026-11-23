@@ -84,14 +84,20 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # Agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
-    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Remove once a fixed
-    # release is pinned (README "Gemini tool schemas").
+    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
+    # rejects an object schema without properties (MCP tools without arguments); drop such a
+    # tool's `parameters` (the conversion then omits them). Remove once a fixed release is pinned
+    # (README "Gemini tool schemas").
     transformations:
       - field: tools
         expression: >-
           json(toJson(llmRequest.tools).regexReplaceAll(',"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*)|"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*),?', ''))
+          .with(ts, type(ts) != list ? ts : ts.map(t, has(t.function) && has(t.function.parameters)
+          && type(t.function.parameters) == map && (!has(t.function.parameters.properties)
+          || size(t.function.parameters.properties) == 0)
+          ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
       # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
       # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
@@ -114,14 +120,20 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # Agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
-    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Remove once a fixed
-    # release is pinned (README "Gemini tool schemas").
+    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
+    # rejects an object schema without properties (MCP tools without arguments); drop such a
+    # tool's `parameters` (the conversion then omits them). Remove once a fixed release is pinned
+    # (README "Gemini tool schemas").
     transformations:
       - field: tools
         expression: >-
           json(toJson(llmRequest.tools).regexReplaceAll(',"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*)|"exclusiveM(?:in|ax)imum":(?:true|false|null|-?[0-9][0-9.eE+-]*),?', ''))
+          .with(ts, type(ts) != list ? ts : ts.map(t, has(t.function) && has(t.function.parameters)
+          && type(t.function.parameters) == map && (!has(t.function.parameters.properties)
+          || size(t.function.parameters.properties) == 0)
+          ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
       # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
       # message as user. No slicing in v1.7.0's CEL: the last message is matched by value

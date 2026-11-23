@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Keycloak + its Postgres in identity (ADR 0016): realm contoso issues the tokens the gateway
-# trusts, the admin console answers on the tunnel only, only labelled clients reach Keycloak and
-# only Keycloak reaches Postgres, and data survives restarts.
-# API checks run from a curl probe labelled lab.ai/keycloak-client=true, the way public-gateway and
-# oauth2-proxy call it. The probe gets the Secrets as env vars and uses them only inside the pod's
-# shell: values never reach this script's output. The tunnel checks run from a hostNetwork pod
-# ("on the VM", where the SSH tunnel lands). The restart test runs last. Probes carry smoke=keycloak.
+# Keycloak + its Postgres in identity, realm lab-admin (ADR 0016).
+# realm contoso (fake users, client lab-cli). #26: role manager, token exchange to contoso-hr.
+# Flux applies it; Job keycloak-master-frontend-url (no exec) pins master to the
+# tunnel; the preflights are smoke checks; a second reconcile restarts nothing.
+# API checks run from a curl probe labelled lab.ai/keycloak-client=true, the way #80's proxy and
+# 's oauth2-proxy will call it. The probe gets the Secrets as env vars and uses them only inside
+# the pod's shell: values never reach this script's output. runs from a hostNetwork pod ("on the
+# VM", where the SSH tunnel lands). The restart test runs last. Probes carry smoke=keycloak.
 set -uo pipefail
 : "${KUBE_CONTEXT:?}"
 cd "$(dirname "$0")" || exit 1
@@ -16,9 +17,12 @@ fail=0
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 I=identity
+KC_IMAGE=quay.io/keycloak/keycloak:26.8.2@sha256:723b1d6e254c0fc96d5cffec860c7e0744d6a3277822b865bb538cf891575e41
+PG_IMAGE=postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
 IMAGE=busybox:1.37
 CURL_IMAGE=curlimages/curl:8.22.0
 ISSUER=https://auth.lab.xmunoz.dev/realms/lab-admin
+REDIRECT=https://code.lab.xmunoz.dev/oauth2/callback
 SETTLE=10 # seconds for the policy controller to program a new pod (infra/k3s/README.md)
 e2e() { [[ "${LAB_ENV:-}" == e2e ]]; }
 PERSIST_CREATED=0
@@ -42,7 +46,7 @@ start_probe() { # name labels [image [command-json [pod-securityContext-json [en
     --overrides='{"spec":{"terminationGracePeriodSeconds":1,"securityContext":'"$psc"',"containers":[{"name":"c","image":"'"$img"'","command":'"$cmd"',"env":'"$env"','"$spec"'}]}}' >/dev/null 2>&1
 }
 sref() { echo '{"name":"'"$1"'","valueFrom":{"secretKeyRef":{"name":"'"$2"'","key":"'"$3"'"}}}'; }
-kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret),$(sref AN keycloak-contoso-users ana),$(sref LU keycloak-contoso-users luis),$(sref MA keycloak-contoso-users marta)]"
+kc_env="[{\"name\":\"KC\",\"value\":\"http://keycloak:8080\"},$(sref KCU keycloak-admin username),$(sref KCP keycloak-admin password),$(sref CS keycloak-clients opencode-web-client-secret),$(sref AN keycloak-contoso-users ana),$(sref LU keycloak-contoso-users luis),$(sref MA keycloak-contoso-users marta),$(sref GX keycloak-gateway-exchange client-secret)]"
 start_probe smoke-kc "lab.ai/keycloak-client=true" "$CURL_IMAGE" '["sleep","900"]' '{}' "$kc_env"
 start_probe smoke-none "role=other"
 probes=("$I/smoke-kc" "$I/smoke-none")
@@ -52,7 +56,7 @@ if e2e; then
   start_probe smoke-egress-ctl "smoke-role=egress-control"
   probes+=("$I/smoke-target" "$I/smoke-egress-ctl")
 fi
-# A curl pod in the node's network namespace, i.e. "on the VM". hostNetwork needs
+# A curl pod in the node's network namespace, i.e. "on the VM" (as #51). hostNetwork needs
 # lab-smoke (PSA privileged, hostNetwork-only VAP; the lab namespaces enforce baseline).
 k -n $SMOKE_NODE_NS run smoke-kc-node --image="$CURL_IMAGE" --restart=Never --labels="smoke=keycloak" \
   --overrides='{"spec":{"hostNetwork":true,"terminationGracePeriodSeconds":1,'"$SMOKE_NODE_POD"',"containers":[{"name":"c","image":"'"$CURL_IMAGE"'","command":["sleep","900"],'"$spec"'}]}}' >/dev/null 2>&1
@@ -107,6 +111,30 @@ delete_direct() {
   [[ -n "$id" && "$id" != "<"* ]] && adm DELETE "/contoso/clients/$id" >/dev/null
 }
 
+# ---------------------------------------------------------------- production mode, pins, limits
+for d in keycloak:"$KC_IMAGE" keycloak-postgres:"$PG_IMAGE"; do
+  name="${d%%:*}" want="${d#*:}"
+  got="$(k -n $I get pods -l app="$name" -o jsonpath='{range .items[*]}{.spec.containers[0].image} {.status.phase}{"\n"}{end}' 2>&1)"
+  if [[ "$got" == "$want Running" ]]; then ok "one $name pod runs the pinned image"
+  else bad "one $name pod runs the pinned image $want: got '$got'"; fi
+done
+args="$(k -n $I get deploy keycloak -o jsonpath='{.spec.template.spec.containers[0].args}' 2>&1)"
+if [[ "$args" == '["start","--import-realm"]' ]]; then ok "Keycloak runs in production mode ($args)"
+else bad "Keycloak runs in production mode (start, not start-dev): args $args"; fi
+for d in keycloak keycloak-postgres; do
+  lim="$(k -n $I get deploy "$d" -o json | python3 -c 'import json, sys
+s = json.load(sys.stdin)["spec"]["template"]["spec"]
+cs = s.get("initContainers", []) + s["containers"]
+miss = [c["name"] for c in cs for w in ("requests", "limits") for r in ("cpu", "memory") if r not in c.get("resources", {}).get(w, {})]
+print(" ".join(sorted(set(miss))) or "all")' 2>&1)"
+  if [[ "$lim" == all ]]; then ok "every container of $d has CPU and memory requests and limits"
+  else bad "every container of $d has CPU and memory requests and limits: missing in $lim"; fi
+done
+pvc="$(k -n $I get pvc keycloak-postgres -o jsonpath='{.status.phase}' 2>&1)"
+mnt="$(k -n $I get deploy keycloak-postgres -o jsonpath='{.spec.template.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}' 2>&1)"
+if [[ "$pvc" == Bound && "$mnt" == keycloak-postgres ]]; then ok "Postgres keeps its data on PVC keycloak-postgres (Bound)"
+else bad "Postgres keeps its data on PVC keycloak-postgres: phase '$pvc', mounted '$mnt'"; fi
+
 # ---------------------------------------------------------------- issuer through the Service
 out=""
 for _ in 1 2 3 4 5 6; do
@@ -117,6 +145,64 @@ done
 iss="$(py 'd["issuer"]' <<<"$out")"
 if [[ "$(code "$out")" == 200 && "$iss" == "$ISSUER" ]]; then ok "the in-cluster Service returns issuer $iss"
 else bad "the in-cluster Service returns issuer $ISSUER: $(code "$out") '$iss' $(brief "$out")"; fi
+
+# ---------------------------------------------------------------- realm from Git, no users, no secrets
+realm="$(adm GET /lab-admin)"
+got="$(py '" ".join(str(d.get(x)) for x in ("registrationAllowed", "bruteForceProtected", "otpPolicyType"))' <<<"$realm")"
+if [[ "$(code "$realm")" == 200 && "$got" == "False True totp" ]]; then
+  ok "realm lab-admin: registrationAllowed=false, bruteForceProtected=true, OTP policy totp"
+else bad "realm lab-admin: registrationAllowed=false, bruteForceProtected=true, OTP policy totp: $(code "$realm") '$got'"; fi
+ra="$(adm GET /lab-admin/authentication/required-actions/CONFIGURE_TOTP)"
+got="$(py '" ".join(str(d.get(x)) for x in ("enabled", "defaultAction"))' <<<"$ra")"
+if [[ "$(code "$ra")" == 200 && "$got" == "True True" ]]; then ok "CONFIGURE_TOTP is an enabled default required action"
+else bad "CONFIGURE_TOTP is an enabled default required action: $(code "$ra") '$got'"; fi
+# The file in Git: no users or credentials, and every "secret" is an env placeholder.
+cm="$(k -n $I get deploy keycloak -o jsonpath='{.spec.template.spec.volumes[?(@.name=="realms")].configMap.name}' 2>&1)"
+got="$(k -n $I get configmap "$cm" -o jsonpath='{.data.lab-admin\.json}' 2>&1 | python3 -c 'import json, re, sys
+d = json.load(sys.stdin)
+bad = []
+def walk(o, path):
+    if isinstance(o, dict):
+        for key, v in o.items():
+            if key in ("users", "credentials", "federatedUsers") and v: bad.append(path + key)
+            if key == "secret" and not re.fullmatch(r"\$\{[A-Z0-9_]+\}", str(v)): bad.append(path + key)
+            walk(v, path + key + ".")
+    elif isinstance(o, list):
+        for i, v in enumerate(o): walk(v, path + str(i) + ".")
+walk(d, "")
+print(" ".join(bad) or "clean")' 2>&1)"
+if [[ "$got" == clean ]]; then ok "realm file ($cm) has no users or credentials; secrets are \${...} placeholders"
+else bad "realm file ($cm) has no users or credentials; secrets are placeholders: $got"; fi
+# In e2e the realm is fresh; on the VM the owner's own user exists (Verify issue).
+if e2e; then
+  n="$(adm GET /lab-admin/users/count)"
+  if [[ "$(code "$n")" == 200 && "$(sed '$d' <<<"$n")" == 0 ]]; then ok "the imported realm has no users"
+  else bad "the imported realm has no users: $(code "$n") $(brief "$n")"; fi
+fi
+
+# ---------------------------------------------------------------- client opencode-web
+cl="$(adm GET "/lab-admin/clients?clientId=opencode-web")"
+got="$(py 'f"{len(d)} " + " ".join(str(d[0].get(x)) for x in ("publicClient", "standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled", "serviceAccountsEnabled", "clientAuthenticatorType")) + " " + ",".join(d[0].get("redirectUris", []))' <<<"$cl")"
+if [[ "$(code "$cl")" == 200 && "$got" == "1 False True False False False client-secret $REDIRECT" ]]; then
+  ok "opencode-web: confidential, standard flow only, redirect URI exactly $REDIRECT"
+else bad "opencode-web: confidential, standard flow only, redirect URI exactly $REDIRECT: $(code "$cl") '$got'"; fi
+# tok wrong|right: an authorization_code request with a fake code.
+tok() {
+  # shellcheck disable=SC2016 # expanded by the probe's shell
+  k -n $I exec smoke-kc -- sh -c 'if [ "$1" = right ]; then s="$CS"; else s=not-the-client-secret; fi
+    curl -sS -m 30 -w "\n%{http_code}" -d grant_type=authorization_code -d code=fake-auth-code \
+      -d client_id=opencode-web --data-urlencode "client_secret=$s" --data-urlencode "redirect_uri=$2" \
+      "$KC/realms/lab-admin/protocol/openid-connect/token"' tok "$1" "$REDIRECT" 2>&1
+}
+# Keycloak answers a wrong secret for an existing client with unauthorized_client (invalid_client
+# only for an unknown client); the owner accepted that for (#79 comment).
+out="$(tok wrong)"; err="$(py 'd.get("error")' <<<"$out")"
+if [[ "$(code "$out")" == 401 && "$err" == unauthorized_client ]]; then
+  ok "a wrong client secret fails client auth (401 unauthorized_client)"
+else bad "a wrong client secret fails client auth (401 unauthorized_client): $(code "$out") '$err'"; fi
+out="$(tok right)"; err="$(py 'd.get("error")' <<<"$out")"
+if [[ "$(code "$out")" == 400 && "$err" == invalid_grant ]]; then ok "the secret from keycloak-clients passes client auth (fake code: invalid_grant)"
+else bad "the secret from keycloak-clients passes client auth (fake code: invalid_grant): $(code "$out") '$err'"; fi
 
 # ---------------------------------------------------------------- realm contoso
 # A smoke-only copy of lab-cli with direct grants (the real flow needs a browser): same scope
@@ -153,21 +239,77 @@ print(d.get("iss"), "lab-gateway" in aud, d.get("exp", 0) - d.get("iat", 0), ","
 }
 if ((direct_ok == 0)); then bad "tokens of Marta, Ana, Luis: couldn't create client smoke-direct ($(code "$out") $(brief "$out"))"
 else
-  for u in marta:MA:employee ana:AN:employee,hr luis:LU:employee,finance; do
+  for u in marta:MA:employee ana:AN:employee,hr luis:LU:employee,finance,manager; do
     IFS=: read -r user var want <<<"$u"
     got="$(login "$user" "$var")"
     if [[ "$got" == "200 $C_ISSUER True 300 $want" ]]; then ok "$user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only"
     else bad "$user's token: issuer $C_ISSUER, aud lab-gateway, 5 min, realm roles $want only: got '$got'"; fi
   done
+  # A wrong password is refused. Control right after: the right one still works (one failure is
+  # below the lockout threshold). Keycloak 26.8 answers 400 invalid_grant (RFC 6749 5.2), not 401.
+  wrong="$(login marta MA -wrong)"; right="$(login marta MA)"
+  if [[ "$right" != 200* ]]; then echo "SKIP a wrong password for Marta is refused (control: right password got '$right')"
+  elif [[ "$wrong" == "400 invalid_grant Invalid user credentials" ]]; then ok "a wrong password for Marta is refused (400 invalid_grant; control: right password 200)"
+  else bad "a wrong password for Marta is refused: got '$wrong'"; fi
+  # token exchange (RFC 8693) of Marta's token, as client <1> for audience <2>: "200 <aud>
+  # <sub is Marta's> <lifetime ≤ 300>" or "<code> <error> <description>". lab-gateway-exchange authenticates with
+  # Secret keycloak-gateway-exchange (env GX in the probe); lab-cli is public (client_id only).
+  exch() {
+    # shellcheck disable=SC2016 # expanded by the probe's shell
+    out="$(k -n $I exec smoke-kc -- sh -c 't="$(curl -sS -m 30 -d grant_type=password -d client_id=smoke-direct -d scope=openid \
+        --data-urlencode username=marta --data-urlencode "password=$MA" "$KC/realms/contoso/protocol/openid-connect/token" |
+        sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p")"
+      echo "$t" | cut -d. -f2
+      if [ "$1" = lab-gateway-exchange ]; then set -- "$1" "$2" -u "$1:$GX"; else set -- "$1" "$2" -d "client_id=$1"; fi
+      curl -sS -m 30 -w "\n%{http_code}" "$3" "$4" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+        -d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$t" \
+        -d "audience=$2" "$KC/realms/contoso/protocol/openid-connect/token" |
+        sed "s/.*\"access_token\":\"[^.]*\.\([^.]*\)\..*/\1/"' exch "$1" "$2" 2>&1)"
+    echo "$(code "$out") $(sed '$d' <<<"$out" | python3 -c 'import base64, json, sys
+subj, s = (sys.stdin.read().strip().split("\n", 1) + [""])[:2]
+dec = lambda x: json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))
+try: msub = dec(subj).get("sub")
+except Exception: print("<no token for Marta>"); sys.exit()
+try: d = dec(s.strip())
+except Exception:
+    e = json.loads(s) if s.startswith("{") else {}
+    print(e.get("error", "<not a token>"), e.get("error_description", "")); sys.exit()
+life = d.get("exp", 0) - d.get("iat", 0)
+print(d.get("aud"), d.get("sub") == msub, 0 < life <= 300)' 2>&1)"
+  }
+  ex_ok=0
+  got="$(exch lab-gateway-exchange contoso-hr)"
+  if [[ "$got" == "200 contoso-hr True True" ]]; then ok "lab-gateway-exchange swaps Marta's token for one with aud contoso-hr, her sub, ≤ 5 min"; ex_ok=1
+  else bad "lab-gateway-exchange swaps Marta's token for aud contoso-hr, her sub, ≤ 5 min: got '$got'"; fi
+  # Keycloak 26.8's reasons: a public client may not exchange; only contoso-hr is an audience.
+  for c in "lab-cli:contoso-hr:Standard token exchange is not enabled" "lab-gateway-exchange:account:Requested audience not available"; do
+    IFS=: read -r cl aud why <<<"$c"
+    got="$(exch "$cl" "$aud")" what="exchange as $cl for $aud is refused"
+    if ((ex_ok == 0)); then echo "SKIP $what (control: exchange failed)"
+    elif [[ "$got" == "400 invalid_request $why"* ]]; then ok "$what ($got; control: 200)"
+    else bad "$what: got '$got'"; fi
+  done
 fi
 delete_direct >/dev/null 2>&1 && DIRECT_CREATED=0
 
 # ---------------------------------------------------------------- admin console via the tunnel only
+NP=keycloak-nodeport
+got="$(k -n $I get service $NP -o jsonpath='{.spec.type} {.spec.ports[*].nodePort} {.spec.ports[*].targetPort} {.spec.selector}' 2>&1)"
+if [[ "$got" == 'NodePort 30081 8080 {"app":"keycloak"}' ]]; then ok "Service $NP is NodePort 30081 -> Keycloak 8080"
+else bad "Service $NP is NodePort 30081 -> Keycloak 8080: got '$got'"; fi
+got="$(k -n $I get deploy keycloak -o json | python3 -c 'import json, sys
+c = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0]
+e = {x["name"]: x for x in c.get("env", [])}
+ref = lambda n: "{name}/{key}".format(**e.get(n, {}).get("valueFrom", {}).get("secretKeyRef", {"name": "-", "key": "-"}))
+print(e.get("KC_HOSTNAME_ADMIN", {}).get("value"), ref("KC_BOOTSTRAP_ADMIN_USERNAME"), ref("KC_BOOTSTRAP_ADMIN_PASSWORD"))' 2>&1)"
+if [[ "$got" == "http://localhost:8081 keycloak-admin/username keycloak-admin/password" ]]; then
+  ok "admin hostname http://localhost:8081; bootstrap admin from Secret keycloak-admin"
+else bad "admin hostname http://localhost:8081; bootstrap admin from Secret keycloak-admin: got '$got'"; fi
 lo_ok=0
 out="$(k -n $SMOKE_NODE_NS exec smoke-kc-node -- curl -sS -m 30 -w '\n%{http_code}' http://127.0.0.1:30081/admin/master/console/ 2>&1)"
 if [[ "$(code "$out")" == 200 ]]; then ok "from the node, 127.0.0.1:30081 serves the admin console"; lo_ok=1
 else bad "from the node, 127.0.0.1:30081 serves the admin console: $(code "$out") $(brief "$out")"; fi
-# Every URL the console hands the browser is on the tunnel. keycloak-js loads its 3p-cookie
+# every URL the console hands the browser is on the tunnel. keycloak-js loads its 3p-cookie
 # iframe from authServerUrl; on any other host the console times out ("3rd party check iframe").
 urls="$(grep -oE '"(authUrl|authServerUrl|serverBaseUrl|adminBaseUrl)": *"[^"]*"' <<<"$out" | tr -d ' ' | sort | xargs)"
 want='authServerUrl:http://localhost:8081 authUrl:http://localhost:8081 adminBaseUrl:http://localhost:8081 serverBaseUrl:http://localhost:8081'
@@ -230,7 +372,25 @@ else bad "an unlabelled probe can't reach Keycloak or Postgres: one is open"; fi
 # ---------------------------------------------------------------- Flux applies it
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-JOB=keycloak-master-frontend-url
+FK=keycloak JOB=keycloak-master-frontend-url
+# dependsOn = deps and wait: true are flux_ready's; here the timeout and that the
+# inventory (what wait: true waits for) holds both Deployments and the Job.
+got="$(k -n flux-system get kustomization $FK -o json 2>/dev/null | python3 -c 'import json, re, sys
+d = json.load(sys.stdin); t = d["spec"].get("timeout", "")
+m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", t) if t else None
+secs = sum(int(x or 0) * f for x, f in zip(m.groups(), (3600, 60, 1))) if m else 0
+ids = {e["id"] for e in d.get("status", {}).get("inventory", {}).get("entries", [])}
+need = ["identity_keycloak_apps_Deployment", "identity_keycloak-postgres_apps_Deployment", "identity_'"$JOB"'_batch_Job"]
+miss = [n for n in need if n not in ids]
+print("ok" if secs >= 600 and not miss else "timeout %s, not in inventory: %s" % (t or "-", " ".join(miss) or "-"))' 2>&1)"
+if [[ "$got" == ok ]]; then ok "Kustomization $FK waits (timeout >= 10m) for both Deployments and Job $JOB"
+else bad "Kustomization $FK waits (timeout >= 10m) for both Deployments and Job $JOB: $got"; fi
+# the admin URL comes from the Job, not an exec (#96 above checks its effect).
+got="$(k -n $I get job $JOB -o jsonpath='{.status.conditions[?(@.type=="Complete")].status} {.metadata.annotations.kustomize\.toolkit\.fluxcd\.io/force}' 2>&1)"
+if [[ "$got" == "True enabled" ]]; then ok "Job $JOB is Complete and carries kustomize.toolkit.fluxcd.io/force: enabled"
+else bad "Job $JOB is Complete and carries kustomize.toolkit.fluxcd.io/force: enabled: got '$got'"; fi
+if sed 's/#.*//' install.sh | grep -Eqw 'exec|kcadm.sh'; then bad "install.sh has no exec into Keycloak: found one"
+else ok "install.sh has no exec into Keycloak"; fi
 # The Job's logs (every attempt's pod) carry no token and not the admin password (compared inside the probe, which has
 # it as KCP: the value never reaches this script).
 # shellcheck disable=SC2016 # expanded by the probe's shell
@@ -239,11 +399,38 @@ got="$(k -n $I logs -l "job-name=$JOB" --tail=-1 --prefix 2>/dev/null | k -n $I 
   if printf "%s" "$l" | grep -qF -e "$KCP" -e access_token -e Bearer; then echo leak; else echo clean; fi' 2>&1)"
 if [[ "$got" == clean ]]; then ok "Job $JOB's log has no token and no admin password"
 else bad "Job $JOB's log has no token and no admin password: $got"; fi
+# Flux applies whatever the Secrets and node args: the preflights are smoke checks, with
+# their own messages; the Secret check still fails (pointing to #78) where the Secrets aren't.
+if ! secrets_readable $I; then echo "SKIP the owner's Secrets and check-secret*.sh ($SMOKE_NO_SECRETS)"
+else
+  if out="$(./check-secrets.sh $I 2>&1)"; then ok "the owner's Secrets are present in $I ($out)"
+  else bad "the owner's Secrets are present in $I: $out"; fi
+  if out="$(./check-secrets.sh tools 2>&1)"; then bad "check-secrets.sh fails without the Secrets: passed in tools"
+  elif ! grep -q '#78' <<<"$out"; then bad "check-secrets.sh fails without the Secrets: message doesn't point to #78: $out"
+  else ok "check-secrets.sh fails without the Secrets and points to (control: tools)"; fi
+fi
+if out="$(../agentgateway/check-nodeports.sh 2>&1)"; then ok "every node binds NodePorts (30081) to loopback only"
+else bad "every node binds NodePorts (30081) to loopback only: $out"; fi
+# + AC6: flux_ready requests a new reconcile and waits for it at the same revision; it
+# must restart nothing (pods, restarts, Deployment generations, the Job are all the same after).
+state() {
+  {
+    k -n $I get pods -l 'app in (keycloak,keycloak-postgres)' --no-headers \
+      -o custom-columns=N:.metadata.name,U:.metadata.uid,R:.status.containerStatuses[*].restartCount
+    k -n $I get deploy keycloak keycloak-postgres --no-headers -o custom-columns=N:.metadata.name,G:.metadata.generation
+    k -n $I get job $JOB --no-headers -o custom-columns=N:.metadata.name,U:.metadata.uid
+  } 2>&1 | sort
+}
+before="$(state)"
 flux_ready platform/keycloak || fail=1
+after="$(state)"
+if [[ "$(grep -c . <<<"$before")" -lt 5 ]]; then bad "a reconcile at the same revision restarts nothing: incomplete state: $(xargs <<<"$before")"
+elif [[ "$before" == "$after" ]]; then ok "a reconcile at the same revision restarts nothing (same pods, restarts, generations, Job)"
+else bad "a reconcile at the same revision restarts nothing: before '$(xargs <<<"$before")' after '$(xargs <<<"$after")'"; fi
 
 # ---------------------------------------------------------------- restart test (last)
-# A client created now must survive a Postgres and then a Keycloak pod restart. e2e only: on the
-# VM a deploy's rollout already restarts both.
+# A client created now must survive a Postgres and then a Keycloak pod restart. e2e only (issue
+# test notes): on the VM a deploy's rollout already restarts both.
 # wait_new <app> <old pod>: a new Ready pod replaced the old one.
 wait_new() {
   for _ in $(seq 1 90); do

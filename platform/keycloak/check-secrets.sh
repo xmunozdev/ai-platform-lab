@@ -7,7 +7,7 @@ ns="${1:?usage: check-secrets.sh <namespace>}"
 missing=()
 for want in keycloak-admin:username keycloak-admin:password keycloak-db:password \
   keycloak-clients:opencode-web-client-secret keycloak-contoso-users:ana keycloak-contoso-users:luis \
-  keycloak-contoso-users:marta; do
+  keycloak-contoso-users:marta keycloak-gateway-exchange:client-secret keycloak-open-webui:client-secret; do
   name="${want%%:*}" key="${want#*:}"
   # The template prints "yes" or nothing: the value never leaves the API server response.
   has="$(kubectl --context "$KUBE_CONTEXT" -n "$ns" get secret "$name" \
@@ -19,4 +19,4 @@ if ((${#missing[@]})); then
   echo "Create them on the VM (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
-echo "Secrets keycloak-admin, keycloak-db, keycloak-clients, keycloak-contoso-users present in $ns"
+echo "Secrets keycloak-admin, keycloak-db, keycloak-clients, keycloak-contoso-users, keycloak-gateway-exchange, keycloak-open-webui present in $ns"

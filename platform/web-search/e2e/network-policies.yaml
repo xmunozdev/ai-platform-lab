@@ -1,0 +1,60 @@
+# e2e only. web-search reaches the SearXNG stand-in (both sides). Probes whose own egress
+# allows web-search and SearXNG, one in agents with the gateway proxy's label, one in platform
+# without it; when they can't connect, the ingress rules stopped them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web-search-to-searxng-mock, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: web-search}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: searxng-mock}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: searxng-mock, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: searxng-mock}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: web-search}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control-web-search, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: web-search-egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: web-search}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: searxng}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control-web-search, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: web-search-egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: web-search}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: searxng}}
+      ports: [{port: 8080, protocol: TCP}]

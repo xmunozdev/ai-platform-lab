@@ -33,7 +33,7 @@ lab proxy        # leave running; adds your token to every call
 lab doctor       # one PASS/FAIL line per check, with the fix
 ```
 
-Then `opencode` (model `coder`; agent `jira-scout` for the fake Jira/Confluence). Details:
+Then `opencode` (model `coder`; agent `contoso-assistant` for the fake Jira/Confluence and HR data). Details:
 [`clients/lab`](clients/lab/README.md), [`clients/opencode`](clients/opencode/README.md).
 
 **Phone:** `https://code.lab.xmunoz.dev` → Keycloak login (password + TOTP) → Open WebUI chat

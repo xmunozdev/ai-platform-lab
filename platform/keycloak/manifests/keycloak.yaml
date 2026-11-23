@@ -83,6 +83,12 @@ spec:
               valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: luis}}
             - name: CONTOSO_MARTA_PASSWORD
               valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: marta}}
+            # Fills ${GATEWAY_EXCHANGE_CLIENT_SECRET} (client lab-gateway-exchange) in realms/contoso.json.
+            - name: GATEWAY_EXCHANGE_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-gateway-exchange, key: client-secret}}
+            # Fills ${OPEN_WEBUI_CLIENT_SECRET} (client open-webui) in realms/contoso.json.
+            - name: OPEN_WEBUI_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-open-webui, key: client-secret}}
             # The image default (70% of the limit) leaves too little room for metaspace and threads.
             - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25"}
           resources:

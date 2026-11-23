@@ -1,0 +1,43 @@
+# contoso-hr traffic on top of the tools and platform default-deny (ADR 0025). DNS comes from
+# infra/k3s.
+#
+# contoso-hr: only the lab-gateway proxy in platform may connect (the gateway exchanges the
+# user's token and calls it). Egress: Keycloak's Service for the JWKS (Keycloak admits tools pods
+# labelled lab.ai/keycloak-client) and the OTel collector (OTLP HTTP; the collector admits
+# lab.ai/otel-client pods). Nothing else: no internet, no other namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: contoso-hr, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: contoso-hr}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
+      ports: [{port: 4318, protocol: TCP}]
+---
+# The lab-gateway proxy may send to contoso-hr (its own policy, platform/agentgateway, allows the
+# rest; policies add up). Shipped here so the gateway gains this path only with the server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-to-contoso-hr, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: contoso-hr}}
+      ports: [{port: 8080, protocol: TCP}]

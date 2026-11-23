@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # check-secret.sh <namespace>: Secret atlassian-mcp exists there with key authorization holding a
-# "Basic …" value. Prints names only, never values. Created by the owner.
+# "Basic …" value, and Secret lab-gateway-exchange with a non-empty key client-secret
+# (the contoso-hr token exchange). Prints names only, never values. Created by the owner.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secret.sh <namespace>}"
@@ -13,4 +14,11 @@ if [[ "$has" != yes ]]; then
   echo "Create it on the VM (see platform/rovo-mcp/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
-echo "Secret atlassian-mcp present in $ns (key authorization)"
+has="$(kubectl --context "$KUBE_CONTEXT" -n "$ns" get secret lab-gateway-exchange \
+  -o go-template='{{if index .data "client-secret"}}yes{{end}}' 2>/dev/null || true)"
+if [[ "$has" != yes ]]; then
+  echo "ERROR: Secret lab-gateway-exchange is missing in namespace $ns, or its key client-secret is empty." >&2
+  echo "Create it on the VM (see platform/rovo-mcp/README.md, Owner config). Values never go in Git." >&2
+  exit 1
+fi
+echo "Secrets atlassian-mcp (key authorization) and lab-gateway-exchange (key client-secret) present in $ns"

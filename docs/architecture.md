@@ -13,7 +13,7 @@ Pod Security `baseline`; each arrow is an allow policy shipped with its componen
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop"]
-    oc["OpenCode<br/>coder · fast · judge · jira-scout"]
+    oc["OpenCode<br/>coder · fast · judge · contoso-assistant"]
     lab["lab CLI<br/>tunnel · login · proxy :8089"]
   end
   ph["Phone browser"]
@@ -22,7 +22,6 @@ flowchart LR
     subgraph platform["platform"]
       gw["lab-gateway (agentgateway)<br/>model aliases + failover · /mcp<br/>JWT auth · CEL tool allowlist"]
       pgw["public-gateway<br/>:443 TLS · only public entry"]
-      reg["agentregistry [P7]"]
     end
     subgraph identity["identity"]
       kc["Keycloak + Postgres<br/>realms lab-admin · contoso"]
@@ -32,7 +31,8 @@ flowchart LR
       owui["Open WebUI + SearXNG"]
       ka["kagent [P8]"]
     end
-    hr["tools: contoso-hr MCP [P6]"]
+    hr["tools: contoso-hr MCP<br/>own token · rows by user"]
+    ws["tools: web-search MCP + SearXNG"]
     otel["observability: OTel collector"]
   end
 
@@ -48,14 +48,15 @@ flowchart LR
   pgw --> o2p -- "logged-in only" --> owui -- "static key" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
-  gw -. "token exchange [P5/6]" .-> hr
+  gw -- "token exchange" --> hr
+  hr -- "JWKS" --> kc
+  gw -- "no credential" --> ws
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
   ka -.-> gw
-  reg -.-> oc
 
   classDef planned stroke-dasharray: 5 4
-  class reg,hr,ka planned
+  class ka planned
 ```
 
 ## Components → enterprise equivalent
@@ -64,7 +65,9 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/rovo-mcp` | Rovo MCP behind `/mcp`: credential injected, 6 read tools, tenant bound | MCP gateway, PEP |
+| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 10 read tools | MCP gateway, PEP |
+| `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
+| `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG, ≤ 5 short results labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab` + `code.lab` | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
@@ -72,8 +75,8 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
-| `catalog/`, `evals/` | Agents, skills; golden sets | Catalog; release gates |
-| Planned | contoso-hr MCP [P6], agentregistry [P7], kagent [P8] | Data-level authz, API Center, Foundry agents |
+| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets | API Center / Backstage catalog (APIOps); release gates |
+| Planned | kagent [P8] | Foundry agents |
 
 ## Key flows
 
@@ -81,19 +84,22 @@ flowchart LR
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
-- **Tool call:** `jira-scout` → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
-  allowlist → Rovo with the gateway's read-only token (ADRs 0019, 0020).
-- **Phone chat:** `code.lab` → public-gateway → oauth2-proxy (Keycloak password + TOTP) →
-  Open WebUI (trusts `X-Forwarded-Email` only from oauth2-proxy) → `lab-gateway` `chat`.
-- **OBO [P6, ADR 0025]:** gateway hides tools by role (CEL), checks each call, exchanges the
-  user token (RFC 8693) for an `aud: contoso-hr` one; the server validates it and filters rows
-  by subject. `lab-mcp` is FailOpen: a target down hides its tools.
+- **Tool call:** `contoso-assistant` (OpenCode, or the web chat with the same prompt) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
+  tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020).
+- **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
+  TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`
+  `chat` (static key); tools on `/mcp` with the user's own token.
+- **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
+  (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
+  it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
+  rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
+  absences and `web_search`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands).
 
 ## Network and access
 
 - **Public:** only `public-gateway` (LoadBalancer :80/:443). Model API and Keycloak admin are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
-- **Internet egress (public :443 only):** gateway proxy, OTel collector, SearXNG,
+- **Internet egress (public :443 only):** gateway proxy, OTel collector, both SearXNGs,
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
   `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`, `lab.ai/otel-client`.
@@ -126,13 +132,15 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 |---|---|---|
 | platform/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
+| platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
 | platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi, searxng 160Mi/256Mi | 896 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
-| **All** (excl. Jobs) | | **4.34 GiB** |
+| platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
+| **All** (excl. Jobs) | | **4.94 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -148,11 +156,13 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/agentgateway-crds | `agentgateway-crds` v1.7.0 | – |
 | platform/agentgateway | `agentgateway` v1.7.0 | `cr.agentgateway.dev/controller:v1.7.0` |
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
+| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim`, `searxng/searxng:2026.11.9-57ff753ad` |
+| platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.1.0`, `searxng/searxng:2026.11.9-57ff753ad` |
 <!-- /generated -->
 
 ## Open questions

@@ -1,0 +1,20 @@
+# Atlassian Rovo MCP (SaaS), behind lab-gateway's /mcp (ADR 0019, 0020). Read-only API token held
+# by the gateway; clients never see it. Edit this file, then run `python3 catalog/mcp.py`.
+target: atlassian
+title: Atlassian Rovo
+description: Jira issues and Confluence pages of the Contoso Iberia site
+owner: it-collaboration
+tier: external
+dataClass: internal
+url: https://mcp.atlassian.com/v2/mcp
+auth:
+  secret: {name: atlassian-mcp, key: authorization}
+# The gateway sets every call's cloudId from lab-settings (tenant-binding.yaml).
+tenantBinding: true
+tools:
+  - {name: searchJiraIssuesUsingJql, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: getJiraIssue, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: getJiraCurrentUser, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: searchConfluence, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: getConfluenceContent, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: listConfluenceSpaces, access: read, roles: [employee], agents: [contoso-assistant]}
