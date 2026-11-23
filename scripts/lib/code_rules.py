@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Repo rules that review keeps missing. Run by scripts/check.sh; exits 1 on any finding.
+
+  code_rules.py [file ...]   check these files (default: every tracked file)
+
+1. No issue references: `#12`, `#12 AC3`, `AC1-AC4` in code, comments, configs, docs and check
+   names. Say what a line does, not which ticket asked for it: tickets close, the code stays.
+   Commit messages and PR bodies are where issue numbers go.
+2. smoke.sh proves outcomes (a request works, a denial holds), never reads desired state back:
+   no image tags, resources, securityContext, chart pins, NetworkPolicy or Flux specs, Flux
+   annotations. Git, scripts/policy.py and Flux already cover those (k8s-component skill).
+3. A smoke.sh holds at most MAX_CHECKS `ok` checks: past that, cut before adding.
+A smoke line that reads such a field as an outcome (a value the smoke itself made the cluster
+produce: an admitted dry-run pod's defaults, a field Flux must revert) ends with
+`# lint-ok: <why it is an outcome>`.
+"""
+import pathlib, re, subprocess, sys
+
+ISSUE_REF = re.compile(r"(?<![\w&$/{])#\d{1,4}\b|\bAC\d+\b")
+# Vendored upstream files, and the ADRs (history is their job).
+SKIP = re.compile(r"^(docs/adr/|platform/agentgateway-crds/manifests/gateway-api-v|platform/flux/manifests/gotk-components)")
+# What a smoke.sh must not read back from the cluster: (pattern, what it is).
+CONFIG_READS = [
+    (re.compile(r"\]\.image\b|\.containers\[[^]]*\]\.image|\{\.image\}"), "a container image (Git pins it)"),
+    (re.compile(r"\.resources\.(requests|limits)\b|\[\"resources\"\]|\.get\(\"resources\""), "resources (policy.py checks them)"),
+    (re.compile(r"\.securityContext\.|\[\"securityContext\"\]"), "a securityContext field (policy.py and Pod Security check them)"),
+    (re.compile(r"\bhelm_list\b|\bCHART_VERSION\b"), "a chart pin (Flux applies it)"),
+    (re.compile(r"get networkpolicy\b.*-o (jsonpath|json)"), "a NetworkPolicy spec (probe the traffic instead)"),
+    (re.compile(r"get kustomization\b.*-o jsonpath=\S*\.spec"), "a Flux Kustomization spec (flux_check.py checks it)"),
+    (re.compile(r"kustomize\\?\.toolkit\\?\.fluxcd\\?\.io/(prune|force)"), "a Flux annotation (flux_check.py checks it)"),
+    (re.compile(r"pod-security\\?\.kubernetes\\?\.io/"), "Pod Security labels (admit or reject a pod instead)"),
+]
+SMOKE = re.compile(r"^(infra|platform)/[^/]+/smoke\.sh$")
+LINT_OK = re.compile(r"#\s*lint-ok:\s*\S")
+OK_CHECK = re.compile(r'(?:^\s*|[;&|{(]\s*|\bthen\s+|\belse\s+)ok "')
+MAX_CHECKS = 60
+
+
+def tracked():
+    return subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split()
+
+
+def main(paths):
+    findings = []
+    for f in paths:
+        if SKIP.match(f):
+            continue
+        try:
+            text = pathlib.Path(f).read_text()
+        except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+            continue
+        smoke = bool(SMOKE.match(f))
+        checks = 0
+        for n, line in enumerate(text.splitlines(), 1):
+            m = ISSUE_REF.search(line)
+            if m:
+                findings.append(f"{f}:{n}: issue reference '{m.group(0)}': say what it does, not which ticket")
+            if not smoke:
+                continue
+            checks += len(OK_CHECK.findall(line))
+            for rx, what in CONFIG_READS:
+                if rx.search(line) and not LINT_OK.search(line):
+                    findings.append(f"{f}:{n}: smoke.sh reads back {what}: check an outcome instead")
+        if smoke and checks > MAX_CHECKS:
+            findings.append(f"{f}: {checks} checks (max {MAX_CHECKS}): delete config or duplicate checks before adding")
+    print("\n".join(findings) if findings else f"code rules: {len(paths)} files clean")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:] or tracked()))

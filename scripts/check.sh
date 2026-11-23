@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static checks: what CI runs before e2e (ADR 0009). Runs every step, then fails if any failed.
-#   ShellCheck · tooling self-tests · per component: contract files, render, policy, kubeconform
+#   ShellCheck · code rules · tooling self-tests · per component: contract files, render, policy, kubeconform
 #   · clusters/vm (Flux root) · vendored Flux export unedited
 #   · generated tables in docs/architecture.md · Mermaid diagrams render · gitleaks
 # Env: CHECK_SKIP_MERMAID=1 skips the diagram render (needs Node + a Chrome for puppeteer).
@@ -17,13 +17,16 @@ step "shellcheck"
 mapfile -t shells < <(git ls-files '*.sh'; git ls-files --others --exclude-standard '*.sh')
 shellcheck -x "${shells[@]}" || fail "shellcheck"
 
+step "code rules (no issue numbers; smoke.sh proves outcomes, not config)"
+python3 scripts/lib/code_rules.py || fail "code rules (scripts/lib/code_rules.py)"
+
 step "tooling self-tests"
 if scripts/tests/run.sh >/tmp/lab-selftests.log 2>&1; then tail -1 /tmp/lab-selftests.log
 else cat /tmp/lab-selftests.log; fail "self-tests"; fi
 
 # Schemas: Kubernetes built-ins, then the CRDs of our pinned charts (scripts/lib/crd_schemas.py),
 # then the community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it
-# can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression (#129).
+# can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression.
 crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
 renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py
@@ -61,7 +64,7 @@ step "every object has one component"
 dups="$(awk '{k = $2 " " $3 " " $4; if ((k in by) && by[k] != $1) print k ": " by[k] " and " $1; else by[k] = $1}' "$inventory" 2>/dev/null)"
 if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "objects defined by two components"; fi
 
-# The VM's Flux root (#136 AC6): every object must have a schema (Flux CRs from the vendored CRDs),
+# The VM's Flux root: every object must have a schema (Flux CRs from the vendored CRDs),
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
 step "clusters/vm (Flux root)"
 if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
@@ -73,7 +76,7 @@ if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
 else echo "$rendered" | tail -20; fail "clusters/vm: kustomize build"; fi
 kubectl kustomize clusters/vm/components >/dev/null || fail "clusters/vm/components: kustomize build"
 
-# Flux-managed components (#138): dependsOn = deps, prune: disabled on Namespaces and CRDs,
+# Flux-managed components: dependsOn = deps, prune: disabled on Namespaces and CRDs,
 # chart sources = chart pins, e2e overlays (scripts/lib/flux_check.py); their Flux objects
 # against the Flux CRD schemas. Flux builds without load restrictions (release/ reads ../../).
 step "Flux-managed components"
@@ -97,7 +100,7 @@ for c in $(list_components); do
   done
 done
 
-# platform/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI (#136 AC1);
+# platform/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI;
 # lab changes are kustomize patches. The CLI embeds the manifests, so this runs offline.
 step "platform/flux export matches flux $(flux --version 2>/dev/null | awk '{print $3}')"
 gotk=platform/flux/manifests/gotk-components.yaml

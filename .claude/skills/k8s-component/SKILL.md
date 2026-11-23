@@ -37,7 +37,10 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   behaviour, docs text, VM-only things. Probe from settled in-cluster pods.
 - Slow checks (minutes of waiting) that aren't a boundary's only proof: `if smoke_full; then …
   else echo "SKIP … (nightly: SMOKE_FULL=1)"; fi`.
-- A check of the "never" kind that breaks → delete it.
+- Name a check by what it proves ("no token → 401"), never by issue or AC number.
+- `scripts/lib/code_rules.py` (in `check.sh`) rejects the "never" reads and > 60 checks per
+  smoke.sh; a read that is itself an outcome (a dry-run pod's defaults, drift Flux must revert)
+  ends with `# lint-ok: <why>`. A check of the "never" kind that breaks → delete it.
 
 ## Rules
 

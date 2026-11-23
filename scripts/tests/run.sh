@@ -59,12 +59,12 @@ rm "$repo/platform/d/README.md"
 [[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&
   pass "smoke_plan all smokes everything" || fail "smoke_plan all smokes everything"
 
-# flux_managed (#136 AC8): only components listed as ../../../<c>/flux in clusters/vm/components
+# flux_managed: only components listed as ../../../<c>/flux in clusters/vm/components
 mkdir -p "$repo/clusters/vm/components"
 printf 'resources:\n  - ../../../platform/b/flux\n  # - ../../../platform/c/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
 flux_managed platform/b && ! flux_managed platform/c && ! flux_managed platform/d && ! flux_managed platform &&
   pass "flux_managed: listed component yes; commented, unlisted or prefix no" || fail "flux_managed: listed yes, others no"
-# flux_order (#138): platform/flux right after its deps when a Flux-managed component is in the set
+# flux_order: platform/flux right after its deps when a Flux-managed component is in the set
 mkdir -p "$repo/platform/flux"; touch "$repo/platform/flux/install.sh"; echo infra/a >"$repo/platform/flux/deps"
 [[ "$(flux_order platform/c | tr '\n' ' ')" == "infra/a platform/flux platform/b platform/c " &&
   "$(flux_order platform/d | tr '\n' ' ')" == "platform/d " ]] &&
@@ -74,7 +74,7 @@ rm -r "$repo/platform/flux"
 rm -r "$repo/clusters"
 flux_managed platform/b && fail "flux_managed: no clusters/vm -> no" || pass "flux_managed: no clusters/vm -> no"
 
-# --- e2e.sh selection without a cluster (#94): E2E_DRY_RUN prints installs and smoke decisions ---
+# --- e2e.sh selection without a cluster: E2E_DRY_RUN prints installs and smoke decisions ---
 mkdir -p "$repo/stubbin"; cp scripts/e2e.sh "$repo/scripts/"
 # shellcheck disable=SC2016 # the stub expands $0 and $* itself
 printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n' "$repo" >"$repo/stubbin/k3d"; chmod +x "$repo/stubbin/k3d"
@@ -98,7 +98,7 @@ if e2eout="$(DRY='' E2E_FORCE_FAIL=1 e2e --all)"; then fail "E2E_FORCE_FAIL exit
 elif grep -q '^FAIL forced' <<<"$e2eout" && [[ ! -e "$repo/stub-calls" ]]; then pass "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster"
 else fail "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster" "$e2eout"; fi
 
-# --reuse (#153): the kept cluster only; stubs answer as if it exists while $repo/kept does.
+# --reuse: the kept cluster only; stubs answer as if it exists while $repo/kept does.
 rm -f "$repo/stub-calls"
 # shellcheck disable=SC2016 # the stub expands $0 and $* itself
 printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n[ -e "%s/kept" ]\n' "$repo" "$repo" >"$repo/stubbin/k3d"
@@ -106,23 +106,23 @@ cp "$repo/stubbin/k3d" "$repo/stubbin/kubectl"
 touch "$repo/kept"
 e2eout="$(GITHUB_ACTIONS='' e2e --reuse platform/c/)" # a local run, also when the self-tests run in CI
 [[ "$(plan_of "$e2eout")" == "install platform/c;smoke platform/c;" ]] && ! grep -q 'cluster create\|registry create' "$repo/stub-calls" &&
-  pass "#153 AC1 e2e --reuse: no cluster, no deps; installs and smokes only the target" ||
-  fail "#153 AC1 e2e --reuse: no cluster, no deps; installs and smokes only the target" "$e2eout"
+  pass "e2e --reuse: no cluster, no deps; installs and smokes only the target" ||
+  fail "e2e --reuse: no cluster, no deps; installs and smokes only the target" "$e2eout"
 rm "$repo/kept"; s0=$SECONDS
-if e2eout="$(GITHUB_ACTIONS='' DRY='' e2e --reuse platform/c)"; then fail "#153 AC3 e2e --reuse without a kept cluster fails" "$e2eout"
+if e2eout="$(GITHUB_ACTIONS='' DRY='' e2e --reuse platform/c)"; then fail "e2e --reuse without a kept cluster fails" "$e2eout"
 elif [[ "$e2eout" == *"E2E_KEEP=1"* && -z "$(plan_of "$e2eout")" ]] && ((SECONDS - s0 < 5)); then
-  pass "#153 AC3 e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1"
-else fail "#153 AC3 e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1" "$e2eout"; fi
+  pass "e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1"
+else fail "e2e --reuse without a kept cluster fails fast, naming E2E_KEEP=1" "$e2eout"; fi
 touch "$repo/kept"; rm -f "$repo/stub-calls"
 e2eout="$(GITHUB_ACTIONS=true DRY='' e2e --reuse platform/c)"
 [[ $? == 2 && "$e2eout" == *"local runs only"* && ! -e "$repo/stub-calls" ]] &&
-  pass "#153 AC4 e2e --reuse refused in CI (GITHUB_ACTIONS=true)" || fail "#153 AC4 e2e --reuse refused in CI (GITHUB_ACTIONS=true)" "$e2eout"
+  pass "e2e --reuse refused in CI (GITHUB_ACTIONS=true)" || fail "e2e --reuse refused in CI (GITHUB_ACTIONS=true)" "$e2eout"
 rm -f "$repo/kept" "$repo/stub-calls"
 
 rm "$repo/platform/b/values.yaml"
 [[ -z "$(changed_components "$base")" ]] && pass "no change, no components" || fail "no change, no components"
 
-# e2e (#138): a Flux-managed component pulls in platform/flux right after infra/k3s, and
+# e2e: a Flux-managed component pulls in platform/flux right after infra/k3s, and
 # infra/k3s is installed again once Flux is up (that hands it over to Flux).
 mkdir -p "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters/vm/components"
 touch "$repo/infra/k3s/install.sh" "$repo/platform/flux/install.sh"; echo infra/k3s >"$repo/platform/flux/deps"
@@ -133,7 +133,7 @@ e2eout="$(e2e platform/b)"
   fail "e2e Flux-managed component: platform/flux after infra/k3s, infra/k3s handed over" "$e2eout"
 rm -r "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters"
 
-# --- scripts/lib/flux_check.py (#138 AC1, AC3): dependsOn = deps, prune annotation ---
+# --- scripts/lib/flux_check.py: dependsOn = deps, prune annotation ---
 fc="$tmp/fc"; mkdir -p "$fc/clusters/vm/components" "$fc/infra/a" "$fc/platform/b/flux" "$fc/platform/b/manifests"
 printf 'resources: [lab-root.yaml]\n' >"$fc/clusters/vm/kustomization.yaml"
 printf 'apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: lab-root, namespace: flux-system}\nspec: {path: ./clusters/vm/components}\n' >"$fc/clusters/vm/lab-root.yaml"
@@ -155,7 +155,7 @@ fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"Namespace/b (in platform/b/manifests): Namespaces, CRDs and PVCs need"* ]] &&
   pass "flux_check: Namespace without prune: disabled fails" || fail "flux_check: Namespace without prune: disabled fails" "$fco"
 ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
-# #139: wait: false only with healthChecks.
+# Wait: false only with healthChecks.
 sync ', dependsOn: [{name: infra-a}], wait: false'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"needs wait: true, or wait: false with healthChecks"* ]] &&
@@ -163,7 +163,7 @@ fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 sync ', dependsOn: [{name: infra-a}], wait: false, healthChecks: [{kind: Deployment, name: x, namespace: b}]'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: wait: false with healthChecks passes" ||
   fail "flux_check: wait: false with healthChecks passes" "$fco"
-# #139 AC4: postBuild substitutes only its ${var}s; $$ (mangled to $) fails, $${…} and disabled pass.
+# PostBuild substitutes only its ${var}s; $$ (mangled to $) fails, $${…} and disabled pass.
 sync ', dependsOn: [{name: infra-a}], wait: true, postBuild: {substituteFrom: [{kind: ConfigMap, name: s}]}'
 printf 'resources: [ns.yaml, cm.yaml]\n' >"$fc/platform/b/manifests/kustomization.yaml"
 cm() { printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c%s}\ndata: {v: "%s"}\n' "$1" "$2" >"$fc/platform/b/manifests/cm.yaml"; }
@@ -185,7 +185,7 @@ fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 cm ', annotations: {kustomize.toolkit.fluxcd.io/substitute: disabled}' 'collector ${env:X} $$'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: substitute: disabled objects are skipped" ||
   fail "flux_check: substitute: disabled objects are skipped" "$fco"
-# #141 AC7: a PVC without prune: disabled fails. AC3: an object of a listed component's e2e/ on the VM fails.
+# A PVC without prune: disabled fails. An object of a listed component's e2e/ on the VM fails.
 printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: data, namespace: b}\n' >"$fc/platform/b/manifests/pvc.yaml"
 printf 'resources: [ns.yaml, pvc.yaml]\n' >"$fc/platform/b/manifests/kustomization.yaml"
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
@@ -201,7 +201,7 @@ fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"ConfigMap/stand-in (in platform/b/manifests): is an e2e object of platform/b/e2e"* ]] &&
   pass "flux_check: an e2e/ object on the VM fails" || fail "flux_check: an e2e/ object on the VM fails" "$fco"
 
-# --- deploy/k3s-config.sh (#51 AC1): write once, then no change; replace a different file, keep a backup ---
+# --- deploy/k3s-config.sh: write once, then no change; replace a different file, keep a backup ---
 cfg="$tmp/k3s/config.yaml"
 [[ "$(deploy/k3s-config.sh "$cfg")" == changed ]] && grep -qx '  - nodeport-addresses=127.0.0.1/32' "$cfg" &&
   pass "k3s-config writes nodeport-addresses" || fail "k3s-config writes nodeport-addresses" "$(cat "$cfg" 2>&1)"
@@ -214,7 +214,7 @@ echo "write-kubeconfig-mode: 644" >"$cfg"
 [[ "$(stat -c %a "$cfg")" == 600 ]] && pass "k3s-config file is 0600" || fail "k3s-config file is 0600" "$(stat -c %a "$cfg")"
 grep -qF -- '--kube-proxy-arg=nodeport-addresses=127.0.0.1/32@server:0' scripts/e2e.sh &&
   pass "e2e passes the same kube-proxy arg to k3d" || fail "e2e passes the same kube-proxy arg to k3d"
-# --- deploy/firewall.sh (#59): retries ufw, never ends with the firewall off ---
+# --- deploy/firewall.sh: retries ufw, never ends with the firewall off ---
 fw() { # <fail_left> [no_enable | match:<text>]: run firewall.sh against the ufw stub; prints its output, returns its exit code
   local d="$tmp/ufw.$1${2:+-${2//[^a-z0-9]/_}}"; mkdir -p "$d"; echo "$1" >"$d/fail_left"
   case "${2:-}" in no_enable) touch "$d/no_enable" ;; match:*) echo "${2#match:}" >"$d/fail_match" ;; esac
@@ -239,7 +239,7 @@ else fail "firewall: active but a rule failed -> non-zero, names the step" "$fwo
 # shellcheck disable=SC2016 # literal $HERE in bootstrap-vm.sh
 grep -q '"$HERE/firewall.sh"' deploy/bootstrap-vm.sh && ! grep -qE '^\s+ufw (default|allow|--force)' deploy/bootstrap-vm.sh &&
   pass "bootstrap configures ufw only through firewall.sh" || fail "bootstrap configures ufw only through firewall.sh"
-# --- platform/agentgateway/check-nodeports.sh (#51): the NodePort is applied only behind loopback binding ---
+# --- platform/agentgateway/check-nodeports.sh: the NodePort is applied only behind loopback binding ---
 cn=platform/agentgateway/check-nodeports.sh
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&
   pass "check-nodeports accepts the config.yaml form" || fail "check-nodeports accepts the config.yaml form"
@@ -247,11 +247,11 @@ NODE_ARGS='n1 ["server","--kube-proxy-arg=nodeport-addresses=127.0.0.1/32"]' $cn
   pass "check-nodeports accepts the --flag=value form" || fail "check-nodeports accepts the --flag=value form"
 two=$'n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]\nn2 ["server","--disable","traefik"]'
 if msg="$(NODE_ARGS="$two" $cn 2>&1)"; then fail "check-nodeports rejects a node without the arg"
-elif grep -q 'on n2 lacks' <<<"$msg" && grep -qF '#52' <<<"$msg"; then pass "check-nodeports rejects a node without the arg, points to #52"
-else fail "check-nodeports rejects a node without the arg, points to #52" "$msg"; fi
+elif grep -q 'on n2 lacks' <<<"$msg" && grep -qF 'bootstrap-vm.sh' <<<"$msg"; then pass "check-nodeports rejects a node without the arg, points to bootstrap-vm.sh"
+else fail "check-nodeports rejects a node without the arg, points to bootstrap-vm.sh" "$msg"; fi
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=0.0.0.0/0"]' $cn >/dev/null 2>&1 &&
   fail "check-nodeports rejects other addresses" || pass "check-nodeports rejects other addresses"
-# --- scripts/lib/crd_schemas.py (#129): pinned CRDs -> strict kubeconform schemas ---
+# --- scripts/lib/crd_schemas.py: pinned CRDs -> strict kubeconform schemas ---
 crd="$tmp/crd"; mkdir -p "$crd/in"
 cat >"$crd/in/crd.yaml" <<'YAML'
 apiVersion: apiextensions.k8s.io/v1
@@ -292,35 +292,58 @@ else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf 
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
-# --- clients/lab (#83): lab setup / tunnel / doctor against a fake HOME, stub opencode + ssh + HTTP ---
+# --- clients/lab: lab setup / tunnel / doctor against a fake HOME, stub opencode + ssh + HTTP ---
 if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; then
   pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"
 else fail "clients/lab unit tests" "$labout"; fi
 
-# --- catalog/agents (#18): frontmatter valid for OpenCode 1.19.5, lab-tools only on the #115 allowlist, no writes ---
+# --- catalog/agents: frontmatter valid for OpenCode 1.19.5, lab-tools only on the allowlist, no writes ---
 if agout="$(python3 -m unittest discover -s catalog/tests -p 'test_*.py' 2>&1)"; then
   pass "catalog agents ($(grep -o 'Ran [0-9]* tests' <<<"$agout"))"
 else fail "catalog agents" "$agout"; fi
 
-# --- data/fake-contoso (#112): Jira/Confluence fixtures schema, coverage, fake emails only ---
+# --- data/fake-contoso: Jira/Confluence fixtures schema, coverage, fake emails only ---
 if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
 else fail "fake-contoso fixtures" "$fcout"; fi
 
-# --- evals/jira-scout (#19): golden set cites real fixtures; runner scored against a stub opencode ---
+# --- evals/jira-scout: golden set cites real fixtures; runner scored against a stub opencode ---
 if evout="$(python3 -m unittest discover -s evals/jira-scout -p 'test_*.py' 2>&1)"; then
   pass "jira-scout evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
 else fail "jira-scout evals" "$evout"; fi
 
-# --- deploy/verify.sh (#142 AC8): fake kubectl, stub GitHub API + artifact, fake tree ---
+# --- deploy/verify.sh: fake kubectl, stub GitHub API + artifact, fake tree ---
 if vout="$(scripts/tests/verify.sh 2>&1)"; then pass "verify agent ($(grep -c '^ok' <<<"$vout") checks)"
 else fail "verify agent" "$(grep '^FAIL' <<<"$vout")"; fi
-# #142 AC1: the timer runs every minute as labverify, the run is bounded, bootstrap installs both.
+# The timer runs every minute as labverify, the run is bounded, bootstrap installs both.
 grep -qx 'OnCalendar=minutely' deploy/lab-verify.timer && grep -qx 'User=labverify' deploy/lab-verify.service &&
   grep -qx 'TimeoutStartSec=15min' deploy/lab-verify.service && grep -q 'lab-verify.timer' deploy/bootstrap-vm.sh &&
   grep -q 'flock -n' deploy/verify.sh &&
   pass "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap" ||
   fail "lab-verify.timer: minutely, as labverify, 15 min cap, lock, installed by bootstrap"
+
+# --- scripts/lib/code_rules.py: issue numbers anywhere; config reads and check count in smoke.sh ---
+cr="$tmp/cr"; mkdir -p "$cr/platform/x" "$cr/docs"
+cr_run() { (cd "$cr" && python3 "$OLDPWD/scripts/lib/code_rules.py" "$@" 2>&1); }
+# The rejected samples are assembled at run time, so this file passes the rules itself.
+printf '# Gateway timeout (#%s): 30 s.\n' 107 >"$cr/platform/x/install.sh"
+printf 'ok "%s2 GatewayClass is Accepted"\n' AC >"$cr/docs/notes.md"
+# shellcheck disable=SC2016 # literal text for the rules
+printf 'ok "no token -> 401"\n# Pod CIDR 10.42.0.0/16, port 8080, ${#arr[@]} items, color #ff0000.\n' >"$cr/platform/x/README.md"
+crout="$(cr_run platform/x/install.sh)" && fail "code rules reject an issue number in a comment" ||
+  { grep -q "issue reference" <<<"$crout" && pass "code rules reject an issue number in a comment" || fail "code rules reject an issue number in a comment" "$crout"; }
+cr_run docs/notes.md >/dev/null && fail "code rules reject an AC label" || pass "code rules reject an AC label"
+crout="$(cr_run platform/x/README.md)" && pass "code rules pass plain text, \${#arr[@]} and colors" || fail "code rules pass plain text" "$crout"
+# shellcheck disable=SC2016 # the sample's $(...) is text for the rules, not for this shell
+printf 'img="$(k get pods -o jsonpath={.items[*].spec.containers[*].image})"\n' >"$cr/platform/x/smoke.sh"
+crout="$(cr_run platform/x/smoke.sh)" && fail "code rules reject an image read in smoke.sh" ||
+  { grep -q 'container image' <<<"$crout" && pass "code rules reject an image read in smoke.sh" || fail "code rules reject an image read in smoke.sh" "$crout"; }
+# shellcheck disable=SC2016 # as above
+printf 'v="$(k get pod p -o jsonpath={.spec.containers[0].resources.limits.memory})" # lint-ok: the default the LimitRange set\n' >"$cr/platform/x/smoke.sh"
+cr_run platform/x/smoke.sh >/dev/null && pass "code rules accept a config read marked lint-ok" || fail "code rules accept a config read marked lint-ok"
+for i in $(seq 1 61); do echo "if true; then ok \"check $i\"; fi"; done >"$cr/platform/x/smoke.sh"
+crout="$(cr_run platform/x/smoke.sh)" && fail "code rules cap smoke.sh at 60 checks" ||
+  { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.sh at 60 checks" || fail "code rules cap smoke.sh at 60 checks" "$crout"; }
 
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
