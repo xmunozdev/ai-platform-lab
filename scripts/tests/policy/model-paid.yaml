@@ -1,0 +1,7 @@
+# expect: model-cost
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: openrouter-paid, namespace: platform}
+spec:
+  match: {model: "google/gemma-4-31b-it"}
+  provider: Openrouter

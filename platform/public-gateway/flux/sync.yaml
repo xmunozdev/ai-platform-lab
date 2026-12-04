@@ -1,5 +1,5 @@
 # Applies manifests/: the Gateway and its AgentgatewayParameters, the auth route, the ClusterIssuers,
-# the Certificate and the NetworkPolicies (#141 AC2). The controller creates the proxy Deployment
+# the Certificate and the NetworkPolicies. The controller creates the proxy Deployment
 # public-gateway at runtime, so it is in no inventory and `wait: true` (inventory only, ignores
 # healthChecks) can't see it. Hence wait: false and the explicit healthChecks below: Ready only once
 # the Gateway is Programmed, the proxy Available and the certificate Ready (install.sh waited for

@@ -1,4 +1,4 @@
-# What Kustomization agentgateway-crds applies (#138). The Flux objects set their own namespace.
+# What Kustomization agentgateway-crds applies. The Flux objects set their own namespace.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../manifests, helmrelease.yaml]

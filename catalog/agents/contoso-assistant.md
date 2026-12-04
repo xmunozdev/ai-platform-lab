@@ -1,10 +1,10 @@
 ---
 description: Read-only Contoso Iberia assistant - Jira issues, Confluence pages, HR data (absences, salary bands) by role, and public web search
 mode: primary
-# Groq (lab/fast) allows ~8K tokens/minute: the prompt plus the tool schemas don't fit (#67).
+# Groq (lab/fast) allows ~8K tokens/minute: the prompt plus the tool schemas don't fit.
 model: lab/coder
 steps: 8
-# OpenCode 1.19.5: rules apply after the global config's (`lab-tools_*: deny`, #116), in file
+# OpenCode 1.19.5: rules apply after the global config's (`lab-tools_*: deny`), in file
 # order, and the last matching rule wins. Everything is off, then the cite-sources skill and the
 # tools whose catalog/mcp/*.yaml entry lists this agent (written by catalog/mcp.py) are
 # turned back on. catalog/tests/test_agents.py fails if a tool here isn't on that allowlist.

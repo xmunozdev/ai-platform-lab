@@ -1,4 +1,4 @@
-# e2e only (AC4): a probe outside platform carrying the gateway proxy's label, whose own egress
+# e2e only: a probe outside platform carrying the gateway proxy's label, whose own egress
 # allows contoso-hr. When it can't connect, contoso-hr's ingress rule stopped it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

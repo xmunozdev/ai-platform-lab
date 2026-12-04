@@ -1,4 +1,4 @@
-"""Static rules for Flux-managed components (#138; k8s-component skill, "Flux").
+"""Static rules for Flux-managed components (k8s-component skill, "Flux").
 
 usage: flux_check.py [<repo root>]   prints one `error:` line per broken rule, exit 1 if any.
 Walks what Flux applies on the VM, from clusters/vm through every Kustomization path:
@@ -7,15 +7,15 @@ Walks what Flux applies on the VM, from clusters/vm through every Kustomization 
   - no other Kustomization or HelmRelease has dependsOn (Flux can't depend across kinds, so the
     order lives on the top-level Kustomization only);
   - every Namespace, CRD and PersistentVolumeClaim carries kustomize.toolkit.fluxcd.io/prune:
-    disabled (#141 AC7: deleting one deletes the data);
-  - the VM has no e2e objects (#141 AC3): no object Flux applies there is also built by a listed
+    disabled (deleting one deletes the data);
+  - the VM has no e2e objects: no object Flux applies there is also built by a listed
     component's e2e/ folder (stand-ins, fake Secrets, smoke helpers);
   - a component's chart OCIRepository has the url and tag of its chart pin (CHART, CHART_VERSION);
   - every <c>/flux folder is listed, and its e2e overlay changes only the source kind (plus
     spec.patches: chart mirrors, stand-in endpoints, the e2e issuer);
   - a component's top-level Kustomization has wait: true, or wait: false with explicit
-    healthChecks (#139: objects a controller creates at runtime are in no inventory);
-  - postBuild substitution (#139 AC4): for a Kustomization with postBuild, each object it applies,
+    healthChecks (objects a controller creates at runtime are in no inventory);
+  - postBuild substitution: for a Kustomization with postBuild, each object it applies,
     run through `flux envsubst --strict` with every ${var} it names set, equals the object with
     only those ${var} replaced. So no other `$` form ($$, a CEL or Helm ${…}) is mangled, and a
     literal one must be escaped as $${…}. Objects with substitute: disabled are skipped.

@@ -1,4 +1,4 @@
-# What Kustomization agentgateway applies (#139). The Flux objects set their own namespace.
+# What Kustomization agentgateway applies. The Flux objects set their own namespace.
 # values.yaml stays the one copy of the values (render.sh and check.sh read it): the HelmRelease
 # reads it from this ConfigMap. Flux builds with no load restrictions, so ../../ is allowed.
 apiVersion: kustomize.config.k8s.io/v1beta1

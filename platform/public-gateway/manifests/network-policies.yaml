@@ -1,4 +1,4 @@
-# public-gateway traffic on top of the platform default-deny (#80 AC6). DNS comes from infra/k3s.
+# public-gateway traffic on top of the platform default-deny. DNS comes from infra/k3s.
 #
 # Proxy:
 # - ingress: anyone (the internet, via ServiceLB) on the listeners' pod ports 80 and 443 (kube-router

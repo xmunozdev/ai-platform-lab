@@ -1,4 +1,4 @@
-# Network baseline (#8): every lab namespace starts closed. default-deny blocks all ingress and
+# Network baseline: every lab namespace starts closed. default-deny blocks all ingress and
 # egress, allow-dns opens only DNS to CoreDNS. Components add their own allow policies.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

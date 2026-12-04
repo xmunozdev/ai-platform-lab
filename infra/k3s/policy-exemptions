@@ -1,5 +1,5 @@
 # Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
 pod-security Namespace/lab-smoke  # smoke probes need hostNetwork; VAP lab-smoke-probes admits only that (README)
-default-deny Namespace/lab-smoke  # hostNetwork pods bypass NetworkPolicies; the #8 internet control needs open egress
+default-deny Namespace/lab-smoke  # hostNetwork pods bypass NetworkPolicies; the internet control needs open egress
 admission ValidatingAdmissionPolicy/lab-smoke-probes  # restricts lab-smoke pods to hostNetwork only; lab-smoke.yaml is guarded
 admission ValidatingAdmissionPolicyBinding/lab-smoke-probes  # binds the policy above to namespace lab-smoke

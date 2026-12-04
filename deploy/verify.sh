@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VM verify agent (#142, ADR 0021). bootstrap-vm.sh installs it root-owned as
+# VM verify agent (ADR 0021). bootstrap-vm.sh installs it root-owned as
 # /usr/local/lib/ai-platform-lab/verify; lab-verify.timer runs it every minute as user labverify.
 # It only calls out (the cluster API on 127.0.0.1, source-controller, api.github.com):
 #   1. GitRepository lab is at a commit not verified yet (state file) -> status vm-smoke `pending`.
@@ -9,7 +9,7 @@
 #      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
 #   4. Keep that tree as VERIFY_TREES/releases/<sha> and point VERIFY_TREES/current at it (the
 #      owner re-runs current/deploy/bootstrap-vm.sh from there); keep the 5 newest trees.
-# It runs no smoke.sh: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
+# It runs no smoke.py: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
 # Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
 # output (lab-inspector) for their namespaces, scanned by gitleaks first.
 # A commit is saved as verified only after its report is posted: a failed POST is retried next minute.
@@ -205,7 +205,7 @@ INSTALL_ONLY="kubectl gitleaks" BIN_DIR="$VERIFY_HOME/bin" scripts/install-tools
   fetch_failed "installing the pinned kubectl/gitleaks failed"
 status "$sha" success "Flux applied ${sha:0:7}: every Kustomization and HelmRelease is Ready" || exit 1
 
-# ---------------------------------------------------------------- last verified tree (#146)
+# ---------------------------------------------------------------- last verified tree
 # Only green commits get here, so `current` is always the last verified commit. A problem keeping
 # the tree only warns: it must not turn vm-smoke red.
 keep_tree() {

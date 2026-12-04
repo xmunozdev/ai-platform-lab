@@ -15,8 +15,8 @@ The one step where the owner's input matters: ask, don't guess.
 3. **Draft** with `.github/ISSUE_TEMPLATE/task.md`:
    - one testable outcome per issue, size S (≤ ½ day) or M (≤ 1 day);
    - 2–4 numbered AC, each something a user or attacker would notice ("no token → 401");
-   - Checks: 1–3 smoke checks (happy path + denial with a control per new boundary) and the
-     e2e stand-ins needed;
+   - Checks: 1–3 smoke checks (happy path + denial with a control per new boundary; outcomes
+     only, never "runs image X" or "has limits") and the e2e stand-ins needed;
    - owner-only steps → separate `human-task` issue with copy-pasteable steps and expected output.
 4. **Show** the drafts. On approval create them `ready` (or `human-task`) with area label and
    milestone; otherwise `spec-review`. Update `docs/phases.md` if tasks changed.

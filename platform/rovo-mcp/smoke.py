@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""/mcp on lab-gateway (ADRs 0019, 0020, 0025): one MCP endpoint federating the Rovo stand-in,
+contoso-hr and web-search. The gateway injects the Rovo credential (a client's Authorization never
+reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
+and tools/call follow the read-only allowlist and the caller's roles; contoso-hr gets an exchanged
+token (it rejects the gateway token) and its outage doesn't take Rovo down; a revoked role is
+gone after a token refresh; MCP spans carry the tool and the caller's pseudonymous id, never
+arguments, results, credentials or the user's name. A Kustomization without the site config
+applies nothing."""
+import json, os, re, secrets, subprocess, sys, time
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
+from smoke import Contoso, Smoke, jload, jwt_claims, wait_until
+
+P, O, F = "platform", "observability", "flux-system"
+HERE = os.path.dirname(os.path.abspath(__file__))
+URL = f"http://lab-gateway.{P}.svc/mcp"
+MOCK = f"http://rovo-mcp-mock.{P}.svc:8080"
+HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
+MOCK_TOOLS = {"createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraCurrentUser", "getJiraIssue",
+              "listConfluenceSpaces", "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
+HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
+WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
+ROLE_TOOLS = {"get_salary_bands", "get_team_absences"}  # not for an employee alone (Marta)
+ALLOW = set(subprocess.run([os.path.join(HERE, "check-allowlist.sh"), "--names"], capture_output=True, text=True).stdout.split())
+FAKE_SITE = re.search(r"cloudId: *([0-9a-f-]+)", open(os.path.join(HERE, "e2e", "lab-settings.yaml")).read()).group(1)
+FAKE_AUTH = re.search(r'authorization: "Basic (.*)"', open(os.path.join(HERE, "e2e", "secrets.yaml")).read()).group(1)
+s = Smoke("platform/rovo-mcp")
+
+c = s.probe(P, "smoke-mcp-client", {"lab.ai/gateway-client": "true"}, image=s.CURL)
+direct = s.probe(P, "smoke-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # e2e/: may reach the stand-in
+s.ready(c, direct)
+ct = Contoso(s, "rovo-mcp")
+if not ct.start():
+    s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
+
+
+def post(url, sid, body, token=None, src=c, headers=()):
+    """(status, session id, JSON-RPC message or None) of an MCP POST (JSON body or the last SSE data:)."""
+    auth = []
+    if url == URL:
+        tok = ct.token() if token is None else token
+        auth = ["-H", f"authorization: Bearer {tok}"] if tok else []
+    sid_h = ["-H", f"mcp-session-id: {sid}"] if sid else []
+    rc, out = s.sh(src, 'u="$1"; shift; curl -sS -m 10 -D - -H "content-type: application/json" '
+                        '-H "accept: application/json, text/event-stream" "$@" --data-binary @- "$u"',
+                   url, *sid_h, *auth, *headers, input=body, timeout=60)
+    raw = out.replace("\r", "")
+    head, _, rest = raw.partition("\n\n")
+    while head.startswith("HTTP/") and rest.startswith("HTTP/"):  # 100 Continue
+        head, _, rest = rest.partition("\n\n")
+    lines = head.split("\n")
+    status = int(lines[0].split()[1]) if lines[0].startswith("HTTP/") and len(lines[0].split()) > 1 else 0
+    new_sid = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("mcp-session-id:")), "")
+    data = [l[5:].strip() for l in rest.split("\n") if l.startswith("data:")]
+    return status, new_sid, jload(data[-1] if data else rest.strip())
+
+
+INIT = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+                   "capabilities": {}, "clientInfo": {"name": "lab-smoke", "version": "0"}}})
+LIST = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+call = lambda tool, args: json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+
+
+def session(token=None, headers=()):
+    """initialize + notifications/initialized; returns (session id, initialize answer)."""
+    st, sid, msg = post(URL, "", INIT, token, headers=headers)
+    post(URL, sid, '{"jsonrpc":"2.0","method":"notifications/initialized"}', token)
+    return sid, (st, msg)
+
+
+def tools(token=None):
+    sid, _ = session(token)
+    msg = post(URL, sid, LIST, token)[2]
+    try:
+        return {t["name"] for t in msg["result"]["tools"]}, msg
+    except (KeyError, TypeError):
+        return set(), msg
+
+
+def run(tool, args, token=None, headers=()):
+    sid, _ = session(token)
+    return post(URL, sid, call(tool, args), token, headers=headers)
+
+
+def text(msg):
+    """A tools/call reply's text, or "error: <message>"."""
+    try:
+        return "error: " + msg["error"]["message"] if "error" in msg else " ".join(x.get("text", "") for x in msg["result"]["content"])
+    except (KeyError, TypeError):
+        return ""
+
+
+def rows(msg):
+    """The rows of a successful contoso-hr result, else None."""
+    try:
+        r = msg["result"]
+        return None if r.get("isError") else (r["structuredContent"]["result"] if "structuredContent" in r else json.loads(r["content"][0]["text"]))
+    except (KeyError, TypeError, IndexError, ValueError):
+        return None
+
+
+gw_denied = lambda msg: "unknown resource" in text(msg) and "result" not in (msg or {})  # the gateway, not contoso-hr
+
+
+def jtrace(tid, want='"gen_ai.tool.name"'):
+    t = {}
+    for _ in range(20):
+        t = jload(s.raw(f"/api/v1/namespaces/{O}/services/http:jaeger:16686/proxy/api/traces/{tid}"), {}) or {}
+        if want in json.dumps(t):
+            break
+        time.sleep(3)
+    return t
+
+
+def tool_spans(t):
+    try:
+        return [{x["key"]: x["value"] for x in sp.get("tags", [])} for sp in t["data"][0]["spans"]]
+    except (KeyError, IndexError, TypeError):
+        return []
+
+
+# ---------------------------------------------------------------- federation and credential
+listed, msg = tools()
+sid0, (st, init) = session()
+s.check("initialize + tools/list on /mcp return the stand-in's, contoso-hr's and web-search's tools, unprefixed",
+        st == 200 and init and "serverInfo" in json.dumps(init) and {"getJiraIssue", "searchJiraIssuesUsingJql"} <= listed
+        and listed <= MOCK_TOOLS | HR_TOOLS | {"web_fetch", "web_search"}, f"{st} {sorted(listed)}")
+tid, canary = secrets.token_hex(16), "CANARY-ARG-4711"
+st, _, msg = run("searchJiraIssuesUsingJql", {"jql": f"project = ITS AND text ~ {canary}"},
+                 headers=("-H", f"traceparent: 00-{tid}-{secrets.token_hex(8)}-01"))
+# The stand-in answers 401 unless it gets the Secret's value, and rejects a foreign one directly.
+called = s.check("tools/call through /mcp reaches the stand-in with the Secret's credential, not the client's Bearer token",
+                 text(msg) == "mock searchJiraIssuesUsingJql auth-ok", f"{st} {text(msg)[:160]}")
+dst = post(MOCK + "/v2/mcp", "", INIT, src=direct, headers=("-H", "Authorization: Basic Zm9vOmJhcg=="))[0]
+s.check("the stand-in itself rejects a foreign Authorization (the control for the check above)", dst == 401, str(dst))
+code, _ = s.curl(c, MOCK + "/v2/mcp", "-o", "/dev/null", timeout=5)
+s.denial("gateway clients can't reach the upstream directly", control=dst == 401, blocked=code == 0, why=f"HTTP {code}",
+         control_why="the direct probe can't reach the stand-in")
+
+# ---------------------------------------------------------------- traces: metadata only
+claims = jwt_claims(ct.token())
+pii = [claims[k] for k in ("preferred_username", "email", "name", "given_name", "family_name") if claims.get(k)]
+if not called:
+    s.skip("the MCP span", "control: the tools/call failed")
+else:
+    t = jtrace(tid)
+    sp = [x for x in tool_spans(t) if "gen_ai.tool.name" in x]
+    s.check("the call's span names the tool and the MCP method",
+            bool(sp) and (sp[0].get("gen_ai.tool.name"), sp[0].get("mcp.method.name")) == ("searchJiraIssuesUsingJql", "tools/call"),
+            str(sp[:1])[:200])
+    leaks = [x for x in (canary, "auth-ok", FAKE_AUTH, "fake-token", FAKE_SITE) if x in json.dumps(t)]
+    s.check("the trace holds neither the arguments, the result, the credential nor the site", not leaks, str(leaks))
+    s.denial("the MCP span carries the caller's pseudonymous id (the token's sub) and none of their name or email",
+             control=re.fullmatch(r"[0-9a-f-]{36}", claims.get("sub", "")) is not None and len(pii) >= 2,
+             blocked=bool(sp) and sp[0].get("enduser.pseudo.id") == claims.get("sub")
+             and not [v for v in pii if v.lower() in json.dumps(t).lower()],
+             why=f"id {sp[0].get('enduser.pseudo.id') if sp else None}", control_why="Marta's token has no UUID sub or no name")
+    tid2, err = secrets.token_hex(16), "CANARY-ERR-4712"
+    st, _, msg = run("searchJiraIssuesUsingJql", {"jql": f"FAIL {err}"}, headers=("-H", f"traceparent: 00-{tid2}-{secrets.token_hex(8)}-01"))
+    t2 = jtrace(tid2)
+    s.denial("an upstream error that echoes the arguments isn't in the trace",
+             control=err in text(msg) and any("gen_ai.tool.name" in x for x in tool_spans(t2)), blocked=err not in json.dumps(t2),
+             control_why="no echoed error or no span")
+
+# ---------------------------------------------------------------- allowlist and roles
+s.check("Marta's (employee) tools/list is exactly the allowlist minus the other roles' tools, no write tool",
+        ALLOW and listed == ALLOW - ROLE_TOOLS, f"got {sorted(listed)}, want {sorted(ALLOW - ROLE_TOOLS)}")
+calls = lambda: jload(s.curl(direct, MOCK + "/calls", timeout=5)[1], {}) or {}
+before = calls()
+for tool in WRITE_TOOLS:
+    st, _, msg = run(tool, {"jql": "project = ITS"})
+    s.check(f"tools/call {tool} is denied", "auth-ok" not in text(msg) and (text(msg).startswith("error:") or st >= 400),
+            f"{st} {text(msg)[:120]}")
+run("getJiraIssue", {"issueIdOrKey": "ITS-1"})  # control: an allowed call is counted
+after = calls()
+delta = lambda tool: after.get(tool, 0) - before.get(tool, 0)
+s.denial("the stand-in recorded no call of a write tool", control=delta("getJiraIssue") >= 1,
+         blocked=all(delta(t) == 0 for t in WRITE_TOOLS), why=str({t: delta(t) for t in WRITE_TOOLS}),
+         control_why="its counter missed the allowed getJiraIssue call")
+with_write = subprocess.run(["sed", 's/"searchJiraIssuesUsingJql"/"searchJiraIssuesUsingJql", "createJiraIssue"/',
+                             os.path.join(HERE, "manifests", "tool-allowlist.yaml")], capture_output=True, text=True).stdout
+chk = lambda *a, **kw: subprocess.run([os.path.join(HERE, "check-allowlist.sh"), *a], capture_output=True, text=True, **kw).returncode
+tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"allowlist-{os.getpid()}.yaml")
+open(tmp, "w").write(with_write)
+s.denial("the allowlist's static check rejects a write tool", control=chk() == 0 and "createJiraIssue" in with_write,
+         blocked=chk(tmp) != 0, control_why="the real allowlist fails the check")
+os.remove(tmp)
+st, _, msg = run("get_my_absences", {})
+mine = rows(msg)
+hr_ok = s.check("tools/call get_my_absences through /mcp returns Marta's rows only",
+                mine is not None and {r["employee"] for r in mine} == {"marta"}, f"{st} {str(msg)[:160]}")
+ana, luis = ct.mint("ana"), ct.mint("luis")
+bands = rows(run("get_salary_bands", {}, token=ana)[2])
+s.check("Ana (hr) gets salary bands", bool(bands), str(bands)[:120])
+s.denial("Marta's get_salary_bands is denied at the gateway, not by contoso-hr", control=bool(bands),
+         blocked=gw_denied(run("get_salary_bands", {})[2]), control_why="Ana's call failed")
+luis_tools = tools(luis)[0]
+s.check("Luis (employee, manager, finance) lists the whole allowlist, team absences and bands included",
+        ALLOW and luis_tools == ALLOW, f"{sorted(luis_tools)}")
+# Revocation lags by the access token's lifetime: a refresh re-reads the roles.
+g = ct.grant("ana")
+old, refresh = g.get("access_token", ""), g.get("refresh_token", "")
+if not (old and refresh and rows(run("get_salary_bands", {}, token=old)[2])):
+    s.skip("role revocation after a token refresh", "control: Ana's token can't call get_salary_bands")
+elif not ct.role("remove", "ana", "hr"):
+    s.bad("role revocation after a token refresh", "couldn't remove Ana's hr role")
+else:
+    s.on_exit(lambda: ct.role("add", "ana", "hr"))
+    new = ct.renew(refresh)
+    nlist = tools(new)[0]
+    s.denial("after removing Ana's hr role her refreshed token neither lists nor calls get_salary_bands",
+             control=bool(new) and "get_my_absences" in nlist,
+             blocked="get_salary_bands" not in nlist and gw_denied(run("get_salary_bands", {}, token=new)[2]),
+             why=str(sorted(nlist)), control_why="the refreshed token doesn't list her tools")
+    s.check("Ana's token minted before the change still calls get_salary_bands until it expires",
+            "get_salary_bands" in tools(old)[0] and rows(run("get_salary_bands", {}, token=old)[2]))
+    ct.role("add", "ana", "hr")
+
+# contoso-hr at 0 replicas: Rovo still lists and answers (control: its tools are gone).
+def scale(n):
+    s.k("-n", "tools", "scale", "deployment/contoso-hr", f"--replicas={n}")
+
+
+s.on_exit(lambda: scale(1))
+scale(0)
+s.k("-n", "tools", "wait", "pod", "-l", "app=contoso-hr", "--for=delete", "--timeout=60s", timeout=90)
+down = tools()[0]
+st, _, msg = run("searchJiraIssuesUsingJql", {"jql": "project = ITS"})
+s.denial("with contoso-hr down, Rovo still lists and answers", control="get_my_absences" not in down,
+         blocked="searchJiraIssuesUsingJql" in down and text(msg) == "mock searchJiraIssuesUsingJql auth-ok",
+         why=f"{sorted(down)} / {text(msg)[:80]}", control_why="contoso-hr's tools are still listed")
+scale(1)
+s.k("-n", "tools", "rollout", "status", "deployment/contoso-hr", "--timeout=120s", timeout=150)
+
+# ---------------------------------------------------------------- site binding (ADR 0020)
+site_chk = lambda *a: subprocess.run([os.path.join(HERE, "check-site.sh"), *a], capture_output=True, text=True,
+                                     env={**os.environ, "KUBE_CONTEXT": s.ctx})
+ok_site, no_site = site_chk(F), site_chk("tools")
+s.denial("check-site.sh fails clearly without the ConfigMap and rejects a non-UUID or the nil UUID", control=ok_site.returncode == 0,
+         blocked=no_site.returncode != 0 and "lab-settings" in no_site.stderr + no_site.stdout
+         and site_chk("--value", "other-site").returncode and site_chk("--value", "00000000-0000-0000-0000-000000000000").returncode,
+         why=(no_site.stderr + no_site.stdout)[-160:], control_why="the owner's site isn't accepted: " + ok_site.stderr[-120:])
+site = s.out("-n", F, "get", "configmap", "lab-settings", "-o", "jsonpath={.data.cloudId}")
+tag = secrets.token_hex(4)
+sid, _ = session()
+post(URL, sid, call("getJiraIssue", {"issueIdOrKey": f"CID-{tag}-none"}))
+post(URL, sid, call("getJiraIssue", {"cloudId": "other-site", "issueIdOrKey": f"CID-{tag}-other"}))
+seen = jload(s.curl(direct, MOCK + "/cloudids", timeout=5)[1], {}) or {}
+got = (seen.get(f"CID-{tag}-none"), seen.get(f"CID-{tag}-other"))
+s.denial("calls without cloudId and with another site both reach the stand-in with the configured site",
+         control=None not in got, blocked=got == (site, site), why=str(got), control_why="the stand-in didn't record the calls")
+schemas = (tools()[1] or {}).get("result", {}).get("tools", [])
+has_cid = [t["name"] for t in schemas
+           if "cloudId" in (t.get("inputSchema", {}).get("properties") or {}) or "cloudId" in (t.get("inputSchema", {}).get("required") or [])]
+s.check("tools/list hides the cloudId parameter (models never fill it in)", bool(listed) and not has_cid, str(has_cid))
+
+
+def nosite():
+    """A throwaway copy of rovo-mcp in tools (no lab-settings there): (Ready, message, inventory)."""
+    o = s.get("-n", F, "kustomization", "rovo-mcp")
+    spec = o.get("spec", {})
+    spec.pop("dependsOn", None)
+    spec["sourceRef"]["namespace"], spec["targetNamespace"], spec["prune"] = F, "tools", False
+    s.k("apply", "-f", "-", input=json.dumps({"apiVersion": o["apiVersion"], "kind": o["kind"],
+                                               "metadata": {"name": "smoke-rovo-nosite", "namespace": "tools"}, "spec": spec}))
+    cond = {}
+    for _ in range(60):
+        st = s.get("-n", "tools", "kustomization", "smoke-rovo-nosite").get("status", {})
+        cond = next((x for x in st.get("conditions", []) if x["type"] == "Ready"), {})
+        if cond.get("status") == "False":
+            break
+        time.sleep(2)
+    s.k("-n", "tools", "delete", "kustomization", "smoke-rovo-nosite", "--ignore-not-found", "--timeout=60s")
+    return cond.get("status"), cond.get("message", ""), (st.get("inventory") or {}).get("entries")
+
+
+s.on_exit(lambda: s.k("-n", "tools", "delete", "kustomization", "smoke-rovo-nosite", "configmap/lab-settings",
+                      "--ignore-not-found", "--timeout=60s"))
+ready = any(x["type"] == "Ready" and x["status"] == "True" for x in s.get("-n", F, "kustomization", "rovo-mcp").get("status", {}).get("conditions", []))
+got = nosite() if ready else None
+s.denial("without ConfigMap lab-settings the Kustomization is not Ready, applies nothing and names it", control=ready,
+         blocked=got and got[0] == "False" and "lab-settings" in got[1] and not got[2], why=str(got)[:200],
+         control_why="rovo-mcp itself isn't Ready")
+s.k("-n", "tools", "create", "configmap", "lab-settings", "--from-literal=otherKey=x")
+got = nosite() if ready else None
+s.k("-n", "tools", "delete", "configmap", "lab-settings", "--ignore-not-found")
+s.denial("with lab-settings lacking key cloudId the Kustomization is not Ready, applies nothing and names it", control=ready,
+         blocked=got and got[0] == "False" and "cloudId" in got[1] and not got[2], why=str(got)[:200],
+         control_why="rovo-mcp itself isn't Ready")
+
+# ---------------------------------------------------------------- web_search
+tid3 = secrets.token_hex(16)
+st, _, msg = run("web_search", {"query": "kubernetes release"}, headers=("-H", f"traceparent: 00-{tid3}-{secrets.token_hex(8)}-01"))
+urls = [r.get("url") for r in (jload(text(msg), {}) or {}).get("results", [])]
+ws = s.check("Marta's web_search through /mcp returns the stand-in's result URLs", urls[:1] == ["https://news.example.org/fake-1"],
+             f"{st} {urls}")
+if ws:
+    # The gateway's span may land a batch after the server's.
+    who = wait_until(lambda: [x.get("enduser.pseudo.id") for x in tool_spans(jtrace(tid3, '"enduser.pseudo.id"'))
+                              if x.get("gen_ai.tool.name") == "web_search" and x.get("enduser.pseudo.id")], 15, step=3)
+    s.check("the web_search span carries Marta's pseudonymous id", who and who[0] == claims.get("sub"), str(who))
+code, _ = s.curl(c, URL, "-o", "/dev/null", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream",
+                 "-d", call("web_search", {"query": "kubernetes release"}), timeout=10)
+s.denial("web_search through /mcp without a token gets 401", control=ws, blocked=code == 401, why=str(code))
+
+# contoso-hr rejects Marta's gateway token sent directly (it admits only the proxy's label), so
+# the /mcp call above carried an exchanged one. Last: no /mcp call follows this probe.
+if not hr_ok:
+    s.skip("contoso-hr rejects the user's gateway token", "control: the /mcp call failed")
+else:
+    like = s.probe(P, "smoke-mcp-proxylike", {"gateway.networking.k8s.io/gateway-name": "lab-gateway"}, image=s.CURL)
+    s.ready(like)
+    code, _ = s.curl(like, HR_URL, "-o", "/dev/null", "-H", f"authorization: Bearer {ct.token()}", "-H", "content-type: application/json",
+                     "-H", "accept: application/json, text/event-stream", "-d", call("get_my_absences", {}), timeout=10)
+    s.k("-n", P, "delete", "pod", "smoke-mcp-proxylike", "--ignore-not-found", "--timeout=60s")
+    s.check("contoso-hr rejects Marta's un-exchanged gateway token (401), so /mcp sent an exchanged one", code == 401, str(code))
+s.flux_ready()
+s.done()

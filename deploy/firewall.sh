@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# ufw for the lab VM (ADR 0010, #59), run by bootstrap-vm.sh: inbound only SSH plus the k3s pod
+# ufw for the lab VM (ADR 0010), run by bootstrap-vm.sh: inbound only SSH plus the k3s pod
 # and service networks. Fails closed: it exits non-zero unless ufw ends active with default deny
 # incoming. Each ufw call is retried, since ufw can fail while k3s rewrites iptables
 # ("ERROR: Could not load logging rules"), which once left the VM's firewall off.
 # 80/443 need no rule: k3s ServiceLB binds them for Service platform/public-gateway, and its
-# iptables rules act before ufw's (ADR 0016, #80). Which Service is a LoadBalancer decides what is
+# iptables rules act before ufw's (ADR 0016). Which Service is a LoadBalancer decides what is
 # public; the Edge check workflow checks the result from the internet.
 #   firewall.sh <ssh_port> <pod_cidr> <svc_cidr>      env: UFW_RETRY_DELAY (default 5 s)
 set -uo pipefail

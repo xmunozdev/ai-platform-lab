@@ -1,8 +1,8 @@
-# Keycloak's own Postgres (#79). Data on a local-path PVC; from 18 on the image keeps PGDATA under
+# Keycloak's own Postgres. Data on a local-path PVC; from 18 on the image keeps PGDATA under
 # /var/lib/postgresql/<major>/, so the volume mounts at /var/lib/postgresql.
 apiVersion: v1
 kind: PersistentVolumeClaim
-# Never pruned (#140): deleting it deletes every realm and user.
+# Never pruned: deleting it deletes every realm and user.
 metadata:
   name: keycloak-postgres
   annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}

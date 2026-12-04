@@ -1,10 +1,10 @@
 # Applies manifests/: the MCP backend lab-mcp (Rovo, contoso-hr, web-search), its HTTPRoute, its policies
 # and the proxy's egress to Keycloak, on the existing proxy (no pods). wait: Ready only once the
-# health checks below hold (#139 AC2). Orphan: removing this object deletes nothing.
+# health checks below hold. Orphan: removing this object deletes nothing.
 #
-# Site binding (#139 AC3, ADR 0020): ${cloudId} in manifests/tenant-binding.yaml comes from
+# Site binding (ADR 0020): ${cloudId} in manifests/tenant-binding.yaml comes from
 # ConfigMap lab-settings in flux-system, the owner's ConfigMap for every value Flux writes into
-# manifests (#152; Flux reads substituteFrom only from this namespace). Not optional: without it
+# manifests (Flux reads substituteFrom only from this namespace). Not optional: without it
 # (or without the key: kustomize-controller runs with StrictPostBuildSubstitutions, platform/flux)
 # the build fails and this object is not Ready, naming what is missing. Any other literal ${…}
 # in manifests/ must be written $${…} (check.sh: scripts/lib/flux_check.py compares the

@@ -1,4 +1,4 @@
-# e2e only (#88 AC7): smoke helpers, as in platform/agentgateway/e2e.
+# e2e only: smoke helpers, as in platform/agentgateway/e2e.
 # A private target listening on 443 that accepts anyone, so only the caller's egress decides.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -24,7 +24,7 @@ spec:
       ports: [{port: 443, protocol: TCP}]
     - to: [{podSelector: {matchLabels: {app: open-webui}}}, {podSelector: {matchLabels: {app: searxng}}}]
       ports: [{port: 8080, protocol: TCP}]
-    # #22: lab-gateway's listener chat, so CLOSED there is the proxy's own ingress rule.
+    # Lab-gateway's listener chat, so CLOSED there is the proxy's own ingress rule.
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}

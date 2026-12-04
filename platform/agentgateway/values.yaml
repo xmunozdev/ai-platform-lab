@@ -1,14 +1,14 @@
-# agentgateway v1.7.0 controller (#10). Keys checked against `helm show values` for v1.7.0.
+# agentgateway v1.7.0 controller. Keys checked against `helm show values` for v1.7.0.
 image:
   tag: v1.7.0 # controller image, and the proxy image the controller deploys (AGW_PROXY_IMAGE_TAG)
-# AC4: the controller may create/patch Deployments, Services, Secrets, … only in `platform`.
+# The controller may create/patch Deployments, Services, Secrets, … only in `platform`.
 # It still reads Secrets/ConfigMaps cluster-wide (chart ClusterRole); discovery limits the cache.
 rbac:
   gatewayNamespaces: [platform]
 discoveryNamespaceSelectors:
   - matchExpressions:
       - {key: kubernetes.io/metadata.name, operator: In, values: [platform, identity, tools, agents, observability]}
-# #22: the controller fetches realm contoso's JWKS; Keycloak admits lab.ai/keycloak-client pods.
+# The controller fetches realm contoso's JWKS; Keycloak admits lab.ai/keycloak-client pods.
 podLabels: {lab.ai/keycloak-client: "true"}
 istio:
   enabled: false
@@ -21,7 +21,7 @@ resources:
   limits: {cpu: 500m, memory: 192Mi}
 controller:
   revisionHistoryLimit: 3
-  # #14 (owner decision): a policy's backendRef to another namespace (tracing → observability)
+  # (owner decision): a policy's backendRef to another namespace (tracing → observability)
   # needs a ReferenceGrant there. v1.7.0's default `route` ignores grants for policies, although
   # the CRD says they are required; a missing grant still shows Accepted=True, it just drops the
   # traffic (README → Tracing).

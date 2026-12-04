@@ -1,33 +1,33 @@
-// Model provider stand-ins for e2e (njs, #50, #65). Each concrete model's baseURL ends in
+// Model provider stand-ins for e2e (njs). Each concrete model's baseURL ends in
 // /<model resource name>, so replies name the model that served an alias.
 //
-// gemini(r): the native generateContent API, strict where the real one is (#65):
+// gemini(r): the native generateContent API, strict where the real one is:
 //  - 400 "Unknown name exclusiveMinimum ... Cannot find field" if a tool schema carries
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
-//  - 400 like the real API if a declaration's parameters is an object without properties (#207);
+//  - 400 like the real API if a declaration's parameters is an object without properties;
 //  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>" and args {n: 2, params:
 //    "<names of the declarations that have parameters, comma-separated>"}, of the first declared
-//    function named like a word of the last text part, or ending in _<word> (#202), else the first;
+//    function named like a word of the last text part, or ending in _<word>, else the first;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall; then text,
-//    or the same functionCall again if the last text part says "again and again" (#209: a model
+//    or the same functionCall again if the last text part says "again and again" (a model
 //    that never stops calling tools), signed "mock-sig-<model>-<round>" like Gemini signs each call;
-//  - 400 if `contents` ends with a model turn (#130, the real API rejects it);
+//  - 400 if `contents` ends with a model turn (the real API rejects it);
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
 //    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
-//  - streamGenerateContent (#202): the same reply as one SSE event.
+//  - streamGenerateContent: the same reply as one SSE event.
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus " (system: <first 40
-//  chars of a leading system message>)" if there is one (#209), plus
+//  chars of a leading system message>)" if there is one, plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
-//  Groq paths (#67): 400 like Groq if any message carries reasoning_content.
-// Both: with $hang = 1 (#107, /tmp/hang-<model>), the reply is sent only after 120 s.
+//  Groq paths: 400 like Groq if any message carries reasoning_content.
+// Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
 }
 function body(r) {
   try { return JSON.parse(r.requestText || '{}'); } catch (e) { return null; }
 }
-// #107: a provider that hangs. The gateway's 30 s backend timeout gives up long before this.
+// A provider that hangs. The gateway's 30 s backend timeout gives up long before this.
 function hang(r, f) {
   if (r.variables.hang !== '1') return false;
   setTimeout(function () { f(r); }, 120000);

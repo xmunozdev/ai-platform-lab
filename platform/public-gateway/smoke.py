@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""public-gateway, the lab's only public entry (ADR 0016): HTTP redirects to HTTPS; both names
+serve the issued certificate; auth exposes the realm logins and nothing else (no admin, no
+master realm, no traversal, no spoofed forwarded headers); the model API isn't public; only
+public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers and xDS. "The
+internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
+repeats it from the real internet)."""
+import os, re, sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
+from smoke import AUTH, CODE, Browser, Smoke, jload
+
+P = "platform"
+ISSUER = f"https://{AUTH}/realms/lab-admin"
+s = Smoke("platform/public-gateway")
+
+br = Browser(s, "smoke-pgw-node")
+# The proxy's labels, without app.kubernetes.io/name, so Service public-gateway doesn't select it.
+pgw = s.probe(P, "smoke-pgw", {"gateway.networking.k8s.io/gateway-name": "public-gateway",
+                               "gateway.networking.k8s.io/gateway-class-name": "agentgateway",
+                               "lab.ai/keycloak-client": "true"})
+solver = s.probe(P, "smoke-solver", {"acme.cert-manager.io/http01-solver": "true"},
+                 cmd=("httpd", "-f", "-p", "8089", "-h", "/tmp"))
+none = s.probe(P, "smoke-none", {"role": "other"})
+# The proxy's egress policy applies, but without lab.ai/keycloak-client: Keycloak must refuse it.
+nolabel = s.probe(P, "smoke-pgw-nolabel", {"gateway.networking.k8s.io/gateway-name": "public-gateway"})
+s.ready(pgw, solver, none, nolabel)
+if not br.start():
+    s.bad("the public entry has a LoadBalancer IP and a certificate chain", f"LB '{br.lb}'")
+get = lambda url, *a: br.get("pg", *a, url)
+
+# ---------------------------------------------------------------- HTTP and the certificate
+for path in (f"{AUTH}/x?y=1", f"{AUTH}/realms/lab-admin/.well-known/openid-configuration", f"{CODE}/"):
+    r = get("http://" + path)
+    s.check(f"http://{path} -> 301 https://{path}", (r.st, r.loc) == (301, "https://" + path), f"{r.st} {r.loc}")
+leaf = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", s.secret(P, "public-gateway-tls", "tls.crt"), re.S)
+for host in (AUTH, CODE):
+    rc, out = s.sh(br.pod, 'h="$1"; shift; curl -sS -m 20 --cacert /tmp/ca.pem "$@" -o /dev/null -w "%{certs}" "https://$h/"',
+                   host, *br.res)
+    served = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", out, re.S)
+    san = (re.findall(r"X509v3 Subject Alternative Name:\s*(.*)", out) or [""])[0]
+    s.check(f"https://{host} serves the issued certificate for both names (verified against Pebble's chain)",
+            rc == 0 and leaf and served and served.group(0).split() == leaf.group(0).split()
+            and f"DNS:{AUTH}" in san and f"DNS:{CODE}" in san, out[-200:] if rc else san)
+
+# ---------------------------------------------------------------- auth: realm logins only
+r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration")
+d = jload(r.body, {}) or {}
+# token_endpoint follows the request (backchannel-dynamic): https proves the forwarded headers.
+disc = s.check("discovery through public-gateway: issuer and token endpoint on https://auth",
+               (d.get("issuer"), d.get("token_endpoint")) == (ISSUER, ISSUER + "/protocol/openid-connect/token"), r.brief())
+r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration", "-H", "X-Forwarded-Proto: http",
+        "-H", "X-Forwarded-Host: evil.example", "-H", "X-Forwarded-Port: 8443")
+s.check("a client's own X-Forwarded-Proto/Host/Port don't reach Keycloak",
+        (jload(r.body, {}) or {}).get("token_endpoint") == ISSUER + "/protocol/openid-connect/token", r.brief())
+login = get(f"https://{AUTH}/realms/lab-admin/protocol/openid-connect/auth?client_id=opencode-web&response_type=code"
+            f"&scope=openid&redirect_uri=https%3A%2F%2F{CODE}%2Foauth2%2Fcallback")
+assets = sorted(set(re.findall(r'"(/resources/[^"]*)"', login.body)))
+broken = [a for a in assets if get(f"https://{AUTH}{a}", "-o", "/dev/null").st != 200]
+page = s.check("the lab-admin login page and every /resources asset it loads answer 200",
+               login.st == 200 and assets and not broken, f"page {login.st}, {len(assets)} assets, failing {broken}")
+r = get(f"https://{AUTH}/realms/contoso/protocol/openid-connect/auth?client_id=lab-cli&response_type=code&scope=openid"
+        "&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcb&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        "&code_challenge_method=S256")  # the RFC 7636 example challenge; nothing is redeemed
+s.check("realm contoso's login page for lab-cli (PKCE, loopback redirect) answers through public-gateway",
+        r.st == 200 and 'id="kc-form-login"' in r.body, r.brief())
+paths = ["/admin/", "/admin/master/console/", "/admin/realms/lab-admin", "/realms/master/.well-known/openid-configuration",
+         "/realms/master/protocol/openid-connect/auth", "/", "/realms/lab-adminX/", "/realms/", "/metrics", "/health",
+         "/js/keycloak.js"]
+open_ = {p: c for p in paths if (c := get(f"https://{AUTH}{p}", "-o", "/dev/null").st) != 404}
+s.denial("/admin, /realms/master, / and other paths on auth return 404", control=disc and page, blocked=not open_,
+         why=str(open_))
+# agentgateway rejects a non-normalized path (400) before routing, or the normalized one has no route.
+tricks = ["/realms/lab-admin/../master/.well-known/openid-configuration", "/realms/lab-admin/%2e%2e/master/.well-known/openid-configuration",
+          "/realms/lab-admin/..%2fmaster/.well-known/openid-configuration", "/resources/..%2f..%2fadmin/", "/resources/..;/admin/"]
+leaks = {}
+for p in tricks:
+    r = get(f"https://{AUTH}{p}", "--path-as-is")
+    if r.st not in (400, 404) or "realms/master" in r.body:
+        leaks[p] = r.st
+s.denial("path traversal to the master realm or /admin is refused", control=disc and page, blocked=not leaks, why=str(leaks))
+routed = s.k("-n", P, "get", "httproute", "public-gateway-code")[0] == 0  # added by platform/oauth2-proxy
+r = get(f"https://{CODE}/realms/lab-admin/.well-known/openid-configuration")
+s.check("code.lab doesn't serve Keycloak", r.st in ((302, 401) if routed else (404,)) and '"issuer"' not in r.body, r.brief())
+
+# ---------------------------------------------------------------- the model API isn't public
+ctl = s.curl(br.pod, "http://127.0.0.1:30080/v1/models", "-o", "/dev/null")[0]  # 401: no token on lab-gateway
+body = '{"model":"fast","messages":[{"role":"user","content":"hi"}],"max_tokens":1}'
+wrong = {}
+for base in (f"https://{AUTH}", f"https://{CODE}", f"https://{br.lb}", f"http://{br.lb}"):
+    k = ["-k"] if base == f"https://{br.lb}" else []  # by IP: the certificate is for the names
+    codes = (get(base + "/v1/models", "-o", "/dev/null", *k).st,
+             get(base + "/v1/chat/completions", "-o", "/dev/null", *k, "-H", "content-type: application/json", "-d", body).st)
+    want = (301,) if base.startswith("http:") else (302, 401) if base == f"https://{CODE}" and routed else (404,)
+    if any(c not in want for c in codes):
+        wrong[base] = codes
+s.denial("/v1/models and /v1/chat/completions aren't served through public-gateway", control=ctl == 401,
+         blocked=not wrong, why=str(wrong), control_why=f"lab-gateway's loopback NodePort answered {ctl}, not 401")
+exposed = sorted(f"{x['metadata']['namespace']}/{x['metadata']['name']}:{x['spec']['type']}"
+                 for x in s.get("svc", "-A").get("items", []) if x["spec"]["type"] != "ClusterIP")
+s.check("nothing else is exposed: public-gateway is the only LoadBalancer, the NodePorts are the loopback ones",
+        exposed == ["identity/keycloak-nodeport:NodePort", "platform/lab-gateway-nodeport:NodePort",
+                    "platform/public-gateway:LoadBalancer"], str(exposed))
+
+# ---------------------------------------------------------------- the proxy's network
+sip = s.out("-n", P, "get", "pod", "smoke-solver", "-o", "jsonpath={.status.podIP}") or "0.0.0.0"
+paths = [("keycloak.identity.svc.cluster.local", 8080), (sip, 8089), ("agentgateway", 9978)]
+uses = all(s.tcp(pgw, h, p) for h, p in paths)
+s.denial("an unlabelled pod can't use the proxy's egress paths (Keycloak, a solver, xDS)", control=uses,
+         blocked=not any(s.tcp(none, h, p) for h, p in paths), control_why="a pod with the proxy's labels can't")
+s.denial("Keycloak refuses a pod with the proxy's egress but no lab.ai/keycloak-client label", control=uses,
+         blocked=not s.tcp(nolabel, *paths[0]))
+others = [("lab-gateway", 80), ("otel-collector.observability.svc.cluster.local", 4317),
+          ("keycloak-postgres.identity.svc.cluster.local", 5432)]
+reached = [f"{h}:{p}" for h, p in others if s.tcp(pgw, h, p)]
+s.denial("the proxy can't reach lab-gateway, the OTel collector or Postgres", control=uses, blocked=not reached,
+         why=" ".join(reached))
+if s.internet("the node reaches 1.1.1.1:443", s.tcp(br.pod, "1.1.1.1", 443)):
+    s.check("the proxy has no internet egress", not s.tcp(pgw, "1.1.1.1", 443), "reached 1.1.1.1:443")
+s.flux_ready()
+s.done()

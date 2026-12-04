@@ -1,4 +1,4 @@
-# SearXNG, keyless metasearch for Open WebUI's web search (#88 AC9, ADR 0018). The only pod here
+# SearXNG, keyless metasearch for Open WebUI's web search (ADR 0018). The only pod here
 # with internet egress. settings.yml comes from the read-only ConfigMap searxng-settings.
 apiVersion: apps/v1
 kind: Deployment

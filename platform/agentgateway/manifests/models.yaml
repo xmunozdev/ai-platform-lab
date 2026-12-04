@@ -1,14 +1,14 @@
-# Model aliases (#50, #11, ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy
+# Model aliases (ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy
 # maps it to a failover chain of concrete provider models. Concrete models are Internal: requests
 # naming them directly get 404 model_not_found, like any unknown model. Attached to lab-gateway,
 # they are served at /v1/chat/completions and /v1/models (no HTTPRoute). match.model is the
-# provider's model ID. Keys: Secrets llm-<provider> (owner, #9), key Authorization (the default;
+# provider's model ID. Keys: Secrets llm-<provider> (owner), key Authorization (the default;
 # "Bearer " stripped). Free-tier model IDs checked 2026-11-09; the chains are in ../README.md.
 #
-# Health (#11): a 5xx or 429 evicts the model for 30 s (each repeat eviction in a row lasts 30 s
+# Health: a 5xx or 429 evicts the model for 30 s (each repeat eviction in a row lasts 30 s
 # longer; a success resets it). With `duration` set, v1.7.0 ignores the provider's Retry-After.
 # The same block is repeated per model: AgentgatewayModel has no shared health default.
-# #107: `!has(response.code)` is an attempt with no response at all: the 30 s backend timeout
+# `!has(response.code)` is an attempt with no response at all: the 30 s backend timeout
 # (timeout.yaml) or a connection failure. v1.7.0 evaluates the condition with no response then,
 # so `response.code` alone is an error, which counts as healthy, and a hung provider is never evicted.
 apiVersion: agentgateway.dev/v1alpha1
@@ -24,7 +24,7 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
       - field: messages
@@ -43,13 +43,13 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
       - field: messages
         expression: 'llmRequest.messages.map(m, m.filterKeys(k, k != "reasoning_content"))'
 ---
-# Groq limits are per model, so a second Groq model is a real middle tier (#11). Groq shut down
+# Groq limits are per model, so a second Groq model is a real middle tier. Groq shut down
 # its Llama models on 2026-08-16; qwen3.8-27b is its only other free chat model. fast and judge
 # both fall back to it, so they share its quota.
 apiVersion: agentgateway.dev/v1alpha1
@@ -65,7 +65,7 @@ spec:
   policies:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # #67: OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
+    # OpenCode sends back the reasoning_content the gateway gave it; Groq rejects that field
     # on assistant messages. Drop just that key from every message (README "Groq reasoning_content").
     transformations:
       - field: messages
@@ -84,9 +84,9 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # #65: agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
-    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. #207: Gemini also
+    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
     # rejects an object schema without properties (MCP tools without arguments); drop such a
     # tool's `parameters` (the conversion then omits them). Remove once a fixed release is pinned
     # (README "Gemini tool schemas").
@@ -98,7 +98,7 @@ spec:
           && type(t.function.parameters) == map && (!has(t.function.parameters.properties)
           || size(t.function.parameters.properties) == 0)
           ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
-      # #130: OpenCode's last step ends the request with an assistant message (max steps reached);
+      # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
       # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
       # (README "Gemini trailing assistant message").
@@ -120,9 +120,9 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # #65: agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
-    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. #207: Gemini also
+    # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
     # rejects an object schema without properties (MCP tools without arguments); drop such a
     # tool's `parameters` (the conversion then omits them). Remove once a fixed release is pinned
     # (README "Gemini tool schemas").
@@ -134,7 +134,7 @@ spec:
           && type(t.function.parameters) == map && (!has(t.function.parameters.properties)
           || size(t.function.parameters.properties) == 0)
           ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
-      # #130: OpenCode's last step ends the request with an assistant message (max steps reached);
+      # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
       # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
       # (README "Gemini trailing assistant message").
@@ -143,7 +143,7 @@ spec:
           llmRequest.messages.with(ms, size(ms) > 0 && ms[size(ms) - 1].role == "assistant"
           ? ms.map(m, m == ms[size(ms) - 1] ? m.merge({"role": "user"}) : m) : ms)
 ---
-# OpenRouter: 50 requests/day, so only ever the last failover tier (#11).
+# OpenRouter: 50 requests/day, so only ever the last failover tier.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {name: openrouter-gemma}
@@ -158,7 +158,7 @@ spec:
     auth: {secretRef: {name: llm-openrouter}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
 ---
-# Aliases: public virtual models, each a failover chain (#11). The lowest priority serves while
+# Aliases: public virtual models, each a failover chain. The lowest priority serves while
 # it is healthy; the next one takes over only when every target of the current one is evicted.
 # The retry policy (retry.yaml) re-sends the request that hit the 429, so the client gets 200.
 # No Groq tier for coder: Groq's free 8K tokens/min is too small for OpenCode's prompts.

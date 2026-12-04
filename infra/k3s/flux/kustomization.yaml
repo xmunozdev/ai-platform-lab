@@ -1,4 +1,4 @@
-# infra/k3s through Flux (#138, ADR 0021): one Kustomization, listed in clusters/vm/components.
+# infra/k3s through Flux (ADR 0021): one Kustomization, listed in clusters/vm/components.
 # e2e/ is the k3d overlay (source kind only).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

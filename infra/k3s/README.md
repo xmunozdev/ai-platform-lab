@@ -8,11 +8,13 @@ Each namespace gets:
 - **Pod Security** `baseline` enforced, `restricted` warn/audit.
 - **LimitRange** `container-defaults`: 50m/64Mi requests, 500m/256Mi limits, max 2Gi.
 - **ResourceQuota** `memory` (`manifests/<ns>.yaml`; requests = limits, 20 pods). Ceilings,
-  not reservations. Raise it in the PR that grows the component, and update `QUOTA` in `smoke.sh`.
+  not reservations. Raise it in the PR that grows the component.
 - **NetworkPolicies** `default-deny` + `allow-dns`. Components ship their own allows.
 
 ## Gotchas
 
+- `s.sh()` returns stdout then stderr, and busybox `wget` writes a TLS note to stderr on every
+  HTTPS call: look for a marker line (`"OK" in out.splitlines()`), never `endswith`.
 - A container with a memory request > 256Mi and no limit is rejected (default limit 256Mi).
   Always set both.
 - Cross-namespace traffic needs two policies (client egress + server ingress). Put

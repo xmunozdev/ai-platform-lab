@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Static check of the MCP tool rules (#115 AC3, #25). No cluster needed.
+# Static check of the MCP tool rules. No cluster needed.
 #   check-allowlist.sh [--names] [file]   (file: manifests/tool-allowlist.yaml)
 # Fails unless the file's one MCP authorization policy is action: Allow and every one of its
 # matchExpressions is exactly

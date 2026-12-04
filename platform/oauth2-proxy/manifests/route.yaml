@@ -1,4 +1,4 @@
-# AC2: code.lab.xmunoz.dev, every path, goes to oauth2-proxy (#82). It lives in platform, next to
+# Code.lab.xmunoz.dev, every path, goes to oauth2-proxy. It lives in platform, next to
 # public-gateway (allowedRoutes: Same), but ships with this component: without oauth2-proxy there
 # is no route, and code.lab answers 404. The forwarded headers are set, not appended, so a client
 # can't choose the scheme or host oauth2-proxy builds its redirects from.

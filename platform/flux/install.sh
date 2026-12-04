@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Flux source, kustomize and helm controllers (#136, ADR 0021): CRDs, RBAC, Deployments and their
+# Flux source, kustomize and helm controllers (ADR 0021): CRDs, RBAC, Deployments and their
 # NetworkPolicies, then wait for the CRDs and the controllers. In e2e, the OCIRepository `lab` and
 # the fixture Kustomization go in after the CRDs (they are Flux objects). On the VM, the deploy key
-# Secret and clusters/vm (GitRepository lab, Kustomizations flux-system, lab-root) follow (#137).
+# Secret and clusters/vm (GitRepository lab, Kustomizations flux-system, lab-root) follow.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
-# --force-conflicts: once Flux pulls main (#137) kustomize-controller applies the same manifests
+# --force-conflicts: once Flux pulls main kustomize-controller applies the same manifests
 # with its own field manager; ours must still win when this script (re)bootstraps Flux.
 k apply --server-side --field-manager=lab-flux --force-conflicts -k manifests/ >/dev/null
 mapfile -t crds < <(kubectl kustomize manifests | sed -n '/^kind: CustomResourceDefinition/,/^---/s/^  name: //p')
@@ -15,7 +15,7 @@ k wait --for=condition=Established --timeout=60s "${crds[@]/#/crd/}" >/dev/null
 for d in source-controller kustomize-controller helm-controller; do
   k -n flux-system rollout status "deployment/$d" --timeout=180s >/dev/null
 done
-# Secret lab-git (#137): the read-only deploy key for GitRepository `lab`, generated here so the
+# Secret lab-git: the read-only deploy key for GitRepository `lab`, generated here so the
 # private key never leaves the machine running this script (the VM). Created once, never changed;
 # only its public key is printed, for the owner to add in GitHub → Settings → Deploy keys.
 GITHUB_FP="SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" # docs.github.com, ed25519
@@ -38,7 +38,7 @@ k -n flux-system get secret lab-git -o jsonpath='{.data.identity\.pub}' | base64
 if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-flux -k e2e/ >/dev/null
 else
-  # The VM root (#137): GitRepository lab + Kustomizations flux-system and lab-root. From then on
+  # The VM root: GitRepository lab + Kustomizations flux-system and lab-root. From then on
   # Flux reconciles the same objects from main; both sides apply identical content.
   k apply --server-side --field-manager=lab-flux --force-conflicts -k ../../clusters/vm >/dev/null
 fi

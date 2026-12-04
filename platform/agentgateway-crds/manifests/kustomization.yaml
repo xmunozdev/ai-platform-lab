@@ -3,7 +3,7 @@ kind: Kustomization
 # No `namespace:`: everything here is cluster-scoped (CRDs, ValidatingAdmissionPolicy).
 resources: [gateway-api-v1.6.3-standard.yaml]
 patches:
-  # #138: Flux never prunes a CRD (deleting one deletes every object of that kind). A patch, so
+  # Flux never prunes a CRD (deleting one deletes every object of that kind). A patch, so
   # the vendored file stays the untouched upstream bundle.
   - target: {kind: CustomResourceDefinition}
     patch: |-

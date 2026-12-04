@@ -1,4 +1,4 @@
-# e2e only (#80): the Pebble stand-in's traffic. cert-manager's controller talks ACME to it (it
+# e2e only: the Pebble stand-in's traffic. cert-manager's controller talks ACME to it (it
 # goes to Let's Encrypt on public 443 on the VM), and Pebble validates challenges on
 # public-gateway's port 80 through the LoadBalancer IP, as Let's Encrypt does from the internet.
 apiVersion: networking.k8s.io/v1

@@ -1,6 +1,6 @@
 # GitRepository `lab`: `main` over SSH with the read-only deploy key in Secret `lab-git`
 # (flux-system; keys identity, identity.pub, known_hosts), generated on the VM by
-# platform/flux/install.sh (#137). Never create it by hand: install.sh never changes an existing one.
+# platform/flux/install.sh. Never create it by hand: install.sh never changes an existing one.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata: {name: lab, namespace: flux-system}

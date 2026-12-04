@@ -1,4 +1,4 @@
-# cert-manager traffic on top of the cert-manager default-deny (#80 AC1). DNS comes from
+# cert-manager traffic on top of the cert-manager default-deny. DNS comes from
 # infra/k3s's allow-dns.
 #
 # Every cert-manager pod (controller, cainjector, webhook, startupapicheck) talks to the API

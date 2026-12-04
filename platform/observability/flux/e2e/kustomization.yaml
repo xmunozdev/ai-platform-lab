@@ -1,6 +1,6 @@
 # e2e: source OCIRepository `lab` (the pushed tree), the chart from the k3d registry (scripts/e2e.sh
 # mirrors it: pods in a cloud sandbox can't reach the internet), and values-e2e.yaml on top of
-# values.yaml (#71: metrics to a debug exporter, the Jaeger stand-in stores traces only).
+# values.yaml (metrics to a debug exporter, the Jaeger stand-in stores traces only).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with

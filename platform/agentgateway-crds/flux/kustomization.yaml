@@ -1,4 +1,4 @@
-# agentgateway-crds through Flux (#138, ADR 0021), listed in clusters/vm/components. sync.yaml is
+# agentgateway-crds through Flux (ADR 0021), listed in clusters/vm/components. sync.yaml is
 # the one object with dependsOn (= deps); release/ is its payload; e2e/ the k3d overlay.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization

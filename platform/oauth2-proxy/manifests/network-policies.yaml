@@ -1,4 +1,4 @@
-# oauth2-proxy traffic on top of the agents and platform default-deny (#82 AC6). DNS comes from
+# oauth2-proxy traffic on top of the agents and platform default-deny. DNS comes from
 # infra/k3s.
 #
 # oauth2-proxy: only the public-gateway proxy may connect. Egress: Keycloak (token, JWKS; Keycloak

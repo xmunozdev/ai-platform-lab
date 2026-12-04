@@ -1,4 +1,4 @@
-# e2e only (#82 AC6): an unlabelled control whose egress allows oauth2-proxy, so when it can't
+# e2e only: an unlabelled control whose egress allows oauth2-proxy, so when it can't
 # connect, oauth2-proxy's own ingress rule stopped it. Same pattern as platform/open-webui/e2e.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

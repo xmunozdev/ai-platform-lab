@@ -1,4 +1,4 @@
-# e2e only (#80 AC3): Pebble, Let's Encrypt's ACME test server, stands in for Let's Encrypt. It runs
+# e2e only: Pebble, Let's Encrypt's ACME test server, stands in for Let's Encrypt. It runs
 # the real HTTP-01 flow: cert-manager's solver route on public-gateway's http listener must answer
 # Pebble's validation request, so the e2e proves the solver works with the agentgateway class.
 apiVersion: v1

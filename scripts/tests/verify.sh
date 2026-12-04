@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #142 AC8: deploy/verify.sh against a fake kubectl, a stub GitHub API (which also serves the Flux
+# Deploy/verify.sh against a fake kubectl, a stub GitHub API (which also serves the Flux
 # artifact) and a fake tree. The agent runs no smoke (ADR 0022): it reports Flux health only.
 # Run by scripts/tests/run.sh; prints ok/FAIL lines, exits 1 on any failure.
 # pass/fail always return 0, so `cond && pass || fail` is a safe if/else here.
@@ -29,7 +29,7 @@ echo "sha256:$(sha256sum "$FAKE/lab.tar.gz" | cut -d' ' -f1)" >"$FAKE/digest"
 cat >"$tmp/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE/kubectl.log"
-# k3s's own kubectl warns on stderr when /etc/rancher/k3s/config.yaml isn't readable (#191).
+# k3s's own kubectl warns on stderr when /etc/rancher/k3s/config.yaml isn't readable.
 [[ -f "$FAKE/warn" ]] && echo 'WARN[0000] open /etc/rancher/k3s/config.yaml: permission denied' >&2
 case "$*" in
   *"--kubeconfig"*"describe pod"*) [[ -f "$FAKE/big" ]] && { echo Containers:; seq 1 100000; } || echo "fake-inspect: $*" ;;
@@ -164,13 +164,13 @@ run env; rc=$?
 wait "$holder"
 [[ $rc == 0 && ! -s "$FAKE/api.log" && ! -s "$FAKE/kubectl.log" ]] && pass "at most one run at a time (lock)" || fail "lock" "rc=$rc $(calls)"
 
-# 8. kubectl warnings on stderr don't count as not-Ready objects (#191).
+# 8. kubectl warnings on stderr don't count as not-Ready objects.
 echo $sha2 >"$FAKE/sha"; flux_json True; touch "$FAKE/warn"; rm -f "$tmp/home/state"
 run env; rc=$?
 [[ $rc == 0 && "$(states)" == "pending success " ]] &&
   pass "a kubectl warning on stderr doesn't block success" || fail "kubectl stderr warning blocks success" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
 
-# 9. Under systemd (SIGPIPE ignored), a long describe cut to 80 lines still reports (#191).
+# 9. Under systemd (SIGPIPE ignored), a long describe cut to 80 lines still reports.
 echo $sha3 >"$FAKE/sha"; flux_json False "health check failed"; touch "$FAKE/big"
 run bash -c 'trap "" PIPE; exec "$@"' _ env VERIFY_READY_TIMEOUT=0; rc=$?
 body="$(grep '^POST /repos/o/r/issues' "$FAKE/api.log" | cut -d' ' -f3-)"
