@@ -124,7 +124,7 @@ listed, msg = tools()
 sid0, (st, init) = session()
 s.check("initialize + tools/list on /mcp return the stand-in's, contoso-hr's and web-search's tools, unprefixed",
         st == 200 and init and "serverInfo" in json.dumps(init) and {"getJiraIssue", "searchJiraIssuesUsingJql"} <= listed
-        and listed <= MOCK_TOOLS | HR_TOOLS | {"web_search"}, f"{st} {sorted(listed)}")
+        and listed <= MOCK_TOOLS | HR_TOOLS | {"web_search", "web_fetch"}, f"{st} {sorted(listed)}")
 tid, canary = secrets.token_hex(16), "CANARY-ARG-4711"
 st, _, msg = run("searchJiraIssuesUsingJql", {"jql": f"project = ITS AND text ~ {canary}"},
                  headers=("-H", f"traceparent: 00-{tid}-{secrets.token_hex(8)}-01"))

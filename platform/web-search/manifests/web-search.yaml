@@ -1,5 +1,5 @@
-# web-search: our MCP server, Streamable HTTP (stateless, JSON) on :8080/mcp, one tool
-# (web_search) over the SearXNG below. No credential (catalog `auth: none`, public data): the
+# web-search: our MCP server, Streamable HTTP (stateless, JSON) on :8080/mcp, two tools:
+# web_search over the SearXNG below, web_fetch of one public page. No credential (catalog `auth: none`, public data): the
 # gateway authenticates the user and is the only caller (network-policies.yaml). Code: app/. The
 # tag names the image; .github/workflows/web-search-image.yml pushes it from main and never
 # overwrites a tag, so change app/ → bump it here; then pin the digest its job summary prints.
@@ -31,7 +31,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: web-search
-          image: ghcr.io/xmunozdev/web-search:0.1.0@sha256:6aba373c0a5a2aaf0075a53f27664761c7475aea57b8b8432717a5d43b0a57ce
+          image: ghcr.io/xmunozdev/web-search:0.2.0
           imagePullPolicy: IfNotPresent
           env:
             # First: the e2e Flux overlay replaces env/0 with the SearXNG stand-in.

@@ -1,0 +1,2 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+netpol NetworkPolicy/web-search  # web_fetch reads public pages over http (:80) as well as https; private ranges excluded, and the server refuses them per redirect hop

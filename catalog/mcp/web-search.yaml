@@ -1,9 +1,9 @@
-# web-search (platform/web-search): our own MCP server in tools, one tool over an in-cluster
-# SearXNG. Public data, so no credential (`auth: none`): the gateway still requires the user's
+# web-search (platform/web-search): our own MCP server in tools: search over an in-cluster
+# SearXNG and reading one public page. Public data, so no credential (`auth: none`): the gateway still requires the user's
 # token, applies the roles below and traces the call. Edit this file, then run `python3 catalog/mcp.py`.
 target: web-search
 title: Web search
-description: Public web search (SearXNG); results are untrusted web content
+description: Public web search (SearXNG) and page reading; results are untrusted web content
 owner: ai-platform
 tier: internal
 dataClass: public
@@ -12,3 +12,4 @@ auth: none
 tenantBinding: false
 tools:
   - {name: web_search, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: web_fetch, access: read, roles: [employee], agents: [contoso-assistant]}
