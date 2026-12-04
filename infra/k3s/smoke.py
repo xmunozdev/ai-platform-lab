@@ -66,7 +66,8 @@ for ns, pod in web.items():
     fetch = lambda p: "Welcome to nginx" in s.sh(p, 'wget -qO- -T 5 "http://$1:8080"', ip)[1]
     s.denial(f"tools can't reach a web server in {ns}", control=bool(ip) and fetch(pod), blocked=not fetch(client),
              control_why="the server doesn't answer itself")
-inet = lambda p: s.sh(p, "wget -q -T 10 -O /dev/null https://example.com && echo REACHED")[1].endswith("REACHED")
+# busybox wget notes on stderr that it skips TLS validation: look for the marker line, not the last line.
+inet = lambda p: "REACHED" in s.sh(p, "wget -q -T 10 -O /dev/null https://example.com && echo REACHED")[1].splitlines()
 if s.internet("a control pod in lab-smoke reaches https://example.com", inet(control)):
     s.check("tools can't reach the internet", not inet(client), "reached https://example.com")
 s.flux_ready()
