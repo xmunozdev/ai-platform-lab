@@ -13,6 +13,8 @@ Each namespace gets:
 
 ## Gotchas
 
+- `s.sh()` returns stdout then stderr, and busybox `wget` writes a TLS note to stderr on every
+  HTTPS call: look for a marker line (`"OK" in out.splitlines()`), never `endswith`.
 - A container with a memory request > 256Mi and no limit is rejected (default limit 256Mi).
   Always set both.
 - Cross-namespace traffic needs two policies (client egress + server ingress). Put
