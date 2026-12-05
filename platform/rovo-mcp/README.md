@@ -33,7 +33,8 @@ marked blocks here.
   **first** guardrails policy per backend is used: add processors here.
 - With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.7.0): match by
   tool name there (tenant binding skips the tools of every `tenantBinding: false` server).
-- Retries/timeout of the listener apply to `/mcp`: revisit before allowing any write tool.
+- The listener's retry doesn't re-send a `tools/call` (a 503 reaches the server once, smoke);
+  its 30 s timeout applies to `/mcp`.
 - Flux `dependsOn: contoso-hr, web-search`: one that never gets Ready (bad image) also holds back
   changes here, although at runtime FailOpen keeps Rovo up.
 

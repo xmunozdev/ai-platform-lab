@@ -216,6 +216,54 @@ else:
             "get_salary_bands" in tools(old)[0] and rows(run("get_salary_bands", {}, token=old)[2]))
     ct.role("add", "ana", "hr")
 
+# ---------------------------------------------------------------- retries: models only
+# A tool call may not be idempotent: the gateway sends it once. Model requests on the same
+# listener keep their retry (the control: a 429 is retried and served by the next tier).
+def llm_mock(cmd):
+    s.k("-n", P, "exec", "deploy/llm-mock", "--", "sh", "-c", cmd)
+
+
+def fast(tid=None):
+    """The reply of alias fast (the llm-mock answers "mock <model>"), optionally traced."""
+    tp = ("-H", f"traceparent: 00-{tid}-{secrets.token_hex(8)}-01") if tid else ()
+    _, out = s.sh(c, 'u="$1"; shift; curl -sS -m 70 -H "content-type: application/json" "$@" --data-binary @- "$u"',
+                  f"http://lab-gateway.{P}.svc/v1/chat/completions", "-H", f"authorization: Bearer {ct.token()}", *tp,
+                  input=json.dumps({"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "Reply: ok"}]}),
+                  timeout=90)
+    try:
+        return jload(out, {})["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+def attempts(tid):
+    """Upstream statuses under the trace's one model span, else None."""
+    try:
+        spans = jtrace(tid, '"gen_ai.request.model"')["data"][0]["spans"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    tags = lambda sp: {x["key"]: x["value"] for x in sp.get("tags", [])}
+    llm = [sp for sp in spans if "gen_ai.request.model" in tags(sp)]
+    return [str(tags(k).get("http.status")) for k in spans if any(r.get("spanID") == llm[0]["spanID"] for r in k.get("references", []))] \
+        if len(llm) == 1 else None
+
+
+tried = None
+if wait_until(lambda: fast() == "mock groq-gpt-oss-20b", 90, step=10):  # not evicted by an earlier 429
+    s.on_exit(lambda: llm_mock("rm -f /tmp/429-groq-gpt-oss-20b"))
+    llm_mock("touch /tmp/429-groq-gpt-oss-20b")
+    tid4 = secrets.token_hex(16)
+    served = fast(tid4)
+    llm_mock("rm -f /tmp/429-groq-gpt-oss-20b")
+    tried = (served, attempts(tid4))
+before = calls()
+st, _, msg = run("listConfluenceSpaces", {"note": "UNAVAILABLE"})
+n = calls().get("listConfluenceSpaces", 0) - before.get("listConfluenceSpaces", 0)
+s.denial("a tools/call whose server answers 503 reaches it once and the client gets the error",
+         control=tried == ("mock groq-qwen-27b", ["429", "200"]),
+         blocked=n == 1 and "auth-ok" not in text(msg) and (st >= 400 or "error" in (msg or {})),
+         why=f"{n} call(s), {st} {str(msg)[:120]}", control_why=f"a model request on /mcp's listener got no retry after a 429: {tried}")
+
 # contoso-hr at 0 replicas: Rovo still lists and answers (control: its tools are gone).
 def scale(n):
     s.k("-n", "tools", "scale", "deployment/contoso-hr", f"--replicas={n}")

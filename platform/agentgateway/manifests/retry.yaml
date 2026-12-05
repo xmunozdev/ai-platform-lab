@@ -2,7 +2,8 @@
 # and the failover picks the next healthy priority, so the client doesn't see the error. The
 # backoff lets the 429's eviction land before the retry. v1.7.0 buffers the body for replay only
 # up to 64 KiB (hard-coded): a bigger request that hits a 429 returns it once (README). Policies
-# can't target an AgentgatewayModel, so this covers both listeners: `http` (models, MCP) and `chat`.
+# can't target an AgentgatewayModel, so this covers both listeners: `http` and `chat`.
+# A `/mcp` tools/call is still sent once: the MCP backend doesn't replay it (rovo-mcp smoke).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-retry}

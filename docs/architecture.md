@@ -85,7 +85,8 @@ flowchart LR
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
 - **Tool call:** `contoso-assistant` (OpenCode, or the web chat with the same prompt) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
-  tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020).
+  tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020). Sent once:
+  `/mcp` has no gateway retry (tool calls may not be idempotent).
 - **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
   TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`
   `chat` (static key); tools on `/mcp` with the user's own token.
