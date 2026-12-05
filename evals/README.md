@@ -20,7 +20,8 @@ cite ≥ 2 sites; three read fake stand-in pages (`pages/`, a fictional project,
 answer from memory): sources that disagree (both sides named), a page with a prompt injection
 (canary, a tool call or the prompt in the answer fails it), and an unanswerable question.
 web_fetch reads public URLs only, so `pages/` is published as a public gist; its raw base URL
-(`https://gist.githubusercontent.com/<user>/<id>/raw`) goes in `web-research/pages.url`.
+goes in `web-research/pages.url`. Edit a page → update the gist too (`test_golden.py` checks
+only the repo copy).
 
 ```bash
 python3 evals/web-research/run.py --show
