@@ -28,7 +28,7 @@ flowchart LR
     end
     subgraph agents["agents"]
       o2p["oauth2-proxy"]
-      owui["Open WebUI + SearXNG"]
+      owui["Open WebUI"]
       ka["kagent [P8]"]
     end
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
@@ -99,7 +99,7 @@ flowchart LR
 
 - **Public:** only `public-gateway` (LoadBalancer :80/:443). Model API and Keycloak admin are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
-- **Internet egress (public :443 only):** gateway proxy, OTel collector, both SearXNGs,
+- **Internet egress (public :443 only):** gateway proxy, OTel collector, web-search and its SearXNG (web_fetch also :80),
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
   `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`, `lab.ai/otel-client`.
@@ -137,10 +137,10 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
 | platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
-| platform/open-webui | open-webui 384Mi/640Mi, searxng 160Mi/256Mi | 896 MiB |
+| platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **4.94 GiB** |
+| **All** (excl. Jobs) | | **4.69 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -161,7 +161,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
-| platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim`, `searxng/searxng:2026.11.9-57ff753ad` |
+| platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.0`, `searxng/searxng:2026.11.9-57ff753ad` |
 <!-- /generated -->
 

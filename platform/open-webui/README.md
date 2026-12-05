@@ -1,8 +1,8 @@
-# Open WebUI + SearXNG
+# Open WebUI
 
 Hosted chat for the phone, in `agents` (ADRs 0018, 0026). A thin, untrusted client, like the
 Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authorizes. Deps:
-`agentgateway`, `rovo-mcp` (the `/mcp` route; brings `contoso-hr`).
+`agentgateway`, `rovo-mcp` (the `/mcp` route; brings `contoso-hr` and `web-search`).
 
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
 - Login: oauth2-proxy (lab-admin + TOTP; ingress admits only `lab.ai/chat-client`), then native
@@ -17,8 +17,9 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - Off: built-in tools (`DEFAULT_MODEL_METADATA`; `lab-mcp` is on by default), code execution,
   Python tools/functions, image gen, memories, background title/tag calls,
   telemetry, Hugging Face downloads.
-- Web search via in-cluster SearXNG (the only pod here with internet egress, :443); results go
-  to the model as-is (no embeddings). Not traced at the gateway until search is an MCP tool.
+- Web search is a tool, not a chat feature: built-in search is off and the model calls
+  `web_search`/`web_fetch` on `lab-mcp` as the user (traced, role rules apply). No pod in
+  `agents` has internet egress.
 - History: SQLite on PVC `open-webui-data` (prune disabled), `Recreate`.
 - Gotcha: after the contoso session ends (SSO idle 30 min / max 10 h) the chat stays signed in
   but tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the user signs out
@@ -37,5 +38,4 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 `open-webui-oidc` (`client-secret`, = `identity/keycloak-open-webui`).
 Rotating `secret-key` logs everyone out.
 
-Docs: https://github.com/open-webui/open-webui/tree/v0.13.3 ·
-https://docs.searxng.org/admin/settings/index.html
+Docs: https://github.com/open-webui/open-webui/tree/v0.13.3

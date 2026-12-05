@@ -10,8 +10,8 @@ spec:
   ingress:
     - ports: [{port: 443, protocol: TCP}]
 ---
-# An unlabelled control whose egress allows Open WebUI, SearXNG and the target: when it can't
-# connect to Open WebUI or SearXNG, their own ingress rules stopped it.
+# An unlabelled control whose egress allows Open WebUI and the target: when it can't connect to
+# Open WebUI, its own ingress rule stopped it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: smoke-egress-control}
@@ -22,7 +22,7 @@ spec:
   egress:
     - to: [{podSelector: {matchLabels: {smoke-role: egress-target}}}]
       ports: [{port: 443, protocol: TCP}]
-    - to: [{podSelector: {matchLabels: {app: open-webui}}}, {podSelector: {matchLabels: {app: searxng}}}]
+    - to: [{podSelector: {matchLabels: {app: open-webui}}}]
       ports: [{port: 8080, protocol: TCP}]
     # Lab-gateway's listener chat, so CLOSED there is the proxy's own ingress rule.
     - to:

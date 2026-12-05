@@ -123,13 +123,8 @@ spec:
             - {name: SCARF_NO_ANALYTICS, value: "true"}
             - {name: DO_NOT_TRACK, value: "true"}
             - {name: ANONYMIZED_TELEMETRY, value: "false"}
-            # Web search through the in-cluster SearXNG, results used as-is (no embeddings, no loader).
-            - {name: ENABLE_WEB_SEARCH, value: "true"}
-            - {name: WEB_SEARCH_ENGINE, value: searxng}
-            - {name: SEARXNG_QUERY_URL, value: "http://searxng:8080/search?q=<query>"}
-            - {name: WEB_SEARCH_RESULT_COUNT, value: "3"}
-            - {name: BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL, value: "true"}
-            - {name: BYPASS_WEB_SEARCH_WEB_LOADER, value: "true"}
+            # No built-in web search: the model searches with web_search/web_fetch on lab-mcp, as the user.
+            - {name: ENABLE_WEB_SEARCH, value: "false"}
             - {name: BYPASS_EMBEDDING_AND_RETRIEVAL, value: "true"}
           resources:
             requests: {cpu: 100m, memory: 384Mi}

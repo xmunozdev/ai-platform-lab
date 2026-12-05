@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Open WebUI (hosted chat) + SearXNG (its web search) in agents (ADRs 0018, 0026).
+"""Open WebUI (hosted chat) in agents (ADRs 0018, 0026).
 
 A user signs in through the edge (oauth2-proxy: a throwaway lab-admin user with TOTP), then to
 realm contoso as Marta; her Open WebUI token drives the API checks. Proven: X-Forwarded-Email
 alone is no login; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
-model that never stops calling tools is cut off after 8 rounds; with her contoso session ended
+search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 8 rounds; with her contoso session ended
 no /mcp request leaves Open WebUI; chats reach the gateway's aliases with the catalog's prompt
-and are traced; risky features are off; chat history survives a pod replacement; only Open WebUI
-reaches lab-gateway's keyed listener chat; each app reaches only what it needs."""
+and are traced; risky features and built-in web search are off; chat history survives a pod
+replacement; only Open WebUI reaches lab-gateway's keyed listener chat; Open WebUI reaches only
+what it needs and no internet."""
 import datetime, os, re, secrets, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Smoke, jload, wait_until
@@ -25,9 +26,10 @@ none = s.probe(A, "smoke-none", {"role": "other"})
 target = s.probe(A, "smoke-target", {"smoke-role": "egress-target"}, cmd=("httpd", "-f", "-p", "443", "-h", "/tmp"),
                  pod_security={"sysctls": [{"name": "net.ipv4.ip_unprivileged_port_start", "value": "0"}]})
 ctl = s.probe(A, "smoke-egress-ctl", {"smoke-role": "egress-control"})
+inet = s.probe(s.NODE_NS, "smoke-ow-inet")  # no NetworkPolicy there: the internet control
 # May send to listener chat (e2e policy) and carries Open WebUI's gateway label, but not its key.
 chat_key = s.probe(A, "smoke-chat-key", {"smoke-role": "egress-control", "lab.ai/gateway-chat-client": "true"}, image=s.CURL)
-s.ready(chat, none, target, ctl, chat_key)
+s.ready(chat, none, target, ctl, chat_key, inet)
 br.start()
 
 
@@ -150,6 +152,15 @@ else:
     who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
     s.check("lab-gateway's tools/call span from Open WebUI carries Marta's sub", ("get_my_absences", marta_id) in who and
             marta_id, str(who))
+    # Web search is a gateway tool: the e2e mock calls the tool whose name ends in a word of the
+    # message (case-sensitive: "search" -> web_search) with the message as its query; web-search
+    # answers from its SearXNG stand-in.
+    t3 = time.time()
+    text, done = turn("smoke-ow-search", "search the web for kubernetes release")
+    calls = wait_until(lambda: [a for a in mcp_calls(t3) if a.get("gen_ai.tool.name") == "web_search"], 45, step=3)
+    who = [a.get("enduser.pseudo.id") for a in calls or []]
+    s.check("a chat search question is answered from web_search on /mcp (result URLs), traced as Marta",
+            "https://news.example.org/fake-1" in text and marta_id and marta_id in who, f"spans {who}, {text[-160:]}")
     if one:
         # A model that keeps calling tools (the e2e mock, on "again and again") stops at 8 rounds,
         # OpenCode's contoso-assistant step limit.
@@ -190,14 +201,14 @@ traced = wait_until(lambda: [a for a in gateway_spans(t0, 50) if a.get("agw.ai.o
 s.denial("lab-gateway traced the chat (alias fast, from Open WebUI)", control=chatted, blocked=bool(traced),
          why="no trace found")
 
-# ---------------------------------------------------------------- features off, search on
+# ---------------------------------------------------------------- features off
 off = ["enable_code_execution", "enable_code_interpreter", "enable_direct_connections", "enable_community_sharing",
        "enable_image_generation", "enable_signup", "enable_login_form", "enable_version_update_check", "enable_tools",
        "enable_functions", "enable_memories", "enable_automations", "enable_api_keys", "auth_trusted_header"]
 feat = (cfg or {}).get("features", {}) if isinstance(cfg, dict) else {}
 on = [f for f in off if feat.get(f) is not False]
-s.check("code execution, direct connections, sharing, sign-up, tools/functions, API keys and the trusted header are off; "
-        "web search is on", not on and feat.get("enable_web_search") is True, f"on: {on}, web search {feat.get('enable_web_search')}")
+s.check("code execution, direct connections, sharing, sign-up, tools/functions, API keys, the trusted header and "
+        "built-in web search are off", not on and feat.get("enable_web_search") is False, f"on: {on}, web search {feat.get('enable_web_search')}")
 
 # ---------------------------------------------------------------- history on the PVC
 code, d = api("POST", "/api/v1/chats/new", token, '{"chat":{"title":"smoke-ow-keep","messages":[]}}')
@@ -218,44 +229,34 @@ else:
 
 # ---------------------------------------------------------------- network
 def ptcp(app, host, port):
-    """True if the app's own pod connects (both images have python3)."""
+    """True if the app's own pod connects (its image has python3)."""
     return s.k("-n", A, "exec", "deploy/" + app, "--", "python3", "-c",
                "import socket, sys\ns = socket.socket(); s.settimeout(5)\n"
                "try: s.connect((sys.argv[1], int(sys.argv[2]))); print('OPEN')\nexcept Exception: print('CLOSED')",
                host, str(port))[1].endswith("OPEN")
 
 
-sx_json = s.k("-n", A, "exec", "deploy/open-webui", "--", "python3", "-c",
-              "import json, urllib.request\nr = urllib.request.urlopen('http://searxng:8080/search?q=kubernetes&format=json', timeout=30)\n"
-              "print('json', type(json.load(r).get('results')).__name__)")[1]
-s.check("SearXNG answers JSON to Open WebUI's pod", sx_json.endswith("json list"), sx_json[-160:])
 node = s.out("get", "nodes", "-o", "jsonpath={.items[0].status.addresses[?(@.type==\"InternalIP\")].address}")
 needs = {"lab-gateway:8080 (chat)": ptcp("open-webui", f"lab-gateway.{P}.svc", 8080),
          "lab-gateway:80 (/mcp)": ptcp("open-webui", f"lab-gateway.{P}.svc", 80),
-         "keycloak:8080": ptcp("open-webui", "keycloak.identity.svc", 8080), "searxng:8080": ptcp("open-webui", "searxng", 8080)}
-s.check("Open WebUI reaches what it needs: lab-gateway (chat, /mcp), Keycloak, SearXNG", all(needs.values()), str(needs))
+         "keycloak:8080": ptcp("open-webui", "keycloak.identity.svc", 8080)}
+s.check("Open WebUI reaches what it needs: lab-gateway (chat, /mcp), Keycloak", all(needs.values()), str(needs))
 idsvc = [(f"{x['metadata']['name']}.identity.svc", x["spec"]["ports"][0]["port"])
          for x in s.get("-n", "identity", "services").get("items", []) if x["metadata"]["name"] not in ("keycloak", "keycloak-nodeport")]
 others = [(node, 6443), (node, 10250), ("kubernetes.default.svc", 443), ("otel-collector.observability.svc", 4317), *idsvc]
 reached = [f"{h}:{p}" for h, p in others if ptcp("open-webui", h, p)]
 s.denial("Open WebUI reaches nothing else (the node, the API server, the collector, identity's other Services)",
          control=needs["lab-gateway:8080 (chat)"], blocked=not reached, why=" ".join(reached))
-if s.internet("SearXNG reaches public 1.1.1.1:443", ptcp("searxng", "1.1.1.1", 443)):
+if s.internet("a control pod in lab-smoke reaches public 1.1.1.1:443", s.tcp(inet, "1.1.1.1", 443)):
     s.check("Open WebUI can't reach the internet", not ptcp("open-webui", "1.1.1.1", 443), "reached 1.1.1.1:443")
-reached = [x for x, ok_ in (("node:10250", ptcp("searxng", node, 10250)), ("node:6443", ptcp("searxng", node, 6443)),
-                           ("lab-gateway:8080", ptcp("searxng", f"lab-gateway.{P}.svc", 8080))) if ok_]
-s.denial("SearXNG can't reach the node or lab-gateway", control=needs["searxng:8080"], blocked=not reached, why=" ".join(reached))
 tip = s.out("-n", A, "get", "pod", "smoke-target", "-o", "jsonpath={.status.podIP}")
 tgt = bool(tip) and s.tcp(ctl, tip, 443)
-s.denial("SearXNG can't reach a private pod IP on 443", control=tgt, blocked=not ptcp("searxng", tip, 443),
-         control_why="the target isn't reachable from the control pod")
 cc = s.tcp(chat, "open-webui", 8080)
-s.denial("an unlabelled pod has no path to Open WebUI, and a chat client none to SearXNG", control=cc,
-         blocked=not s.tcp(none, "open-webui", 8080) and not s.tcp(chat, "searxng", 8080),
+s.denial("an unlabelled pod has no path to Open WebUI", control=cc, blocked=not s.tcp(none, "open-webui", 8080),
          control_why="the chat client can't reach Open WebUI")
-# smoke-egress-ctl may send to both apps: CLOSED is their ingress rule (no header spoofing).
-s.denial("Open WebUI's and SearXNG's ingress reject an unlabelled pod whose egress allows it", control=cc and tgt,
-         blocked=not s.tcp(ctl, "open-webui", 8080) and not s.tcp(ctl, "searxng", 8080))
+# smoke-egress-ctl may send to Open WebUI: CLOSED is its ingress rule (no header spoofing).
+s.denial("Open WebUI's ingress rejects an unlabelled pod whose egress allows it", control=cc and tgt,
+         blocked=not s.tcp(ctl, "open-webui", 8080))
 # Listener chat: smoke-egress-ctl may send to the proxy but lacks the label; smoke-chat-key has the
 # label and a wrong key.
 s.denial("an unlabelled pod can't connect to lab-gateway's listener chat", control=chatted,
@@ -265,15 +266,5 @@ code, _ = s.curl(chat_key, GWURL + "/chat/completions", "-o", "/dev/null", "-H",
 s.denial("a pod with the chat label but a wrong key gets 401 on listener chat", control=chatted, blocked=code == 401,
          why=str(code), control_why="Open WebUI's chat failed")
 
-# ---------------------------------------------------------------- one web search
-# CI runners have internet (real results); a sandbox without it still proves the wiring.
-code, d = api("POST", "/api/v1/retrieval/process/web/search", token, '{"queries":["kubernetes"]}')
-urls = [u for u in (d.get("filenames", []) if isinstance(d, dict) else []) if str(u).startswith("http")]
-if urls:
-    s.ok(f"a real web search via SearXNG returns {len(urls)} result URLs")
-elif code == 404 and "No results found from web search" in str(d):
-    s.internet("a real web search via SearXNG returns result URLs", False, "Open WebUI reached SearXNG: no results")
-else:
-    s.bad("a web search via SearXNG answers", f"{code} {str(d)[:160]}")
 s.flux_ready()
 s.done()
