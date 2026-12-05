@@ -48,3 +48,16 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
 - **Takeaway:** connectors are platform-held, least-privilege service credentials behind one
   MCP gateway that enforces the allowlist and binds the tenant. Shared identity is the honest
   interim until per-user OBO.
+
+## Phase 6 — MCP gateway (2026-12-05)
+- Three authorization levels, each tested with a denial: the gateway hides and blocks tools by
+  role (CEL), token exchange narrows the token to one server, the server filters by subject.
+- The chat calls `/mcp` as the signed-in user: per-user traces come free, and an ended session
+  must stop tool calls (it does, within the token's refresh window).
+- Web search as a gateway tool: one egress path, traced per user, results labelled untrusted;
+  `web_fetch` refuses private addresses and redirects into the cluster (SSRF).
+- Counting gateway spans miscounts tool calls when the gateway retries: count at the client.
+- Live web evals drift; stand-in pages (a public gist) keep the disagreement and injection
+  cases deterministic.
+- **Takeaway:** tools sit behind the same front door as models, with the user's identity carried
+  end to end and enforced at the gateway and again at the server.

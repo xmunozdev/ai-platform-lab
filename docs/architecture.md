@@ -168,6 +168,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 ## Open questions
 
 - Which agentgateway features are OSS vs Enterprise (gateway-issued OBO with `act`)?
-- Does OpenCode emit useful OTel traces? Web search bypasses the gateway until it is an MCP tool (P6).
+- Does OpenCode emit useful OTel traces? Its built-in web search (Exa) still bypasses the gateway
+  outside `contoso-assistant`, which allows only `web_search`/`web_fetch` on `/mcp`.
 - Catalog → OpenCode sync: `arctl configure` doesn't list OpenCode (P7).
 - Do Atlassian Free plans support space-level restrictions?
