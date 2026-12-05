@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Throwaway k3s in Docker (ADR 0009): create the cluster, install the components and their deps
-# with the same install.sh the VM uses, prove idempotency, smoke-test the targets, tear down.
+# with the same install.sh the VM uses, prove idempotency (not on PRs: --changed), smoke-test the
+# targets, tear down. Their images are pulled in parallel in the background while installs run.
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
-#                                      installed but not smoked (the nightly --all smokes them)
+#                                      installed but not smoked, and nothing is installed twice
+#                                      (the nightly --all does both)
 #   scripts/e2e.sh --all               install and smoke every component (nightly), with the
 #                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.py)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
@@ -94,6 +96,15 @@ mirror_charts() { # <dir> <component>...: the charts of the Flux-managed ones in
     log "mirrored $chart:$ver"
   done
 }
+prepull() { # <component>...: pull their e2e images into the node, 4 at a time; never fails
+  local node="k3d-$CLUSTER-server-0" c
+  {
+    for c in "$@"; do scripts/render.sh "$c" e2e 2>/dev/null || true; done |
+      sed -nE "s/^[[:space:]-]*image:[[:space:]]*[\"']?([^\"' ]+).*/\1/p" |
+      grep -v '^ghcr.io/xmunozdev/' # built from the tree by install.sh
+    sed -nE 's/^(BUSYBOX|CURL) = "([^"]+)"/\2/p' scripts/lib/smoke.py # the smoke probes
+  } | sort -u | xargs -r -P 4 -I{} docker exec "$node" crictl pull {} >/dev/null 2>&1 || true
+}
 dump_state() { # what a failed run leaves behind: pods, warning events, logs of unhealthy pods
   echo; log "FAILED - cluster state:"
   kubectl --context "$CTX" get pods -A -o wide 2>/dev/null || true
@@ -182,7 +193,7 @@ log "components (install order): ${installs[*]}"
 if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi
 if ((DRY)); then
   for c in "${installs[@]}"; do log "install $c"; done
-  for c in "${order[@]}"; do log "install $c again"; done
+  [[ "$mode" == changed ]] || for c in "${order[@]}"; do log "install $c again"; done
   smoke_all
   exit 0
 fi
@@ -212,8 +223,10 @@ fi
 flux=0
 for c in "${order[@]}"; do [[ "$c" == platform/flux ]] && flux=1; done
 
+prepull_pid=""
 cleanup() {
   local rc=$?
+  [[ -n "$prepull_pid" ]] && { kill "$prepull_pid" 2>/dev/null || true; }
   ((rc != 0)) && dump_state
   if [[ "${E2E_KEEP:-}" == 1 ]]; then
     log "kept cluster: kubectl --context $CTX ... ; delete with: k3d cluster delete $CLUSTER"
@@ -247,6 +260,8 @@ for d in $(kubectl --context "$CTX" -n kube-system get deployment -o name); do
   kubectl --context "$CTX" -n kube-system rollout status "$d" --timeout=180s >/dev/null
 done
 log "cluster ready"
+prepull "${order[@]}" &
+prepull_pid=$!
 if ((flux)); then
   log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
   log "pushed $(platform/flux/e2e/push.sh)"
@@ -287,10 +302,12 @@ for c in "${installs[@]}"; do
   log "install $c"
   "./$c/install.sh"
 done
-for c in "${order[@]}"; do
-  log "install $c again (must be idempotent)"
-  "./$c/install.sh" >/dev/null
-done
+if [[ "$mode" != changed ]]; then # nightly and local runs; PRs skip the second pass
+  for c in "${order[@]}"; do
+    log "install $c again (must be idempotent)"
+    "./$c/install.sh" >/dev/null
+  done
+fi
 
 if [[ -n "$takeover" ]]; then
   for c in "${targets[@]}"; do
