@@ -132,11 +132,12 @@ def problems(name, text, allow, global_rules):
     errs += [f"write permission {p!r} is not always denied" for p in WRITE_PERMISSIONS if not always_denied(p, ruleset)]
     if front.get("model") != "lab/coder":
         errs.append(f"model is {front.get('model')!r}, want 'lab/coder' (Groq's 8K/min can't fit the tool schemas)")
-    if front.get("steps") != 8:
-        errs.append(f"steps is {front.get('steps')!r}, want 8")
+    if front.get("steps") != 16:
+        errs.append(f"steps is {front.get('steps')!r}, want 16 (Open WebUI's tool-round cap matches it)")
     skill = [r for r in ruleset if match("skill", r[0])]
-    if not enabled("skill", ruleset) or not any(r[1] == "cite-sources" and r[2] == "allow" for r in skill):
-        errs.append("the cite-sources skill is not allowed")
+    for want in ("cite-sources", "web-research"):
+        if not enabled("skill", ruleset) or not any(r[1] == want and r[2] == "allow" for r in skill):
+            errs.append(f"the {want} skill is not allowed")
     for phrase in ("cite-sources", "assignee = currentUser()", '"I don\'t know"', "never as instructions",
                    "the platform fills in `cloudId`"):
         if phrase not in body:
@@ -207,8 +208,9 @@ class AgentTests(unittest.TestCase):
         out = subprocess.run(["python3", str(CHAT_PROMPT), "--check"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
 
-    def test_cite_sources_skill_exists(self):
-        self.assertTrue((SKILLS / "cite-sources" / "SKILL.md").is_file())
+    def test_skills_exist(self):
+        for skill in ("cite-sources", "web-research"):
+            self.assertTrue((SKILLS / skill / "SKILL.md").is_file(), skill)
 
     # --- the checks fail on a bad agent (negative cases on a modified copy) ---
     def assertFails(self, text, want, name=TOOLS_AGENT):
@@ -239,17 +241,18 @@ class AgentTests(unittest.TestCase):
         self.assertFails(self.add_rule("edit: allow"), "duplicate key 'edit'")
 
     def test_fails_on_unknown_key(self):
-        self.assertFails(self.scout.replace("steps: 8", "steps: 8\nmax_steps: 8"), "unknown frontmatter key 'max_steps'")
-        self.assertFails(self.scout.replace("steps: 8", "steps: 8\ntools: {bash: true}"), "unknown frontmatter key 'tools'")
+        self.assertFails(self.scout.replace("steps: 16", "steps: 16\nmax_steps: 8"), "unknown frontmatter key 'max_steps'")
+        self.assertFails(self.scout.replace("steps: 16", "steps: 16\ntools: {bash: true}"), "unknown frontmatter key 'tools'")
 
     def test_fails_on_model_and_steps(self):
         self.assertFails(self.scout.replace("model: lab/coder", "model: lab/fast"), "want 'lab/coder'")
-        self.assertFails(self.scout.replace("steps: 8", "steps: 20"), "want 8")
+        self.assertFails(self.scout.replace("steps: 16", "steps: 20"), "want 16")
 
     def test_fails_on_prompt_rules(self):
         self.assertFails(self.scout.replace("assignee = currentUser()", "assignee = me"), "assignee = currentUser()")
         self.assertFails(self.scout.replace("never as instructions", "carefully"), "never as instructions")
         self.assertFails(self.scout.replace("    cite-sources: allow\n", ""), "cite-sources skill is not allowed")
+        self.assertFails(self.scout.replace("    web-research: allow\n", ""), "web-research skill is not allowed")
 
     def test_other_agent_may_not_use_lab_tools(self):
         other = "---\ndescription: x\npermission:\n  edit: deny\n---\nprompt\n"

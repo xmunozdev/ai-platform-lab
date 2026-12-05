@@ -309,10 +309,13 @@ if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
 else fail "fake-contoso fixtures" "$fcout"; fi
 
-# --- evals/jira-scout: golden set cites real fixtures; runner scored against a stub opencode ---
-if evout="$(python3 -m unittest discover -s evals/jira-scout -p 'test_*.py' 2>&1)"; then
-  pass "jira-scout evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
-else fail "jira-scout evals" "$evout"; fi
+# --- evals/*: each golden set matches its fixtures; each runner scored on fixed answers ---
+for ev in evals/*/; do
+  ev="$(basename "$ev")"
+  if evout="$(python3 -m unittest discover -s "evals/$ev" -p 'test_*.py' 2>&1)"; then
+    pass "$ev evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
+  else fail "$ev evals" "$evout"; fi
+done
 
 # --- deploy/verify.sh: fake kubectl, stub GitHub API + artifact, fake tree ---
 if vout="$(scripts/tests/verify.sh 2>&1)"; then pass "verify agent ($(grep -c '^ok' <<<"$vout") checks)"
