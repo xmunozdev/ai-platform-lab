@@ -91,6 +91,8 @@ e2eout="$(e2e platform/b platform/c)"; [[ "$(plan_of "$e2eout" | sed 's/install[
   pass "e2e two targets: both smoked, dep skipped" || fail "e2e two targets: both smoked, dep skipped" "$e2eout"
 e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;skip smoke platform/c (dependent: deployed, not smoked on PRs; nightly --all smokes it);" ]] &&
   pass "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" || fail "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" "$e2eout"
+! grep -q '^install .* again$' <<<"$e2eout" && pass "e2e --changed: nothing installed twice (the nightly proves idempotency)" ||
+  fail "e2e --changed: nothing installed twice (the nightly proves idempotency)" "$e2eout"
 e2eout="$(e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
   pass "e2e --all: every component smoked" || fail "e2e --all: every component smoked" "$e2eout"
 [[ ! -e "$repo/stub-calls" ]] && pass "e2e dry run never touches k3d/kubectl" || fail "e2e dry run never touches k3d/kubectl" "$(cat "$repo/stub-calls")"
