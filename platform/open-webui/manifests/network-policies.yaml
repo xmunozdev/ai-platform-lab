@@ -1,9 +1,10 @@
-# Open WebUI + SearXNG traffic on top of the agents default-deny (ADR 0018).
+# Open WebUI traffic on top of the agents default-deny (ADR 0018).
 #
 # Only pods labelled lab.ai/chat-client=true (oauth2-proxy, the MFA gate) may connect to Open
 # WebUI. Its egress: lab-gateway's listener chat on 8080 (the proxy admits
 # lab.ai/gateway-chat-client=true pods from agents) and listener http on 80 for /mcp
-# (lab.ai/gateway-mcp-client=true), Keycloak for realm contoso, and SearXNG; no internet.
+# (lab.ai/gateway-mcp-client=true; web search is a tool there), and Keycloak for realm contoso.
+# No internet: no pod in agents has internet egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: open-webui}
@@ -25,9 +26,6 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
           podSelector: {matchLabels: {app: keycloak}}
       ports: [{port: 8080, protocol: TCP}]
-    - to:
-        - podSelector: {matchLabels: {app: searxng}}
-      ports: [{port: 8080, protocol: TCP}]
 ---
 # Chat clients (oauth2-proxy, the smoke probe): may send to Open WebUI only.
 apiVersion: networking.k8s.io/v1
@@ -41,24 +39,3 @@ spec:
     - to:
         - podSelector: {matchLabels: {app: open-webui}}
       ports: [{port: 8080, protocol: TCP}]
----
-# SearXNG: queried by Open WebUI only; reaches the search engines on public 443. Private, CGNAT,
-# link-local and loopback ranges are excluded (same list as lab-gateway-proxy), so it can't reach
-# the cluster, the node or a metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: searxng}
-spec:
-  podSelector:
-    matchLabels: {app: searxng}
-  policyTypes: [Ingress, Egress]
-  ingress:
-    - from:
-        - podSelector: {matchLabels: {app: open-webui}}
-      ports: [{port: 8080, protocol: TCP}]
-  egress:
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
-      ports: [{port: 443, protocol: TCP}]

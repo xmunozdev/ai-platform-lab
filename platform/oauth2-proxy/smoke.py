@@ -85,10 +85,10 @@ s.denial("oauth2-proxy can't take the public path (LoadBalancer IP or auth's nam
          control=bool(br.lb) and s.tcp(br.pod, br.lb, 443) and resolves,
          blocked=not s.tcp(o2p, br.lb, 443) and not s.tcp(o2p, AUTH, 443),
          control_why="the node can't reach the LoadBalancer, or auth doesn't resolve in the probe")
-others = [(f"lab-gateway.{P}.svc.cluster.local", 80), ("searxng", 8080), ("otel-collector.observability.svc.cluster.local", 4317),
+others = [(f"lab-gateway.{P}.svc.cluster.local", 80), ("otel-collector.observability.svc.cluster.local", 4317),
           (f"keycloak-postgres.{I}.svc.cluster.local", 5432), ("kubernetes.default.svc", 443)]
 reached = [f"{h}:{p}" for h, p in others if s.tcp(o2p, h, p)]
-s.denial("oauth2-proxy reaches nothing else (lab-gateway, SearXNG, the collector, Postgres, the API server)",
+s.denial("oauth2-proxy reaches nothing else (lab-gateway, the collector, Postgres, the API server)",
          control=kc, blocked=not reached, why=" ".join(reached))
 if s.internet("the node reaches 1.1.1.1:443", s.tcp(br.pod, "1.1.1.1", 443)):
     s.check("oauth2-proxy has no internet egress", not s.tcp(o2p, "1.1.1.1", 443), "reached 1.1.1.1:443")

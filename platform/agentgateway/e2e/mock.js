@@ -6,7 +6,8 @@
 //    exclusiveMinimum/exclusiveMaximum (the real Gemini API rejects both);
 //  - 400 like the real API if a declaration's parameters is an object without properties;
 //  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>" and args {n: 2, params:
-//    "<names of the declarations that have parameters, comma-separated>"}, of the first declared
+//    "<names of the declarations that have parameters, comma-separated>", query: "<the last text part>"}
+//    (web_search needs a query; the other tools ignore it), of the first declared
 //    function named like a word of the last text part, or ending in _<word>, else the first;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall; then text,
 //    or the same functionCall again if the last text part says "again and again" (a model
@@ -83,7 +84,8 @@ function reply_gemini(r) {
       return words.some(function (w) { return f.name === w || f.name.slice(-w.length - 1) === '_' + w; });
     })[0] || fds[0] || {name: 'none'};
     var params = fds.filter(function (f) { return f.parameters; }).map(function (f) { return f.name; }).join(',');
-    reply = [{functionCall: {name: fd.name, args: {n: 2, params: params}}, thoughtSignature: 'mock-sig-' + m}];
+    reply = [{functionCall: {name: fd.name, args: {n: 2, params: params, query: (said && said.text) || ''}},
+      thoughtSignature: 'mock-sig-' + m}];
   } else {
     var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
     var texts = parts.filter(function (p) { return p.text; });
