@@ -25,6 +25,8 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
   but tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the user signs out
   and in again; no `/mcp` request is sent. Open WebUI refreshes the 10 min token only when
   < 5 min are left, so after an explicit contoso sign-out tools keep working up to ~5 min.
+- Gotcha: count chat tool calls from the saved message `output`, not gateway spans: a gateway
+  retry adds a `tools/call` span.
 - Gotcha: `ENABLE_PLUGINS=false` also turns tool servers off; tools/functions are off one by one.
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.
