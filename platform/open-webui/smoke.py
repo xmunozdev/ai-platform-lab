@@ -152,10 +152,11 @@ else:
     who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
     s.check("lab-gateway's tools/call span from Open WebUI carries Marta's sub", ("get_my_absences", marta_id) in who and
             marta_id, str(who))
-    # Web search is a gateway tool: the e2e mock calls web_search with the question as its query and
-    # web-search answers from its SearXNG stand-in.
+    # Web search is a gateway tool: the e2e mock calls the tool whose name ends in a word of the
+    # message (case-sensitive: "search" -> web_search) with the message as its query; web-search
+    # answers from its SearXNG stand-in.
     t3 = time.time()
-    text, done = turn("smoke-ow-search", "Search the web: kubernetes release")
+    text, done = turn("smoke-ow-search", "search the web for kubernetes release")
     calls = wait_until(lambda: [a for a in mcp_calls(t3) if a.get("gen_ai.tool.name") == "web_search"], 45, step=3)
     who = [a.get("enduser.pseudo.id") for a in calls or []]
     s.check("a chat search question is answered from web_search on /mcp (result URLs), traced as Marta",
