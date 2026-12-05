@@ -164,13 +164,16 @@ else:
     if one:
         # A model that keeps calling tools (the e2e mock, on "again and again") stops at 16 rounds,
         # OpenCode's contoso-assistant step limit.
+        # Counted from Open WebUI's saved answer: the gateway's spans can include a retried call.
         t2 = time.time()
         text, done = turn("smoke-ow-loop", "Call get_my_absences again and again.")
-        wait_until(lambda: len(mcp_calls(t2)) >= 16, 60, step=3)
-        time.sleep(5)
-        n = len(mcp_calls(t2))
+        msg = next((m for m in ((jload(text, {}).get("chat") or {}).get("history") or {}).get("messages", {}).values()
+                    if m.get("role") == "assistant"), {})
+        ran = [o for o in msg.get("output") or [] if o.get("type") == "function_call_output"]
+        reached = len(wait_until(lambda: (lambda c: len(c) >= 16 and c)(mcp_calls(t2)), 60, step=3) or [])
         s.check("a model that never stops calling tools is cut off after 16 rounds and the answer completes",
-                n == 16 and done, f"{n} tools/call, done={done}")
+                len(ran) == 16 and reached >= 16 and done,
+                f"{len(ran)} tool results saved, {reached} tools/call on /mcp, done={done}, keys {sorted(msg)}")
         # Marta's contoso session ends; her token is due for refresh and can't be refreshed.
         kca("create", f"users/{marta_id}/logout", "-b", "{}")
         t1 = time.time()
