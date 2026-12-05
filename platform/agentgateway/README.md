@@ -33,7 +33,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 - **Failover:** health `!has(response.code) || code >= 500 || code == 429`, evict 30 s
   (growing on repeats). Without `!has(...)` a hung model never evicts. Listener retry: 2
-  attempts, 500 ms. Backend timeout 30 s (to headers; streams are never cut).
+  attempts, 500 ms (a `/mcp` tools/call is sent once: the MCP backend doesn't replay it).
+  Backend timeout 30 s (to headers; streams are never cut).
 - `Retry-After` is ignored when eviction `duration` is set (docs say otherwise).
 - Retry replays bodies ≤ 64 KiB only; LLM requests are capped at 2 MiB.
 - **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.7.0 forwards

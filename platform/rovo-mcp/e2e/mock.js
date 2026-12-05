@@ -12,7 +12,9 @@
 //    arguments.issueIdOrKey, else the tool name; "(none)" if absent); GET /cloudids returns them,
 //    so smoke can prove the gateway set the site;
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
-//    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014).
+//    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014);
+//  - tools/call whose arguments contain "UNAVAILABLE": HTTP 503 (still counted), so smoke can
+//    prove the gateway doesn't retry a tool call.
 var TOOLS = [
   {name: 'searchJiraIssuesUsingJql', description: 'Search Jira issues with JQL (read).',
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, jql: {type: 'string'}}, required: ['cloudId', 'jql']}},
@@ -66,6 +68,7 @@ function mcp(r) {
       ngx.shared.cloudids.set(String(a.issueIdOrKey || p.name), a.cloudId === undefined ? '(none)' : String(a.cloudId));
       var args = JSON.stringify(p.arguments || {});
       if (!TOOLS.some(function (t) { return t.name === p.name; })) return error(r, req.id, -32602, 'mock: unknown tool ' + p.name);
+      if (args.indexOf('UNAVAILABLE') >= 0) return send(r, 503, {error: 'mock: unavailable'});
       if (args.indexOf('FAIL') >= 0) return error(r, req.id, -32000, 'mock: JQL error in ' + args);
       return result(r, req.id, {content: [{type: 'text', text: 'mock ' + p.name + ' auth-ok'}], isError: false});
     default:
