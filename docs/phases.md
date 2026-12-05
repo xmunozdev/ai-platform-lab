@@ -32,7 +32,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **7 Catalog** (ADR 0027) — catalog as code: one `catalog/mcp/<server>.yaml` per MCP server
   (owner, tier, data class, auth, tools with roles) generates the gateway's targets, role rules,
   tenant binding, token exchange and agent tool lists; inventory table in `catalog/README.md`;
-  `lab sync` → OpenCode. agentregistry not adopted for now (no gateway config, no authz).
+  agents and skills carry owner and tier, an agent's data class derived from its tools;
+  `lab setup` links agents and skills into OpenCode. agentregistry not adopted for now (no
+  gateway config, no authz); a browse UI stays an idea.
   *Verify:* a tool added in one catalog file is listed for its role and denied to others.
 - **8 Autonomous agent** — kagent (minimal), nightly Jira digest → GitHub comment, own Keycloak
   client, least privilege, step/budget limits.
