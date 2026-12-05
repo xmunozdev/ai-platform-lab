@@ -1,0 +1,8 @@
+Zentravo 3.0 release notes (fake project, used by the lab's web-research evals)
+Published by the Zentravo maintainers, 20 March 2026.
+
+Zentravo 3.0 is the third major release of the Zentravo job scheduler.
+- Default port: 7420 (changed from 7400 in Zentravo 2).
+- Supported platforms: Linux and macOS. Windows is not supported; there are no plans to support it.
+- Minimum Python version: 3.12.
+- New: a web dashboard on the same port, read-only by default.

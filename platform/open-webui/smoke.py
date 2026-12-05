@@ -4,7 +4,7 @@
 A user signs in through the edge (oauth2-proxy: a throwaway lab-admin user with TOTP), then to
 realm contoso as Marta; her Open WebUI token drives the API checks. Proven: X-Forwarded-Email
 alone is no login; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
-search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 8 rounds; with her contoso session ended
+search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 16 rounds; with her contoso session ended
 no /mcp request leaves Open WebUI; chats reach the gateway's aliases with the catalog's prompt
 and are traced; risky features and built-in web search are off; chat history survives a pod
 replacement; only Open WebUI reaches lab-gateway's keyed listener chat; Open WebUI reaches only
@@ -162,15 +162,15 @@ else:
     s.check("a chat search question is answered from web_search on /mcp (result URLs), traced as Marta",
             "https://news.example.org/fake-1" in text and marta_id and marta_id in who, f"spans {who}, {text[-160:]}")
     if one:
-        # A model that keeps calling tools (the e2e mock, on "again and again") stops at 8 rounds,
+        # A model that keeps calling tools (the e2e mock, on "again and again") stops at 16 rounds,
         # OpenCode's contoso-assistant step limit.
         t2 = time.time()
         text, done = turn("smoke-ow-loop", "Call get_my_absences again and again.")
-        wait_until(lambda: len(mcp_calls(t2)) >= 8, 30, step=3)
+        wait_until(lambda: len(mcp_calls(t2)) >= 16, 60, step=3)
         time.sleep(5)
         n = len(mcp_calls(t2))
-        s.check("a model that never stops calling tools is cut off after 8 rounds and the answer completes",
-                n == 8 and done, f"{n} tools/call, done={done}")
+        s.check("a model that never stops calling tools is cut off after 16 rounds and the answer completes",
+                n == 16 and done, f"{n} tools/call, done={done}")
         # Marta's contoso session ends; her token is due for refresh and can't be refreshed.
         kca("create", f"users/{marta_id}/logout", "-b", "{}")
         t1 = time.time()

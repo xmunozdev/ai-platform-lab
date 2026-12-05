@@ -1,0 +1,6 @@
+First look at Zentravo 3 (fake blog post, used by the lab's web-research evals)
+Written by an independent reviewer, 22 March 2026.
+
+I installed Zentravo 3.0 on a fresh Linux VM. The release moved the default port to 7421,
+so remember to open that port in your firewall. Installation took five minutes and the new
+dashboard is a nice touch. Python 3.12 or newer is required.
