@@ -24,7 +24,7 @@ fi
 block="$(awk '/matchExpressions:/ { i = match($0, /[^ ]/); on = 1; next }
   on && /[^[:space:]]/ { if (match($0, /[^ ]/) <= i) exit; print }' "$f")"
 expr="$(tr -d ' \t\n' <<<"$block")"
-name='"[A-Za-z][A-Za-z0-9_]*"' role='"[a-z]+"'
+name='"[A-Za-z][A-Za-z0-9_]*"' role='"[a-z]+(-[a-z]+)*"'
 rule="-(\|-?)?mcp\.tool\.namein\[$name(,$name)*\]&&jwt\.realm_access\.roles\.exists\(r,rin\[$role(,$role)*\]\)"
 [[ "$expr" =~ ^($rule)+$ ]] ||
   die "each rule must be: mcp.tool.name in [\"<tool>\", …] && jwt.realm_access.roles.exists(r, r in [\"<role>\", …]); got: $expr"

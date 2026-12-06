@@ -4,12 +4,13 @@ contoso-hr and web-search. The gateway injects the Rovo credential (a client's A
 reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
 and tools/call follow the read-only allowlist and the caller's roles; contoso-hr gets an exchanged
 token (it rejects the gateway token) and its outage doesn't take Rovo down; a revoked role is
-gone after a token refresh; MCP spans carry the tool and the caller's pseudonymous id, never
+gone after a token refresh; the unattended jira-digest agent's own client-credentials token gets
+only its two Jira tools; MCP spans carry the tool and the caller's pseudonymous id, never
 arguments, results, credentials or the user's name. A Kustomization without the site config
 applies nothing."""
 import json, os, re, secrets, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import Contoso, Smoke, jload, jwt_claims, wait_until
+from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 
 P, O, F = "platform", "observability", "flux-system"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +32,7 @@ c = s.probe(P, "smoke-mcp-client", {"lab.ai/gateway-client": "true"}, image=s.CU
 direct = s.probe(P, "smoke-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # e2e/: may reach the stand-in
 s.ready(c, direct)
 ct = Contoso(s, "rovo-mcp")
-if not ct.start():
+if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
     s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
 
 
@@ -207,6 +208,24 @@ denied = {t: gw_denied(run(t, {})[2]) for t in others}
 s.denial("Marta's calls of every catalog tool outside her roles are denied at the gateway",
          control=bool(others) and all(ctl.values()), blocked=all(denied.values()), why=str(denied),
          control_why=f"a user with the role didn't get a result: {ctl}")
+# The unattended agent calls /mcp as itself: client credentials of jira-digest-agent ($JD in the probe).
+def agent_token(secret=""):
+    out = ct._sh('s="${1:-$JD}"; curl -sS -m 30 -u "jira-digest-agent:$s" -d grant_type=client_credentials '
+                 '"$KC/realms/contoso/protocol/openid-connect/token"', secret)
+    return (jload(out, {}) or {}).get("access_token", "")
+
+
+agent = agent_token()
+agent_tools = tools(agent)[0] if agent else set()
+s.check("the jira-digest agent's own token lists only searchJiraIssuesUsingJql and getJiraIssue",
+        agent_tools == {"searchJiraIssuesUsingJql", "getJiraIssue"}, f"token: {bool(agent)}, tools: {sorted(agent_tools)}")
+s.denial("the jira-digest agent's getConfluenceContent is denied at the gateway",
+         control=reached(run("getConfluenceContent", {}, token=ct.token())[2]),
+         blocked=bool(agent) and gw_denied(run("getConfluenceContent", {}, token=agent)[2]),
+         control_why="Marta (employee) didn't get a result")
+s.denial("a wrong jira-digest agent secret gets no token", control=bool(agent),
+         blocked=not agent_token(secrets.token_hex(12)), control_why="the right secret got no token")
+
 # Revocation lags by the access token's lifetime: a refresh re-reads the roles.
 g = ct.grant("ana")
 old, refresh = g.get("access_token", ""), g.get("refresh_token", "")

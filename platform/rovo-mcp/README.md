@@ -24,7 +24,8 @@ marked blocks here.
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
   ten read tools: `employee` → six Rovo + `get_my_absences` + `web_search`; `manager`/`hr` →
-  `get_team_absences`; `hr`/`finance` → `get_salary_bands`. Filters `tools/list`; other calls
+  `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's
+  client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. Filters `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
   contoso-hr's row filter are the second layer. `check-allowlist.sh` requires a role on every
   rule and rejects write verbs (runs before install).
@@ -33,6 +34,8 @@ marked blocks here.
   **first** guardrails policy per backend is used: add processors here.
 - With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.7.0): match by
   tool name there (tenant binding skips the tools of every `tenantBinding: false` server).
+- A caller without `aud: lab-gateway-exchange` (the agent's token) can't be exchanged: the
+  contoso-hr target fails for it and FailOpen hides it (its role has no contoso-hr tool anyway).
 - The listener's retry doesn't re-send a `tools/call` (a 503 reaches the server once, smoke);
   its 30 s timeout applies to `/mcp`.
 - Flux `dependsOn: contoso-hr, web-search`: one that never gets Ready (bad image) also holds back
