@@ -1,0 +1,80 @@
+# kagent traffic on top of the agents default-deny. The controller's HTTP API (8083: A2A at
+# /api/a2a/<namespace>/<agent>, plus the REST API, unauthenticated in this mode) is the only way
+# in; agent pods admit only the controller. Nothing here leaves the cluster except through
+# lab-gateway.
+#
+# Controller (chart labels app.kubernetes.io/component=controller):
+# - ingress 8083 from agent pods (they store sessions and tasks through it) and from pods in
+#   agents labelled lab.ai/a2a-client=true. No other namespace;
+# - egress: the API server (6443; kube-router matches after DNAT, so the node address), Postgres
+#   5432, and agent pods on 8080 (it proxies A2A to them).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kagent-controller}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: kagent}}
+        - podSelector: {matchLabels: {lab.ai/a2a-client: "true"}}
+      ports: [{port: 8083, protocol: TCP}]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 6443, protocol: TCP}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: database}}
+      ports: [{port: 5432, protocol: TCP}]
+    - to:
+        - podSelector: {matchLabels: {app: kagent}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# Bundled Postgres: the controller only; no egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kagent-postgresql}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: database}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{port: 5432, protocol: TCP}]
+---
+# Agent pods (the controller labels them app=kagent, kagent=<agent>): A2A on 8080 from the
+# controller only; egress to the controller and to lab-gateway's listener chat (pod port 8080).
+# The gateway admits an agent there only if the Agent adds lab.ai/gateway-chat-client=true.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kagent-agents}
+spec:
+  podSelector:
+    matchLabels: {app: kagent}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{port: 8083, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# A2A clients in agents: pods labelled lab.ai/a2a-client=true may call the controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kagent-a2a-clients}
+spec:
+  podSelector:
+    matchLabels: {lab.ai/a2a-client: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{port: 8083, protocol: TCP}]

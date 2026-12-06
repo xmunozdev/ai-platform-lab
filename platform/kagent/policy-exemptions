@@ -1,0 +1,3 @@
+# Owner-approved exceptions to scripts/policy.py (ADR 0023). Guarded: changes need human-approved.
+rbac Role/kagent-writer-role  # upstream chart, agents only: the controller creates each agent's Deployment, Service, ServiceAccount and config Secret
+secret Secret/kagent-postgresql  # upstream chart's fixed dev password for the bundled Postgres (0.10.x has no existingSecret); only the controller reaches the pod

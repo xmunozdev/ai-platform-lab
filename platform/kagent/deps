@@ -1,0 +1,3 @@
+infra/k3s
+platform/kagent-crds # Agent, ModelConfig
+platform/agentgateway # models via lab-gateway's listener chat; brings observability (Jaeger in e2e)

@@ -1,0 +1,16 @@
+# Applies release/: the NetworkPolicies (manifests/) and the HelmRelease of kagent. wait: Ready
+# only once the HelmRelease is Ready (controller and Postgres up). Agent pods are created by the
+# controller at runtime and are not part of this health. Orphan: removing this object never
+# uninstalls kagent.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: kagent}
+spec:
+  dependsOn: [{name: infra-k3s}, {name: kagent-crds}, {name: agentgateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/kagent/flux/release
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 6m

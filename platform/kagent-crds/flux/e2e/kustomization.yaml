@@ -1,0 +1,21 @@
+# e2e: source OCIRepository `lab` (the pushed tree), and the chart from the k3d registry, where
+# scripts/e2e.sh mirrors it (pods in a cloud sandbox can't reach the internet).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
+# --load-restrictor LoadRestrictionsNone (as Flux does).
+namespace: flux-system
+resources: [../sync.yaml]
+patches:
+  - target: {kind: Kustomization, name: kagent-crds}
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: OCIRepository, name: kagent-crds-chart}
+            patch: |-
+              - {op: replace, path: /spec/url, value: "oci://k3d-lab-e2e-registry:5000/charts/kagent-crds"}
+              - {op: add, path: /spec/insecure, value: true}
