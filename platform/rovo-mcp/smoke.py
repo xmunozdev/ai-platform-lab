@@ -20,8 +20,9 @@ MOCK_TOOLS = {"createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJi
               "listConfluenceSpaces", "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
-ROLE_TOOLS = {"get_salary_bands", "get_team_absences"}  # not for an employee alone (Marta)
-ALLOW = set(subprocess.run([os.path.join(HERE, "check-allowlist.sh"), "--names"], capture_output=True, text=True).stdout.split())
+# The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
+ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
+                             capture_output=True, text=True).stdout, {}) or {}
 FAKE_SITE = re.search(r"cloudId: *([0-9a-f-]+)", open(os.path.join(HERE, "e2e", "lab-settings.yaml")).read()).group(1)
 FAKE_AUTH = re.search(r'authorization: "Basic (.*)"', open(os.path.join(HERE, "e2e", "secrets.yaml")).read()).group(1)
 s = Smoke("platform/rovo-mcp")
@@ -163,8 +164,6 @@ else:
              control_why="no echoed error or no span")
 
 # ---------------------------------------------------------------- allowlist and roles
-s.check("Marta's (employee) tools/list is exactly the allowlist minus the other roles' tools, no write tool",
-        ALLOW and listed == ALLOW - ROLE_TOOLS, f"got {sorted(listed)}, want {sorted(ALLOW - ROLE_TOOLS)}")
 calls = lambda: jload(s.curl(direct, MOCK + "/calls", timeout=5)[1], {}) or {}
 before = calls()
 for tool in WRITE_TOOLS:
@@ -190,13 +189,24 @@ mine = rows(msg)
 hr_ok = s.check("tools/call get_my_absences through /mcp returns Marta's rows only",
                 mine is not None and {r["employee"] for r in mine} == {"marta"}, f"{st} {str(msg)[:160]}")
 ana, luis = ct.mint("ana"), ct.mint("luis")
-bands = rows(run("get_salary_bands", {}, token=ana)[2])
-s.check("Ana (hr) gets salary bands", bool(bands), str(bands)[:120])
-s.denial("Marta's get_salary_bands is denied at the gateway, not by contoso-hr", control=bool(bands),
-         blocked=gw_denied(run("get_salary_bands", {})[2]), control_why="Ana's call failed")
-luis_tools = tools(luis)[0]
-s.check("Luis (employee, manager, finance) lists the whole allowlist, team absences and bands included",
-        ALLOW and luis_tools == ALLOW, f"{sorted(luis_tools)}")
+# Each user lists exactly the catalog's tools for the roles in their token; a catalog edit needs no
+# change here. Every tool Marta lacks is denied for her at the gateway, and served to a user who has it.
+users = {"marta": ct.token(), "ana": ana, "luis": luis}
+roles = {u: set((jwt_claims(t).get("realm_access") or {}).get("roles", [])) for u, t in users.items()}
+want = {u: {tool for tool, rs in ROLES.items() if roles[u] & set(rs)} for u in users}
+got = {u: tools(t)[0] for u, t in users.items()}
+s.check("Marta, Ana and Luis each list exactly the catalog's tools for the roles in their token",
+        bool(ROLES) and got == want, "; ".join(f"{u}: +{sorted(got[u] - want[u])} -{sorted(want[u] - got[u])}" for u in users))
+s.check("every catalog tool's roles match one of Marta, Ana or Luis (no role left unproven)",
+        bool(ROLES) and set(ROLES) == set().union(*want.values()), str(sorted(set(ROLES) - set().union(*want.values()))))
+others = sorted(set(ROLES) - want["marta"])
+reached = lambda msg: "result" in (msg or {})  # the server answered; a gateway denial is a JSON-RPC error
+served = {t: next((u for u in ("ana", "luis") if t in want[u]), None) for t in others}
+ctl = {t: bool(u) and reached(run(t, {}, token=users[u])[2]) for t, u in served.items()}
+denied = {t: gw_denied(run(t, {})[2]) for t in others}
+s.denial("Marta's calls of every catalog tool outside her roles are denied at the gateway",
+         control=bool(others) and all(ctl.values()), blocked=all(denied.values()), why=str(denied),
+         control_why=f"a user with the role didn't get a result: {ctl}")
 # Revocation lags by the access token's lifetime: a refresh re-reads the roles.
 g = ct.grant("ana")
 old, refresh = g.get("access_token", ""), g.get("refresh_token", "")
