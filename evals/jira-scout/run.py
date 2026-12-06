@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Run the jira-scout golden set through OpenCode on the laptop. Stdlib only.
 
-    python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show]
+    python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show] [--judge]
 
 For each case in golden.jsonl it runs `opencode run --agent contoso-assistant --format json <question>`
 and scores the answer: a case passes when every expected source is cited (Jira key or
 Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
-Prints a table and the score; exits 1 when the score is below --min, 2 on bad input.
-No LLM judge: that is Phase 9.
+With --judge, a case that passes also needs a `pass` from the LLM judge (evals/judge) against
+the case's `reference`. Prints a table and the score; exits 1 when the score is below --min,
+2 on bad input or no `lab proxy` session.
 """
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
@@ -23,6 +25,14 @@ GOLDEN = HERE / "golden.jsonl"
 DASHES = str.maketrans({"–": "-", "—": "-", "‐": "-", "’": "'", "‘": "'"})
 UNKNOWN = re.compile(r"\b(i\s+(?:don't|do\s+not)\s+know|no\s+lo\s+s[eé])\b")
 KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
+FIELDS = {"id", "question", "lang", "expect_sources", "expect_unknown", "reference"}
+
+
+def load_judge():
+    spec = importlib.util.spec_from_file_location("judge", HERE.parent / "judge" / "judge.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def norm(text):
@@ -43,7 +53,7 @@ def says_unknown(answer):
 def load(path):
     cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     for c in cases:
-        missing = {"id", "question", "lang", "expect_sources", "expect_unknown"} - set(c)
+        missing = FIELDS - set(c)
         if missing:
             raise ValueError(f"case {c.get('id', '?')}: missing {sorted(missing)}")
     return cases
@@ -98,6 +108,8 @@ def main(argv=None):
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
     p.add_argument("--timeout", type=int, default=300, help="seconds per case (default 300)")
     p.add_argument("--show", action="store_true", help="print each answer after the table")
+    p.add_argument("--judge", action="store_true", help="also require a pass from the LLM judge (lab proxy up)")
+    p.add_argument("--judge-url", help="OpenAI-compatible base URL of lab proxy (default: evals/judge)")
     a = p.parse_args(argv)
 
     try:
@@ -112,19 +124,25 @@ def main(argv=None):
             return 2
         cases = [c for c in cases if c["id"] in a.only]
 
+    judge = load_judge()
+    judge_url = judge.start(a.judge, a.judge_url or judge.URL)
     rows, answers = [], []
     with tempfile.TemporaryDirectory() as cwd:  # outside the repo: its CLAUDE.md/AGENTS.md stay out of the prompt
         for c in cases:
             print(f"… {c['id']}", file=sys.stderr, flush=True)
             answer, tools, error = ask(a.opencode, a.agent, c["question"], a.timeout, cwd)
             ok, detail = score(c, answer, error)
-            rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), detail))
+            col = ()
+            if judge_url:
+                ok, verdict, detail = judge.apply(ok, detail, c["question"], c["reference"], answer, judge_url)
+                col = (verdict,)
+            rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
             answers.append((c["id"], answer))
 
-    head = ("case", "lang", "result", "tools", "detail")
-    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(4)]
+    head = ("case", "lang", "result", "tools", *(("judge",) if judge_url else ()), "detail")
+    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
     for r in [head, *rows]:
-        print("  ".join(r[i].ljust(widths[i]) for i in range(4)) + "  " + r[4])
+        print("  ".join(r[i].ljust(w) for i, w in enumerate(widths)) + "  " + r[-1])
     passed = sum(r[2] == "PASS" for r in rows)
     print(f"\nscore: {passed}/{len(rows)} (min {a.min})")
     if a.show:

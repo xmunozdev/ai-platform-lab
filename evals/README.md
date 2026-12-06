@@ -1,9 +1,10 @@
 # Evals
 
-Golden sets now; LLM judge and CI gate in Phase 9 (release gates, like continuous evaluation).
+Golden sets with rule checks plus an optional LLM judge (ADR 0028); CI gate in Phase 9 (release
+gates, like continuous evaluation).
 
 **`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
-conflicting VPN pages. A case passes when every expected source is cited (no judge yet).
+conflicting VPN pages. A case passes when every expected source is cited.
 `test_golden.py` fails if a fixture key or title changes.
 
 Run on the laptop (tunnel + `lab proxy` up, data loaded):
@@ -28,3 +29,9 @@ python3 evals/web-research/run.py --show
 ```
 
 `score: n/5 (min 4)`. Answers vary run to run: no smoke, rerun a failed case with `--only`.
+
+**`judge/`**: `--judge` on either runner also asks the gateway's `judge` alias (through `lab proxy`,
+`--judge-url` to override) whether the answer agrees with the case's `reference`. A case passes
+only when the rules and the judge pass; the `judge` column shows the verdict and the provider
+model that answered (the alias fails over). A judge error fails that case; no proxy session →
+exit 2 before anything runs. Edit a fixture or page → update the cases' `reference` too.

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 FIXTURES = REPO / "data/fake-contoso"
-FIELDS = {"id": str, "question": str, "lang": str, "expect_sources": list, "expect_unknown": bool}
+FIELDS = {"id": str, "question": str, "lang": str, "expect_sources": list, "expect_unknown": bool, "reference": str}
 VPN_PAGES = {"VPN access – IT Runbook", "VPN access (2023, GlobalProtect)"}
 
 
@@ -40,6 +40,7 @@ class Golden(unittest.TestCase):
                 self.assertIsInstance(c[k], typ, f"{c['id']}.{k}")
             self.assertIn(c["lang"], {"en", "es"}, c["id"])
             self.assertTrue(c["question"].strip(), c["id"])
+            self.assertTrue(c["reference"].strip(), f"{c['id']}: the judge needs a reference")
             if c["expect_unknown"]:
                 self.assertEqual(c["expect_sources"], [], f"{c['id']}: unknown cases cite nothing")
             else:
