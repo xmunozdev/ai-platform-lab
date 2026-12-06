@@ -2,7 +2,8 @@
 """kagent in agents: the test Agent (e2e/agent.yaml) answers an A2A message through the
 controller from an agents A2A client, with its model call going through lab-gateway and traced
 in the collector (the Jaeger stand-in); a pod in another namespace, whose own egress allows it,
-can reach neither the controller's API nor the agent's A2A port."""
+can reach neither the controller's API nor the agent's A2A port; an unlabelled agents pod can't
+reach the controller either."""
 import datetime, os, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Smoke, jload, wait_until
@@ -12,11 +13,14 @@ CTRL = f"kagent-controller.{A}.svc.cluster.local"
 s = Smoke("platform/kagent")
 
 client = s.probe(A, "smoke-a2a-client", {"lab.ai/a2a-client": "true"}, image=s.CURL)
+# Unlabelled, but its own egress allows the controller (e2e/): only the controller's ingress stops it.
+unlabelled = s.probe(A, "smoke-a2a-unlabelled", {"smoke-role": "kagent-unlabelled"})
 outsider = s.probe("tools", "smoke-kagent-outsider", {"smoke-role": "kagent-outsider"}, image=s.CURL)
-s.ready(client, outsider)
+s.ready(client, unlabelled, outsider)
 # The controller creates the agent's Deployment; its image is pulled on first use.
 up = s.k("-n", A, "rollout", "status", "deployment/smoke-echo", "--timeout=300s", timeout=330)[0] == 0
-agent_ip = s.out("-n", A, "get", "pods", "-l", "kagent=smoke-echo", "-o", "jsonpath={.items[0].status.podIP}")
+agent_ip = s.out("-n", A, "get", "pods", "-l", "kagent=smoke-echo", "--field-selector=status.phase=Running",
+                 "-o", "jsonpath={.items[0].status.podIP}")
 
 since = time.time()
 msg = ('{"jsonrpc":"2.0","id":"1","method":"message/send","params":{"message":{"role":"user","kind":"message",'
@@ -49,5 +53,7 @@ s.check("the agent's model call is a lab-gateway trace in the collector", bool(a
 for what, host, port in (("the controller's API", CTRL, 8083), ("the agent's A2A port", f"smoke-echo.{A}.svc", 8080)):
     s.denial(f"a tools pod whose egress allows it can't reach {what}", control=answered,
              blocked=not s.tcp(outsider, host, port), control_why="the agents A2A client got no answer")
+s.denial("an unlabelled agents pod whose egress allows it can't reach the controller's API", control=answered,
+         blocked=not s.tcp(unlabelled, CTRL, 8083), control_why="the agents A2A client got no answer")
 s.flux_ready()
 s.done()

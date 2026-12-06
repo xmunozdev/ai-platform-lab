@@ -11,3 +11,16 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
       ports: [{port: 8083, protocol: TCP}, {port: 8080, protocol: TCP}]
+---
+# e2e only: an unlabelled agents pod whose own egress allows the controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-kagent-unlabelled, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: kagent-unlabelled}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{port: 8083, protocol: TCP}]

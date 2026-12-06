@@ -18,11 +18,14 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
 
 ## Gotchas (0.10.7)
 
-- `controller.auth.mode: unsecure`: the API on 8083 trusts any caller (`X-User-Id`), including
-  agent create/delete. The NetworkPolicies are the boundary; never label a pod `a2a-client`
-  casually.
-- The controller's Role reads and writes every core kind in `agents`, Secrets included (it
-  copies the ModelConfig key into each agent's config Secret).
+- `controller.auth.mode: unsecure`: the API on 8083 trusts any caller. It can create Agents with
+  any pod labels and env from any Secret in `agents`, so `lab.ai/a2a-client` (and every agent
+  pod, which must reach 8083) is effectively admin of `agents`, Secrets included. No tools or
+  code execution on an agent until it runs behind a trusted-proxy mode.
+- The controller's Role reads and writes every core kind in `agents`, Secrets included; the model
+  key reaches the agent as an env `secretKeyRef`.
+- Listener `chat` prepends the catalog's assistant prompt to every request, ahead of the Agent's
+  own system message.
 - Agent pods default to 384Mi/1Gi: always set `deployment.resources`. Runtime `go` (default) is
   far lighter than `python`.
 - The agent image is `ghcr.io/kagent-dev/kagent/golang-adk:0.10.7` (chart version), pulled on
