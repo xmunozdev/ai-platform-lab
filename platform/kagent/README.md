@@ -20,8 +20,9 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
 
 - `controller.auth.mode: unsecure`: the API on 8083 trusts any caller. It can create Agents with
   any pod labels and env from any Secret in `agents`, so `lab.ai/a2a-client` (and every agent
-  pod, which must reach 8083) is effectively admin of `agents`, Secrets included. No tools or
-  code execution on an agent until it runs behind a trusted-proxy mode.
+  pod, which must reach 8083) is effectively admin of `agents`, Secrets included. Until it runs
+  behind trusted-proxy: tools only through `lab-gateway` as the agent's own least-privilege
+  identity (`platform/jira-digest`), and no code execution.
 - The controller's Role reads and writes every core kind in `agents`, Secrets included; the model
   key reaches the agent as an env `secretKeyRef`.
 - Listener `chat` prepends the catalog's assistant prompt to every request, ahead of the Agent's

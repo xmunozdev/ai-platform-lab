@@ -18,6 +18,8 @@ flux_installed || { echo "rovo-mcp: Flux applies it: install platform/flux first
 # e2e: the fake Secret, the Rovo stand-in and the fake site first; flux/e2e points the backend's
 # target at the stand-in.
 if [[ "$LAB_ENV" == e2e ]]; then
+  k -n platform create configmap rovo-mcp-jira --from-file=jira.json=../../data/fake-contoso/jira.json \
+    --dry-run=client -o yaml | k apply --server-side --field-manager=lab-rovo-mcp -f - >/dev/null
   k apply --server-side --field-manager=lab-rovo-mcp -k e2e/ >/dev/null
   k apply --server-side --field-manager=lab-rovo-mcp -f e2e/lab-settings.yaml >/dev/null
   k -n platform rollout status deployment/rovo-mcp-mock --timeout=120s

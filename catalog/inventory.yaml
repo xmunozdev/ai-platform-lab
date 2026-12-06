@@ -2,9 +2,11 @@
 # here: an agent's is the highest of its MCP servers' (catalog/mcp/*.yaml). Edit this file, then
 # run `python3 catalog/mcp.py`: it writes the inventory in catalog/README.md and fails when an
 # agent or skill has no entry, an entry has no catalog file, or an owner or tier is missing.
-# Tiers: internal (ours), external (a vendor's), as for MCP servers.
+# Tiers: internal (ours), external (a vendor's), as for MCP servers. A kagent agent has no file in
+# catalog/: `manifest` names the file of its Agent, whose toolNames catalog/mcp.py writes.
 agents:
   contoso-assistant: {owner: ai-platform, tier: internal}
+  jira-digest: {owner: ai-platform, tier: internal, manifest: platform/jira-digest/manifests/agent.yaml}
 skills:
   cite-sources: {owner: ai-platform, tier: internal}
   web-research: {owner: ai-platform, tier: internal}

@@ -1,0 +1,40 @@
+# jira-digest traffic on top of the agents default-deny and platform/kagent's policies.
+#
+# Token proxy: ingress 8080 from the jira-digest agent pod only (the controller labels it
+# kagent=jira-digest; tool discovery is off, so the controller never calls it); egress to
+# lab-gateway's listener http (pod port 80; its ingress admits lab.ai/gateway-mcp-client in agents)
+# and Keycloak's token endpoint (its ingress admits lab.ai/keycloak-client).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jira-digest-token-proxy}
+spec:
+  podSelector:
+    matchLabels: {app: jira-digest-token-proxy}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: kagent, kagent: jira-digest}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# The jira-digest agent pod: egress to its token proxy (adds to kagent-agents' controller and
+# listener chat).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jira-digest-agent}
+spec:
+  podSelector:
+    matchLabels: {app: kagent, kagent: jira-digest}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: jira-digest-token-proxy}}
+      ports: [{port: 8080, protocol: TCP}]

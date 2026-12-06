@@ -22,7 +22,7 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS):
+        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
         for f in ("catalog/README.md", mcp.INVENTORY):
             shutil.copy(ROOT / f, self.tmp / f)
@@ -114,7 +114,8 @@ class McpCatalogTests(unittest.TestCase):
         self.inventory_rejects("skill web-research: needs exactly owner and tier",
                                "web-research: {owner: ai-platform, tier: internal}", "web-research: {tier: internal}")
         self.setUp()
-        self.inventory_rejects("agent contoso-assistant: tier 'gold'", "tier: internal}\nskills", "tier: gold}\nskills")
+        self.inventory_rejects("agent contoso-assistant: tier 'gold'", "assistant: {owner: ai-platform, tier: internal}",
+                               "assistant: {owner: ai-platform, tier: gold}")
 
     def test_inventory_rejects_agent_or_skill_without_entry(self):
         self.inventory_rejects("skill cite-sources has no entry", "  cite-sources: {owner: ai-platform, tier: internal}\n", "")
@@ -123,6 +124,17 @@ class McpCatalogTests(unittest.TestCase):
         with self.assertRaises(mcp.CatalogError) as e:
             mcp.outputs(mcp.load_all(self.tmp), self.tmp)
         self.assertIn("agent scout has no entry", str(e.exception))
+
+    def test_kagent_agent_gets_its_tools_in_its_manifest(self):
+        self.edit("catalog/mcp/atlassian-rovo.yaml", "{name: getJiraIssue, access: read, roles: [employee, agent-jira-digest], "
+                  "agents: [contoso-assistant, jira-digest]}", "{name: getJiraIssue, access: read, roles: [employee, "
+                  "agent-jira-digest], agents: [contoso-assistant]}")
+        agent = mcp.outputs(mcp.load_all(self.tmp), self.tmp)["platform/jira-digest/manifests/agent.yaml"]
+        self.assertIn("- searchJiraIssuesUsingJql\n", agent)
+        self.assertNotIn("- getJiraIssue\n", agent)
+        self.setUp()
+        self.inventory_rejects("agent jira-digest: no kagent Agent jira-digest in platform/x.yaml",
+                               "manifest: platform/jira-digest/manifests/agent.yaml", "manifest: platform/x.yaml")
 
     def test_agent_data_class_follows_its_tools(self):
         servers = mcp.load_all(self.tmp)

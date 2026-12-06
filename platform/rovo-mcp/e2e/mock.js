@@ -13,8 +13,12 @@
 //    so smoke can prove the gateway set the site;
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
 //    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014);
+//  - searchJiraIssuesUsingJql whose jql says "project = <KEY>" and "status != Done": those issues of
+//    the fake Contoso data (data/fake-contoso/jira.json, mounted by install.sh) as JSON text;
 //  - tools/call whose arguments contain "UNAVAILABLE": HTTP 503 (still counted), so smoke can
 //    prove the gateway doesn't retry a tool call.
+import fs from 'fs';
+
 var TOOLS = [
   {name: 'searchJiraIssuesUsingJql', description: 'Search Jira issues with JQL (read).',
     inputSchema: {type: 'object', properties: {cloudId: {type: 'string'}, jql: {type: 'string'}}, required: ['cloudId', 'jql']}},
@@ -70,10 +74,20 @@ function mcp(r) {
       if (!TOOLS.some(function (t) { return t.name === p.name; })) return error(r, req.id, -32602, 'mock: unknown tool ' + p.name);
       if (args.indexOf('UNAVAILABLE') >= 0) return send(r, 503, {error: 'mock: unavailable'});
       if (args.indexOf('FAIL') >= 0) return error(r, req.id, -32000, 'mock: JQL error in ' + args);
-      return result(r, req.id, {content: [{type: 'text', text: 'mock ' + p.name + ' auth-ok'}], isError: false});
+      var open = p.name === 'searchJiraIssuesUsingJql' && openIssues(String(a.jql || ''));
+      return result(r, req.id, {content: [{type: 'text', text: open || 'mock ' + p.name + ' auth-ok'}], isError: false});
     default:
       return error(r, req.id, -32601, 'mock: method not found ' + req.method);
   }
+}
+// "project = X AND status != Done" over the fake data: [{key, summary, status}] as JSON, else null.
+function openIssues(jql) {
+  var project = jql.match(/project\s*=\s*(\w+)/), notDone = /status\s*!=\s*Done/i.test(jql);
+  if (!project || !notDone) return null;
+  var all = JSON.parse(fs.readFileSync('/etc/nginx/jira/jira.json'));
+  return JSON.stringify(all.filter(function (i) {
+    return i.key.indexOf(project[1] + '-') === 0 && i.status !== 'Done';
+  }).map(function (i) { return {key: i.key, summary: i.summary, status: i.status}; }));
 }
 // GET /calls: {"<tool>": <tools/call count>} since the stand-in started.
 function calls(r) {

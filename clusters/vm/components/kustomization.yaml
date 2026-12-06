@@ -18,3 +18,4 @@ resources:
   - ../../../platform/web-search/flux
   - ../../../platform/kagent-crds/flux
   - ../../../platform/kagent/flux
+  - ../../../platform/jira-digest/flux
