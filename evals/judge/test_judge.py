@@ -51,7 +51,8 @@ class Gateway(BaseHTTPRequestHandler):
             content = '{"verdict": "fail", "reason": "says 24 days; the reference says 23"}'
         else:
             content = '```json\n{"verdict": "pass", "reason": "matches the reference"}\n```'
-        self.reply({"model": "groq-gpt-oss-120b", "choices": [{"message": {"content": content}}]})
+        model = "groq-qwen-27b" if "BACKUP" in user else "groq-gpt-oss-120b"  # a failover answered
+        self.reply({"model": model, "choices": [{"message": {"content": content}}]})
 
 
 class Judge(unittest.TestCase):

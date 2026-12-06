@@ -35,3 +35,13 @@ python3 evals/web-research/run.py --show
 only when the rules and the judge pass; the `judge` column shows the verdict and the provider
 model that answered (the alias fails over). A judge error fails that case; no proxy session →
 exit 2 before anything runs. Edit a fixture or page → update the cases' `reference` too.
+
+Calibration (target: the judge agrees with the owner on ≥ 85% of 30 labelled answers):
+
+```bash
+python3 evals/judge/capture.py     # 15 cases × 2 runs → evals/judge/calibration.jsonl, labels empty
+python3 evals/judge/calibrate.py   # agreement overall and per model, each disagreement; exit 1 below 85%
+```
+
+Set `"label": "pass"|"fail"` on every row first (calibrate exits 2 otherwise). capture refuses to
+overwrite labels without `--force`.
