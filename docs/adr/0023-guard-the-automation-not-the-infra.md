@@ -6,8 +6,10 @@
 
 **Decision:**
 - **Guarded** (source of truth `.github/workflows/guard.yml`): CI, `.claude/`, `CLAUDE.md`, ADRs
-  0007/0023, `deploy/`, `clusters/`, every `flux/` folder, check tooling, `policy-exemptions`
-  files, `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`.
+  0007/0023, `deploy/`, `clusters/`, every `flux/` folder but the e2e overlays (`flux/e2e/`),
+  check tooling but its self-tests (`scripts/tests/`), `policy-exemptions` files,
+  `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`. A push keeps the approval only if the
+  PR's own changes to guarded files are unchanged.
 - **Proven by rules** (everything else): `policy.py` rejects dangerous RBAC (cluster-admin,
   escalation, tokens, exec, wildcards, cluster-wide Secret reads), open NetworkPolicies
   (every peer, internet in, internet out beyond :443/:6443), host access, borrowed
