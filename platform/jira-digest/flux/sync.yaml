@@ -17,9 +17,11 @@ spec:
       kind: Agent
       inProgress: "!has(status.conditions)"
       current: status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
+      failed: status.conditions.exists(c, c.type == 'Accepted' && c.status == 'False')
     - apiVersion: kagent.dev/v1alpha2
       kind: RemoteMCPServer
       inProgress: "!has(status.conditions)"
       current: status.conditions.exists(c, c.type == 'Accepted' && c.status == 'True')
+      failed: status.conditions.exists(c, c.type == 'Accepted' && c.status == 'False')
   interval: 10m
   timeout: 6m

@@ -29,7 +29,8 @@ spec:
 # - ingress: pods labelled lab.ai/gateway-client=true in platform on listener http's pod port 80
 #   (kube-router matches after DNAT, so the pod port, not the Service port), and pods labelled
 #   lab.ai/gateway-chat-client=true in agents (Open WebUI, kagent agents) on listener chat's 8080, and pods
-#   labelled lab.ai/gateway-mcp-client=true in agents (Open WebUI's /mcp with the user's token) on 80;
+#   labelled lab.ai/gateway-mcp-client=true in agents (Open WebUI's /mcp with the user's token, the
+#   jira-digest token proxy with the agent's) on 80;
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);

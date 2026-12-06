@@ -281,7 +281,7 @@ def inventory(servers, root=ROOT):
     for name, e in sorted(inv["agents"].items()):
         if "manifest" in e:  # kagent: the model is its ModelConfig
             link, skills = f"../{e['manifest']}", []
-            model = f"kagent `{kagent_agent(root, e['manifest'], name)['spec']['declarative'].get('modelConfig', '-')}`"
+            model = f"kagent `{(kagent_agent(root, e['manifest'], name).get('spec', {}).get('declarative') or {}).get('modelConfig', '-')}`"
         else:
             front = frontmatter(root / f"catalog/agents/{name}.md")
             link, skills, model = f"agents/{name}.md", agent_skills(front), f"`{front.get('model', '-')}`"

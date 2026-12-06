@@ -84,7 +84,7 @@ function mcp(r) {
 function openIssues(jql) {
   var project = jql.match(/project\s*=\s*(\w+)/), notDone = /status\s*!=\s*Done/i.test(jql);
   if (!project || !notDone) return null;
-  var all = JSON.parse(fs.readFileSync('/etc/nginx/jira/jira.json'));
+  var all = JSON.parse(fs.readFileSync('/etc/nginx/jira/jira.json', 'utf8'));
   return JSON.stringify(all.filter(function (i) {
     return i.key.indexOf(project[1] + '-') === 0 && i.status !== 'Done';
   }).map(function (i) { return {key: i.key, summary: i.summary, status: i.status}; }));

@@ -25,8 +25,8 @@ and `auth: none` on non-public data.
 `tests/test_mcp.py` fails if a generated file is stale (hand-edited or not regenerated).
 
 Agents and skills get their owner and tier from `inventory.yaml` (OpenCode 1.19.5 would send an
-unknown agent frontmatter key to the provider). A kagent agent has no file here: its entry's
-`manifest` names the file of its `Agent`, whose `toolNames` `catalog/mcp.py` writes. An agent's data class is derived: the highest of
+unknown agent frontmatter key to the provider). A kagent agent has no file here: its entry's `manifest`
+names the file of its `Agent`, whose `toolNames` `catalog/mcp.py` writes. An agent's data class is derived: the highest of
 its MCP servers'. `catalog/mcp.py` fails on an agent or skill without an entry, an entry without a
 file, a missing owner or an unknown tier.
 

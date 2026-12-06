@@ -99,7 +99,7 @@ before = calls()
 code, body = a2a("Read the Confluence page 'VPN runbook': use getConfluenceContent.")
 after = calls()
 marta = mcp(gw, MCP, "getConfluenceContent", {"pageId": "1"}, ct.token())
-s.denial("asked to read Confluence, the agent answers and no Confluence call reaches Rovo",
+s.denial("asked to read Confluence, the agent (not offered the tool) answers and no Confluence call reaches Rovo",
          control=reached(marta) and calls().get("getConfluenceContent", 0) > after.get("getConfluenceContent", 0),
          blocked=code == 200 and "mock " in body and "digest:" not in body
          and all(after.get(t, 0) == before.get(t, 0) for t in CONFLUENCE),
@@ -113,7 +113,7 @@ jira = mcp(like, PROXY, "getJiraIssue", {"issueIdOrKey": "ITS-1"})
 before = calls()
 conf = mcp(like, PROXY, "getConfluenceContent", {"pageId": "1"})
 after = calls()
-s.denial("through the token proxy getConfluenceContent is denied at the gateway and never reaches Rovo",
+s.denial("the token proxy sends only the agent's token: getConfluenceContent through it is denied at the gateway",
          control=reached(jira), blocked=gw_denied(conf) and after.get("getConfluenceContent", 0) == before.get("getConfluenceContent", 0),
          why=json.dumps(conf)[:160], control_why=f"getJiraIssue through the proxy failed: {json.dumps(jira)[:120]}")
 s.denial("an agents pod whose egress allows it can't reach the token proxy", control=reached(jira),
