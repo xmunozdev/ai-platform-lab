@@ -44,7 +44,8 @@ with web search.
 **Traces and metrics:** Grafana Cloud → Tempo `service.name = lab-gateway`; filter on
 `agw.ai.original_model`.
 
-**Evals:** `python3 evals/jira-scout/run.py --show` (tunnel + proxy up).
+**Evals:** `python3 evals/jira-scout/run.py --show` or `evals/web-research/run.py`; add `--judge`
+for the LLM verdict (tunnel + `lab login` + `lab proxy` up). Details: `evals/README.md`.
 
 ## How work happens
 

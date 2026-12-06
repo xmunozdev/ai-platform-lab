@@ -22,7 +22,8 @@ except through the blocked protocol (`steward` skill). GitHub: `gh` if present, 
    Missing Secret/account/laptop step → `human-task` issue with exact steps, e2e stand-in.
 4. **Checks:** the issue's "Checks" in `smoke.py` (happy path + a denial with a control per new
    boundary, ≤ 5), each named by its outcome; no issue/AC numbers in code or comments. Update the component README and `docs/architecture.md` only where the
-   change makes them wrong (tables are generated).
+   change makes them wrong (tables are generated). New capability, flag or script → grep the area's
+   name in `README.md`, `docs/architecture.md` (map rows) and its own README; fix each stale line.
 5. **Verify:** `scripts/check.sh` green (commit the regenerated tables). Run `scripts/e2e.sh`
    only to debug; CI runs it.
 6. **Review** (only for a new component, a new security boundary, or a guarded path): `reviewer`

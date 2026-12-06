@@ -75,7 +75,7 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
-| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets | API Center / Backstage catalog (APIOps); release gates |
+| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
 | Planned | kagent [P8] | Foundry agents |
 
 ## Key flows
