@@ -1,0 +1,13 @@
+# e2e only: an agents pod whose own egress allows the token proxy, so only the proxy's ingress
+# can stop it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-jira-digest-outsider, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: jira-digest-outsider}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: jira-digest-token-proxy}}
+      ports: [{port: 8080, protocol: TCP}]

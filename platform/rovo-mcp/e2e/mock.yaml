@@ -30,9 +30,12 @@ spec:
           volumeMounts:
             - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
             - {name: conf, mountPath: /etc/nginx/mock.js, subPath: mock.js}
+            - {name: jira, mountPath: /etc/nginx/jira, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: conf, configMap: {name: rovo-mcp-mock}}
+        # data/fake-contoso/jira.json, made by install.sh (outside this kustomization's root).
+        - {name: jira, configMap: {name: rovo-mcp-jira}}
         - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
 ---
 apiVersion: v1

@@ -1,0 +1,54 @@
+# Token proxy of the jira-digest agent (nginx + njs, proxy.js): every request to /mcp gets the
+# agent's client-credentials token (client jira-digest-agent, realm contoso, cached until shortly
+# before it expires) and goes to lab-gateway's /mcp (listener http). The token never sits in a
+# Secret; only the client secret does (Secret jira-digest-agent-client, owner). Only the agent
+# pod reaches it (network-policies.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: jira-digest-token-proxy, labels: {app: jira-digest-token-proxy}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  selector: {matchLabels: {app: jira-digest-token-proxy}}
+  template:
+    metadata:
+      # gateway-mcp-client: lab-gateway admits it on listener http; keycloak-client: Keycloak admits it.
+      labels: {app: jira-digest-token-proxy, lab.ai/gateway-mcp-client: "true", lab.ai/keycloak-client: "true"}
+    spec:
+      serviceAccountName: jira-digest-token-proxy
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          env:
+            - name: CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: jira-digest-agent-client, key: client-secret}}
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {httpGet: {path: /healthz, port: 8080}, periodSeconds: 5}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: conf, mountPath: /etc/nginx/proxy.js, subPath: proxy.js}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, configMap: {name: jira-digest-token-proxy}}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: jira-digest-token-proxy}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: jira-digest-token-proxy}
+spec:
+  selector: {app: jira-digest-token-proxy}
+  ports: [{name: http, port: 8080, targetPort: http}]

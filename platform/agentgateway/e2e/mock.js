@@ -21,6 +21,9 @@
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
+//  With tools and a last user text saying "use <tool>" (an offered tool): a tool call "mock-call-1"
+//  of it, each required string parameter set to that text (a kagent agent's first turn); with a
+//  last tool message answering "mock-call-1": "mock <model> digest: <the tool's result>".
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
@@ -112,12 +115,34 @@ function reply_openai(r) {
       }
     }
   }
+  var last = msgs[msgs.length - 1] || {};
+  if (last.role === 'tool' && String(last.tool_call_id).indexOf('mock-call-') === 0) {
+    return answer(r, m, {role: 'assistant', content: 'mock ' + m + ' digest: ' + text(last.content)}, 'stop');
+  }
+  var use = last.role === 'user' && text(last.content).match(/\buse (\w+)/);
+  var fn = use && (req.tools || []).map(function (t) { return t.function || {}; })
+    .filter(function (f) { return f.name === use[1]; })[0];
+  if (fn) {
+    var args = {}, ps = (fn.parameters || {}).properties || {};
+    ((fn.parameters || {}).required || []).forEach(function (k) {
+      if ((ps[k] || {}).type === 'string') args[k] = text(last.content);
+    });
+    return answer(r, m, {role: 'assistant', content: null, tool_calls: [{id: 'mock-call-1', type: 'function',
+      function: {name: fn.name, arguments: JSON.stringify(args)}}]}, 'tool_calls');
+  }
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
   var prev = msgs.filter(function (x) { return x && x.role === 'assistant'; }).pop();
   if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
   if (msgs[0] && msgs[0].role === 'system') saw += ' (system: ' + String(msgs[0].content).slice(0, 40) + ')';
+  answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop');
+}
+// A message's text: a string, or the text parts of a content array.
+function text(c) {
+  return typeof c === 'string' ? c : (c || []).map(function (p) { return p.text || ''; }).join('');
+}
+function answer(r, m, message, finish) {
   r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
-    choices: [{index: 0, message: {role: 'assistant', content: 'mock ' + m + saw}, finish_reason: 'stop'}],
+    choices: [{index: 0, message: message, finish_reason: finish}],
     usage: {prompt_tokens: 3, completion_tokens: 2, total_tokens: 5}}));
 }
 export default {gemini, openai};

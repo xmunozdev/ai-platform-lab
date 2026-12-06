@@ -30,6 +30,7 @@ flowchart LR
       o2p["oauth2-proxy"]
       owui["Open WebUI"]
       ka["kagent<br/>A2A from labelled agents pods"]
+      jd["jira-digest agent<br/>+ token proxy (own identity)"]
     end
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     ws["tools: web-search MCP + SearXNG"]
@@ -54,6 +55,8 @@ flowchart LR
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
   ka -- "chat key" --> gw
+  jd -- "own token, 2 Jira tools" --> gw
+  jd --> kc
 
 ```
 
@@ -72,6 +75,7 @@ flowchart LR
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
+| `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
@@ -96,7 +100,9 @@ flowchart LR
   `agent-jira-digest`: Jira search and read only).
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
-  principal with an app role. No user token, no OBO.
+  principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
+  token proxy in `agents` (client credentials per call, cached; no token in a Secret); only the
+  agent pod reaches the proxy.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
   `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
   `lab-gateway` `chat`. No other namespace reaches the controller or the agent pods.
@@ -140,6 +146,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
+| platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
 | platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
@@ -147,7 +154,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.12 GiB** |
+| **All** (excl. Jobs) | | **5.16 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -165,6 +172,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
+| platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
