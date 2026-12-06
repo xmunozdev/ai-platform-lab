@@ -63,6 +63,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 - **Secrets:** referenced by name, listed in the README, created by the owner; `check-secret.sh`
   names the missing one. New owner value for manifests → key in ConfigMap
   `flux-system/lab-settings` (`postBuild.substituteFrom`; write literal `${…}` as `$${…}`).
+- **Shared fake Secret** (two components' e2e): `kubectl create` it if missing in install.sh;
+  server-side applying `stringData` from two field managers always conflicts.
 
 ## Flux
 
