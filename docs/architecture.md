@@ -29,7 +29,7 @@ flowchart LR
     subgraph agents["agents"]
       o2p["oauth2-proxy"]
       owui["Open WebUI"]
-      ka["kagent [P8]"]
+      ka["kagent<br/>A2A from labelled agents pods"]
     end
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     ws["tools: web-search MCP + SearXNG"]
@@ -53,10 +53,8 @@ flowchart LR
   gw -- "no credential" --> ws
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
-  ka -.-> gw
+  ka -- "chat key" --> gw
 
-  classDef planned stroke-dasharray: 5 4
-  class ka planned
 ```
 
 ## Components → enterprise equivalent
@@ -73,10 +71,10 @@ flowchart LR
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
+| `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
-| Planned | kagent [P8] | Foundry agents |
 
 ## Key flows
 
@@ -99,6 +97,9 @@ flowchart LR
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO.
+- **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
+  `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
+  `lab-gateway` `chat`. No other namespace reaches the controller or the agent pods.
 
 ## Network and access
 
@@ -108,8 +109,8 @@ flowchart LR
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
   `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`, `lab.ai/otel-client`.
-- **Kubernetes identities:** Flux kustomize/helm controllers (cluster-admin), `lab-inspector`
-  (view, no Secrets), `lab-smoke` (verify agent, read-only).
+- **Kubernetes identities:** Flux kustomize/helm controllers (cluster-admin), kagent controller
+  (Roles in `agents` only), `lab-inspector` (view, no Secrets), `lab-smoke` (verify agent, read-only).
 
 ## Delivery
 
@@ -139,13 +140,14 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
+| platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
 | platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **4.69 GiB** |
+| **All** (excl. Jobs) | | **5.12 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -163,6 +165,8 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
+| platform/kagent-crds | `kagent-crds` 0.10.7 | – |
+| platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |

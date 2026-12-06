@@ -1,0 +1,4 @@
+# kagent-crds 0.10.7. kmcp (MCPServer CRD and its controller) is not used: tools come from
+# lab-gateway's /mcp. Substrate is unsupported on 0.10.x (the chart fails if enabled).
+kmcp:
+  enabled: false

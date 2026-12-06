@@ -1,0 +1,5 @@
+# e2e only: the fake chat key, the test Agent and the smoke policy, applied before flux/ (the
+# Agent waits for the controller). No `namespace:`: the smoke policy lives in tools.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [secrets.yaml, agent.yaml, network-policies.yaml]

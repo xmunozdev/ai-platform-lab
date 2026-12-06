@@ -1,0 +1,61 @@
+# kagent 0.10.7 (chart kagent): the controller and its bundled Postgres in agents. Keys checked
+# against `helm show values` for 0.10.7. Everything optional is off: UI, kmcp, the kagent-tools
+# MCP server, grafana-mcp and every sample agent. Agents are Agent objects in agents only.
+fullnameOverride: kagent
+# Roles in agents only (no ClusterRole); the controller watches agents only.
+rbac:
+  namespaces: [agents]
+controller:
+  replicas: 1
+  # The A2A/HTTP API on 8083 has no authentication in this mode: the NetworkPolicies in
+  # manifests/ are the boundary (agents pods labelled lab.ai/a2a-client only).
+  auth: {mode: unsecure}
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+database:
+  postgres:
+    # Sessions and tasks only (no memory/vector features). Password is the chart's fixed dev
+    # value; only the controller can reach the pod (manifests/network-policies.yaml).
+    bundled:
+      enabled: true
+      storage: 500Mi
+      resources:
+        requests: {cpu: 25m, memory: 64Mi}
+        limits: {cpu: 250m, memory: 192Mi}
+# The chart has no switch for the UI: zero replicas, so no pod runs.
+ui:
+  replicas: 0
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+# The default ModelConfig points at lab-gateway's listener chat with the key Open WebUI already
+# holds in agents (Secret lab-gateway-chat-key). Only pods labelled lab.ai/gateway-chat-client
+# get through the gateway's ingress, so an Agent must opt in with that label.
+providers:
+  default: openAI
+  openAI:
+    provider: OpenAI
+    model: fast
+    apiKeySecretRef: lab-gateway-chat-key
+    apiKeySecretKey: key
+    config:
+      baseUrl: http://lab-gateway.platform.svc.cluster.local:8080/v1
+kmcp: {enabled: false}
+kagent-tools: {enabled: false}
+grafana-mcp: {enabled: false}
+k8s-agent: {enabled: false}
+kgateway-agent: {enabled: false}
+istio-agent: {enabled: false}
+promql-agent: {enabled: false}
+observability-agent: {enabled: false}
+argo-rollouts-agent: {enabled: false}
+helm-agent: {enabled: false}
+cilium-policy-agent: {enabled: false}
+cilium-manager-agent: {enabled: false}
+cilium-debug-agent: {enabled: false}
+# Agent spans would carry prompt text (ADR 0014): kagent's own tracing stays off. A model call
+# is traced by lab-gateway, which sends metadata-only spans to the collector.
+otel:
+  tracing: {enabled: false}
+  logging: {enabled: false}

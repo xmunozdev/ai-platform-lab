@@ -1,0 +1,13 @@
+# e2e only: a tools pod whose own egress allows the controller and agent pods, so only kagent's
+# ingress rules can stop it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-kagent-outsider, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: kagent-outsider}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
+      ports: [{port: 8083, protocol: TCP}, {port: 8080, protocol: TCP}]

@@ -16,3 +16,5 @@ resources:
   - ../../../platform/oauth2-proxy/flux
   - ../../../platform/contoso-hr/flux
   - ../../../platform/web-search/flux
+  - ../../../platform/kagent-crds/flux
+  - ../../../platform/kagent/flux

@@ -1,0 +1,25 @@
+# e2e only: a test Agent on the chart's default ModelConfig (lab-gateway, alias fast; the mock
+# model replies "mock <model>"). Go runtime, no tools. The label lets lab-gateway's listener
+# chat admit it.
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata: {name: smoke-echo, namespace: agents}
+spec:
+  type: Declarative
+  description: Test agent for the kagent smoke.
+  declarative:
+    runtime: go
+    modelConfig: default-model-config
+    systemMessage: You are a test agent. Answer in one short sentence.
+    deployment:
+      labels: {lab.ai/gateway-chat-client: "true"}
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 250m, memory: 128Mi}
+      podSecurityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}

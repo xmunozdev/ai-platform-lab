@@ -22,7 +22,7 @@ spec:
               jwksPath: /realms/contoso/protocol/openid-connect/certs
               cacheDuration: 5m
 ---
-# `chat` (Open WebUI only): a service credential, like an APIM subscription key. The owner's
+# `chat` (Open WebUI, kagent agents): a service credential, like an APIM subscription key. The owner's
 # Secret lab-gateway-chat-key (key `key`) holds it; Open WebUI sends it as Bearer.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

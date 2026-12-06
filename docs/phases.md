@@ -36,7 +36,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `lab setup` links agents and skills into OpenCode. agentregistry not adopted for now (no
   gateway config, no authz); a browse UI stays an idea.
   *Verify:* a tool added in one catalog file is listed for its role and denied to others.
-- **8 Autonomous agent** — kagent 0.10.x (minimal; 1.x needs k8s 1.37 + Substrate + Postgres),
+- **8 Autonomous agent** — kagent 0.10.x (minimal, bundled Postgres; 1.x needs k8s 1.37 + Substrate),
   `jira-digest` agent with its own Keycloak client and role (two Jira tools), token proxy in
   `agents`, budget enforced at the gateway per agent `sub` plus a runtime step cap. Nightly
   schedule and posting the digest stay an idea.

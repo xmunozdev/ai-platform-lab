@@ -1,0 +1,14 @@
+# What Kustomization kagent applies. The Flux objects set their own namespace. values.yaml stays
+# the one copy of the values (render.sh and check.sh read it). Flux builds with no load
+# restrictions, so ../../ is allowed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../manifests, helmrelease.yaml]
+configMapGenerator:
+  - name: kagent-values
+    namespace: flux-system
+    files: [values.yaml=../../values.yaml]
+    options:
+      disableNameSuffixHash: true
+      labels: {reconcile.fluxcd.io/watch: Enabled}
+      annotations: {kustomize.toolkit.fluxcd.io/substitute: disabled}

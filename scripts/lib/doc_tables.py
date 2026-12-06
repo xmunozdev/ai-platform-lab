@@ -27,6 +27,8 @@ def pod_spec(o):
         return {"containers": [{"name": "proxy", "image": "",
                                 "resources": s.get("resources") or {}}]}
     if o["kind"] in WORKLOADS:
+        if s.get("replicas") == 0:  # scaled to zero: no pod (e.g. a chart part with no off switch)
+            return None
         return ((s.get("template") or {}).get("spec")) or {}
     return None
 
