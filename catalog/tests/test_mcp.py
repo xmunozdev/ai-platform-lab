@@ -22,9 +22,10 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("catalog/mcp", "catalog/agents", mcp.MANIFESTS):
+        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS):
             shutil.copytree(ROOT / d, self.tmp / d)
-        shutil.copy(ROOT / "catalog/README.md", self.tmp / "catalog/README.md")
+        for f in ("catalog/README.md", mcp.INVENTORY):
+            shutil.copy(ROOT / f, self.tmp / f)
 
     def edit(self, rel, old, new):
         p = self.tmp / rel
@@ -101,6 +102,36 @@ class McpCatalogTests(unittest.TestCase):
                          [l.split("name: ")[1].rstrip("}") for l in mcp.exchanges(servers) if l.startswith("metadata")])
         self.assertIn("'get_salary_bands'", mcp.unbound(servers)[1])
         self.assertNotIn("getJiraIssue", mcp.unbound(servers)[1])
+
+
+    def inventory_rejects(self, want, old, new):
+        self.edit(mcp.INVENTORY, old, new)
+        with self.assertRaises(mcp.CatalogError) as e:
+            mcp.outputs(mcp.load_all(self.tmp), self.tmp)
+        self.assertIn(want, str(e.exception))
+
+    def test_inventory_rejects_missing_owner_or_unknown_tier(self):
+        self.inventory_rejects("skill web-research: needs exactly owner and tier",
+                               "web-research: {owner: ai-platform, tier: internal}", "web-research: {tier: internal}")
+        self.setUp()
+        self.inventory_rejects("agent contoso-assistant: tier 'gold'", "tier: internal}\nskills", "tier: gold}\nskills")
+
+    def test_inventory_rejects_agent_or_skill_without_entry(self):
+        self.inventory_rejects("skill cite-sources has no entry", "  cite-sources: {owner: ai-platform, tier: internal}\n", "")
+        self.setUp()
+        (self.tmp / "catalog/agents/scout.md").write_text("---\ndescription: x\n---\nx\n")
+        with self.assertRaises(mcp.CatalogError) as e:
+            mcp.outputs(mcp.load_all(self.tmp), self.tmp)
+        self.assertIn("agent scout has no entry", str(e.exception))
+
+    def test_agent_data_class_follows_its_tools(self):
+        servers = mcp.load_all(self.tmp)
+        self.assertEqual(mcp.data_class(servers, "contoso-assistant"), "confidential")  # contoso-hr
+        hr = (self.tmp / "catalog/mcp/contoso-hr.yaml").read_text().replace("agents: [contoso-assistant]", "agents: []")
+        (self.tmp / "catalog/mcp/contoso-hr.yaml").write_text(hr)
+        self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant"), "internal")
+        self.assertIn("| [`contoso-assistant`](agents/contoso-assistant.md) | ai-platform | internal | internal |",
+                      mcp.outputs(mcp.load_all(self.tmp), self.tmp)["catalog/README.md"])
 
 
 if __name__ == "__main__":

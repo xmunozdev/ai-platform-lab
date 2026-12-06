@@ -1,0 +1,10 @@
+# Owner and tier of every agent and skill in catalog/ (ADR 0027). Their data class isn't written
+# here: an agent's is the highest of its MCP servers' (catalog/mcp/*.yaml). Edit this file, then
+# run `python3 catalog/mcp.py`: it writes the inventory in catalog/README.md and fails when an
+# agent or skill has no entry, an entry has no catalog file, or an owner or tier is missing.
+# Tiers: internal (ours), external (a vendor's), as for MCP servers.
+agents:
+  contoso-assistant: {owner: ai-platform, tier: internal}
+skills:
+  cite-sources: {owner: ai-platform, tier: internal}
+  web-research: {owner: ai-platform, tier: internal}
