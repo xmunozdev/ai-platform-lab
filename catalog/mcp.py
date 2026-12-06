@@ -35,7 +35,7 @@ DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's 
 INVENTORY = "catalog/inventory.yaml"  # owner and tier of every agent and skill (not in their own files:
 # OpenCode 1.19.5 sends unknown agent keys to the provider as model options)
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-ROLE = re.compile(r"^[a-z]+$")
+ROLE = re.compile(r"^[a-z]+(-[a-z]+)*$")
 SECRET_WORDS = re.compile(r"(token|password|secret|apikey|api_key|header|credential|authorization)", re.I)
 CREDENTIAL = re.compile(r"^\s*(basic|bearer)\s+\S", re.I)
 

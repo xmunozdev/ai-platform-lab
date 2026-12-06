@@ -13,6 +13,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   lab-gateway, lab-gateway-exchange`, the four roles). Token 5 min, SSO idle 30 min / max 10 h.
   OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` only.
   Confidential `open-webui` (chat sign-in): as `lab-cli`, plus claim `roles`; token 10 min.
+  Confidential `jira-digest-agent`: client credentials only, its service account has role
+  `agent-jira-digest` only, `aud: lab-gateway`, token 5 min (an agent's identity, like an Entra SP).
 - **Revocation lag:** the gateway validates tokens offline, so a removed role still works until
   the user's access token expires (≤ 5 min; contoso-hr's exchanged token is cached as long).
   The next token (refresh or login) carries the new roles. Faster: end the user's SSO session
@@ -23,7 +25,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 - `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`.
+  `open-webui`, `jira-digest-agent`.
+- A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
+  password known from Git. Its Secret must exist on the VM before the merge (Recreate: else down).
 - Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
   ~1 min downtime.
 - Root FS stays writable: the stock image re-augments build options at each boot.
@@ -43,5 +47,6 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 | `keycloak-contoso-users` | `ana`, `luis`, `marta` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
+| `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 
 Docs: keycloak.org/server/hostname · /importExport · /all-config · /securing-apps/token-exchange

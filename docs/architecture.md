@@ -94,7 +94,11 @@ flowchart LR
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
   rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
-  absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands).
+  absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands;
+  `agent-jira-digest`: Jira search and read only).
+- **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
+  own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
+  principal with an app role. No user token, no OBO.
 
 ## Network and access
 

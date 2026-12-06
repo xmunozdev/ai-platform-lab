@@ -26,7 +26,8 @@
       {"name": "employee", "description": "Every Contoso employee"},
       {"name": "hr", "description": "Human resources"},
       {"name": "finance", "description": "Finance"},
-      {"name": "manager", "description": "Has direct reports (Luis manages Marta)"}
+      {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
+      {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"}
     ]
   },
   "users": [
@@ -59,6 +60,12 @@
       "enabled": true,
       "realmRoles": ["employee"],
       "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
+    },
+    {
+      "username": "service-account-jira-digest-agent",
+      "enabled": true,
+      "serviceAccountClientId": "jira-digest-agent",
+      "realmRoles": ["agent-jira-digest"]
     }
   ],
   "clients": [
@@ -228,11 +235,48 @@
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false"
       }
+    },
+    {
+      "clientId": "jira-digest-agent",
+      "name": "Jira digest agent (unattended, client credentials)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${JIRA_DIGEST_AGENT_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "access.token.lifespan": "300",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience lab-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "lab-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "scopeMappings": [
     {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
-    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager"]}
+    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager"]},
+    {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]}
   ]
 }
