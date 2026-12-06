@@ -7,7 +7,7 @@ gates, like continuous evaluation).
 conflicting VPN pages. A case passes when every expected source is cited.
 `test_golden.py` fails if a fixture key or title changes.
 
-Run on the laptop (tunnel + `lab proxy` up, data loaded):
+Run on the laptop (`lab tunnel up`, `lab login`, `lab proxy` running; data loaded):
 
 ```bash
 python3 evals/jira-scout/run.py --show
