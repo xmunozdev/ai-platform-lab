@@ -32,8 +32,8 @@ jobs:
       - name: Static checks (scripts/check.sh)
         run: ./scripts/check.sh
 
-  # PRs only: a merge to main is the tree its PR's e2e tested; vm-smoke proves it on the VM and
-  # the nightly e2e --all smokes everything on main.
+  # PRs only: on main, vm-smoke proves each merge on the VM and the nightly e2e --all smokes
+  # everything.
   e2e:
     name: e2e
     if: github.event_name == 'pull_request'

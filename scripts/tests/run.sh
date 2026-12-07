@@ -357,14 +357,13 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   # shellcheck source=scripts/lib/flux.sh
   source scripts/lib/flux.sh
   ok=0
-  flux_gave_up False HealthCheckFailed 2/2 T "x@sha256:a" T "@sha256:a" || ok=1
-  flux_gave_up False BuildFailed 2/2 T "x@sha256:a" T "@sha256:a" || ok=1
-  flux_gave_up False ReconciliationFailed 2/2 T "x@sha256:a" T "@sha256:a" && ok=1  # apply error: Flux retries
-  flux_gave_up False DependencyNotReady 2/2 T "x@sha256:a" T "@sha256:a" && ok=1
-  flux_gave_up Unknown Progressing 2/2 T "x@sha256:a" T "@sha256:a" && ok=1          # still working: slow, not failed
-  flux_gave_up False HealthCheckFailed 2/2 OLD "x@sha256:a" T "@sha256:a" && ok=1    # an earlier attempt's failure
-  flux_gave_up False HealthCheckFailed 2/2 T "x@sha256:old" T "@sha256:a" && ok=1    # an older revision's failure
-  flux_gave_up False HealthCheckFailed 3/2 T "x@sha256:a" T "@sha256:a" && ok=1      # spec changed since
+  flux_gave_up False HealthCheckFailed T "x@sha256:a" T "@sha256:a" || ok=1  # e.g. a fresh e2e object's first attempt
+  flux_gave_up False BuildFailed T "x@sha256:a" T "@sha256:a" || ok=1
+  flux_gave_up False ReconciliationFailed T "x@sha256:a" T "@sha256:a" && ok=1  # apply error: may pass soon
+  flux_gave_up False DependencyNotReady T "x@sha256:a" T "@sha256:a" && ok=1
+  flux_gave_up Unknown Progressing T "x@sha256:a" T "@sha256:a" && ok=1          # still working: slow, not failed
+  flux_gave_up False HealthCheckFailed OLD "x@sha256:a" T "@sha256:a" && ok=1    # an earlier attempt's failure
+  flux_gave_up False HealthCheckFailed T "x@sha256:old" T "@sha256:a" && ok=1    # an older revision's failure
   exit "$ok"
 ) && pass "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't" ||
   fail "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't"
