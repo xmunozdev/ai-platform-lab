@@ -34,7 +34,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   tenant binding, token exchange and agent tool lists; inventory table in `catalog/README.md`;
   agents and skills carry owner and tier, an agent's data class derived from its tools;
   `lab setup` links agents and skills into OpenCode. agentregistry not adopted for now (no
-  gateway config, no authz); a browse UI stays an idea.
+  gateway config, no authz); the browse UI is phase 10.
   *Verify:* a tool added in one catalog file is listed for its role and denied to others.
 - **8 Autonomous agent** — kagent 0.10.x (minimal, bundled Postgres; 1.x needs k8s 1.37 + Substrate),
   `jira-digest` agent with its own Keycloak client and role (two Jira tools), token proxy in
@@ -44,3 +44,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **9 Evals and governance** — golden sets incl. permission + injection cases, calibrated judge,
   eval gate in CI, registry metadata review (AI Act inventory), optional Entra ID as second IdP.
   *Verify:* a bad prompt change fails CI.
+- **10 Hub portal** (ADR 0029) — owner-only admin site at `hub.lab` (oauth2-proxy, realm
+  `lab-admin`): agents, MCP servers and tools, costs per agent/user/model (Grafana Cloud, price
+  table in Git), the portal's PRs with checks and changed files; forms open `portal/` PRs through
+  a GitHub App, automerged when green. No Kubernetes write.
+  *Verify:* changing an agent's budget in the portal opens a PR, it merges, Flux applies it and the
+  portal shows the new budget; a non-owner gets no page.
