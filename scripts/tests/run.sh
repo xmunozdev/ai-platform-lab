@@ -352,6 +352,23 @@ for i in $(seq 1 61); do echo "s.check(\"check $i\", True)"; done >"$cr/platform
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
+# --- flux_gave_up: stop waiting only when Flux gave up on our reconcile at our revision ---
+(
+  # shellcheck source=scripts/lib/flux.sh
+  source scripts/lib/flux.sh
+  ok=0
+  flux_gave_up False HealthCheckFailed 2/2 T "x@sha256:a" T "@sha256:a" || ok=1
+  flux_gave_up False BuildFailed 2/2 T "x@sha256:a" T "@sha256:a" || ok=1
+  flux_gave_up False ReconciliationFailed 2/2 T "x@sha256:a" T "@sha256:a" && ok=1  # apply error: Flux retries
+  flux_gave_up False DependencyNotReady 2/2 T "x@sha256:a" T "@sha256:a" && ok=1
+  flux_gave_up Unknown Progressing 2/2 T "x@sha256:a" T "@sha256:a" && ok=1          # still working: slow, not failed
+  flux_gave_up False HealthCheckFailed 2/2 OLD "x@sha256:a" T "@sha256:a" && ok=1    # an earlier attempt's failure
+  flux_gave_up False HealthCheckFailed 2/2 T "x@sha256:old" T "@sha256:a" && ok=1    # an older revision's failure
+  flux_gave_up False HealthCheckFailed 3/2 T "x@sha256:a" T "@sha256:a" && ok=1      # spec changed since
+  exit "$ok"
+) && pass "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't" ||
+  fail "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't"
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
