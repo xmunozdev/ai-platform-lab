@@ -3,11 +3,12 @@ image:
   tag: v1.7.0 # controller image, and the proxy image the controller deploys (AGW_PROXY_IMAGE_TAG)
 # The controller may create/patch Deployments, Services, Secrets, … only in `platform`.
 # It still reads Secrets/ConfigMaps cluster-wide (chart ClusterRole); discovery limits the cache.
+# A route's backend in a namespace not listed here never gets a status (route stays InProgress).
 rbac:
   gatewayNamespaces: [platform]
 discoveryNamespaceSelectors:
   - matchExpressions:
-      - {key: kubernetes.io/metadata.name, operator: In, values: [platform, identity, tools, agents, observability]}
+      - {key: kubernetes.io/metadata.name, operator: In, values: [platform, identity, tools, agents, observability, portal]}
 # The controller fetches realm contoso's JWKS; Keycloak admits lab.ai/keycloak-client pods.
 podLabels: {lab.ai/keycloak-client: "true"}
 istio:
