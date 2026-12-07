@@ -1,5 +1,7 @@
-# A stand-in Agent and ModelConfig (no kagent controller, so no pod and no status). Not named as
-# jira-digest: the VM's real ones are platform/jira-digest's.
+# A stand-in Agent and ModelConfig for the portal to list. Not named as jira-digest: the VM's real
+# ones are platform/jira-digest's. When a run also installs the kagent controller, it would start
+# an agent pod for this: replicas 0, and small limits with a dummy key in case 0 isn't honoured,
+# so it never takes the agents quota other components need.
 apiVersion: kagent.dev/v1alpha2
 kind: ModelConfig
 metadata: {name: smoke-hub-model, namespace: agents}
@@ -17,3 +19,17 @@ spec:
     runtime: go
     modelConfig: smoke-hub-model
     systemMessage: Stand-in for the portal's e2e.
+    deployment:
+      replicas: 0
+      env:
+        - {name: OPENAI_API_KEY, value: fake-unused-e2e}
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      podSecurityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
