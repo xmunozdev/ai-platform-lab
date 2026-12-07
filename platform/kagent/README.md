@@ -9,7 +9,8 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
   Roles in `agents` only.
 - Models: ModelConfig `default-model-config` → `lab-gateway` listener `chat`, alias `fast`, key
   from Secret `lab-gateway-chat-key`. An Agent must add pod label
-  `lab.ai/gateway-chat-client: "true"` (`spec.declarative.deployment.labels`) to get through.
+  `lab.ai/gateway-chat-client: "true"` (`spec.declarative.deployment.labels`) to get through. An
+  agent with its own identity uses its own ModelConfig instead (`platform/jira-digest`).
 - A2A: `http://kagent-controller.agents:8083/api/a2a/agents/<agent>/` (JSON-RPC
   `message/send`), from `agents` pods labelled `lab.ai/a2a-client=true` only. Agent pods (label
   `app=kagent`) admit only the controller.

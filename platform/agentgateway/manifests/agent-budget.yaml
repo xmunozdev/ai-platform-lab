@@ -1,0 +1,29 @@
+# Budgets of unattended agents on listener http (like an APIM token limit per caller). An agent is a
+# token with a realm role `agent-*` (its own client-credentials token, e.g. jira-digest); each
+# `sub` gets its own buckets. Human users have no budget here.
+#  - /mcp: 60 requests per minute (initialize and notifications count too) → JSON-RPC error
+#    "rate limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429);
+#  - models: 200000 LLM tokens per rolling day → 429. v1.7.0 has no Days unit: a bucket of
+#    200000 (tokens + burst) refilled by 8334 every hour. Tokens are the provider's reported
+#    usage (input + output) and count after the response, so a request is refused only once the
+#    bucket is empty.
+# The JWT policy (auth.yaml) runs first, so `jwt` holds the validated claims. The first matching
+# condition applies; a request matching none (a human) has no limit.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: lab-gateway-agent-budget}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  traffic:
+    rateLimit:
+      conditional:
+        - condition: >-
+            has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r.startsWith("agent-"))
+            && request.path.startsWith("/mcp")
+          policy:
+            local:
+              - {key: jwt.sub, requests: 60, unit: Minutes}
+        - condition: has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r.startsWith("agent-"))
+          policy:
+            local:
+              - {key: jwt.sub, tokens: 8334, burst: 191666, unit: Hours}

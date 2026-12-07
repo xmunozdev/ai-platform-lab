@@ -23,7 +23,10 @@
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
 //  With tools and a last user text saying "use <tool>" (an offered tool): a tool call "mock-call-1"
 //  of it, each required string parameter set to that text (a kagent agent's first turn); with a
-//  last tool message answering "mock-call-1": "mock <model> digest: <the tool's result>".
+//  last tool message answering "mock-call-<n>": "mock <model> digest: <the tool's result>", or, if
+//  the last user text also says "again and again", the same tool call again as "mock-call-<n+1>"
+//  (an agent that never stops calling tools). If that text says "in parallel" too, each such turn
+//  carries two calls ("…-<n>a"/"…-<n>b"), unless the request sets parallel_tool_calls: false.
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
@@ -116,7 +119,18 @@ function reply_openai(r) {
     }
   }
   var last = msgs[msgs.length - 1] || {};
+  var prev = msgs.filter(function (x) { return x && x.role === 'assistant'; }).pop();
+  var asked = msgs.filter(function (x) { return x && x.role === 'user'; }).pop() || {};
   if (last.role === 'tool' && String(last.tool_call_id).indexOf('mock-call-') === 0) {
+    var prevCall = ((prev || {}).tool_calls || [])[0];
+    if (req.tools && prevCall && text(asked.content).indexOf('again and again') >= 0) {
+      var n = parseInt(String(last.tool_call_id).slice(10), 10) + 1;
+      var calls = [{id: 'mock-call-' + n, type: 'function', function: prevCall.function}];
+      if (text(asked.content).indexOf('in parallel') >= 0 && req.parallel_tool_calls !== false) {
+        calls = ['a', 'b'].map(function (x) { return {id: 'mock-call-' + n + x, type: 'function', function: prevCall.function}; });
+      }
+      return answer(r, m, {role: 'assistant', content: null, tool_calls: calls}, 'tool_calls');
+    }
     return answer(r, m, {role: 'assistant', content: 'mock ' + m + ' digest: ' + text(last.content)}, 'stop');
   }
   var use = last.role === 'user' && text(last.content).match(/\buse (\w+)/);
@@ -131,7 +145,6 @@ function reply_openai(r) {
       function: {name: fn.name, arguments: JSON.stringify(args)}}]}, 'tool_calls');
   }
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
-  var prev = msgs.filter(function (x) { return x && x.role === 'assistant'; }).pop();
   if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
   if (msgs[0] && msgs[0].role === 'system') saw += ' (system: ' + String(msgs[0].content).slice(0, 40) + ')';
   answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop');

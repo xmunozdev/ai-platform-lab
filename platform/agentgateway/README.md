@@ -22,12 +22,20 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `http` :80 — laptop (`lab proxy`) and `lab.ai/gateway-client` pods; Strict JWT, issuer
   `…/realms/contoso`, aud `lab-gateway`. The controller fetches JWKS in-cluster (fails closed
   until it has them); the proxy strips the token upstream. `/mcp` lives here (`platform/rovo-mcp`).
+- Agent budget (`agent-budget.yaml`): a token with a realm role `agent-*` gets, per `sub`, 60
+  `/mcp` requests a minute and a 200000-token model bucket refilled at 200000 a day (8334 an hour;
+  v1.7.0 has no Days unit; at most ~400000 in any 24 h), provider-reported usage; then 429
+  (on `/mcp`: HTTP 200 with JSON-RPC error "rate limit exceeded", as MCP reports errors).
+  Humans have no budget.
 - `chat` :8080 — Open WebUI and opted-in kagent agents; static key `lab-gateway-chat-key`. Every request
   gets the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).
 - Laptop path: NodePort 30080 bound to 127.0.0.1 only (kube-proxy `nodeport-addresses`, set by
   `deploy/k3s-config.sh`); that bind plus SSH is the boundary.
 
 ## Gotchas (v1.7.0)
+
+- **Agent budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
+  of the policy refills every agent; a second replica would double the budget.
 - `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
   depends on `rovo-mcp` (without it the proxy answers 404).
 

@@ -1,4 +1,4 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: platform
-resources: [network-policies.yaml, gateway.yaml, auth.yaml, models.yaml, chat-prompt.yaml, retry.yaml, timeout.yaml, tracing.yaml, nodeport.yaml, metrics.yaml]
+resources: [network-policies.yaml, gateway.yaml, auth.yaml, models.yaml, chat-prompt.yaml, retry.yaml, timeout.yaml, tracing.yaml, nodeport.yaml, metrics.yaml, agent-budget.yaml]
