@@ -101,8 +101,10 @@ flowchart LR
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
-  token proxy in `agents` (client credentials per call, cached; no token in a Secret); only the
-  agent pod reaches the proxy.
+  token proxy in `agents` (client credentials per call, cached; no token in a Secret) for both its
+  model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
+  60 `/mcp` requests a minute and 200000 model tokens a day, then 429; the proxy ends a run at 8
+  tool calls.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
   `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
   `lab-gateway` `chat`. No other namespace reaches the controller or the agent pods.

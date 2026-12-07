@@ -44,7 +44,7 @@ file, a missing owner or an unknown tier.
 | Agent | Owner | Tier | Data class | Model | MCP servers | Skills |
 |---|---|---|---|---|---|---|
 | [`contoso-assistant`](agents/contoso-assistant.md) | ai-platform | internal | confidential | `lab/coder` | Atlassian Rovo, Contoso HR, Web search | `cite-sources`, `web-research` |
-| [`jira-digest`](../platform/jira-digest/manifests/agent.yaml) | ai-platform | internal | internal | kagent `default-model-config` | Atlassian Rovo | - |
+| [`jira-digest`](../platform/jira-digest/manifests/agent.yaml) | ai-platform | internal | internal | kagent `jira-digest-model` | Atlassian Rovo | - |
 
 **Skills**
 
