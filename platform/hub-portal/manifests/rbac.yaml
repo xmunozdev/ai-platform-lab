@@ -1,0 +1,30 @@
+# The portal reads; it never writes (ADR 0029: changes go through PRs). get/list on kagent's
+# Agents and ModelConfigs in agents, and get on the one agent-budget policy in platform.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: hub-portal-read, namespace: agents}
+rules:
+  - apiGroups: [kagent.dev]
+    resources: [agents, modelconfigs]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: hub-portal-read, namespace: agents}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: hub-portal-read}
+subjects: [{kind: ServiceAccount, name: hub-portal, namespace: portal}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: hub-portal-read, namespace: platform}
+rules:
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    resourceNames: [lab-gateway-agent-budget]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: hub-portal-read, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: hub-portal-read}
+subjects: [{kind: ServiceAccount, name: hub-portal, namespace: portal}]

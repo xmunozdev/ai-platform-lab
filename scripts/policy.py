@@ -7,7 +7,7 @@ object from one rule in its `policy-exemptions` file: `<rule> <Kind>/<name>  # r
 """
 import argparse, json, sys, yaml
 
-NAMESPACES = {"platform", "identity", "tools", "agents", "observability", "cert-manager", "flux-system", "lab-smoke"}
+NAMESPACES = {"platform", "identity", "tools", "agents", "observability", "portal", "cert-manager", "flux-system", "lab-smoke"}
 CLUSTER_SCOPED = {
     "Namespace", "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition",
     "PriorityClass", "StorageClass", "PersistentVolume", "IngressClass", "RuntimeClass",

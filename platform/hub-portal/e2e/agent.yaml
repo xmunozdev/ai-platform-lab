@@ -1,0 +1,19 @@
+# A stand-in Agent and ModelConfig (no kagent controller, so no pod and no status). Not named as
+# jira-digest: the VM's real ones are platform/jira-digest's.
+apiVersion: kagent.dev/v1alpha2
+kind: ModelConfig
+metadata: {name: smoke-hub-model, namespace: agents}
+spec:
+  provider: OpenAI
+  model: fast
+  openAI: {baseUrl: http://smoke-hub.invalid/v1}
+---
+apiVersion: kagent.dev/v1alpha2
+kind: Agent
+metadata: {name: smoke-hub-agent, namespace: agents}
+spec:
+  type: Declarative
+  declarative:
+    runtime: go
+    modelConfig: smoke-hub-model
+    systemMessage: Stand-in for the portal's e2e.

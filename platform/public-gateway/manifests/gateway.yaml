@@ -44,7 +44,7 @@ spec:
       allowedRoutes:
         namespaces: {from: Same}
         kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]
-    # TLS ends here with the Let's Encrypt certificate for both names (certificate.yaml).
+    # TLS ends here with the Let's Encrypt certificate for every public name (certificate.yaml).
     - name: https
       protocol: HTTPS
       port: 443

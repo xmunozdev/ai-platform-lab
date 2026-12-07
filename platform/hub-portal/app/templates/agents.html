@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Agents{% endblock %}
+{% block main %}
+<h1>Agents</h1>
+<p id="budget">Budget at the gateway, per agent identity: {% for b in limits %}{{ b }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}.</p>
+{% for a in agents %}
+<article id="agent-{{ a.name }}">
+  <header><strong>{{ a.name }}</strong> · ready: {{ a.ready }}</header>
+  <dl>
+    <dt>Owner · tier</dt><dd>{{ a.owner }} · {{ a.tier }}</dd>
+    <dt>Model alias</dt><dd>{{ a.model }}</dd>
+    <dt>Identity</dt><dd>{{ a.identity }}</dd>
+    <dt>Tools</dt><dd>{% for t in a.tools %}<code>{{ t }}</code> {% else %}none{% endfor %}</dd>
+    <dt>Budget at the gateway</dt><dd>{% for b in a.budget %}{{ b }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}</dd>
+  </dl>
+</article>
+{% else %}
+<p>No agents.</p>
+{% endfor %}
+{% endblock %}

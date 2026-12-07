@@ -1,0 +1,165 @@
+{
+ "agents": {
+  "contoso-assistant": {
+   "dataClass": "confidential",
+   "owner": "ai-platform",
+   "tier": "internal"
+  },
+  "jira-digest": {
+   "dataClass": "internal",
+   "owner": "ai-platform",
+   "tier": "internal"
+  }
+ },
+ "servers": [
+  {
+   "auth": "Secret atlassian-mcp",
+   "dataClass": "internal",
+   "description": "Jira issues and Confluence pages of the Contoso Iberia site",
+   "owner": "it-collaboration",
+   "target": "atlassian",
+   "tier": "external",
+   "title": "Atlassian Rovo",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant",
+      "jira-digest"
+     ],
+     "name": "searchJiraIssuesUsingJql",
+     "roles": [
+      "employee",
+      "agent-jira-digest"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant",
+      "jira-digest"
+     ],
+     "name": "getJiraIssue",
+     "roles": [
+      "employee",
+      "agent-jira-digest"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "getJiraCurrentUser",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "searchConfluence",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "getConfluenceContent",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "listConfluenceSpaces",
+     "roles": [
+      "employee"
+     ]
+    }
+   ]
+  },
+  {
+   "auth": "OBO, aud contoso-hr",
+   "dataClass": "confidential",
+   "description": "Absences and salary bands of Contoso Iberia (fake data)",
+   "owner": "hr-platform",
+   "target": "contoso-hr",
+   "tier": "internal",
+   "title": "Contoso HR",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "get_my_absences",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "get_team_absences",
+     "roles": [
+      "manager",
+      "hr"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "get_salary_bands",
+     "roles": [
+      "hr",
+      "finance"
+     ]
+    }
+   ]
+  },
+  {
+   "auth": "none (public)",
+   "dataClass": "public",
+   "description": "Public web search (SearXNG) and page reading; results are untrusted web content",
+   "owner": "ai-platform",
+   "target": "web-search",
+   "tier": "internal",
+   "title": "Web search",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "web_search",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "web_fetch",
+     "roles": [
+      "employee"
+     ]
+    }
+   ]
+  }
+ ]
+}

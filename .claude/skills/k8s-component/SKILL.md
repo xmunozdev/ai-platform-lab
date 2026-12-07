@@ -49,8 +49,10 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 
 ## Rules
 
-- **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability` (+ `cert-manager`,
+- **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability`, `portal` (+ `cert-manager`,
   `flux-system`, `lab-smoke` for their owners only).
+  A new namespace: `infra/k3s` (Namespace, quota, default-deny), `scripts/policy.py`, and the
+  namespace lists of policies it must pass (e.g. Keycloak's ingress).
 - **Resources:** requests + limits on every container; fit the namespace quota (`infra/k3s`),
   plus one rolling-update surge pod.
   `docs/architecture.md` tables regenerate from the render.

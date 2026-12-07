@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No `namespace:` here: the route, a policy and a Role live in platform, a Role in agents, the rest
+# in portal. Each object sets its own.
+resources: [hub-portal.yaml, rbac.yaml, network-policies.yaml, route.yaml]
+# catalog.json is written by catalog/mcp.py (never by hand); a change rolls the pod.
+configMapGenerator:
+  - name: hub-portal-catalog
+    namespace: portal
+    files: [catalog.json]

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""public-gateway, the lab's only public entry (ADR 0016): HTTP redirects to HTTPS; both names
-serve the issued certificate; auth exposes the realm logins and nothing else (no admin, no
+"""public-gateway, the lab's only public entry (ADR 0016): HTTP redirects to HTTPS; every public
+name serves the issued certificate; auth exposes the realm logins and nothing else (no admin, no
 master realm, no traversal, no spoofed forwarded headers); the model API isn't public; only
-public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers and xDS. "The
-internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
+public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers, xDS and the routes'
+backends. "The internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
 repeats it from the real internet)."""
 import os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import AUTH, CODE, Browser, Smoke, jload
+from smoke import AUTH, CODE, HUB, Browser, Smoke, jload
 
 P = "platform"
 ISSUER = f"https://{AUTH}/realms/lab-admin"
@@ -33,14 +33,14 @@ for path in (f"{AUTH}/x?y=1", f"{AUTH}/realms/lab-admin/.well-known/openid-confi
     r = get("http://" + path)
     s.check(f"http://{path} -> 301 https://{path}", (r.st, r.loc) == (301, "https://" + path), f"{r.st} {r.loc}")
 leaf = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", s.secret(P, "public-gateway-tls", "tls.crt"), re.S)
-for host in (AUTH, CODE):
+for host in (AUTH, CODE, HUB):
     rc, out = s.sh(br.pod, 'h="$1"; shift; curl -sS -m 20 --cacert /tmp/ca.pem "$@" -o /dev/null -w "%{certs}" "https://$h/"',
                    host, *br.res)
     served = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", out, re.S)
     san = (re.findall(r"X509v3 Subject Alternative Name:\s*(.*)", out) or [""])[0]
-    s.check(f"https://{host} serves the issued certificate for both names (verified against Pebble's chain)",
+    s.check(f"https://{host} serves the issued certificate for every public name (verified against Pebble's chain)",
             rc == 0 and leaf and served and served.group(0).split() == leaf.group(0).split()
-            and f"DNS:{AUTH}" in san and f"DNS:{CODE}" in san, out[-200:] if rc else san)
+            and all(f"DNS:{h}" in san for h in (AUTH, CODE, HUB)), out[-200:] if rc else san)
 
 # ---------------------------------------------------------------- auth: realm logins only
 r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration")

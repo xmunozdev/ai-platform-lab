@@ -92,6 +92,9 @@ spec:
             # Fills ${JIRA_DIGEST_AGENT_CLIENT_SECRET} (client jira-digest-agent) in realms/contoso.json.
             - name: JIRA_DIGEST_AGENT_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: jira-digest-agent-client, key: client-secret}}
+            # Fills ${HUB_PORTAL_CLIENT_SECRET} (client hub-portal) in realms/lab-admin.json.
+            - name: HUB_PORTAL_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-hub-portal, key: client-secret}}
             # The image default (70% of the limit) leaves too little room for metaspace and threads.
             - {name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25"}
           resources:

@@ -4,11 +4,12 @@ The only public entry (ADR 0016): a second agentgateway Gateway in `platform` wi
 proxy, LoadBalancer :80/:443. Separate from `lab-gateway` so an edge mistake can't expose the
 model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manager`, `keycloak`.
 
-- `:443` TLS (Let's Encrypt, one Certificate for both names); `:80` ACME + 301 to https.
+- `:443` TLS (Let's Encrypt, one Certificate for all names); `:80` ACME + 301 to https.
 - `auth.lab.xmunoz.dev`: only `/realms/lab-admin`, `/realms/contoso`, `/resources` → Keycloak;
   everything else 404. Sets `X-Forwarded-Proto/Host/Port` (set, not appended), drops client
   `X-Forwarded-For/-Prefix`. Non-normalized paths get 400 before routing.
-- `code.lab.xmunoz.dev`: route ships with `platform/oauth2-proxy`.
+- `code.lab.xmunoz.dev`: route ships with `platform/oauth2-proxy`; `hub.lab.xmunoz.dev` with
+  `platform/hub-portal`. A new name needs its DNS record before the merge (HTTP-01).
 - `/v1/*` is never served here.
 - k3s ServiceLB binds host ports ahead of ufw: "only one LoadBalancer" is the control. The
   Edge check workflow probes it from the internet after each deploy.
