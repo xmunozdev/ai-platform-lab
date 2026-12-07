@@ -114,9 +114,10 @@ s.denial("asked to read Confluence, the agent (not offered the tool) answers and
 
 # ---------------------------------------------------------------- run cap and budgets
 before = calls()
-code, body = a2a("Open ITS-1: use getJiraIssue again and again.")
+# The mock asks for two calls a turn unless the request turns parallel tool calls off.
+code, body = a2a("Open ITS-1: use getJiraIssue again and again in parallel.")
 n = calls().get("getJiraIssue", 0) - before.get("getJiraIssue", 0)
-s.check("a run that keeps calling tools stops at 8 tool calls and says so",
+s.check("a run that keeps calling tools, two at a time if allowed, stops at exactly 8 and says so",
         code == 200 and "limit of 8 tool calls" in body and n == 8, f"{n} calls; {code} {body[-160:]}")
 
 
@@ -144,12 +145,15 @@ def budget_agent():
 
 
 def statuses(token, path, body, n):
-    """HTTP statuses of n POSTs of body to lab-gateway's path with the token, in order."""
-    _, out = s.sh(gw, 'i=0; while [ $i -lt "$4" ]; do curl -sS -m 30 -o /dev/null -w "%{http_code}\\n" '
+    """Statuses of n POSTs of body to lab-gateway's path with the token, in order; 429 only when the
+    body is the gateway limiter's ("rate limit exceeded"), else 0."""
+    _, out = s.sh(gw, 'i=0; while [ $i -lt "$4" ]; do c="$(curl -sS -m 30 -o /tmp/b -w "%{http_code}" '
                       '-H "authorization: Bearer $1" -H "content-type: application/json" '
-                      '-H "accept: application/json, text/event-stream" -d "$3" "$2"; i=$((i+1)); done',
+                      '-H "accept: application/json, text/event-stream" -d "$3" "$2")"; '
+                      'echo "$c $(grep -c "rate limit exceeded" /tmp/b)"; i=$((i+1)); done',
                   token, f"http://lab-gateway.{P}.svc{path}", body, str(n), timeout=600)
-    return [int(x) for x in out.split() if x.isdigit()]
+    pairs = [l.split() for l in out.splitlines() if len(l.split()) == 2 and l.split()[0].isdigit()]
+    return [0 if c == "429" and g == "0" else int(c) for c, g in pairs]
 
 
 bot = budget_agent()

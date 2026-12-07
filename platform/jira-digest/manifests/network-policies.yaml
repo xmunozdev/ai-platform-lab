@@ -25,8 +25,8 @@ spec:
           podSelector: {matchLabels: {app: keycloak}}
       ports: [{port: 8080, protocol: TCP}]
 ---
-# The jira-digest agent pod: egress to its token proxy (adds to kagent-agents' controller and
-# listener chat).
+# The jira-digest agent pod: egress to its token proxy, its only way to models and tools (adds to
+# kagent-agents' controller egress; it has no listener chat label).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: jira-digest-agent}

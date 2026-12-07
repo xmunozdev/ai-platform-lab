@@ -6,7 +6,8 @@
 //
 // Run cap: kagent 0.10.7's Go runtime has no step limit, so a model request whose messages already
 // hold MAX_TOOL_CALLS tool results since the last user message is answered here, without the model:
-// the run ends saying it stopped at the cap.
+// the run ends saying it stopped at the cap. Every forwarded model request with tools gets
+// parallel_tool_calls: false, so a turn adds at most one call and the cap is exact.
 var TOKEN_URL = 'http://keycloak.identity.svc.cluster.local:8080/realms/contoso/protocol/openid-connect/token';
 var MAX_TOOL_CALLS = 8;
 
@@ -26,7 +27,7 @@ async function token() {
   return j.access_token;
 }
 
-async function forward(r, path) {
+async function forward(r, path, location) {
   try {
     r.variables.agent_token = await token();
   } catch (e) {
@@ -35,7 +36,7 @@ async function forward(r, path) {
     return r.return(502, '{"error":"token proxy: no agent token"}');
   }
   r.variables.agent_path = path;
-  r.internalRedirect('@gateway');
+  r.internalRedirect(location || '@gateway');
 }
 
 async function mcp(r) {
@@ -68,7 +69,13 @@ async function chat(r) {
       choices: [{index: 0, message: {role: 'assistant', content: text}, finish_reason: 'stop'}],
       usage: {prompt_tokens: 0, completion_tokens: 0, total_tokens: 0}}, base)));
   }
-  return forward(r, '/v1/chat/completions');
+  if (!req) {
+    r.headersOut['Content-Type'] = 'application/json';
+    return r.return(400, '{"error":"token proxy: the body is not JSON"}');
+  }
+  if (req.tools) req.parallel_tool_calls = false;
+  r.variables.agent_body = JSON.stringify(req);
+  return forward(r, '/v1/chat/completions', '@gateway_chat');
 }
 
 export default {mcp, chat};

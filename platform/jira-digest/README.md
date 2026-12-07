@@ -16,8 +16,9 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   (`kagent.dev/discovery: disabled`), so the controller never calls the proxy.
 - Traces: its model and tool spans on `lab-gateway` carry the agent's service-account `sub`.
 - Limits: the gateway's agent budget (`platform/agentgateway` `agent-budget.yaml`, per `sub`), and
-  a run cap in the proxy: a model request with 8 tool results since the last user message gets
-  "Stopped: … limit of 8 tool calls" without reaching the model (kagent 0.10.7 has no step cap).
+  a run cap in the proxy: parallel tool calls off, and a model request with 8 tool results since
+  the last user message gets "Stopped: … limit of 8 tool calls" without reaching the model
+  (kagent 0.10.7 has no step cap).
 - Catalog: owner and tier in `catalog/inventory.yaml` (`manifest:` points here).
 
 ## Gotchas
@@ -27,7 +28,8 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   read-only Jira tools (owner-accepted until kagent runs behind trusted-proxy).
 - e2e: the model mock calls a tool only when the prompt says "use <tool>" (each turn if it also
   says "again and again"); the token budget is 300 a day; the Rovo stand-in serves
-  `data/fake-contoso/jira.json` for JQL with `project = X` and `status != Done`.
+  `data/fake-contoso/jira.json` for JQL with `project = X` and `status != Done`. A smoke run
+  spends ~60 of the agent's tokens (refill 15 an hour): `e2e.sh --reuse` drains it after ~5 runs.
 
 **Secret** (owner, ns `agents`): `jira-digest-agent-client` (`client-secret`), the same value as
 in `identity` (steps: `platform/keycloak/README.md`).

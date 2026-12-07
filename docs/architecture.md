@@ -75,7 +75,7 @@ flowchart LR
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
-| `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
+| `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
@@ -103,8 +103,8 @@ flowchart LR
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
   token proxy in `agents` (client credentials per call, cached; no token in a Secret) for both its
   model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
-  60 `/mcp` requests a minute and 200000 model tokens a day, then 429; the proxy ends a run at 8
-  tool calls.
+  60 `/mcp` requests a minute and a 200000-token bucket refilled at 200000 a day, then 429; the
+  proxy turns parallel tool calls off and ends a run at 8 tool calls.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
   `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
   `lab-gateway` `chat`. No other namespace reaches the controller or the agent pods.
