@@ -24,7 +24,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   until it has them); the proxy strips the token upstream. `/mcp` lives here (`platform/rovo-mcp`).
 - Agent budget (`agent-budget.yaml`): a token with a realm role `agent-*` gets, per `sub`, 60
   `/mcp` requests a minute and a 200000-token model bucket refilled at 200000 a day (8334 an hour;
-  v1.7.0 has no Days unit; at most ~400000 in any 24 h), provider-reported usage; then 429.
+  v1.7.0 has no Days unit; at most ~400000 in any 24 h), provider-reported usage; then 429
+  (on `/mcp`: HTTP 200 with JSON-RPC error "rate limit exceeded", as MCP reports errors).
   Humans have no budget.
 - `chat` :8080 — Open WebUI and opted-in kagent agents; static key `lab-gateway-chat-key`. Every request
   gets the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).

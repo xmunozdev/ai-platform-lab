@@ -145,15 +145,16 @@ def budget_agent():
 
 
 def statuses(token, path, body, n):
-    """Statuses of n POSTs of body to lab-gateway's path with the token, in order; 429 only when the
-    body is the gateway limiter's ("rate limit exceeded"), else 0."""
+    """Statuses of n POSTs of body to lab-gateway's path with the token, in order; 429 for the gateway
+    limiter's refusal ("rate limit exceeded": HTTP 429 on models, HTTP 200 with that JSON-RPC error
+    on /mcp in v1.7.0), 0 for a 429 that isn't the limiter's."""
     _, out = s.sh(gw, 'i=0; while [ $i -lt "$4" ]; do c="$(curl -sS -m 30 -o /tmp/b -w "%{http_code}" '
                       '-H "authorization: Bearer $1" -H "content-type: application/json" '
                       '-H "accept: application/json, text/event-stream" -d "$3" "$2")"; '
                       'echo "$c $(grep -c "rate limit exceeded" /tmp/b)"; i=$((i+1)); done',
                   token, f"http://lab-gateway.{P}.svc{path}", body, str(n), timeout=600)
     pairs = [l.split() for l in out.splitlines() if len(l.split()) == 2 and l.split()[0].isdigit()]
-    return [0 if c == "429" and g == "0" else int(c) for c, g in pairs]
+    return [429 if g != "0" else 0 if c == "429" else int(c) for c, g in pairs]
 
 
 bot = budget_agent()
@@ -168,7 +169,7 @@ s.denial("an agent identity past its daily token budget gets 429 on models",
          why=f"{len(spent)} calls, statuses {sorted(set(spent))}",
          control_why=f"the agent's first call {spent[:1]} or Marta's after it {after_marta} wasn't 200")
 burst, marta_burst = (statuses(bot, "/mcp", INIT, 70) if bot else []), statuses(ct.token(), "/mcp", INIT, 70)
-s.denial("an agent identity past 60 /mcp requests a minute gets 429",
+s.denial("an agent identity past 60 /mcp requests a minute gets the gateway's rate-limit error",
          control=burst[:1] == [200] and marta_burst.count(200) == 70, blocked=429 in burst,
          why=f"statuses {sorted(set(burst))}", control_why=f"the agent's first or Marta's 70 /mcp requests failed: "
                                                          f"{burst[:1]} {sorted(set(marta_burst))}")
