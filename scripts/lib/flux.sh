@@ -41,22 +41,41 @@ flux_expected_rev() {
 # Wait up to <seconds> for Kustomization <name> to be Ready on its current spec at a revision
 # containing <rev>, after a reconcile requested here: so what follows sees an apply by the
 # kustomize-controller running now (with its current --override-manager flags), not an old one.
-# Re-requests every 15 s (same token), and nudges lab-root, which creates <name> on the VM.
+# Re-requests every 15 s (same token), and nudges lab-root, which creates <name> on the VM. Stops
+# early when Flux gave up on that reconcile (flux_gave_up), for flux_apply, flux_ready and --reuse.
 flux_wait() {
-  local name="$1" secs="$2" rev="$3" i got token
+  local name="$1" secs="$2" rev="$3" i got token ready reason gens handled applied attempted
   token="$(date +%s%N)"
   for i in $(seq 1 "$secs"); do
     ((i % 15 == 1)) && _fk annotate --overwrite "kustomization/$name" "reconcile.fluxcd.io/requestedAt=$token" >/dev/null 2>&1
     ((i % 15 == 1 && i > 1)) && _fk annotate --overwrite kustomization/lab-root "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null 2>&1
-    got="$(_fk get kustomization "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} {.metadata.generation}/{.status.observedGeneration} {.status.lastHandledReconcileAt} {.status.lastAppliedRevision}' 2>/dev/null)"
-    if [[ "$got" =~ ^True\ ([0-9]+)/([0-9]+)\ ([0-9]+)\ (.*)$ && "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" &&
-      "${BASH_REMATCH[3]}" == "$token" && -n "$rev" && "${BASH_REMATCH[4]}" == *"$rev"* ]]; then
-      echo "${BASH_REMATCH[4]}"; return 0
+    got="$(_fk get kustomization "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].reason}|{.metadata.generation}/{.status.observedGeneration}|{.status.lastHandledReconcileAt}|{.status.lastAppliedRevision}|{.status.lastAttemptedRevision}' 2>/dev/null)"
+    IFS='|' read -r ready reason gens handled applied attempted <<<"$got"
+    if [[ "$ready" == True && "${gens%/*}" == "${gens#*/}" && "$handled" == "$token" && -n "$rev" && "$applied" == *"$rev"* ]]; then
+      echo "$applied"; return 0
+    fi
+    if flux_gave_up "$ready" "$reason" "$handled" "$attempted" "$token" "$rev"; then
+      echo "Flux gave up after ${i}s ($reason): $(_fk get kustomization "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
+      return 1
     fi
     sleep 1
   done
   echo "${got:-not found}: $(_fk get kustomization "$name" -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}' 2>&1)"
   return 1
+}
+
+# True when Flux gave up on the reconcile requested here (<token>, set after the apply, so that
+# attempt read the current spec) at a revision containing <rev>: Ready=False because the build
+# failed or the health check failed (timed out at the Kustomization's own `timeout`, or a `failed`
+# expression matched). Flux retries only after retryInterval (unset: = interval, 10m), past any
+# wait here; a short retryInterval would make this stop cut off that retry. Other False reasons (an
+# apply error, a dependency not Ready) may still pass soon, so the wait goes on. No generation
+# check: a failed first attempt leaves status.observedGeneration unset.
+#   flux_gave_up <ready> <reason> <handled-at> <attempted-rev> <token> <rev>
+flux_gave_up() {
+  local ready="$1" reason="$2" handled="$3" attempted="$4" token="$5" rev="$6"
+  [[ "$ready" == False && "$reason" =~ ^(HealthCheckFailed|BuildFailed)$ && "$handled" == "$token" &&
+    -n "$rev" && "$attempted" == *"$rev"* ]]
 }
 
 # install.sh of a Flux-managed component <c>: apply its Flux objects (e2e overlay on k3d), then
