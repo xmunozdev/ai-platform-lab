@@ -24,7 +24,8 @@ if [[ "$LAB_ENV" == e2e ]]; then
   k -n cert-manager rollout status deployment/pebble --timeout=120s
   ip="$(k get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
   [[ -n "$ip" ]] || { echo "public-gateway: the node has no InternalIP" >&2; exit 1; }
-  printf 'auth.lab.xmunoz.dev:53 code.lab.xmunoz.dev:53 {\n  hosts {\n    %s auth.lab.xmunoz.dev code.lab.xmunoz.dev\n  }\n}\n' "$ip" |
+  names="auth.lab.xmunoz.dev code.lab.xmunoz.dev hub.lab.xmunoz.dev"
+  printf '%s:53 {\n  hosts {\n    %s %s\n  }\n}\n' "${names// /:53 }" "$ip" "$names" |
     k -n kube-system create configmap coredns-custom --from-file=public-gateway.server=/dev/stdin \
       --dry-run=client -o yaml | k apply --server-side --field-manager=lab-public-gateway -f - >/dev/null
 fi

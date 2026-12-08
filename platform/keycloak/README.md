@@ -6,7 +6,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 ## Realms (`manifests/realms/`, imported at first boot)
 
 - **`lab-admin`**: owner only, TOTP required, brute-force lockout, no self-registration.
-  Client `opencode-web` (oauth2-proxy, confidential). No users in Git: the owner creates theirs
+  Clients `opencode-web` (code.lab's oauth2-proxy) and `hub-portal` (hub.lab's, PKCE S256
+  required), both confidential. No users in Git: the owner creates theirs
   with email `owner@lab.xmunoz.dev`, verified.
 - **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, manager of
   Marta), `marta` (employee). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
@@ -25,7 +26,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 - `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`, `jira-digest-agent`.
+  `open-webui`, `jira-digest-agent`; the VM's `lab-admin` predates `hub-portal`.
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
   password known from Git. Its Secret must exist on the VM before the merge (Recreate: else down).
 - Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
@@ -48,5 +49,6 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
+| `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
 
 Docs: keycloak.org/server/hostname · /importExport · /all-config · /securing-apps/token-exchange

@@ -32,6 +32,7 @@ flowchart LR
       ka["kagent<br/>A2A from labelled agents pods"]
       jd["jira-digest agent<br/>+ token proxy (own identity)"]
     end
+    hub["portal: hub portal<br/>oauth2-proxy + app · read-only"]
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     ws["tools: web-search MCP + SearXNG"]
     otel["observability: OTel collector"]
@@ -57,6 +58,8 @@ flowchart LR
   ka -- "chat key" --> gw
   jd -- "own token, 2 Jira tools" --> gw
   jd --> kc
+  pgw -- "hub.lab, lab-admin login" --> hub
+  hub -- "redeem, JWKS" --> kc
 
 ```
 
@@ -69,13 +72,14 @@ flowchart LR
 | `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 11 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
-| `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab` + `code.lab` | Front Door / App Gateway |
+| `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab` | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
+| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget) and MCP catalog by role; reads only, changes go through PRs (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
@@ -148,6 +152,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
+| platform/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
@@ -156,7 +161,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.16 GiB** |
+| **All** (excl. Jobs) | | **5.38 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -174,6 +179,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.1.0`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

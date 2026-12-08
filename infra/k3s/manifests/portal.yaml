@@ -1,0 +1,27 @@
+# Namespace portal: the hub portal alone (ADR 0029), apart from platform and agents. Pod Security
+# labels, container defaults, memory quota (ADR
+# 0011); the quota fits the portal pod plus one rolling-update surge pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: portal
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: container-defaults, namespace: portal}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {cpu: 500m, memory: 256Mi}
+      max: {memory: 512Mi}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: memory, namespace: portal}
+spec:
+  hard: {requests.memory: 512Mi, limits.memory: 512Mi, pods: "6"}

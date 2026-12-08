@@ -1,7 +1,7 @@
 # infra/k3s: cluster baseline
 
 Landing-zone guardrails every lab namespace inherits (ADR 0011): `platform`, `identity`,
-`tools`, `agents`, `observability`, `cert-manager`, `flux-system`, plus `lab-smoke`. k3s itself
+`tools`, `agents`, `observability`, `portal`, `cert-manager`, `flux-system`, plus `lab-smoke`. k3s itself
 is installed by `deploy/bootstrap-vm.sh`.
 
 Each namespace gets:

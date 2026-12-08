@@ -1,0 +1,41 @@
+# Hub portal traffic on top of the portal and platform default-deny (DNS from infra/k3s).
+#
+# The portal pod: ingress only from the public-gateway proxy on 4180 (oauth2-proxy). Egress:
+# Keycloak (token, JWKS; Keycloak admits it by lab.ai/keycloak-client) and the API server. The API
+# server is the `kubernetes` Service (443), but kube-router matches after DNAT, so the rule names the
+# real port 6443; the node IP differs between k3d and the VM, hence 0.0.0.0/0 on that port only
+# (as in platform/agentgateway).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hub-portal, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: hub-portal}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
+      ports: [{port: 4180, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 6443, protocol: TCP}]
+---
+# The public-gateway proxy may send to the portal (shipped here, so the edge gains this path only
+# with the route).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: public-gateway-to-hub-portal, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: portal}}
+          podSelector: {matchLabels: {app: hub-portal}}
+      ports: [{port: 4180, protocol: TCP}]

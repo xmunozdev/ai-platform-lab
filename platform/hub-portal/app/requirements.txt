@@ -1,0 +1,11 @@
+# Full lock (pip freeze of a clean Python 3.13 venv); installed with --no-deps, so every package is
+# here. Top level: starlette, uvicorn, jinja2.
+anyio==4.16.0
+click==8.5.1
+h11==0.16.0
+idna==3.20
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+starlette==1.10.0
+typing_extensions==4.16.0
+uvicorn==0.54.0

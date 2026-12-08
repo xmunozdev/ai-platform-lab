@@ -25,7 +25,7 @@ BUSYBOX = "busybox:1.37"
 CURL = "curlimages/curl:8.22.0"
 NODE_NS = "lab-smoke"  # PSA privileged; VAP lab-smoke-probes admits only restricted hostNetwork pods
 SETTLE = 10  # seconds for the policy controller to program a new pod (infra/k3s/README.md)
-AUTH, CODE = "auth.lab.xmunoz.dev", "code.lab.xmunoz.dev"
+AUTH, CODE, HUB = "auth.lab.xmunoz.dev", "code.lab.xmunoz.dev", "hub.lab.xmunoz.dev"
 
 
 class Smoke:
@@ -453,7 +453,7 @@ class Browser:
             return False
         self.lb = self.s.out("-n", "platform", "get", "svc", "public-gateway",
                              "-o", "jsonpath={.status.loadBalancer.ingress[0].ip}")
-        self.res = [x for h in (AUTH, CODE) for x in ("--resolve", f"{h}:443:{self.lb}", "--resolve", f"{h}:80:{self.lb}")]
+        self.res = [x for h in (AUTH, CODE, HUB) for x in ("--resolve", f"{h}:443:{self.lb}", "--resolve", f"{h}:80:{self.lb}")]
         chain = self.s.secret("platform", "public-gateway-tls", "tls.crt")
         ca = "".join(re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----\n?", chain, re.S)[1:2])
         self.s.sh(self.pod, "cat > /tmp/ca.pem", input=ca)
@@ -504,12 +504,13 @@ echo done'''
                            "user", action, name, email, password, timeout=120)
         return out.splitlines()[-1:] == ["done"]
 
-    def login(self, jar, user, password):
-        """lab-admin password + TOTP enrolment until Open WebUI's page. Returns (step, secret,
-        callback, last): step "home" when done, else the last step reached."""
+    def login(self, jar, user, password, host=CODE, title="<title>Open WebUI"):
+        """lab-admin password + TOTP enrolment on `host` until its page (`title` in it; default
+        Open WebUI at code.lab). Returns (step, secret, callback, last): step "home" when done,
+        else the last step reached."""
         self.new_jar(jar)
         step, secret, cb = "start", "", None
-        r = self.follow(jar, self.get(jar, f"https://{CODE}/"))
+        r = self.follow(jar, self.get(jar, f"https://{host}/"))
         if r.form("password"):
             step, r = "password", self.follow(jar, self.submit(jar, "password", r, username=user, password=password))
         if step == "password" and r.form("totp") and "totpSecret" in r.form("totp")["hidden"]:
@@ -517,11 +518,11 @@ echo done'''
             while time.time() % 30 > 26:  # not at the end of a 30 s window
                 time.sleep(1)
             r = self.submit(jar, "totp", r, totp=totp(secret), userLabel="smoke")
-        if step == "totp" and r.st == 302 and r.loc.startswith(f"https://{CODE}/oauth2/callback?"):
+        if step == "totp" and r.st == 302 and r.loc.startswith(f"https://{host}/oauth2/callback?"):
             step, r = "callback", self.get(jar, r.loc)
             cb = r
-        if step == "callback" and r.st == 302 and r.loc in ("/", f"https://{CODE}/"):
-            step, r = "landed", self.get(jar, f"https://{CODE}/")
-        if step == "landed" and r.st == 200 and "<title>Open WebUI" in r.body:
+        if step == "callback" and r.st == 302 and r.loc in ("/", f"https://{host}/"):
+            step, r = "landed", self.get(jar, f"https://{host}/")
+        if step == "landed" and r.st == 200 and title in r.body:
             step = "home"
         return step, secret, cb, r

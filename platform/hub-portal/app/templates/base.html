@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Hub portal</title>
+  <link rel="stylesheet" href="/static/pico.css">
+</head>
+<body>
+  <header>
+    <nav>
+      <ul><li><strong>Hub portal</strong></li></ul>
+      <ul><li><a href="/">Agents</a></li><li><a href="/mcp">MCP servers</a></li><li><small>{{ user }}</small></li></ul>
+    </nav>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+  <footer><small>Read-only. Changes go through Git (ADR 0029).</small></footer>
+</body>
+</html>

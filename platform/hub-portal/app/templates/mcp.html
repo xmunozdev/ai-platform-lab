@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}MCP servers{% endblock %}
+{% block main %}
+<h1>MCP servers</h1>
+{% for s in servers %}
+<article id="server-{{ s.target }}">
+  <header><strong>{{ s.title }}</strong> (<code>{{ s.target }}</code>) · {{ s.description }}</header>
+  <p>Owner {{ s.owner }} · tier {{ s.tier }} · data class {{ s.dataClass }} · auth {{ s.auth }}</p>
+  <table>
+    <thead><tr><th>Tool</th><th>Roles</th><th>Agents</th></tr></thead>
+    <tbody>
+    {% for t in s.tools %}
+      <tr><td><code>{{ t.name }}</code></td><td>{{ t.roles | join(", ") }}</td><td>{{ t.agents | join(", ") or "-" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</article>
+{% endfor %}
+{% endblock %}

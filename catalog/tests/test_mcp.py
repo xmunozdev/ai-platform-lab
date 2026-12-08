@@ -22,7 +22,8 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests"):
+        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests",
+                  "platform/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
         for f in ("catalog/README.md", mcp.INVENTORY):
             shutil.copy(ROOT / f, self.tmp / f)
@@ -53,6 +54,7 @@ class McpCatalogTests(unittest.TestCase):
     def test_catalog_edit_without_rerun_is_stale(self):
         self.edit("catalog/mcp/contoso-hr.yaml", "roles: [hr, finance]", "roles: [hr]")
         self.assertIn(f"{mcp.MANIFESTS}/tool-allowlist.yaml", mcp.stale(self.tmp))
+        self.assertIn(mcp.PORTAL, mcp.stale(self.tmp))
 
     def test_rejects_tool_without_role(self):
         self.rejects("contoso-hr.yaml: tool get_my_absences: no role", new=TOOL.replace("[employee]", "[]"))

@@ -19,3 +19,4 @@ resources:
   - ../../../platform/kagent-crds/flux
   - ../../../platform/kagent/flux
   - ../../../platform/jira-digest/flux
+  - ../../../platform/hub-portal/flux

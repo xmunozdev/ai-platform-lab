@@ -1,0 +1,5 @@
+# e2e only, applied before manifests/: the fake Secret, the smoke control policy and a stand-in
+# Agent + ModelConfig (CRDs only, no kagent controller: the portal reads them from the API).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [secrets.yaml, agent.yaml, network-policies.yaml]

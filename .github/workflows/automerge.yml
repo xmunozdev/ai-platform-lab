@@ -3,7 +3,8 @@
 # Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
 # be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
 # A GITHUB_TOKEN merge starts no `push` workflows, so the image workflows (contoso-hr-image,
-# web-search-image) are dispatched here (workflow_dispatch is the exception GITHUB_TOKEN may start).
+# web-search-image, hub-portal-image) are dispatched here (workflow_dispatch is the exception
+# GITHUB_TOKEN may start).
 name: Automerge
 
 on:
@@ -62,6 +63,11 @@ jobs:
           if jq -e '.files[].path | select(test("^platform/web-search/app/|^platform/web-search/manifests/web-search\\.yaml$"))' \
               <<<"$info" >/dev/null; then
             gh workflow run web-search-image.yml --ref main
+          fi
+          # Keep in sync with the push paths of hub-portal-image.yml.
+          if jq -e '.files[].path | select(test("^platform/hub-portal/app/|^platform/hub-portal/manifests/hub-portal\\.yaml$"))' \
+              <<<"$info" >/dev/null; then
+            gh workflow run hub-portal-image.yml --ref main
           fi
           # Merges made with GITHUB_TOKEN don't close the PR's "Closes #n" issues, so close those here.
           for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do

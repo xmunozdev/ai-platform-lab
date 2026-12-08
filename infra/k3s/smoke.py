@@ -6,7 +6,7 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Smoke
 
-NAMESPACES = ["platform", "identity", "tools", "agents", "observability", "cert-manager", "flux-system"]
+NAMESPACES = ["platform", "identity", "tools", "agents", "observability", "portal", "cert-manager", "flux-system"]
 NGINX = "nginxinc/nginx-unprivileged:1.29-alpine"
 s = Smoke("infra/k3s")
 
