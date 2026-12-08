@@ -73,7 +73,7 @@ flowchart LR
 | `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 11 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
-| `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `eval.lab` | Front Door / App Gateway |
+| `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab` (+ `auth.lab/eval`) | Front Door / App Gateway |
 | `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
@@ -110,7 +110,7 @@ flowchart LR
   model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
   60 `/mcp` requests a minute and a daily model token bucket (`agent-budget.yaml`), then 429; the
   proxy turns parallel tool calls off and ends a run at 8 tool calls.
-- **CI evals (ADR 0030):** GitHub-hosted CI → `eval.lab` → public-gateway → `lab-gateway`
+- **CI evals (ADR 0030):** GitHub-hosted CI → `auth.lab/eval` → public-gateway → `lab-gateway`
   listener `eval` (8081): Strict JWT, only clients `eval-ci-employee` / `eval-ci-hr` (client
   credentials, roles `employee` / `hr`+`employee`), else 403; models and `/mcp` with the role's
   tools; a daily token budget per identity (`eval.yaml`), then 429.

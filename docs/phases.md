@@ -42,7 +42,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   schedule and posting the digest stay an idea.
   *Verify:* the agent answers in-cluster; traces show its identity; past its budget → 429.
 - **9 Evals and governance** — calibrated judge; a contoso-hr golden set run as an employee and as
-  hr (roles decide what the assistant reveals); a public eval endpoint `eval.lab` for two CI
+  hr (roles decide what the assistant reveals); a public eval endpoint `auth.lab/eval` for two CI
   identities only (client credentials, own budget); an eval gate in CI on PRs that can change
   answers; AI Act fields per agent (purpose, risk, oversight, a review date that expires);
   optional Entra ID as second IdP.

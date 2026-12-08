@@ -31,7 +31,7 @@ spec:
 #   lab.ai/gateway-chat-client=true in agents (Open WebUI, kagent agents) on listener chat's 8080, and pods
 #   labelled lab.ai/gateway-mcp-client=true in agents (Open WebUI's /mcp with the user's token, the
 #   jira-digest token proxy with the agent's) on 80, and the public-gateway proxy on listener
-#   eval's 8081 (eval.lab.xmunoz.dev, ADR 0030);
+#   eval's 8081 (auth.lab.xmunoz.dev/eval, ADR 0030);
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
@@ -65,7 +65,7 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
       ports: [{port: 15020, protocol: TCP}]
-    # The public-gateway proxy (route eval.lab, ADR 0030), on listener eval only.
+    # The public-gateway proxy (route auth.lab/eval, ADR 0030), on listener eval only.
     - from:
         - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
       ports: [{port: 8081, protocol: TCP}]

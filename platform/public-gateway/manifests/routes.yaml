@@ -40,18 +40,23 @@ spec:
       # Cross-namespace: platform/keycloak/manifests/reference-grants.yaml allows it (ADR 0015).
       backendRefs: [{name: keycloak, namespace: identity, port: 8080}]
 ---
-# eval.lab.xmunoz.dev (ADR 0030): CI's eval identities reach lab-gateway's listener eval, which
-# authenticates and authorizes them (platform/agentgateway eval.yaml). Only the model API and
-# /mcp; nothing else on this host. The proxy's egress reaches that listener only.
+# auth.lab.xmunoz.dev/eval (ADR 0030): CI's eval identities reach lab-gateway's listener eval,
+# which authenticates and authorizes them (platform/agentgateway eval.yaml). A path on an existing
+# name: no DNS record or certificate name of its own. Only the model API and /mcp, prefix stripped;
+# the auth route's prefixes don't include /eval. The proxy's egress reaches that listener only.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata: {name: public-gateway-eval, namespace: platform}
 spec:
   parentRefs: [{name: public-gateway, sectionName: https}]
-  hostnames: [eval.lab.xmunoz.dev]
+  hostnames: [auth.lab.xmunoz.dev]
   rules:
-    - matches:
-        - path: {type: Exact, value: /v1/chat/completions}
-        - path: {type: Exact, value: /v1/models}
-        - path: {type: PathPrefix, value: /mcp}
+    - matches: [{path: {type: PathPrefix, value: /eval/v1/chat/completions}}]
+      filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /v1/chat/completions}}}]
+      backendRefs: [{name: lab-gateway, port: 8081}]
+    - matches: [{path: {type: PathPrefix, value: /eval/v1/models}}]
+      filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /v1/models}}}]
+      backendRefs: [{name: lab-gateway, port: 8081}]
+    - matches: [{path: {type: PathPrefix, value: /eval/mcp}}]
+      filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /mcp}}}]
       backendRefs: [{name: lab-gateway, port: 8081}]

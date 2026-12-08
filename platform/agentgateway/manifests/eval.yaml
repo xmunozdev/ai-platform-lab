@@ -1,6 +1,6 @@
 # Listener eval (ADR 0030): GitHub-hosted CI calls the real model and MCP path as its own
 # identities, like an APIM product for a CI subscription. public-gateway routes
-# eval.lab.xmunoz.dev here; the NetworkPolicy admits only its proxy.
+# auth.lab.xmunoz.dev/eval here (prefix stripped); the NetworkPolicy admits only its proxy.
 #  - JWT: Strict, realm contoso, aud lab-gateway (as listener http): no token → 401.
 #  - Authorization: only the client-credentials tokens of eval-ci-employee and eval-ci-hr
 #    (`azp`, the client that got the token). A user's or an agent's valid token → 403. Their

@@ -10,9 +10,9 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
   `X-Forwarded-For/-Prefix`. Non-normalized paths get 400 before routing.
 - `code.lab.xmunoz.dev`: route ships with `platform/oauth2-proxy`; `hub.lab.xmunoz.dev` with
   `platform/hub-portal`. A new name needs its DNS record before the merge (HTTP-01).
-- `eval.lab.xmunoz.dev` (ADR 0030): `/v1/chat/completions`, `/v1/models`, `/mcp` →
+- `auth.lab.xmunoz.dev/eval` (ADR 0030): `/eval/v1/chat/completions`, `/eval/v1/models`, `/eval/mcp` (prefix stripped) →
   `lab-gateway` listener `eval` (8081), which admits only CI's eval identities. The proxy's
-  egress reaches that listener only; `/v1/*` is served on no other host.
+  egress reaches that listener only; `/v1/*` is served nowhere else.
 - k3s ServiceLB binds host ports ahead of ufw: "only one LoadBalancer" is the control. The
   Edge check workflow probes it from the internet after each deploy.
 - Flux uses `wait: false` + health checks (proxy Deployment is created by the controller).

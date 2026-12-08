@@ -28,7 +28,7 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   a PR changing it), provider-reported usage; then 429
   (on `/mcp`: HTTP 200 with JSON-RPC error "rate limit exceeded", as MCP reports errors).
   Humans have no budget.
-- `eval` :8081 — CI from the internet via public-gateway's `eval.lab` (ADR 0030; `eval.yaml`):
+- `eval` :8081 — CI from the internet via public-gateway's `auth.lab/eval` (ADR 0030; `eval.yaml`):
   Strict JWT as `http`, then only `azp` `eval-ci-employee` / `eval-ci-hr` (else 403); per `sub`
   60 `/mcp` requests a minute and a daily token bucket shaped like the agent budget, then 429.
   Only the public-gateway proxy reaches it. Models and `/mcp` attach to it.
