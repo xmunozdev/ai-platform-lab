@@ -189,6 +189,13 @@ def installation_token(conf):
         return _token["value"]
 
 
+def forget_token(error):
+    """A 401 means the token was revoked (or the App key or installation changed): fetch a new one."""
+    if getattr(error, "code", None) == 401:
+        with _token_lock:
+            _token.update(value="", until=0.0)
+
+
 def portal_user(body):
     """The portal user a portal PR names (a `Portal-User: <email>` line in its body), else '-'."""
     for line in (body or "").splitlines():
@@ -211,13 +218,19 @@ def pr_row(p, runs):
             "state": "merged" if p.get("merged_at") else p["state"], "checks": checks(runs)}
 
 
+def is_portal(p):
+    """A PR from a `portal/` branch of this repo (not a fork's)."""
+    return p["head"]["ref"].startswith("portal/") and (p["head"].get("repo") or {}).get("full_name") == REPO
+
+
 def portal_prs(pulls, now=None):
-    """Open and recently merged PRs from `portal/` branches, newest first as GitHub lists them."""
+    """Open and recently merged portal PRs, once each, in the order given."""
     now = time.time() if now is None else now
-    keep = []
+    keep, seen = [], set()
     for p in pulls:
-        if not p["head"]["ref"].startswith("portal/"):
+        if not is_portal(p) or p["number"] in seen:
             continue
+        seen.add(p["number"])
         merged = p.get("merged_at")
         if p["state"] == "open" or (merged and now - epoch(merged) < RECENT):
             keep.append(p)
@@ -315,9 +328,12 @@ def prs_page(request):
     token, error, rows = *github_or_error(), []
     if token:
         try:
-            pulls = gh_request(f"/repos/{REPO}/pulls?state=all&sort=updated&direction=desc&per_page=50", token)
+            # Every open PR, then the recently updated closed ones (merged within RECENT).
+            pulls = (gh_request(f"/repos/{REPO}/pulls?state=open&per_page=100", token)
+                     + gh_request(f"/repos/{REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=50", token))
             rows = [pr_row(p, runs(token, p["head"]["sha"])) for p in portal_prs(pulls)]
         except (OSError, ValueError, KeyError, TypeError) as e:
+            forget_token(e)
             error = f"GitHub request failed ({getattr(e, 'code', type(e).__name__)})."
     return page(request, "prs.html", prs=rows, checks=CHECKS, error=error, repo=REPO)
 
@@ -329,11 +345,12 @@ def pr_page(request):
     n = request.path_params["number"]
     try:
         p = gh_request(f"/repos/{REPO}/pulls/{n}", token)
-        if not p["head"]["ref"].startswith("portal/"):
+        if not is_portal(p):
             raise HTTPException(404)
         row = pr_row(p, runs(token, p["head"]["sha"]))
         files = gh_request(f"/repos/{REPO}/pulls/{n}/files?per_page=100", token)
     except urllib.error.HTTPError as e:
+        forget_token(e)
         raise HTTPException(404 if e.code == 404 else 502)
     except (OSError, ValueError, KeyError, TypeError) as e:
         return page(request, "pr.html", pr=None, files=[], checks=CHECKS, repo=REPO,

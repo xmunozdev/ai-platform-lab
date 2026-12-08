@@ -125,8 +125,8 @@ one = br.get("user", f"https://{HUB}/prs/201") if step == "home" else None
 s.check("opening a portal PR shows its changed file and diff", one is not None and one.st == 200
         and f"<code>{f['filename']}</code>" in one.body and html.escape(f["patch"], quote=False) in one.body,
         one.brief() if one else "no session")
-# The stand-in gives its token only for an RS256 JWT, and the repo only for that token: PR data on
-# the page means the portal signed with the key and used the token, on the server.
+# The stand-in gives its token only for a JWT-shaped bearer (the RS256 signature is unit tested),
+# and the repo only for that token: PR data on the page means the portal used the App flow.
 key = s.secret("portal", "hub-portal-github", "private-key")
 key_lines = [l for l in key.splitlines() if l and not l.startswith("-----")]
 jwt_head = base64.urlsafe_b64encode(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()).rstrip(b"=").decode()

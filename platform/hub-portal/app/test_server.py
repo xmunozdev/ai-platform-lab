@@ -99,7 +99,7 @@ PEM = KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.
 
 def pull(n, ref, state="open", merged_at=None, body=""):
     return {"number": n, "title": f"t{n}", "state": state, "merged_at": merged_at, "body": body,
-            "head": {"ref": ref, "sha": f"sha{n}"}}
+            "head": {"ref": ref, "sha": f"sha{n}", "repo": {"full_name": "xmunozdev/ai-platform-lab"}}}
 
 
 class GitHub(unittest.TestCase):
@@ -129,8 +129,10 @@ class GitHub(unittest.TestCase):
     def test_lists_open_and_recently_merged_portal_prs_only(self):
         now = server.epoch("2026-12-08T00:00:00Z")
         pulls = [pull(1, "portal/a"), pull(2, "claude/b"), pull(3, "portal/c", "closed", "2026-12-01T00:00:00Z"),
-                 pull(4, "portal/d", "closed", "2026-10-01T00:00:00Z"), pull(5, "portal/e", "closed")]
-        self.assertEqual([p["number"] for p in server.portal_prs(pulls, now)], [1, 3])
+                 pull(4, "portal/d", "closed", "2026-10-01T00:00:00Z"), pull(5, "portal/e", "closed"), pull(1, "portal/a")]
+        fork = pull(6, "portal/f")
+        fork["head"]["repo"] = {"full_name": "someone/fork"}
+        self.assertEqual([p["number"] for p in server.portal_prs(pulls + [fork], now)], [1, 3])
 
     def test_row_has_portal_user_state_and_each_check(self):
         runs = [{"name": "check", "status": "completed", "conclusion": "success"},

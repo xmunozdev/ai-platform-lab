@@ -10,7 +10,10 @@
   },
   "head": {
    "ref": "portal/jira-digest-budget",
-   "sha": "sha201"
+   "sha": "sha201",
+   "repo": {
+    "full_name": "xmunozdev/ai-platform-lab"
+   }
   }
  },
  {
@@ -24,7 +27,10 @@
   },
   "head": {
    "ref": "portal/web-search-roles",
-   "sha": "sha202"
+   "sha": "sha202",
+   "repo": {
+    "full_name": "xmunozdev/ai-platform-lab"
+   }
   }
  },
  {
@@ -38,7 +44,10 @@
   },
   "head": {
    "ref": "claude/999-not-portal",
-   "sha": "sha203"
+   "sha": "sha203",
+   "repo": {
+    "full_name": "xmunozdev/ai-platform-lab"
+   }
   }
  },
  {
@@ -52,7 +61,10 @@
   },
   "head": {
    "ref": "portal/abandoned",
-   "sha": "sha204"
+   "sha": "sha204",
+   "repo": {
+    "full_name": "xmunozdev/ai-platform-lab"
+   }
   }
  }
 ]

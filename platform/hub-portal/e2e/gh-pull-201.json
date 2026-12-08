@@ -9,6 +9,9 @@
  },
  "head": {
   "ref": "portal/jira-digest-budget",
-  "sha": "sha201"
+  "sha": "sha201",
+  "repo": {
+   "full_name": "xmunozdev/ai-platform-lab"
+  }
  }
 }
