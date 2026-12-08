@@ -368,6 +368,18 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
 ) && pass "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't" ||
   fail "flux_gave_up: health check or build failed on our attempt stops; slow, retried or stale doesn't"
 
+# --- automerge.sh: which head branches Automerge may merge ---
+(
+  # shellcheck source=scripts/lib/automerge.sh
+  source scripts/lib/automerge.sh
+  ok=0
+  for b in claude/268-x portal/agent-budget-20261208-1-ab12; do automerge_branch "$b" false || ok=1; done
+  for b in feature/x main claude portal/ claude// xportal/a dependabot/npm/x; do automerge_branch "$b" false && ok=1; done
+  automerge_branch portal/a true && ok=1  # a fork's branch of the same name
+  exit "$ok"
+) && pass "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't" ||
+  fail "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't"
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))

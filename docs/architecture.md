@@ -129,7 +129,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  pr["claude/ PR"] --> ci["CI: check · e2e on k3d · guard"]
+  pr["claude/ or portal/ PR"] --> ci["CI: check · e2e on k3d · guard"]
   ci -- "guarded path" --> own["owner: human-approved"] --> m
   ci -- "green" --> m["Automerge"] --> flux["Flux on VM pulls main"]
   flux --> v["verify agent: Flux Ready?"]

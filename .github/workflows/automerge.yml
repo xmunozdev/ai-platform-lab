@@ -1,5 +1,6 @@
-# When check, e2e and guard are green on the head of a claude/ PR, squash-merge it. Flux on the VM
-# pulls main; the VM verify agent reports `vm-smoke` (ADR 0021).
+# When check, e2e and guard are green on the head of a claude/ or portal/ PR of this repo
+# (scripts/lib/automerge.sh), squash-merge it. Flux on the VM pulls main; the VM verify agent
+# reports `vm-smoke` (ADR 0021). Guard fails a PR with guarded paths until `human-approved`.
 # Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
 # be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
 # A GITHUB_TOKEN merge starts no `push` workflows, so the image workflows (contoso-hr-image,
@@ -27,10 +28,12 @@ jobs:
   merge:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      startsWith(github.event.workflow_run.head_branch, 'claude/')
+      github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
+      # workflow_run runs on main: the branch filter is main's, never the PR's.
+      - uses: actions/checkout@v5
+        with: {sparse-checkout: scripts/lib/automerge.sh, sparse-checkout-cone-mode: false, persist-credentials: false}
       - name: Merge when every required check is green
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,9 +41,13 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          source scripts/lib/automerge.sh
+          automerge_branch "$BRANCH" false || { echo "$BRANCH isn't a claude/ or portal/ branch"; exit 0; }
+          pr="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))[0].number // empty')"
           [[ -n "$pr" ]] || { echo "No open PR for $BRANCH"; exit 0; }
-          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,files)"
+          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,files,isCrossRepository)"
+          automerge_branch "$BRANCH" "$(jq -r .isCrossRepository <<<"$info")" || { echo "PR from a fork"; exit 0; }
           [[ "$(jq -r .headRefOid <<<"$info")" == "$SHA" ]] || { echo "PR head moved on; a newer run decides."; exit 0; }
           [[ "$(jq -r .isDraft <<<"$info")" == "false" ]] || { echo "Draft PR"; exit 0; }
           [[ "$(jq -r .baseRefName <<<"$info")" == "main" ]] || { echo "Base is not main"; exit 0; }
