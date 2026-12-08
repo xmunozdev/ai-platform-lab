@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """public-gateway, the lab's only public entry (ADR 0016): HTTP redirects to HTTPS; every public
 name serves the issued certificate; auth exposes the realm logins and nothing else (no admin, no
-master realm, no traversal, no spoofed forwarded headers); the model API isn't public; only
+master realm, no traversal, no spoofed forwarded headers); the model API is public on eval.lab only; only
 public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers, xDS and the routes'
 backends. eval.lab serves models to CI's eval identities only (ADR 0030). "The internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
 repeats it from the real internet)."""
@@ -34,14 +34,14 @@ for path in (f"{AUTH}/x?y=1", f"{AUTH}/realms/lab-admin/.well-known/openid-confi
     r = get("http://" + path)
     s.check(f"http://{path} -> 301 https://{path}", (r.st, r.loc) == (301, "https://" + path), f"{r.st} {r.loc}")
 leaf = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", s.secret(P, "public-gateway-tls", "tls.crt"), re.S)
-for host in (AUTH, CODE, HUB):
+for host in (AUTH, CODE, HUB, EVAL):
     rc, out = s.sh(br.pod, 'h="$1"; shift; curl -sS -m 20 --cacert /tmp/ca.pem "$@" -o /dev/null -w "%{certs}" "https://$h/"',
-                   host, *br.res)
+                   host, *br.res, "--resolve", f"{EVAL}:443:{br.lb}")
     served = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", out, re.S)
     san = (re.findall(r"X509v3 Subject Alternative Name:\s*(.*)", out) or [""])[0]
     s.check(f"https://{host} serves the issued certificate for every public name (verified against Pebble's chain)",
             rc == 0 and leaf and served and served.group(0).split() == leaf.group(0).split()
-            and all(f"DNS:{h}" in san for h in (AUTH, CODE, HUB)), out[-200:] if rc else san)
+            and all(f"DNS:{h}" in san for h in (AUTH, CODE, HUB, EVAL)), out[-200:] if rc else san)
 
 # ---------------------------------------------------------------- auth: realm logins only
 r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration")
@@ -83,7 +83,7 @@ routed = s.k("-n", P, "get", "httproute", "public-gateway-code")[0] == 0  # adde
 r = get(f"https://{CODE}/realms/lab-admin/.well-known/openid-configuration")
 s.check("code.lab doesn't serve Keycloak", r.st in ((302, 401) if routed else (404,)) and '"issuer"' not in r.body, r.brief())
 
-# ---------------------------------------------------------------- the model API isn't public
+# ---------------------------------------------------------------- the model API is public on eval.lab only
 ctl = s.curl(br.pod, "http://127.0.0.1:30080/v1/models", "-o", "/dev/null")[0]  # 401: no token on lab-gateway
 body = '{"model":"fast","messages":[{"role":"user","content":"hi"}],"max_tokens":1}'
 wrong = {}
@@ -94,7 +94,7 @@ for base in (f"https://{AUTH}", f"https://{CODE}", f"https://{br.lb}", f"http://
     want = (301,) if base.startswith("http:") else (302, 401) if base == f"https://{CODE}" and routed else (404,)
     if any(c not in want for c in codes):
         wrong[base] = codes
-s.denial("/v1/models and /v1/chat/completions aren't served through public-gateway", control=ctl == 401,
+s.denial("/v1/models and /v1/chat/completions are served on no host but eval.lab", control=ctl == 401,
          blocked=not wrong, why=str(wrong), control_why=f"lab-gateway's loopback NodePort answered {ctl}, not 401")
 exposed = sorted(f"{x['metadata']['namespace']}/{x['metadata']['name']}:{x['spec']['type']}"
                  for x in s.get("svc", "-A").get("items", []) if x["spec"]["type"] != "ClusterIP")
@@ -139,6 +139,49 @@ got = {who: ask(t)[0] if t else "no token" for who, t in others.items()}
 s.denial("Marta's and the jira-digest agent's valid tokens get 403 at eval.lab", control=evals,
          blocked=got == {"marta": 403, "jira-digest-agent": 403}, why=str(got))
 
+# Role tools over /mcp (needs platform/rovo-mcp): eval-ci-hr lists and calls get_salary_bands
+# (contoso-hr through the OBO exchange); eval-ci-employee doesn't list it.
+def mcp(token, *msgs):
+    """The JSON-RPC answer to the last of msgs, after initialize, in one MCP session at eval.lab."""
+    hs = ["--resolve", f"{EVAL}:443:{br.lb}", "-H", "content-type: application/json",
+          "-H", "accept: application/json, text/event-stream", "-H", f"authorization: Bearer {token}"]
+    init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},' \
+           '"clientInfo":{"name":"lab-smoke","version":"0"}}}'
+    sid = get(f"https://{EVAL}/mcp", *hs, "-d", init).headers.get("mcp-session-id", "")
+    hs += ["-H", f"mcp-session-id: {sid}"]
+    get(f"https://{EVAL}/mcp", *hs, "-d", '{"jsonrpc":"2.0","method":"notifications/initialized"}')
+    body = ""
+    for m in msgs:
+        body = get(f"https://{EVAL}/mcp", *hs, "-d", m).body
+    data = [l[5:].strip() for l in body.split("\n") if l.startswith("data:")]
+    return jload(data[-1] if data else body.strip(), {}) or {}
+
+
+LIST = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+names = lambda m: {t.get("name") for t in ((m.get("result") or {}).get("tools") or [])}
+if s.k("-n", P, "get", "httproute", "rovo-mcp")[0] != 0:
+    s.skip("eval-ci-hr lists and calls get_salary_bands at eval.lab; eval-ci-employee doesn't list it", "platform/rovo-mcp isn't installed")
+else:
+    hr_list = names(mcp(ci["eval-ci-hr"], LIST))
+    hr_call = (mcp(ci["eval-ci-hr"], '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_salary_bands","arguments":{}}}')
+               .get("result") or {"isError": True})
+    emp_list = names(mcp(ci["eval-ci-employee"], LIST))
+    s.denial("eval-ci-hr lists and calls get_salary_bands at eval.lab; eval-ci-employee doesn't list it",
+             control="get_salary_bands" in hr_list and not hr_call.get("isError") and "get_my_absences" in emp_list,
+             blocked="get_salary_bands" not in emp_list, why=str(sorted(emp_list)),
+             control_why=f"hr lists {sorted(hr_list)}, call error {hr_call.get('isError')}, employee lists {sorted(emp_list)}")
+
+# Budgets (e2e: 300 tokens a day each, the mock reports 5 per call): eval-ci-employee spends past
+# its own; eval-ci-hr still gets answers.
+rc, out = s.sh(br.pod, 't="$1"; shift; i=0; while [ $i -lt 70 ]; do i=$((i+1)); curl -sS -m 20 -o /dev/null -w "%{http_code} " '
+               '--cacert /tmp/ca.pem "$@" -H "authorization: Bearer $t"; done', ci["eval-ci-employee"] or "x",
+               "--resolve", f"{EVAL}:443:{br.lb}", "-H", "content-type: application/json", "-d",
+               '{"model":"fast","messages":[{"role":"user","content":"Reply with one word: ok"}],"max_tokens":16}',
+               f"https://{EVAL}/v1/chat/completions", timeout=600)
+spent = out.split()
+s.denial("an eval identity past its daily token budget gets 429 at eval.lab; the other identity's budget is its own",
+         control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked="429" in spent, why=" ".join(spent[-5:]))
+
 # ---------------------------------------------------------------- the proxy's network
 sip = s.out("-n", P, "get", "pod", "smoke-solver", "-o", "jsonpath={.status.podIP}") or "0.0.0.0"
 paths = [("keycloak.identity.svc.cluster.local", 8080), (sip, 8089), ("agentgateway", 9978)]
@@ -147,10 +190,10 @@ s.denial("an unlabelled pod can't use the proxy's egress paths (Keycloak, a solv
          blocked=not any(s.tcp(none, h, p) for h, p in paths), control_why="a pod with the proxy's labels can't")
 s.denial("Keycloak refuses a pod with the proxy's egress but no lab.ai/keycloak-client label", control=uses,
          blocked=not s.tcp(nolabel, *paths[0]))
-others = [("lab-gateway", 80), ("otel-collector.observability.svc.cluster.local", 4317),
+others = [("lab-gateway", 80), ("lab-gateway", 8080), ("otel-collector.observability.svc.cluster.local", 4317),
           ("keycloak-postgres.identity.svc.cluster.local", 5432)]
 reached = [f"{h}:{p}" for h, p in others if s.tcp(pgw, h, p)]
-s.denial("the proxy can't reach lab-gateway, the OTel collector or Postgres", control=uses, blocked=not reached,
+s.denial("the proxy can't reach lab-gateway's http and chat listeners, the OTel collector or Postgres", control=uses, blocked=not reached,
          why=" ".join(reached))
 if s.internet("the node reaches 1.1.1.1:443", s.tcp(br.pod, "1.1.1.1", 443)):
     s.check("the proxy has no internet egress", not s.tcp(pgw, "1.1.1.1", 443), "reached 1.1.1.1:443")

@@ -2,7 +2,7 @@
 # mirrors it: pods in a cloud sandbox can't reach the internet), and each concrete model's baseURL
 # pointed at the mock. Providers, Secrets and aliases stay exactly as on the VM. The
 # path names the model, so the mock's reply shows which concrete model served an alias. The
-# agents' daily token budget is 300 (the mock reports 5 tokens per call), so smoke can spend it.
+# agents' and each eval identity's daily token budget is 300 (the mock reports 5 tokens per call), so smoke can spend it.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -35,6 +35,10 @@ patches:
           - target: {kind: AgentgatewayModel, name: gemini-flash-lite}
             patch: '[{"op": "add", "path": "/spec/baseURL", "value": "http://llm-mock.platform.svc.cluster.local:8080/gemini-flash-lite"}]'
           - target: {kind: AgentgatewayPolicy, name: lab-gateway-agent-budget}
+            patch: |-
+              - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/tokens, value: 15}
+              - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/burst, value: 285}
+          - target: {kind: AgentgatewayPolicy, name: lab-gateway-eval}
             patch: |-
               - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/tokens, value: 15}
               - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/burst, value: 285}

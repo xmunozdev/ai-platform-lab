@@ -15,9 +15,11 @@ Keycloak and copied by the owner to GitHub, never in Git. Rejected: a self-hoste
 per-identity budget), routing to listener `http` (would admit every contoso token from the internet).
 
 **Consequences / accepted risk:** a new public host and two internet-usable identities. A leaked
-CI secret gives employee/HR reads of fake data and burns at most its budget (free models); rotate it
-in Keycloak. The NetworkPolicy lets public-gateway reach listener `eval` only, so an edge mistake
-still can't expose `http` or `chat`. Budgets live in proxy memory (a restart refills them).
+CI secret gives, until rotated in Keycloak: employee/HR reads of fake contoso-hr data, reads of
+the owner's real Atlassian site through the gateway's read-only Rovo token (tenant-bound),
+`web_search`/`web_fetch` egress from the cluster, and model calls up to its daily budget, which
+spend the shared provider quotas. The owner accepts this by merging. The NetworkPolicy lets
+public-gateway reach listener `eval` only, so an edge mistake still can't expose `http` or `chat`. Budgets live in proxy memory (a restart refills them).
 
 **Enterprise:** an APIM product with a CI subscription: Entra app registrations for the pipeline
 (workload identity federation instead of secrets), `validate-jwt` on the `azp`/`appid`, a
