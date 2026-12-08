@@ -55,3 +55,14 @@ spec:
         namespaces: {from: Same}
         kinds:
           - {group: agentgateway.dev, kind: AgentgatewayModel}
+    # CI's eval identities from the internet, through public-gateway's eval.lab route (ADR 0030):
+    # models and /mcp, a Strict JWT of an eval-ci-* client only, own budgets (eval.yaml). The
+    # NetworkPolicy admits only the public-gateway proxy. Pod port = Service port 8081.
+    - name: eval
+      protocol: HTTP
+      port: 8081
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+          - {group: gateway.networking.k8s.io, kind: HTTPRoute}

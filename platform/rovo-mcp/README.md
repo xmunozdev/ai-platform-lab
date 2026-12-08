@@ -1,6 +1,6 @@
 # rovo-mcp
 
-`lab-gateway`'s `/mcp` (listener `http`, contoso JWT required): one MCP endpoint federating
+`lab-gateway`'s `/mcp` (listeners `http` and `eval`, contoso JWT required): one MCP endpoint federating
 Atlassian Rovo, our `contoso-hr` and our `web-search`. Config only, no pods. Clients hold no
 credential for any (MCP gateway, like APIM with a Key Vault credential for a SaaS and OBO for our
 API; ADRs 0019, 0020, 0025). Deps: `agentgateway`, `observability`, `keycloak`, `contoso-hr`,

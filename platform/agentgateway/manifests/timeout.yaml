@@ -12,6 +12,7 @@ metadata: {name: lab-gateway-timeout}
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   backend:
     http: {requestTimeout: 30s}

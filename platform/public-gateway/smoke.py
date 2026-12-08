@@ -3,14 +3,15 @@
 name serves the issued certificate; auth exposes the realm logins and nothing else (no admin, no
 master realm, no traversal, no spoofed forwarded headers); the model API isn't public; only
 public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers, xDS and the routes'
-backends. "The internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
+backends. eval.lab serves models to CI's eval identities only (ADR 0030). "The internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
 repeats it from the real internet)."""
 import os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import AUTH, CODE, HUB, Browser, Smoke, jload
+from smoke import AUTH, CODE, HUB, Browser, Contoso, Smoke, jload, secret_env, wait_until
 
 P = "platform"
 ISSUER = f"https://{AUTH}/realms/lab-admin"
+EVAL = "eval.lab.xmunoz.dev"
 s = Smoke("platform/public-gateway")
 
 br = Browser(s, "smoke-pgw-node")
@@ -100,6 +101,43 @@ exposed = sorted(f"{x['metadata']['namespace']}/{x['metadata']['name']}:{x['spec
 s.check("nothing else is exposed: public-gateway is the only LoadBalancer, the NodePorts are the loopback ones",
         exposed == ["identity/keycloak-nodeport:NodePort", "platform/lab-gateway-nodeport:NodePort",
                     "platform/public-gateway:LoadBalancer"], str(exposed))
+
+# ---------------------------------------------------------------- eval.lab: CI's eval identities only
+ct = Contoso(s, "pgw")
+if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
+    s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
+
+
+def client_token(client):
+    """A client-credentials access token; an eval client's secret is the one Keycloak generated."""
+    cid = "" if client == "jira-digest-agent" else ct._client_id(client)
+    out = ct._sh('if [ -z "$2" ]; then cs="$JD"; else cs="$(curl -sS -m 30 -H "Authorization: Bearer $AT" '
+                 '"$KC/admin/realms/contoso/clients/$2/client-secret" | sed -n "s/.*\\"value\\":\\"\\([^\\"]*\\)\\".*/\\1/p")"; fi; '
+                 'curl -sS -m 30 -u "$1:$cs" -d grant_type=client_credentials "$KC/realms/contoso/protocol/openid-connect/token"',
+                 client, cid)
+    return (jload(out, {}) or {}).get("access_token", "")
+
+
+def ask(token):
+    """(status, answer) of a chat completion at https://eval.lab, the internet's path."""
+    auth = ["-H", f"authorization: Bearer {token}"] if token else []
+    r = get(f"https://{EVAL}/v1/chat/completions", "--resolve", f"{EVAL}:443:{br.lb}", "-H", "content-type: application/json",
+            *auth, "-d", '{"model":"fast","messages":[{"role":"user","content":"Reply with one word: ok"}],"max_tokens":16}')
+    try:
+        return r.st, (jload(r.body, {}) or {})["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        return r.st, ""
+
+
+ci = {c: client_token(c) for c in ("eval-ci-employee", "eval-ci-hr")}
+answers = {c: wait_until(lambda t=t: (a := ask(t))[0] == 200 and a[1] and a, 60, step=5) if t else None for c, t in ci.items()}
+evals = s.check("each CI eval identity's client-credentials token gets a model answer at https://eval.lab",
+                all(answers.values()), str({c: ask(t)[0] if t else "no token" for c, t in ci.items() if not answers[c]}))
+s.denial("no token at eval.lab → 401", control=evals, blocked=ask("")[0] == 401)
+others = {"marta": ct.token(), "jira-digest-agent": client_token("jira-digest-agent")}
+got = {who: ask(t)[0] if t else "no token" for who, t in others.items()}
+s.denial("Marta's and the jira-digest agent's valid tokens get 403 at eval.lab", control=evals,
+         blocked=got == {"marta": 403, "jira-digest-agent": 403}, why=str(got))
 
 # ---------------------------------------------------------------- the proxy's network
 sip = s.out("-n", P, "get", "pod", "smoke-solver", "-o", "jsonpath={.status.podIP}") or "0.0.0.0"

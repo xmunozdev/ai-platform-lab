@@ -28,6 +28,10 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   a PR changing it), provider-reported usage; then 429
   (on `/mcp`: HTTP 200 with JSON-RPC error "rate limit exceeded", as MCP reports errors).
   Humans have no budget.
+- `eval` :8081 — CI from the internet via public-gateway's `eval.lab` (ADR 0030; `eval.yaml`):
+  Strict JWT as `http`, then only `azp` `eval-ci-employee` / `eval-ci-hr` (else 403); per `sub`
+  60 `/mcp` requests a minute and a daily token bucket shaped like the agent budget, then 429.
+  Only the public-gateway proxy reaches it. Models and `/mcp` attach to it.
 - `chat` :8080 — Open WebUI and opted-in kagent agents; static key `lab-gateway-chat-key`. Every request
   gets the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).
 - Laptop path: NodePort 30080 bound to 127.0.0.1 only (kube-proxy `nodeport-addresses`, set by
@@ -35,7 +39,7 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 ## Gotchas (v1.7.0)
 
-- **Agent budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
+- **Agent and eval budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
   of the policy refills every agent; a second replica would double the budget.
 - `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
   depends on `rovo-mcp` (without it the proxy answers 404).

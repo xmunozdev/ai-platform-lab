@@ -4,8 +4,9 @@
 # - ingress: anyone (the internet, via ServiceLB) on the listeners' pod ports 80 and 443 (kube-router
 #   matches after DNAT, so pod ports);
 # - egress: xDS to the controller, Keycloak in identity (Keycloak admits it by its
-#   lab.ai/keycloak-client label), and cert-manager's HTTP-01 solver pods. Nothing else: no
-#   internet, no lab-gateway, no OTel collector.
+#   lab.ai/keycloak-client label), cert-manager's HTTP-01 solver pods, and lab-gateway's listener
+#   eval (8081, ADR 0030). Nothing else: no internet, no other lab-gateway listener, no OTel
+#   collector.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: public-gateway-proxy, namespace: platform}
@@ -27,6 +28,9 @@ spec:
     - to:
         - podSelector: {matchLabels: {acme.cert-manager.io/http01-solver: "true"}}
       ports: [{port: 8089, protocol: TCP}]
+    - to:
+        - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8081, protocol: TCP}]
 ---
 # cert-manager's HTTP-01 solver pods (they live in platform for a challenge's few seconds): only
 # the public-gateway proxy may call them, and they call nothing.
