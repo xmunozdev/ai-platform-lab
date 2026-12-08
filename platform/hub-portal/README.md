@@ -21,9 +21,11 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - PRs: GitHub App `lab-hub-portal` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the
   pages, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
-  tokens stay on the server. Nothing on GitHub stops the write token pushing to `main`: a private repo on GitHub Free has
-  no enforced branch protection. The portal user is the PR body's
-  `Portal-User: <email>` line.
+  tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
+- Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so
+  GitHub would let the write token update `main`. The boundary is the portal's code: it only
+  creates new `refs/heads/portal/*` refs (`open_pr` refuses any other), never updates a ref, never
+  merges; plus the pod's isolation (oauth2-proxy in front, edge-only ingress, token on the server).
 - Costs: `sum by (caller, alias, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1d|7d]))`
   on Grafana Cloud's Prometheus API, from the server only (the token never reaches the browser).
   `caller` and `alias` are the gateway's labels (`platform/agentgateway`, ADR 0014): `agent-<name>`,

@@ -230,6 +230,8 @@ def open_pr(snap, files, title, what, user, slug):
     The PR body names the portal user. Returns the PR number."""
     slug = re.sub(r"[^A-Za-z0-9-]+", "-", slug).strip("-")
     branch = f"portal/{slug}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{secrets.token_hex(2)}"
+    if not slug or not branch.startswith("portal/"):  # the only ref the write token may create
+        raise changes.Refused(f"branch {branch!r}")
     t = snap.token
     tree = gh_request(f"/repos/{REPO}/git/trees", t, "POST", {"base_tree": snap.tree, "tree": [
         {"path": p, "mode": snap.blobs.get(p, ("", "100644"))[1], "type": "blob", "content": text}

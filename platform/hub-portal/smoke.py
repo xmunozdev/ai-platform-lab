@@ -164,14 +164,16 @@ before = len(writes())
 r = post("/budget", "tokens=123457")
 new = writes()[before:]
 trees = [b["tree"] for u, b in new if u == "trees"]
+refs = [b.get("ref", "") for u, b in new if u == "refs"]
 pulls = [b for u, b in new if u == "pulls"]
 opened = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1 and len(pulls) == 1
           and [e["path"] for e in trees[0]] == ["platform/agentgateway/manifests/agent-budget.yaml"]
           and "{key: jwt.sub, tokens: 5145, burst: 118312, unit: Hours}" in trees[0][0]["content"]
-          and pulls[0]["head"].startswith("portal/") and pulls[0]["base"] == "main"
+          and refs == [f"refs/heads/{pulls[0]['head']}"] and pulls[0]["head"].startswith("portal/")
+          and pulls[0]["base"] == "main"
           and f"Portal-User: {EMAIL}" in pulls[0]["body"])
-s.check("changing the agents' daily token budget opens one PR from a portal/ branch that changes only the budget "
-        "policy file and names the portal user", opened,
+s.check("changing the agents' daily token budget creates only a new portal/ branch and one PR from it that changes "
+        "only the budget policy file and names the portal user", opened,
         f"{r.brief() if r else 'no session'}; writes {[(u, b.get('head', '')) for u, b in new]}")
 before = len(writes())
 r = post("/tools/getJiraIssue/roles", "role=not-a-realm-role")
