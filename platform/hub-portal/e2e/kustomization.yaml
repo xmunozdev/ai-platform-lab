@@ -1,10 +1,12 @@
 # e2e only, applied before manifests/: the fake Secrets, the smoke control policy, a stand-in
-# Agent + ModelConfig (CRDs only, no kagent controller: the portal reads them from the API) and a
-# Prometheus API stand-in for Grafana Cloud with fixed token usage.
+# Agent + ModelConfig (CRDs only, no kagent controller: the portal reads them from the API) and
+# stand-ins for Grafana Cloud's and GitHub's APIs with fixed answers. Secret hub-portal-github
+# holds a private key, so install.sh generates it (never in Git).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [secrets.yaml, agent.yaml, network-policies.yaml, prometheus-mock.yaml]
+resources: [secrets.yaml, agent.yaml, network-policies.yaml, api-mock.yaml]
 configMapGenerator:
-  - name: prometheus-mock
+  - name: api-mock
     namespace: portal
-    files: [prometheus-mock.conf, prom-1d.json, prom-7d.json]
+    files: [api-mock.conf, prom-1d.json, prom-7d.json, gh-pulls.json, gh-pull-201.json, gh-files-201.json,
+            gh-checks-sha201.json, gh-checks-sha202.json]

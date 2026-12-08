@@ -12,11 +12,18 @@ k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
 flux_installed || { echo "hub-portal: Flux applies it: install platform/flux first" >&2; exit 1; }
-# e2e: the fake Secret, a stand-in Agent and ModelConfig (no kagent controller), and the image
+# e2e: the fake Secrets, a stand-in Agent and ModelConfig (no kagent controller), and the image
 # built from this tree as :e2e (the image the e2e Flux overlay patches in), imported into k3d
 # (IfNotPresent: never pulled). The build runs the unit tests.
 if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-hub-portal -k e2e/ >/dev/null
+  # A fake GitHub App key, made here so no private key is in Git (installation 4242 = the stand-in's).
+  if ! k -n "$NS" get secret hub-portal-github >/dev/null 2>&1; then
+    key="$(openssl genrsa 2048)"
+    [[ "$key" == *"PRIVATE KEY"* ]] || { echo "hub-portal: openssl made no key for the e2e GitHub App" >&2; exit 1; }
+    k -n "$NS" create secret generic hub-portal-github --from-literal=app-id=1 --from-literal=installation-id=4242 \
+      --from-literal=private-key="$key" >/dev/null
+  fi
   image=ghcr.io/xmunozdev/hub-portal:e2e
   docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
   node="k3d-${KUBE_CONTEXT#k3d-}-server-0"

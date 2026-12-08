@@ -1,5 +1,6 @@
 # e2e: source OCIRepository `lab` (the pushed tree). The image is `:e2e` (patched in), built from
 # the tree and imported into k3d by install.sh under that same name (IfNotPresent: never pulled).
+# GitHub's API is the stand-in in e2e/api-mock.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -20,3 +21,6 @@ patches:
               - op: replace
                 path: /spec/template/spec/containers/1/image
                 value: ghcr.io/xmunozdev/hub-portal:e2e
+              - op: replace
+                path: /spec/template/spec/containers/1/env/0/value
+                value: http://api-mock.portal.svc.cluster.local:8081

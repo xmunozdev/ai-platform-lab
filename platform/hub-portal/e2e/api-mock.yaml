@@ -1,20 +1,21 @@
-# Prometheus API stand-in for Grafana Cloud (e2e only): nginx with fixed instant-query answers
-# (prometheus-mock.conf, prom-1d.json, prom-7d.json). The smoke checks the costs page against them.
+# API stand-ins (e2e only), one nginx (api-mock.conf): Grafana Cloud's Prometheus API on 8080
+# (prom-1d.json, prom-7d.json) and GitHub's on 8081 (gh-*.json). The smoke checks the costs and
+# PRs pages against these fixed answers.
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: prometheus-mock, namespace: portal, labels: {app: prometheus-mock}}
+metadata: {name: api-mock, namespace: portal, labels: {app: api-mock}}
 spec:
   replicas: 1
-  selector: {matchLabels: {app: prometheus-mock}}
+  selector: {matchLabels: {app: api-mock}}
   template:
-    metadata: {labels: {app: prometheus-mock}}
+    metadata: {labels: {app: api-mock}}
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: nginx
           image: nginxinc/nginx-unprivileged:1.30.6-alpine
-          ports: [{name: http, containerPort: 8080}]
+          ports: [{name: http, containerPort: 8080}, {name: github, containerPort: 8081}]
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 32Mi}
@@ -24,16 +25,16 @@ spec:
             capabilities: {drop: [ALL]}
           readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
           volumeMounts:
-            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: prometheus-mock.conf}
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: api-mock.conf}
             - {name: conf, mountPath: /etc/nginx/fixtures}
             - {name: tmp, mountPath: /tmp}
       volumes:
-        - {name: conf, configMap: {name: prometheus-mock}}
+        - {name: conf, configMap: {name: api-mock}}
         - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: prometheus-mock, namespace: portal}
+metadata: {name: api-mock, namespace: portal}
 spec:
-  selector: {app: prometheus-mock}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  selector: {app: api-mock}
+  ports: [{name: http, port: 8080, targetPort: http}, {name: github, port: 8081, targetPort: github}]
