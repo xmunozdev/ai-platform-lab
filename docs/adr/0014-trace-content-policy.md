@@ -10,7 +10,9 @@ They carry alias, provider model, tokens, latency, status; from Phase 5 only the
 
 **Consequences:** debug bad answers from client history, not traces. Evals keep their own data.
 Content capture would need a new ADR, its own store, access control and short retention.
-No user IDs in metric labels.
+Metric labels carry one caller id only: `caller` on the gateway's metrics, an agent's `agent-*`
+role or else the pseudonymous `sub`, for token use and cost per caller (hub portal); never a
+username, email or name.
 
 **Enterprise:** telemetry is data processing under GDPR: metadata by default; prompt logging
 only as a separate, justified store with a DPIA.

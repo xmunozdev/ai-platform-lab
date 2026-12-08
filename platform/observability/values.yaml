@@ -81,6 +81,11 @@ config:
               - source_labels: [__name__]
                 regex: agentgateway_((request|response)_processing_seconds|upstream_(connect|call)_duration_seconds)_bucket
                 action: drop
+              # Token usage per request in 14 buckets × model × caller (the gateway's caller label):
+              # costs and averages need only _sum and _count.
+              - source_labels: [__name__]
+                regex: agentgateway_gen_ai_client_token_usage_bucket
+                action: drop
               # Process memory and tokio runtime internals (~30 series): resource use is read
               # with `kubectl top`, and node/runtime metrics are out of scope.
               - source_labels: [__name__]

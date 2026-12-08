@@ -1,0 +1,39 @@
+# Prometheus API stand-in for Grafana Cloud (e2e only): nginx with fixed instant-query answers
+# (prometheus-mock.conf, prom-1d.json, prom-7d.json). The smoke checks the costs page against them.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus-mock, namespace: portal, labels: {app: prometheus-mock}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus-mock}}
+  template:
+    metadata: {labels: {app: prometheus-mock}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: prometheus-mock.conf}
+            - {name: conf, mountPath: /etc/nginx/fixtures}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, configMap: {name: prometheus-mock}}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus-mock, namespace: portal}
+spec:
+  selector: {app: prometheus-mock}
+  ports: [{name: http, port: 8080, targetPort: http}]

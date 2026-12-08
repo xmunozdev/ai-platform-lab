@@ -8,7 +8,7 @@ the provider does; a control proves it). Traces and metrics reach the collector 
 only. Slow checks (failover, hang, expiry, the grant) run with SMOKE_FULL=1 (nightly)."""
 import json, os, re, secrets, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import Contoso, Smoke, jload, jwt_claims, wait_until
+from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 
 P, O = "platform", "observability"
 GW = f"http://lab-gateway.{P}.svc"
@@ -32,7 +32,7 @@ target = s.probe(P, "smoke-target", {"smoke-role": "egress-target"}, cmd=("httpd
 ctl = s.probe(P, "smoke-egress-ctl", {"smoke-role": "egress-control"})  # e2e/: its egress allows the proxy
 s.ready(ctrl, proxy, none, tools, client, node, target, ctl)
 ct = Contoso(s, "agentgateway")
-if not ct.start():
+if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
     s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
 
 
@@ -439,6 +439,19 @@ rose = [m for m in t1 if t1[m] > t0.get(m, 0)]
 want = PROVIDER_MODEL.get(content(d).removeprefix("mock "), "")
 s.check("after one coder request the proxy's request and token-usage series rise for the model that served it",
         code == 200 and req[1] > req[0] and want in rose, f"{code} requests {req}, rose {rose}, want {want}")
+# Token usage is labelled with who called and through which alias (the hub portal's costs).
+agent = jload(ct._sh('curl -sS -m 30 -u "jira-digest-agent:$JD" -d grant_type=client_credentials '
+                     '"$KC/realms/contoso/protocol/openid-connect/token"'), {}) or {}
+acode, _ = chat("fast", token=agent.get("access_token", "")) if agent.get("access_token") else (0, None)
+# Both token types, as the portal sums them.
+labelled = lambda caller, alias: all(any(l.startswith("agentgateway_gen_ai_client_token_usage_sum{")
+                                         and f'caller="{caller}"' in l and f'alias="platform/{alias}"' in l
+                                         and f'gen_ai_token_type="{kind}"' in l for l in pmetrics().splitlines())
+                                     for kind in ("input", "output"))
+sub = jwt_claims(ct.token()).get("sub", "")
+s.check("input and output token usage is labelled with its caller and alias: the agent's role for an agent token, "
+        "the pseudonymous sub for a user", acode == 200 and labelled("agent-jira-digest", "fast") and bool(sub) and labelled(sub, "coder"),
+        f"agent request {acode}, user sub {'set' if sub else 'missing'}")
 scraped = bool(wait_until(lambda: accepted() > acc0, 80, step=5))
 s.check("the collector's next scrape accepts the proxy's points", scraped, f"accepted stays {acc0}")
 vals = jload(s.run(["helm", "--kube-context", s.ctx, "-n", O, "get", "values", "otel-collector", "--all", "-o", "json"])[1], {}) or {}

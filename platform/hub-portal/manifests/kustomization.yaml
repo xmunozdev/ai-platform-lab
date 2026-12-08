@@ -8,3 +8,7 @@ configMapGenerator:
   - name: hub-portal-catalog
     namespace: portal
     files: [catalog.json]
+  # The price table per model alias (edited by hand, like the catalog files).
+  - name: hub-portal-prices
+    namespace: portal
+    files: [prices.json]

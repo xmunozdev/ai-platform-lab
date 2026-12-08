@@ -1,0 +1,9 @@
+{
+  "note": "USD per 1M tokens, per model alias. List-price equivalents of each alias's first model (the lab runs on free tiers, ADR 0006). An alias missing here shows 'no price' on the costs page.",
+  "currency": "USD",
+  "aliases": {
+    "coder": {"input": 0.30, "output": 2.50},
+    "fast": {"input": 0.075, "output": 0.30},
+    "judge": {"input": 0.15, "output": 0.60}
+  }
+}

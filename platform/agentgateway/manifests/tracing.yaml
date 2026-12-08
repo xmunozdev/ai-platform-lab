@@ -1,5 +1,5 @@
-# Traces (ADR 0014): every request on lab-gateway gets a span, exported over OTLP gRPC to the
-# collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
+# Traces and the metrics' caller labels (ADR 0014). Traces: every request on lab-gateway gets a
+# span, exported over OTLP gRPC to the collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: v1.7.0 adds prompt or response
 # text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
 # pseudonymous id. Two default attributes can carry upstream or client text, so they are removed
@@ -24,3 +24,17 @@ spec:
         add:
           - {name: enduser.pseudo.id, expression: jwt.sub}
         remove: [mcp.error.message, mcp.resource.uri]
+    # Labels on every proxy metric (v1.7.0 can't scope them to one metric; the collector keeps
+    # series bounded), for the hub portal's token costs per caller and alias:
+    # - caller: an agent token's `agent-*` role (e.g. agent-jira-digest), else the token's
+    #   pseudonymous `sub`; "unknown" where there is no JWT (listener chat);
+    # - alias: the model alias's backend (e.g. platform/fast). Token usage has no backend label of
+    #   its own, and llm.requestModel is already the provider model.
+    metrics:
+      attributes:
+        add:
+          - name: caller
+            expression: >-
+              has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r.startsWith("agent-"))
+              ? jwt.realm_access.roles.filter(r, r.startsWith("agent-"))[0] : jwt.sub
+          - {name: alias, expression: backend.name}

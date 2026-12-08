@@ -1,0 +1,8 @@
+{"status": "success", "data": {"resultType": "vector", "result": [
+  {"metric": {"caller": "agent-jira-digest", "alias": "platform/fast", "gen_ai_token_type": "input"}, "value": [1765180800, "120000"]},
+  {"metric": {"caller": "agent-jira-digest", "alias": "platform/fast", "gen_ai_token_type": "output"}, "value": [1765180800, "30000"]},
+  {"metric": {"caller": "0b9f3c2e-5d41-4c7a-9e8b-6a1d2f3c4b5a", "alias": "platform/coder", "gen_ai_token_type": "input"}, "value": [1765180800, "40000"]},
+  {"metric": {"caller": "0b9f3c2e-5d41-4c7a-9e8b-6a1d2f3c4b5a", "alias": "platform/coder", "gen_ai_token_type": "output"}, "value": [1765180800, "8000"]},
+  {"metric": {"caller": "agent-jira-digest", "alias": "platform/vision", "gen_ai_token_type": "input"}, "value": [1765180800, "500"]},
+  {"metric": {"caller": "agent-jira-digest", "alias": "platform/vision", "gen_ai_token_type": "output"}, "value": [1765180800, "100"]}
+]}}
