@@ -443,12 +443,14 @@ s.check("after one coder request the proxy's request and token-usage series rise
 agent = jload(ct._sh('curl -sS -m 30 -u "jira-digest-agent:$JD" -d grant_type=client_credentials '
                      '"$KC/realms/contoso/protocol/openid-connect/token"'), {}) or {}
 acode, _ = chat("fast", token=agent.get("access_token", "")) if agent.get("access_token") else (0, None)
-labelled = lambda caller, alias: any(l.startswith("agentgateway_gen_ai_client_token_usage_sum{")
-                                     and f'caller="{caller}"' in l and f'alias="platform/{alias}"' in l
-                                     for l in pmetrics().splitlines())
+# Both token types, as the portal sums them.
+labelled = lambda caller, alias: all(any(l.startswith("agentgateway_gen_ai_client_token_usage_sum{")
+                                         and f'caller="{caller}"' in l and f'alias="platform/{alias}"' in l
+                                         and f'gen_ai_token_type="{kind}"' in l for l in pmetrics().splitlines())
+                                     for kind in ("input", "output"))
 sub = jwt_claims(ct.token()).get("sub", "")
-s.check("token usage is labelled with its caller and alias: the agent's role for an agent token, the pseudonymous "
-        "sub for a user", acode == 200 and labelled("agent-jira-digest", "fast") and bool(sub) and labelled(sub, "coder"),
+s.check("input and output token usage is labelled with its caller and alias: the agent's role for an agent token, "
+        "the pseudonymous sub for a user", acode == 200 and labelled("agent-jira-digest", "fast") and bool(sub) and labelled(sub, "coder"),
         f"agent request {acode}, user sub {'set' if sub else 'missing'}")
 scraped = bool(wait_until(lambda: accepted() > acc0, 80, step=5))
 s.check("the collector's next scrape accepts the proxy's points", scraped, f"accepted stays {acc0}")

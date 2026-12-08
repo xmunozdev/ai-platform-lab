@@ -22,6 +22,8 @@ spec:
         app: hub-portal
         # Keycloak's ingress admits lab.ai/keycloak-client pods.
         lab.ai/keycloak-client: "true"
+        # Public :443 (Grafana Cloud), network-policies.yaml.
+        lab.ai/public-egress: "true"
     spec:
       serviceAccountName: hub-portal
       # The token is mounted into the portal container only (volume api-token), not oauth2-proxy.

@@ -35,6 +35,10 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 ## Gotchas
 
+- Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
+  uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.
+- A redirect from the Grafana URL is an error (urllib would resend the credentials).
+
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff` and Kustomization
   `hub-portal` not Ready.
 - The VM's realm `lab-admin` was imported before client `hub-portal`: create it in the console too.

@@ -1,9 +1,8 @@
 # Hub portal traffic on top of the portal and platform default-deny (DNS from infra/k3s).
 #
 # The portal pod: ingress only from the public-gateway proxy on 4180 (oauth2-proxy). Egress:
-# Keycloak (token, JWKS; Keycloak admits it by lab.ai/keycloak-client), Grafana Cloud (TCP 443 to
-# public IPs only, the except-list of platform/observability: NetworkPolicies can't match
-# hostnames) and the API server. The API
+# Keycloak (token, JWKS; Keycloak admits it by lab.ai/keycloak-client) and the API server (Grafana
+# Cloud: hub-portal-public-egress below). The API
 # server is the `kubernetes` Service (443), but kube-router matches after DNAT, so the rule names the
 # real port 6443; the node IP differs between k3d and the VM, hence 0.0.0.0/0 on that port only
 # (as in platform/agentgateway).
@@ -26,6 +25,19 @@ spec:
       ports: [{port: 8080, protocol: TCP}]
     - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
       ports: [{port: 6443, protocol: TCP}]
+---
+# Grafana Cloud for the costs page: TCP 443 to public IPs only, with the except-list of
+# platform/observability (no cluster, node, CGNAT or metadata IP; NetworkPolicies can't match
+# hostnames). Per pod, so oauth2-proxy gets it too. Its own label, so the smoke can test it with a
+# probe that the Service doesn't select.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hub-portal-public-egress, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {lab.ai/public-egress: "true"}
+  policyTypes: [Egress]
+  egress:
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

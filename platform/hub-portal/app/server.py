@@ -107,12 +107,21 @@ def grafana():
     return url.rstrip("/"), "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an error: urllib would resend the credentials to the new host."""
+    def redirect_request(self, *args):
+        return None
+
+
+NO_REDIRECT = urllib.request.build_opener(NoRedirect)
+
+
 def prom(conf, query):
     """Result vector of an instant query on the Prometheus API (from the server, never the browser)."""
     url, auth = conf
     req = urllib.request.Request(url + "/api/v1/query?" + urllib.parse.urlencode({"query": query}),
                                  headers={"Authorization": auth})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with NO_REDIRECT.open(req, timeout=15) as r:
         return json.load(r)["data"]["result"]
 
 
@@ -182,7 +191,7 @@ def costs_page(request):
         error = "Grafana isn't configured: Secret hub-portal-grafana is missing (README)."
     else:
         try:
-            rows = costs({w: prom(conf, TOKENS.format(w=w)) for w in WINDOWS}, prices["aliases"])
+            rows = costs({w: prom(conf, TOKENS.format(w=w)) for w in WINDOWS}, prices.get("aliases", {}))
         except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
             error = f"Grafana query failed ({getattr(e, 'code', type(e).__name__)})."
     return page(request, "costs.html", rows=rows, totals=totals(rows), windows=WINDOWS, error=error,
