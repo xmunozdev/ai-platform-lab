@@ -46,8 +46,9 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 **Secret** (owner, ns `portal`): `hub-portal-oauth`, keys `client-secret` (= `identity/keycloak-hub-portal`),
 `cookie-secret` (32 bytes). After rotation: restart the Deployment.
 `hub-portal-grafana` (optional; without it `/costs` says so), keys `url` (the stack's Prometheus
-query endpoint, ending `/api/prom`), `username` (its instance ID), `password` (a `metrics:read`
-token). Read per request: no restart.
+query endpoint, ending `/api/prom`), `username` (its instance ID), `password` (a Cloud access
+policy token `glc_…` with scope `metrics:read`; a stack service-account token `glsa_…` gets
+"invalid token"). Read per request: no restart.
 
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless
