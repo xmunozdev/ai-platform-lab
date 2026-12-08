@@ -7,10 +7,13 @@ and the pod reaches public :443 only, never a private IP.
 The costs page prices Grafana's token usage per caller and model alias from the price table, shows
 "no price" for an alias missing from it, and never sends the Grafana read token to the browser.
 The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
-key and tokens stay on the server.
+key and tokens stay on the server. A budget form post opens one PR with one file and the portal
+user; an unknown role or a post from another origin opens none (role edits and catalog outputs:
+unit tests).
 The browser is a hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user.
 The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
-stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json)."""
+stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json); the GitHub one
+serves this checkout's files as main and logs the writes it gets."""
 import base64, html, json, os, re, secrets, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import AUTH, HUB, Browser, Contoso, Smoke
@@ -135,6 +138,51 @@ s.denial("the GitHub App's private key, its JWT and the installation token never
          control=got_rows == want_rows and len(shown) == 5,
          blocked=bool(key_lines) and not any(any(l in x for l in key_lines) or "ghs_" in x or jwt_head in x for x in shown),
          control_why="the PRs page has no data from GitHub")
+
+# ---------------------------------------------------------------- change forms open PRs
+def writes():
+    """What the GitHub stand-in was asked to write: (uri tail, JSON body) per logged POST."""
+    _, out, _ = s.k_split("-n", "portal", "logs", "deploy/api-mock", "--tail=-1")
+    got = []
+    for line in out.splitlines():
+        try:
+            l = json.loads(line) if line.startswith('{"method":"POST"') else None
+            if l:
+                got.append((l["uri"].rpartition("/")[2], json.loads(l["body"] or "{}")))
+        except ValueError:
+            got.append(("unparsed", {}))
+    return got
+
+
+def post(path, data, origin=f"https://{HUB}"):
+    if step != "home":
+        return None
+    return br.get("user", "-H", f"Origin: {origin}", "--data", data, f"https://{HUB}{path}")
+
+
+before = len(writes())
+r = post("/budget", "tokens=123457")
+new = writes()[before:]
+trees = [b["tree"] for u, b in new if u == "trees"]
+pulls = [b for u, b in new if u == "pulls"]
+opened = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1 and len(pulls) == 1
+          and [e["path"] for e in trees[0]] == ["platform/agentgateway/manifests/agent-budget.yaml"]
+          and "{key: jwt.sub, tokens: 5145, burst: 118312, unit: Hours}" in trees[0][0]["content"]
+          and pulls[0]["head"].startswith("portal/") and pulls[0]["base"] == "main"
+          and f"Portal-User: {EMAIL}" in pulls[0]["body"])
+s.check("changing the agents' daily token budget opens one PR from a portal/ branch that changes only the budget "
+        "policy file and names the portal user", opened,
+        f"{r.brief() if r else 'no session'}; writes {[(u, b.get('head', '')) for u, b in new]}")
+before = len(writes())
+r = post("/tools/getJiraIssue/roles", "role=not-a-realm-role")
+s.denial("an unknown role on a catalog tool is refused with a message and opens no PR", control=opened,
+         blocked=r is not None and r.st == 400 and "unknown role not-a-realm-role" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="a valid budget change opened no PR")
+before = len(writes())
+r = post("/budget", "tokens=123457", origin="https://attacker.example")
+s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,
+         blocked=r is not None and r.st == 403 and not writes()[before:], why=r.brief() if r else "no session",
+         control_why="the same post from the portal's origin opened no PR")
 
 # ---------------------------------------------------------------- no session, no page
 ct_ok = ct.start()

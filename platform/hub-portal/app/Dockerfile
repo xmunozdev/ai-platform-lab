@@ -12,6 +12,8 @@ ADD --checksum=sha256:61207a40ffc02a42d1e50143651c121beab70ed413c934c1ff84fa263b
     https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.classless.min.css static/pico.css
 RUN chmod 644 static/pico.css
 COPY platform/hub-portal/app/*.py ./
+# The catalog generator the tool-role form runs (with the validation CI runs).
+COPY catalog/mcp.py ./
 COPY platform/hub-portal/app/templates/ templates/
 # The unit tests gate the build, then leave the image.
 RUN python -m unittest -q test_server && rm test_server.py

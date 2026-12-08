@@ -32,7 +32,7 @@ flowchart LR
       ka["kagent<br/>A2A from labelled agents pods"]
       jd["jira-digest agent<br/>+ token proxy (own identity)"]
     end
-    hub["portal: hub portal<br/>oauth2-proxy + app · read-only"]
+    hub["portal: hub portal<br/>oauth2-proxy + app · forms open PRs"]
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     ws["tools: web-search MCP + SearXNG"]
     otel["observability: OTel collector"]
@@ -80,7 +80,7 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); reads only, changes go through PRs (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
+| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); forms (agents' token budget, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
@@ -108,7 +108,7 @@ flowchart LR
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
   token proxy in `agents` (client credentials per call, cached; no token in a Secret) for both its
   model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
-  60 `/mcp` requests a minute and a 200000-token bucket refilled at 200000 a day, then 429; the
+  60 `/mcp` requests a minute and a daily model token bucket (`agent-budget.yaml`), then 429; the
   proxy turns parallel tool calls off and ends a run at 8 tool calls.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
   `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
@@ -180,7 +180,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.3.0`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.4.0`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
