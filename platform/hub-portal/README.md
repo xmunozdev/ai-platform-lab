@@ -10,7 +10,12 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
   Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools, identity, the gateway's agent
   budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
-  alias over 1 and 7 days.
+  alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
+  `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
+- PRs: GitHub App `lab-hub-portal` (this repo only). The app signs a 10 min RS256 JWT with the key
+  and trades it for an installation token scoped to read pull requests and checks (1 h, renewed
+  before expiry); key, JWT and token stay on the server. The portal user is the PR body's
+  `Portal-User: <email>` line.
 - Costs: `sum by (caller, alias, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1d|7d]))`
   on Grafana Cloud's Prometheus API, from the server only (the token never reaches the browser).
   `caller` and `alias` are the gateway's labels (`platform/agentgateway`, ADR 0014): `agent-<name>`,
@@ -22,10 +27,10 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - RBAC: get/list Agents and ModelConfigs in `agents`, get `lab-gateway-agent-budget` in
   `platform`. Nothing else, no writes.
 - Network: ingress only from the public-gateway proxy; egress Keycloak, the API server (6443) and
-  public :443 (Grafana Cloud).
-- e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secrets, a Prometheus API
-  stand-in with fixed series (`e2e/prometheus-mock.yaml`); app logic is unit tested in the image
-  build, the smoke proves login, pages, costs and boundaries.
+  public :443 (Grafana Cloud, GitHub).
+- e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secrets (the App key is made
+  by `install.sh`), Prometheus and GitHub API stand-ins with fixed answers (`e2e/api-mock.yaml`);
+  app logic is unit tested in the image build, the smoke proves login, pages and boundaries.
 
 ## Image
 
@@ -37,8 +42,7 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
   uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.
-- A redirect from the Grafana URL is an error (urllib would resend the credentials).
-
+- A redirect from the Grafana or GitHub API is an error (urllib would resend the credentials).
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff` and Kustomization
   `hub-portal` not Ready.
 - The VM's realm `lab-admin` was imported before client `hub-portal`: create it in the console too.
@@ -49,6 +53,8 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 query endpoint, ending `/api/prom`), `username` (its instance ID), `password` (a Cloud access
 policy token `glc_…` with scope `metrics:read`; a stack service-account token `glsa_…` gets
 "invalid token"). Read per request: no restart.
+`hub-portal-github` (optional; without it `/prs` says so), keys `app-id`, `installation-id`,
+`private-key` (the App's PEM). Rotate: new key on the App page, replace the Secret, delete the old key.
 
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless

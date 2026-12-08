@@ -1,0 +1,9 @@
+[
+ {
+  "filename": "platform/agentgateway/manifests/agent-budget.yaml",
+  "status": "modified",
+  "additions": 1,
+  "deletions": 1,
+  "patch": "@@ -33,3 +33,3 @@\n           policy:\n             local:\n-              - {key: jwt.sub, tokens: 8334, burst: 191666, unit: Hours}\n+              - {key: jwt.sub, tokens: 12500, burst: 287500, unit: Hours}"
+ }
+]

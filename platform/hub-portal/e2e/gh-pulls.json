@@ -1,0 +1,58 @@
+[
+ {
+  "number": 201,
+  "title": "feat(jira-digest): raise the model budget",
+  "state": "open",
+  "merged_at": null,
+  "body": "Opened from the hub portal.\nPortal-User: owner@lab.example\n",
+  "user": {
+   "login": "lab-hub-portal[bot]"
+  },
+  "head": {
+   "ref": "portal/jira-digest-budget",
+   "sha": "sha201"
+  }
+ },
+ {
+  "number": 202,
+  "title": "feat(catalog): web_search for employees",
+  "state": "open",
+  "merged_at": null,
+  "body": "Opened from the hub portal.\nPortal-User: owner@lab.example\n",
+  "user": {
+   "login": "lab-hub-portal[bot]"
+  },
+  "head": {
+   "ref": "portal/web-search-roles",
+   "sha": "sha202"
+  }
+ },
+ {
+  "number": 203,
+  "title": "fix: not a portal PR",
+  "state": "open",
+  "merged_at": null,
+  "body": "",
+  "user": {
+   "login": "lab-hub-portal[bot]"
+  },
+  "head": {
+   "ref": "claude/999-not-portal",
+   "sha": "sha203"
+  }
+ },
+ {
+  "number": 204,
+  "title": "chore: closed without merge",
+  "state": "closed",
+  "merged_at": null,
+  "body": "Opened from the hub portal.\nPortal-User: owner@lab.example\n",
+  "user": {
+   "login": "lab-hub-portal[bot]"
+  },
+  "head": {
+   "ref": "portal/abandoned",
+   "sha": "sha204"
+  }
+ }
+]

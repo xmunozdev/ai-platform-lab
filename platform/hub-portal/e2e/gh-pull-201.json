@@ -1,0 +1,14 @@
+{
+ "number": 201,
+ "title": "feat(jira-digest): raise the model budget",
+ "state": "open",
+ "merged_at": null,
+ "body": "Opened from the hub portal.\nPortal-User: owner@lab.example\n",
+ "user": {
+  "login": "lab-hub-portal[bot]"
+ },
+ "head": {
+  "ref": "portal/jira-digest-budget",
+  "sha": "sha201"
+ }
+}

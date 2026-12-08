@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}PRs{% endblock %}
+{% block main %}
+<h1>PRs</h1>
+<p>Open and recently merged <code>portal/</code> PRs on <code>{{ repo }}</code> with their checks. Merging happens on GitHub.</p>
+{% if error %}<p id="prs-error"><strong>{{ error }}</strong></p>{% endif %}
+<table>
+  <thead><tr><th>PR</th><th>Title</th><th>Portal user</th><th>State</th>{% for c in checks %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for p in prs %}
+    <tr id="pr-{{ p.number }}"><td><a href="/prs/{{ p.number }}">#{{ p.number }}</a></td><td>{{ p.title }}</td><td>{{ p.user }}</td><td>{{ p.state }}</td>
+      {% for c in checks %}<td>{{ p.checks[c] }}</td>{% endfor %}</tr>
+  {% else %}
+    <tr><td colspan="{{ 4 + checks|length }}">No portal PRs.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

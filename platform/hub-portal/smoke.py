@@ -6,9 +6,11 @@ the portal's ServiceAccount reads but can't change anything; only the public edg
 and the pod reaches public :443 only, never a private IP.
 The costs page prices Grafana's token usage per caller and model alias from the price table, shows
 "no price" for an alias missing from it, and never sends the Grafana read token to the browser.
+The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
+key and tokens stay on the server.
 The browser is a hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user.
-The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud is a Prometheus API
-stand-in with fixed series (e2e/prometheus-mock.yaml, e2e/prom-*.json)."""
+The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
+stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json)."""
 import base64, html, json, os, re, secrets, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import AUTH, HUB, Browser, Contoso, Smoke
@@ -103,6 +105,36 @@ s.denial("the Grafana read token never reaches the browser (headers or body of a
          control=bool(priced) and not wrong and len(seen) == 3,
          blocked=bool(sec["password"]) and not any(sec["password"] in x or basic in x for x in seen),
          control_why="the costs page has no data from Grafana")
+
+# ---------------------------------------------------------------- portal PRs
+pulls = load("e2e", "gh-pulls.json")
+ours = [p for p in pulls if p["head"]["ref"].startswith("portal/") and p["state"] == "open"]
+prs = br.get("user", f"https://{HUB}/prs") if step == "home" else None
+pbody = prs.body if prs else ""
+want_rows = {p["number"]: [p["title"], "owner@lab.example", "open",
+                           *[next(c["conclusion"] for c in load("e2e", f"gh-checks-{p['head']['sha']}.json")["check_runs"]
+                                  if c["name"] == n) for n in ("check", "e2e", "guard")]] for p in ours}
+got_rows = {n: cells(pbody, f"pr-{n}")[1:] for n in want_rows}
+others = [p["number"] for p in pulls if p not in ours and f'id="pr-{p["number"]}"' in pbody]
+states = {r[4] for r in want_rows.values()}
+s.check("the PRs page lists the open portal/ PRs, a green and a red one, with the portal user and each check's "
+        "result, and no other PR", prs is not None and prs.st == 200 and states == {"success", "failure"}
+        and got_rows == want_rows and not others, f"{prs.brief() if prs else 'no session'}; rows {got_rows}, others {others}")
+f = load("e2e", "gh-files-201.json")[0]
+one = br.get("user", f"https://{HUB}/prs/201") if step == "home" else None
+s.check("opening a portal PR shows its changed file and diff", one is not None and one.st == 200
+        and f"<code>{f['filename']}</code>" in one.body and html.escape(f["patch"], quote=False) in one.body,
+        one.brief() if one else "no session")
+# The stand-in gives its token only for an RS256 JWT, and the repo only for that token: PR data on
+# the page means the portal signed with the key and used the token, on the server.
+key = s.secret("portal", "hub-portal-github", "private-key")
+key_lines = [l for l in key.splitlines() if l and not l.startswith("-----")]
+jwt_head = base64.urlsafe_b64encode(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()).rstrip(b"=").decode()
+shown = [r.raw for r in (page, mcp, costs, prs, one) if r is not None]
+s.denial("the GitHub App's private key, its JWT and the installation token never reach the browser",
+         control=got_rows == want_rows and len(shown) == 5,
+         blocked=bool(key_lines) and not any(any(l in x for l in key_lines) or "ghs_" in x or jwt_head in x for x in shown),
+         control_why="the PRs page has no data from GitHub")
 
 # ---------------------------------------------------------------- no session, no page
 ct_ok = ct.start()
