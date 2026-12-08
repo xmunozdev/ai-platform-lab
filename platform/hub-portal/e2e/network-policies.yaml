@@ -10,3 +10,26 @@ spec:
   egress:
     - to: [{podSelector: {matchLabels: {app: hub-portal}}}]
       ports: [{port: 4180, protocol: TCP}]
+---
+# e2e only: the portal reaches the Prometheus API stand-in (in place of Grafana Cloud on 443).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hub-portal-to-prometheus-mock, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: hub-portal}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: prometheus-mock}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: prometheus-mock, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: prometheus-mock}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: hub-portal}}}]
+      ports: [{port: 8080, protocol: TCP}]

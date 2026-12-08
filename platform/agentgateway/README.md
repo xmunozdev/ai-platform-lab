@@ -62,7 +62,9 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `gen_ai.request.model` on spans/metrics is the provider model; the alias is
   `agw.ai.original_model` (spans) / `backend` (metrics).
 - Metrics on 15020 (`lab-gateway-metrics` Service), scraped by the collector; drop rules keep
-  < 1000 series.
+  < 1000 series. Every metric also carries `caller` (agent role or `sub`) and `alias`
+  (`backend.name`) from `tracing.yaml`: series grow with distinct callers. Token usage has no
+  backend label of its own; `llm.originalModel` is empty and `llm.requestModel` is the provider model.
 - Proxy Service must be ClusterIP (default LoadBalancer would bind host :80) and IPv6 off.
   `rawConfig` isn't validated: a wrong key crash-loops the proxy.
 - Flux Kustomization uses `wait: false` + explicit health checks: the controller creates the

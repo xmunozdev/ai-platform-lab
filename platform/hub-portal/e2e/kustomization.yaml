@@ -1,5 +1,10 @@
-# e2e only, applied before manifests/: the fake Secret, the smoke control policy and a stand-in
-# Agent + ModelConfig (CRDs only, no kagent controller: the portal reads them from the API).
+# e2e only, applied before manifests/: the fake Secrets, the smoke control policy, a stand-in
+# Agent + ModelConfig (CRDs only, no kagent controller: the portal reads them from the API) and a
+# Prometheus API stand-in for Grafana Cloud with fixed token usage.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [secrets.yaml, agent.yaml, network-policies.yaml]
+resources: [secrets.yaml, agent.yaml, network-policies.yaml, prometheus-mock.yaml]
+configMapGenerator:
+  - name: prometheus-mock
+    namespace: portal
+    files: [prometheus-mock.conf, prom-1d.json, prom-7d.json]

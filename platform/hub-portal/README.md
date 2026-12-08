@@ -9,14 +9,23 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
   Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools, identity, the gateway's agent
-  budget), `/mcp` catalog servers and tools by role.
+  budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
+  alias over 1 and 7 days.
+- Costs: `sum by (caller, alias, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1d|7d]))`
+  on Grafana Cloud's Prometheus API, from the server only (the token never reaches the browser).
+  `caller` and `alias` are the gateway's labels (`platform/agentgateway`, ADR 0014): `agent-<name>`,
+  a user's pseudonymous `sub` or `unknown` (listener chat); `platform/<alias>`. Prices:
+  `manifests/prices.json` (USD per 1M input/output tokens per alias); an alias missing there shows
+  "no price", never 0.
 - Catalog: `manifests/catalog.json`, written by `catalog/mcp.py` (never by hand); a change rolls
   the pod.
 - RBAC: get/list Agents and ModelConfigs in `agents`, get `lab-gateway-agent-budget` in
   `platform`. Nothing else, no writes.
-- Network: ingress only from the public-gateway proxy; egress Keycloak and the API server (6443).
-- e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secret; app logic is unit
-  tested in the image build, the smoke only proves login, pages and boundaries.
+- Network: ingress only from the public-gateway proxy; egress Keycloak, the API server (6443) and
+  public :443 (Grafana Cloud).
+- e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secrets, a Prometheus API
+  stand-in with fixed series (`e2e/prometheus-mock.yaml`); app logic is unit tested in the image
+  build, the smoke proves login, pages, costs and boundaries.
 
 ## Image
 
@@ -32,6 +41,9 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 **Secret** (owner, ns `portal`): `hub-portal-oauth`, keys `client-secret` (= `identity/keycloak-hub-portal`),
 `cookie-secret` (32 bytes). After rotation: restart the Deployment.
+`hub-portal-grafana` (optional; without it `/costs` says so), keys `url` (the stack's Prometheus
+query endpoint, ending `/api/prom`), `username` (its instance ID), `password` (a `metrics:read`
+token). Read per request: no restart.
 
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless

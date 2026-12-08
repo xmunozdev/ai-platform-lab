@@ -41,6 +41,52 @@ class Agents(unittest.TestCase):
                          ("the caller's", [], "-", "-", "-"))
 
 
+PRICES = {"fast": {"input": 0.075, "output": 0.30}, "coder": {"input": 0.30, "output": 2.50}}
+USER = "5f0c8a52-0000-4000-8000-000000000001"
+
+
+def sample(caller, alias, kind, value):
+    return {"metric": {"caller": caller, "alias": alias, "gen_ai_token_type": kind}, "value": [1765000000, str(value)]}
+
+
+SERIES = {"1d": [sample("agent-jira-digest", "platform/fast", "input", 120000.4),
+                 sample("agent-jira-digest", "platform/fast", "output", 30000),
+                 sample(USER, "platform/coder", "input", 40000), sample(USER, "platform/coder", "output", 8000),
+                 sample("agent-jira-digest", "platform/vision", "input", 500)],
+          "7d": [sample("agent-jira-digest", "platform/fast", "input", 840000),
+                 sample("agent-jira-digest", "platform/fast", "output", 210000)]}
+
+
+class Costs(unittest.TestCase):
+    def rows(self):
+        return {(r["kind"], r["name"], r["alias"]): r["windows"] for r in server.costs(SERIES, PRICES)}
+
+    def test_tokens_and_cost_per_caller_alias_and_window(self):
+        rows = self.rows()
+        jd, user = rows[("agent", "jira-digest", "fast")], rows[("user", USER, "coder")]
+        self.assertEqual((jd["1d"]["input"], jd["1d"]["output"], jd["7d"]["output"]), (120000, 30000, 210000))
+        self.assertAlmostEqual(jd["1d"]["cost"], 0.018, places=6)
+        self.assertAlmostEqual(jd["7d"]["cost"], 0.126, places=6)
+        self.assertAlmostEqual(user["1d"]["cost"], 0.032, places=6)
+        self.assertEqual(user["7d"], {"input": 0, "output": 0, "cost": 0.0})
+
+    def test_alias_without_price_has_no_cost_and_is_named_in_the_total(self):
+        rows = server.costs(SERIES, PRICES)
+        self.assertIsNone(self.rows()[("agent", "jira-digest", "vision")]["1d"]["cost"])
+        t = server.totals(rows)
+        self.assertAlmostEqual(t["1d"]["cost"], 0.05, places=6)
+        self.assertEqual((t["1d"]["unpriced"], t["7d"]["unpriced"]), (["vision"], []))
+
+    def test_callers(self):
+        self.assertEqual([server.caller(c) for c in ("agent-jira-digest", USER, "unknown")],
+                         [("agent", "jira-digest"), ("user", USER), ("no token", "listener chat (static key)")])
+
+    def test_no_secret_is_no_grafana(self):
+        self.addCleanup(setattr, server, "GRAFANA", server.GRAFANA)
+        server.GRAFANA = server.pathlib.Path("/nonexistent")
+        self.assertIsNone(server.grafana())
+
+
 class Pages(unittest.TestCase):
     def render(self, name, **ctx):
         return server.templates.get_template(name).render(user="owner@lab", **ctx)
@@ -54,6 +100,15 @@ class Pages(unittest.TestCase):
     def test_mcp_page_lists_tools_by_role(self):
         html = self.render("mcp.html", servers=CAT["servers"])
         self.assertIn("<td><code>searchConfluence</code></td><td>employee</td>", html)
+
+    def test_costs_page_shows_no_price_not_zero(self):
+        rows = server.costs(SERIES, PRICES)
+        html = self.render("costs.html", rows=rows, totals=server.totals(rows), windows=server.WINDOWS, error="",
+                           currency="USD")
+        self.assertIn('<td>120000</td><td>30000</td><td>0.0180</td>', html)
+        self.assertIn('id="cost-agent-jira-digest-vision"', html)
+        self.assertIn("<td>500</td><td>0</td><td>no price</td>", html)
+        self.assertIn('id="total-1d">0.0500 + no price for vision<', html)
 
     def test_markup_is_escaped(self):
         html = self.render("agents.html", agents=[{"name": "<x>", "tools": [], "budget": []}], limits=[])
