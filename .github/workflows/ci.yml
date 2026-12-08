@@ -32,8 +32,11 @@ jobs:
       - name: Static checks (scripts/check.sh)
         run: ./scripts/check.sh
 
+  # PRs only: on main, vm-smoke proves each merge on the VM and the nightly e2e --all smokes
+  # everything.
   e2e:
     name: e2e
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,9 +54,4 @@ jobs:
           ./scripts/install-tools.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Throwaway k3s for changed components (scripts/e2e.sh)
-        run: |
-          if [[ "${{ github.event_name }}" == pull_request ]]; then
-            ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
-          else
-            ./scripts/e2e.sh --changed HEAD~1
-          fi
+        run: ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
