@@ -22,6 +22,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   and trades it for installation tokens scoped per use: read pull requests and checks for the
   pages, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
   tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
+  Automerge merges a green portal PR like a `claude/` one; guarded paths wait for `human-approved`.
 - Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so
   GitHub would let the write token update `main`. The boundary is the portal's code: it only
   creates new `refs/heads/portal/*` refs (`open_pr` refuses any other), never updates a ref, never
