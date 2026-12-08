@@ -16,6 +16,12 @@ flux_installed || { echo "hub-portal: Flux applies it: install platform/flux fir
 # built from this tree as :e2e (the image the e2e Flux overlay patches in), imported into k3d
 # (IfNotPresent: never pulled). The build runs the unit tests.
 if [[ "$LAB_ENV" == e2e ]]; then
+  # The GitHub stand-in's main: this checkout's files the forms read (before the stand-in mounts them).
+  repo="$(mktemp -d)"
+  trap 'rm -rf "$repo"' EXIT
+  python3 e2e/repo-fixtures.py "$repo"
+  k -n "$NS" create configmap api-mock-repo --from-file="$repo" --dry-run=client -o yaml \
+    | k apply --server-side --force-conflicts --field-manager=lab-hub-portal -f - >/dev/null
   k apply --server-side --field-manager=lab-hub-portal -k e2e/ >/dev/null
   # A fake GitHub App key, made here so no private key is in Git (installation 4242 = the stand-in's).
   if ! k -n "$NS" get secret hub-portal-github >/dev/null 2>&1; then

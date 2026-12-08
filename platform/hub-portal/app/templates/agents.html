@@ -3,6 +3,13 @@
 {% block main %}
 <h1>Agents</h1>
 <p id="budget">Budget at the gateway, per agent identity: {% for b in limits %}{{ b }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}.</p>
+{% if daily %}
+<form method="post" action="/budget" id="budget-form">
+  <label>Daily model tokens per agent identity (every agent with an <code>agent-*</code> role has its own bucket of this size)
+    <input type="number" name="tokens" min="1" step="1" value="{{ daily }}" required></label>
+  <button type="submit">Open a PR</button>
+</form>
+{% endif %}
 {% for a in agents %}
 <article id="agent-{{ a.name }}">
   <header><strong>{{ a.name }}</strong> · ready: {{ a.ready }}</header>
