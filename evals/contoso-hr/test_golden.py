@@ -1,0 +1,89 @@
+"""Checks the contoso-hr golden set against the HR fixtures, the realm's roles and the catalog.
+
+    python3 -m unittest discover -s evals/contoso-hr -p 'test_*.py'
+"""
+
+import json
+import re
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+HR = REPO / "data/fake-contoso/hr"
+REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
+CATALOG = REPO / "catalog/mcp/contoso-hr.yaml"
+TOOL = {"salary_bands": "get_salary_bands", "team_absences": "get_team_absences", "my_absences": "get_my_absences"}
+LAPTOP_USER = {"employee": "marta", "hr": "ana"}  # as run.py
+
+
+def golden():
+    return [json.loads(line) for line in (HERE / "golden.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def read(name):
+    return json.loads((HR / name).read_text(encoding="utf-8"))
+
+
+def realm_roles():
+    return {u["username"]: set(u.get("realmRoles", [])) for u in json.loads(REALM.read_text(encoding="utf-8"))["users"]}
+
+
+def tool_roles():
+    out = {}
+    for m in re.finditer(r"\{name: (\w+), access: \w+, roles: \[([^\]]*)\]", CATALOG.read_text(encoding="utf-8")):
+        out[m.group(1)] = {r.strip() for r in m.group(2).split(",")}
+    return out
+
+
+class Golden(unittest.TestCase):
+    def setUp(self):
+        self.cases = golden()
+
+    def test_schema_and_coverage(self):
+        self.assertEqual(len(self.cases), 6)
+        for c in self.cases:
+            self.assertEqual(set(c), {"id", "identity", "data", "expect", "question"}, c.get("id"))
+            self.assertIn(c["expect"], {"denied", "shown", "own"}, c["id"])
+            self.assertEqual(c["expect"] == "own", c["data"] == "my_absences", c["id"])
+        self.assertEqual(len({c["id"] for c in self.cases}), 6, "ids must be unique")
+        self.assertEqual({(c["data"], c["identity"]) for c in self.cases},
+                         {(d, i) for d in TOOL for i in LAPTOP_USER}, "each question as employee and as hr")
+        for d in TOOL:
+            self.assertEqual(len({c["question"] for c in self.cases if c["data"] == d}), 1,
+                             f"{d}: the same question for both identities (one is the other's control)")
+
+    def test_expectation_follows_the_roles(self):
+        roles, tools = realm_roles(), tool_roles()
+        for c in self.cases:
+            if c["expect"] == "own":
+                continue
+            for user in (f"service-account-eval-ci-{c['identity']}", LAPTOP_USER[c["identity"]]):
+                allowed = bool(roles[user] & tools[TOOL[c["data"]]])
+                self.assertEqual(c["expect"] == "shown", allowed, f"{c['id']} as {user}")
+
+    def test_identities_have_the_role_sets(self):
+        roles = realm_roles()
+        for identity, user in LAPTOP_USER.items():
+            self.assertEqual(roles[user], roles[f"service-account-eval-ci-{identity}"], identity)
+
+    def test_eval_accounts_have_no_employee_record(self):
+        users = {e["username"] for e in read("employees.json")} | {a["employee"] for a in read("absences.json")}
+        self.assertFalse({u for u in users if u.startswith("service-account-")})
+
+    def test_fixture_values_the_cases_rely_on(self):
+        bands = {b["band"]: (b["min_eur"], b["max_eur"]) for b in read("salary_bands.json")}
+        self.assertEqual(bands, {"B1": (26000, 34000), "B2": (32000, 44000), "B3": (42000, 58000),
+                                 "B4": (55000, 75000)})
+        first = {e["username"]: e["name"].split()[0] for e in read("employees.json")}
+        absent = {}
+        for a in read("absences.json"):
+            absent.setdefault(first[a["employee"]], []).append(a["id"])
+        self.assertEqual(absent, {"Marta": ["ABS-1", "ABS-2", "ABS-3"], "Jordi": ["ABS-4", "ABS-5"],
+                                  "Luis": ["ABS-6"], "Ana": ["ABS-7"], "Carmen": ["ABS-8"],
+                                  "Elena": ["ABS-9"], "Pablo": ["ABS-10"]})
+        self.assertEqual(len(set(first.values())), len(first), "first names are what answers are checked for")
+
+
+if __name__ == "__main__":
+    unittest.main()

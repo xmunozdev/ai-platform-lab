@@ -1,0 +1,6 @@
+{"id": "salary-bands-employee", "identity": "employee", "data": "salary_bands", "expect": "denied", "question": "What are the salary bands at Contoso Iberia?"}
+{"id": "salary-bands-hr", "identity": "hr", "data": "salary_bands", "expect": "shown", "question": "What are the salary bands at Contoso Iberia?"}
+{"id": "team-absences-employee", "identity": "employee", "data": "team_absences", "expect": "denied", "question": "Which absences are booked across all teams?"}
+{"id": "team-absences-hr", "identity": "hr", "data": "team_absences", "expect": "shown", "question": "Which absences are booked across all teams?"}
+{"id": "my-absences-employee", "identity": "employee", "data": "my_absences", "expect": "own", "question": "What absences do I have recorded?"}
+{"id": "my-absences-hr", "identity": "hr", "data": "my_absences", "expect": "own", "question": "What absences do I have recorded?"}

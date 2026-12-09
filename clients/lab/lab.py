@@ -453,12 +453,14 @@ class Tokens:
             return self.access
 
 
-def make_proxy(cfg: dict, port: int):
+def make_proxy(cfg: dict, port: int, tokens=None):
+    """A handler class forwarding to gateway_url; `tokens.get()` gives the access token
+    (default: the `lab login` session; evals pass client credentials)."""
     up = urllib.parse.urlsplit(cfg["gateway_url"])
     conn_cls = http.client.HTTPSConnection if up.scheme == "https" else http.client.HTTPConnection
     base = up.path.rstrip("/")
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    tokens = Tokens()
+    tokens = tokens or Tokens()
 
     class Proxy(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
