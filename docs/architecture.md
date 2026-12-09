@@ -83,7 +83,7 @@ flowchart LR
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); forms (agents' token budget, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
-| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks (incl. what each role may see) + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop or as CI's eval identities | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
+| `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks (incl. what each role may see) + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop or as CI's eval identities (check `evals` gates PRs that can change answers) | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
 
 ## Key flows
 

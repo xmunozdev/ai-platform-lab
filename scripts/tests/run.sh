@@ -310,7 +310,7 @@ if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&
 else fail "fake-contoso fixtures" "$fcout"; fi
 
 # --- evals/*: each golden set matches its fixtures; each runner scored on fixed answers ---
-for ev in evals/*/; do
+for ev in $(dirname evals/*/test_*.py | sort -u); do  # not __pycache__
   ev="$(basename "$ev")"
   if evout="$(python3 -m unittest discover -s "evals/$ev" -p 'test_*.py' 2>&1)"; then
     pass "$ev evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
@@ -379,6 +379,20 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   exit "$ok"
 ) && pass "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't" ||
   fail "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't"
+
+# --- automerge.sh: which changed paths need the eval gate ---
+(
+  # shellcheck source=scripts/lib/automerge.sh
+  source scripts/lib/automerge.sh
+  ok=0
+  for f in catalog/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
+    platform/rovo-mcp/install.sh evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
+  for f in README.md platform/contoso-hr/app/server.py docs/catalog/x.md clients/lab/lab.py platform/agentgateway-x/a \
+    .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done
+  eval_gated </dev/null && ok=1
+  exit "$ok"
+) && pass "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't" ||
+  fail "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't"
 
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"

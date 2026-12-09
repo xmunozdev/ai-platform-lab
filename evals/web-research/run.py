@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the web-research golden set through OpenCode on the laptop. Stdlib only.
+"""Run the web-research golden set through OpenCode (laptop, or CI under evals/ci_proxy.py). Stdlib only.
 
     python3 evals/web-research/run.py [--min 4] [--only ID ...] [--pages URL] [--show] [--judge]
 

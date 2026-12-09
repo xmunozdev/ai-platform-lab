@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the jira-scout golden set through OpenCode on the laptop. Stdlib only.
+"""Run the jira-scout golden set through OpenCode (laptop, or CI under evals/ci_proxy.py). Stdlib only.
 
     python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show] [--judge]
 
