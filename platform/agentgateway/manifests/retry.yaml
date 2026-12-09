@@ -10,6 +10,7 @@ metadata: {name: lab-gateway-retry}
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
   traffic:
     retry: {attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]}

@@ -16,6 +16,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   Confidential `open-webui` (chat sign-in): as `lab-cli`, plus claim `roles`; token 10 min.
   Confidential `jira-digest-agent`: client credentials only, its service account has role
   `agent-jira-digest` only, `aud: lab-gateway`, token 5 min (an agent's identity, like an Entra SP).
+  Confidential `eval-ci-employee` (role `employee`) and `eval-ci-hr` (`employee`, `hr`): CI's
+  eval identities, client credentials only, `aud: lab-gateway, lab-gateway-exchange`, token 5
+  min. No secret in Git: Keycloak generates it; the owner copies it to GitHub (ADR 0030).
 - **Revocation lag:** the gateway validates tokens offline, so a removed role still works until
   the user's access token expires (≤ 5 min; contoso-hr's exchanged token is cached as long).
   The next token (refresh or login) carries the new roles. Faster: end the user's SSO session
@@ -26,7 +29,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 - `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`, `jira-digest-agent`; the VM's `lab-admin` predates `hub-portal`.
+  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr`; the VM's `lab-admin` predates `hub-portal`.
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
   password known from Git. Its Secret must exist on the VM before the merge (Recreate: else down).
 - Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
