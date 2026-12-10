@@ -22,8 +22,9 @@ with open(os.environ["STUB_LOG"], "a") as f:
 spec = json.load(open(os.environ["STUB_ANSWERS"])).get(sys.argv[-1], {"text": "I don't know."})
 ev = lambda t, **kw: print(json.dumps({"type": t, "timestamp": 0, "sessionID": "s", **kw}))
 ev("step_start", part={"type": "step-start"})
-for tool in spec.get("tools", []):
-    ev("tool_use", part={"type": "tool", "tool": tool, "state": {"status": "completed"}})
+for tool in spec.get("tools", []):  # a name, or {"tool", "state"} as OpenCode reports a call
+    tool = tool if isinstance(tool, dict) else {"tool": tool, "state": {"status": "completed"}}
+    ev("tool_use", part={"type": "tool", **tool})
 if "error" in spec:
     ev("error", error={"name": "APIError", "data": {"message": spec["error"]}})
 if "text" in spec:
@@ -116,6 +117,17 @@ class Runner(unittest.TestCase):
         self.assertIn("error: exit 3", self.row(r.stdout, "vacaciones-dias"))
         self.assertIn("PASS", self.row(r.stdout, "parking-unknown"))
         self.assertIn("--- portatil-mio\nITS-8 está In Progress.", r.stdout)
+
+    def test_show_lists_each_tool_call_with_its_result_or_error(self):
+        q = "What are my open VPN tickets?"
+        r = self.run_evals({q: {"text": "I don't know.", "tools": [
+            {"tool": "lab-tools_searchJiraIssuesUsingJql", "state": {"status": "completed", "output": '{"issues":\n []}'}},
+            {"tool": "lab-tools_getJiraIssue", "state": {"status": "error", "error": "unknown resource " + "x" * 400}}]}},
+            "--only", "vpn-mine-open", "--min", "0", "--show")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--- vpn-mine-open\nI don't know.\n  tool lab-tools_searchJiraIssuesUsingJql completed: "
+                      '{"issues": []}\n  tool lab-tools_getJiraIssue error: unknown resource x', r.stdout)
+        self.assertNotIn("x" * 300, r.stdout)
 
     def test_only_and_bad_ids(self):
         r = self.run_evals(GOOD, "--only", "portatil-mio", "--min", "1")

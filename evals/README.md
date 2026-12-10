@@ -22,7 +22,8 @@ Run on the laptop (`lab tunnel up`, `lab login`, `lab proxy` running; data loade
 python3 evals/jira-scout/run.py --show
 ```
 
-Prints one row per case and `score: n/10 (min 8)`. `--only <id> --min 1` reruns one case (free
+Prints one row per case and `score: n/10 (min 8)`; `--show` adds each answer and its tool calls
+(status, start of the result or error), as for every runner. `--only <id> --min 1` reruns one case (free
 tiers rate-limit). Unit tests run in `scripts/tests/run.sh`.
 
 **`web-research/`** (open public questions, skill `web-research`): 5 cases. Two live searches must
