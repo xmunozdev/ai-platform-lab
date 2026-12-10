@@ -5,3 +5,9 @@
 automerge_branch() {  # <branch> <is cross-repository: true|false>
   [[ "$2" == false && "$1" =~ ^(claude|portal)/[^/] ]]
 }
+
+# Changed paths (stdin, one per line) that can change an agent's answers: such a PR runs the
+# golden sets (CI job `evals`) and Automerge requires that check too.
+eval_gated() {
+  grep -qE '^(catalog|platform/agentgateway|platform/rovo-mcp|evals)/'
+}

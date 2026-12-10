@@ -18,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUN = HERE / "run.py"
+CI_PROXY = HERE.parent / "ci_proxy.py"
 
 # Answers by question, as `opencode run --format json` events; with STUB_PORT it first calls
 # /v1/models through the local proxy (as OpenCode would) and logs what came back.
@@ -170,6 +171,20 @@ class Runner(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("client credentials for eval-ci-hr refused", r.stderr)
         self.assertNotIn("wrong-secret-value", r.stdout + r.stderr)
+
+    def test_ci_proxy_serves_while_the_command_runs_and_returns_its_code(self):
+        port, env = free_port(), {k: v for k, v in os.environ.items() if not k.startswith("EVAL_")}
+        cmd = [sys.executable, str(CI_PROXY), "--identity", "employee", "--issuer", f"{self.stub}/realms/contoso",
+               "--eval-url", f"{self.stub}/eval", "--port", str(port), "--", sys.executable, "-c",
+               f"import sys, urllib.request; print(urllib.request.urlopen('http://127.0.0.1:{port}/v1/models')"
+               ".read().decode()); sys.exit(3)"]
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("EVAL_EMPLOYEE_SECRET is not set", r.stderr)
+        r = subprocess.run(cmd, env={**env, "EVAL_EMPLOYEE_SECRET": "s3cret"}, capture_output=True, text=True,
+                           timeout=30)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["path"], "/eval/v1/models")
 
     def test_laptop_uses_lab_login_user_of_the_role(self):
         r = self.run_evals(HR, "--identity", "hr")

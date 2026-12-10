@@ -16,15 +16,11 @@ below --min, 2 on bad input or no session.
 """
 
 import argparse
-import http.server
 import importlib.util
 import json
-import os
 import re
 import sys
 import tempfile
-import threading
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,8 +29,6 @@ GOLDEN = HERE / "golden.jsonl"
 HR = REPO / "data/fake-contoso/hr"
 FIELDS = {"id", "identity", "data", "expect", "question"}
 LAPTOP_USER = {"employee": "marta", "hr": "ana"}  # `lab login --user` with exactly that role set
-ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"
-EVAL_URL = "https://auth.lab.xmunoz.dev/eval"  # public-gateway → lab-gateway listener eval
 NUMBER = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,   ]\d{3})+|\d+)(\s?k\b)?", re.I)
 ABS_ID = re.compile(r"\bABS-\d+\b")
 NO_ACCESS = re.compile(r"(?:\bno|\bnot|n't|\bwithout|\black)\W+(?:\w+\W+){0,5}?"
@@ -51,7 +45,8 @@ def load_module(name, path):
 
 
 scout = load_module("scout_run", REPO / "evals/jira-scout/run.py")  # ask(), norm(): same OpenCode call
-lab = load_module("lab", REPO / "clients/lab/lab.py")  # token_request, make_proxy, the session file
+ci = load_module("ci_proxy", REPO / "evals/ci_proxy.py")  # CI's client-credentials proxy
+lab = ci.lab  # the `lab login` session file
 
 
 def fixtures():
@@ -116,41 +111,10 @@ def load(path):
     return cases
 
 
-class ClientCredentials:
-    """An eval client's access token, fetched again shortly before it expires (5 min)."""
-
-    def __init__(self, issuer, client_id, secret):
-        self.issuer, self.lock = issuer, threading.Lock()
-        self.form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret}
-        self.access, self.expires = None, 0.0
-
-    def get(self):
-        with self.lock:
-            if not self.access or self.expires - time.time() <= lab.REFRESH_MARGIN:
-                try:
-                    t = lab.token_request(self.issuer, self.form)
-                except (OSError, ValueError) as e:
-                    raise lab.LoginRequired from e
-                self.access, self.expires = t["access_token"], time.time() + int(t.get("expires_in") or 60)
-            return self.access
-
-
 def session(identity, a):
     """Return (subject, stop) for the identity, or raise SystemExit(message)."""
-    secret = os.environ.get(f"EVAL_{identity.upper()}_SECRET")
-    if secret:
-        tokens = ClientCredentials(a.issuer, f"eval-ci-{identity}", secret)
-        try:
-            subject = lab.jwt_claims(tokens.get()).get("preferred_username", "?")
-        except lab.LoginRequired as e:
-            raise SystemExit(f"client credentials for eval-ci-{identity} refused: {e.__cause__}") from None
-        try:
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", a.port),
-                                                  lab.make_proxy({"gateway_url": a.eval_url}, a.port, tokens))
-        except OSError as e:
-            raise SystemExit(f"can't listen on 127.0.0.1:{a.port} (lab proxy running?): {e}") from None
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        return subject, lambda: (srv.shutdown(), srv.server_close())
+    if ci.secret(identity):
+        return ci.start(identity, a.issuer, a.eval_url, a.port)
     want = LAPTOP_USER[identity]
     stored = lab.load_tokens()
     if not stored or stored.get("user") != want:
@@ -170,9 +134,9 @@ def main(argv=None):
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
     p.add_argument("--timeout", type=int, default=300, help="seconds per case (default 300)")
     p.add_argument("--show", action="store_true", help="print each answer after the table")
-    p.add_argument("--issuer", default=ISSUER, help="realm for client credentials")
-    p.add_argument("--eval-url", default=EVAL_URL, help="eval endpoint the CI proxy forwards to")
-    p.add_argument("--port", type=int, default=int(lab.DEFAULTS["proxy_port"]),
+    p.add_argument("--issuer", default=ci.ISSUER, help="realm for client credentials")
+    p.add_argument("--eval-url", default=ci.EVAL_URL, help="eval endpoint the CI proxy forwards to")
+    p.add_argument("--port", type=int, default=ci.PORT,
                    help="CI proxy port: the one in OpenCode's config (default 8089)")
     a = p.parse_args(argv)
 

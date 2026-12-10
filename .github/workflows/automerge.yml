@@ -1,5 +1,6 @@
 # When check, e2e and guard are green on the head of a claude/ or portal/ PR of this repo
-# (scripts/lib/automerge.sh), squash-merge it. Flux on the VM pulls main; the VM verify agent
+# (scripts/lib/automerge.sh), squash-merge it; a PR that can change an agent's answers
+# (eval_gated) also needs evals. Flux on the VM pulls main; the VM verify agent
 # reports `vm-smoke` (ADR 0021). Guard fails a PR with guarded paths until `human-approved`.
 # Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
 # be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
@@ -54,7 +55,9 @@ jobs:
           if jq -e '.labels[].name | select(. == "hold" or . == "blocked")' <<<"$info" >/dev/null; then
             echo "PR is on hold"; exit 0
           fi
-          for check in check e2e guard; do
+          required="check e2e guard"
+          gh api "repos/$GH_REPO/pulls/$pr/files" --paginate --jq '.[].filename' | eval_gated && required="$required evals"
+          for check in $required; do
             latest="$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?check_name=$check" \
               --jq '[.check_runs[]] | sort_by(.started_at) | last | .conclusion // "missing"')"
             echo "$check: $latest"
