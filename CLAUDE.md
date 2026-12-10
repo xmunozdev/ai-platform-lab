@@ -16,6 +16,8 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 6. **Prove outcomes, not config:** happy path + a denial with a control per new security
    boundary, in `smoke.py` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover;
    `check.sh` rejects smoke reads of images, resources, pins and policy specs (`code_rules.py`).
+7. **No real model calls in CI or tests**, even if an issue asks: mock the model (LLM stand-in,
+   stub `opencode`) and check connections only. Golden sets run from the owner's laptop.
 
 ## Output
 
