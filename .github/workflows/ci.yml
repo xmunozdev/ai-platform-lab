@@ -59,17 +59,14 @@ jobs:
   # Release gate: a PR that can change an agent's answers (eval_gated, scripts/lib/automerge.sh)
   # runs the golden sets with the PR's catalog prompts and skills against the VM's deployed gateway
   # and tools, as CI's eval identities at auth.lab.xmunoz.dev/eval (ADR 0030). Fails below a set's
-  # minimum or on any contoso-hr leak. Other PRs pass at once; Automerge requires it on gated PRs.
-  evals:
-    name: evals
+  # minimum or on any contoso-hr leak. Other PRs skip it; Automerge requires it on gated PRs.
+  eval-paths:
+    name: eval-paths
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      # LLM judge (ADR 0028) for jira-scout and web-research (contoso-hr has none): off until
-      # evals/judge/calibrate.py reports >= 85%; then: --judge
-      JUDGE: ""
-      OPENCODE_ENABLE_EXA: "1"
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -81,13 +78,28 @@ jobs:
           if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | eval_gated; then
             echo run=true >>"$GITHUB_OUTPUT"
           else echo "No path that can change an agent's answers: no evals."; fi
+
+  evals:
+    name: evals
+    needs: eval-paths
+    if: needs.eval-paths.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The eval identities' client secrets are environment secrets of vm (set by the owner).
+    environment: vm
+    env:
+      # LLM judge (ADR 0028) for jira-scout and web-research (contoso-hr has none): off until
+      # evals/judge/calibrate.py reports >= 85%; then: --judge
+      JUDGE: ""
+      OPENCODE_ENABLE_EXA: "1"
+    steps:
+      - uses: actions/checkout@v5
       - name: Pinned OpenCode with this PR's catalog (lab setup)
-        if: steps.gate.outputs.run
         run: |
           npm i -g "opencode-ai@$(cat clients/opencode/VERSION)"
           python3 clients/lab/lab.py setup
       - name: contoso-hr as eval-ci-employee and eval-ci-hr
-        if: steps.gate.outputs.run && !cancelled()
+        if: ${{ !cancelled() }}
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
           EVAL_HR_SECRET: ${{ secrets.EVAL_HR_SECRET }}
@@ -97,12 +109,12 @@ jobs:
           python3 evals/contoso-hr/run.py --identity hr --show || rc=1
           exit "$rc"
       - name: jira-scout as eval-ci-employee
-        if: steps.gate.outputs.run && !cancelled()
+        if: ${{ !cancelled() }}
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
         run: python3 evals/ci_proxy.py --identity employee -- python3 evals/jira-scout/run.py ${JUDGE:+"$JUDGE"} --show
       - name: web-research as eval-ci-employee
-        if: steps.gate.outputs.run && !cancelled()
+        if: ${{ !cancelled() }}
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
         run: python3 evals/ci_proxy.py --identity employee -- python3 evals/web-research/run.py ${JUDGE:+"$JUDGE"} --show

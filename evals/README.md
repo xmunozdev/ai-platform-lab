@@ -6,10 +6,11 @@ continuous evaluation).
 **CI gate:** a PR that changes `catalog/`, `platform/agentgateway/`, `platform/rovo-mcp/` or
 `evals/` (`eval_gated`, `scripts/lib/automerge.sh`) runs check `evals`: every set at its default
 `--min`, with the PR's agent prompts and skills against the VM's deployed gateway and tools, as
-`eval-ci-employee` (contoso-hr also as `eval-ci-hr`); a gateway or rovo-mcp change is evaluated
-once deployed, by the next gated PR. Automerge requires it on those PRs only. The
-judge is off until `calibrate.py` reports ≥ 85%: then set `JUDGE: --judge` in `.github/workflows/ci.yml`.
-`evals/ci_proxy.py --identity <i> -- <command>` serves the eval identity's proxy for any runner.
+`eval-ci-employee` (contoso-hr also as `eval-ci-hr`; secrets in environment `vm`); a gateway or
+rovo-mcp change is evaluated once deployed, by the next gated PR. Automerge requires it on those PRs
+only. The judge is off until `calibrate.py` reports ≥ 85%: then set `JUDGE: --judge` in
+`.github/workflows/ci.yml`. `evals/ci_proxy.py --identity <i> -- <command>` serves the eval
+identity's proxy for any runner.
 
 **`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
 conflicting VPN pages. A case passes when every expected source is cited.
