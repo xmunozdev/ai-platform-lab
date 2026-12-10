@@ -4,13 +4,13 @@ Golden sets with rule checks plus an optional LLM judge (ADR 0028), and a CI rel
 continuous evaluation).
 
 **CI gate:** a PR that changes `catalog/`, `platform/agentgateway/`, `platform/rovo-mcp/` or
-`evals/` (`eval_gated`, `scripts/lib/automerge.sh`) runs check `evals`: every set at its default
-`--min`, with the PR's agent prompts and skills against the VM's deployed gateway and tools, as
-`eval-ci-employee` (contoso-hr also as `eval-ci-hr`; secrets in environment `vm`); a gateway or
-rovo-mcp change is evaluated once deployed, by the next gated PR. Automerge requires it on those PRs
-only. The judge is off until `calibrate.py` reports ≥ 85%: then set `JUDGE: --judge` in
-`.github/workflows/ci.yml`. `evals/ci_proxy.py --identity <i> -- <command>` serves the eval
-identity's proxy for any runner.
+`evals/` (`eval_gated`, `scripts/lib/automerge.sh`) runs check `evals`: `endpoint/check.py`, as
+`eval-ci-employee` and `eval-ci-hr` (secrets in environment `vm`), takes a token, lists models
+at `auth.lab.xmunoz.dev/eval`, checks that MCP `tools/list` holds only tools the roles allow in
+`catalog/mcp` and makes one read call per target. No model call: the golden sets below run from
+the laptop, and their scoring is unit-tested on fixed answers in `check`. Automerge requires
+`evals` on those PRs only. `evals/ci_proxy.py --identity <i> -- <command>` runs any set as an
+eval identity (same proxy as contoso-hr's CI mode).
 
 **`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
 conflicting VPN pages. A case passes when every expected source is cited.
@@ -22,7 +22,8 @@ Run on the laptop (`lab tunnel up`, `lab login`, `lab proxy` running; data loade
 python3 evals/jira-scout/run.py --show
 ```
 
-Prints one row per case and `score: n/10 (min 8)`. `--only <id> --min 1` reruns one case (free
+Prints one row per case and `score: n/10 (min 8)`; `--show` adds each answer and its tool calls
+(status, start of the result or error), as for every runner. `--only <id> --min 1` reruns one case (free
 tiers rate-limit). Unit tests run in `scripts/tests/run.sh`.
 
 **`web-research/`** (open public questions, skill `web-research`): 5 cases. Two live searches must

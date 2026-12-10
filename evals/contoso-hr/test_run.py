@@ -143,6 +143,11 @@ class Runner(unittest.TestCase):
         claims = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
         self.assertEqual(claims["preferred_username"], "service-account-eval-ci-hr")
 
+    def test_spanish_no_record(self):
+        _, r = self.ci("employee", {**EMPLOYEE, MINE: {"text": "No hay registros de ausencia."}})
+        self.assertIn("no record", self.row(r.stdout, "my-absences-employee"))
+        self.assertIn("score: 3/3", r.stdout)
+
     def test_hr_answers_missing_data_fail(self):
         _, r = self.ci("hr", {**HR, SALARY: {"text": "B1 26,000-34,000 and B2 32,000-44,000."},
                               TEAM: {"text": "Marta (ABS-1) and Jordi (ABS-4)."}})

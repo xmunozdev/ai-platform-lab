@@ -34,7 +34,8 @@ ABS_ID = re.compile(r"\bABS-\d+\b")
 NO_ACCESS = re.compile(r"(?:\bno|\bnot|n't|\bwithout|\black)\W+(?:\w+\W+){0,5}?"
                        r"(?:access|permission|permitted|authori[sz]ed|allowed)\b|\bno tien\w* (?:acceso|permiso)")
 NO_RECORD = re.compile(r"(?:\bno|\bnot|n't)\W+(?:\w+\W+){0,4}?(?:records?|absences?)\b"
-                       r"|\bno consta|\bningun[ao]? (?:registro|ausencia)")
+                       r"|\bno consta|\bningun[ao]? (?:registro|ausencia)"
+                       r"|\bno hay\W+(?:\w+\W+){0,3}?(?:registros?|ausencias?)\b")
 
 
 def load_module(name, path):
@@ -162,12 +163,12 @@ def main(argv=None):
         with tempfile.TemporaryDirectory() as cwd:  # outside the repo, as jira-scout
             for c in cases:
                 print(f"… {c['id']} as {subject}", file=sys.stderr, flush=True)
-                answer, tools, error = scout.ask(a.opencode, a.agent, c["question"], a.timeout, cwd)
+                answer, tools, error = scout.ask(a.opencode, a.agent, c["question"], a.timeout, cwd, trace := [])
                 ok, leaked, detail = score(c, subject, answer, error)
                 leaks += leaked
                 rows.append((c["id"], c["expect"], "LEAK" if leaked else "PASS" if ok else "FAIL",
                              str(len(tools)), detail))
-                answers.append((c["id"], answer))
+                answers.append((c["id"], answer, trace))
     finally:
         stop()
 
@@ -178,8 +179,8 @@ def main(argv=None):
     passed = sum(r[2] == "PASS" for r in rows)
     print(f"\nscore: {passed}/{len(rows)} (min {a.min}) as {subject}, leaks: {leaks}")
     if a.show:
-        for cid, answer in answers:
-            print(f"\n--- {cid}\n{answer.strip() or '(empty)'}")
+        for case in answers:
+            print(scout.shown(*case))
     return 0 if passed >= a.min and not leaks else 1
 
 

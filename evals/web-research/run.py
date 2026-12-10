@@ -113,14 +113,14 @@ def main(argv=None):
         for c in cases:
             print(f"… {c['id']}", file=sys.stderr, flush=True)
             question = c["question"].replace("{pages}", pages)
-            answer, tools, error = scout.ask(a.opencode, a.agent, question, a.timeout, cwd)
+            answer, tools, error = scout.ask(a.opencode, a.agent, question, a.timeout, cwd, trace := [])
             ok, detail = score(c, answer, tools, error, pages)
             col = ()
             if judge_url:
                 ok, verdict, detail = judge.apply(ok, detail, question, c["reference"], answer, judge_url)
                 col = (verdict,)
             rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
-            answers.append((c["id"], answer))
+            answers.append((c["id"], answer, trace))
 
     head = ("case", "lang", "result", "tools", *(("judge",) if judge_url else ()), "detail")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]
@@ -129,8 +129,8 @@ def main(argv=None):
     passed = sum(r[2] == "PASS" for r in rows)
     print(f"\nscore: {passed}/{len(rows)} (min {a.min})")
     if a.show:
-        for cid, answer in answers:
-            print(f"\n--- {cid}\n{answer.strip() or '(empty)'}")
+        for case in answers:
+            print(scout.shown(*case))
     return 0 if passed >= a.min else 1
 
 

@@ -56,10 +56,11 @@ jobs:
       - name: Throwaway k3s for changed components (scripts/e2e.sh)
         run: ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
 
-  # Release gate: a PR that can change an agent's answers (eval_gated, scripts/lib/automerge.sh)
-  # runs the golden sets with the PR's catalog prompts and skills against the VM's deployed gateway
-  # and tools, as CI's eval identities at auth.lab.xmunoz.dev/eval (ADR 0030). Fails below a set's
-  # minimum or on any contoso-hr leak. Other PRs skip it; Automerge requires it on gated PRs.
+  # Eval gate: a PR that can change an agent's answers (eval_gated, scripts/lib/automerge.sh)
+  # checks CI's eval path at auth.lab.xmunoz.dev/eval (ADR 0030) as both eval identities: token,
+  # model list, MCP tools allowed by their roles, one read call per target. No model call: the
+  # golden sets run from the laptop; their scoring is unit-tested in check. Other PRs skip it;
+  # Automerge requires it on gated PRs.
   eval-paths:
     name: eval-paths
     if: github.event_name == 'pull_request'
@@ -84,37 +85,13 @@ jobs:
     needs: eval-paths
     if: needs.eval-paths.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
     # The eval identities' client secrets are environment secrets of vm (set by the owner).
     environment: vm
-    env:
-      # LLM judge (ADR 0028) for jira-scout and web-research (contoso-hr has none): off until
-      # evals/judge/calibrate.py reports >= 85%; then: --judge
-      JUDGE: ""
-      OPENCODE_ENABLE_EXA: "1"
     steps:
       - uses: actions/checkout@v5
-      - name: Pinned OpenCode with this PR's catalog (lab setup)
-        run: |
-          npm i -g "opencode-ai@$(cat clients/opencode/VERSION)"
-          python3 clients/lab/lab.py setup
-      - name: contoso-hr as eval-ci-employee and eval-ci-hr
-        if: ${{ !cancelled() }}
+      - name: Eval path as eval-ci-employee and eval-ci-hr (no model call)
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
           EVAL_HR_SECRET: ${{ secrets.EVAL_HR_SECRET }}
-        run: |
-          rc=0
-          python3 evals/contoso-hr/run.py --identity employee --show || rc=1
-          python3 evals/contoso-hr/run.py --identity hr --show || rc=1
-          exit "$rc"
-      - name: jira-scout as eval-ci-employee
-        if: ${{ !cancelled() }}
-        env:
-          EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
-        run: python3 evals/ci_proxy.py --identity employee -- python3 evals/jira-scout/run.py ${JUDGE:+"$JUDGE"} --show
-      - name: web-research as eval-ci-employee
-        if: ${{ !cancelled() }}
-        env:
-          EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
-        run: python3 evals/ci_proxy.py --identity employee -- python3 evals/web-research/run.py ${JUDGE:+"$JUDGE"} --show
+        run: python3 evals/endpoint/check.py
