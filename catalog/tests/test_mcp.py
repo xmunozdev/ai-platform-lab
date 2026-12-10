@@ -2,8 +2,11 @@
 
 Run: python3 -m unittest discover -s catalog/tests -p 'test_*.py'
 """
+import datetime
 import importlib.util
+import json
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -113,11 +116,41 @@ class McpCatalogTests(unittest.TestCase):
         self.assertIn(want, str(e.exception))
 
     def test_inventory_rejects_missing_owner_or_unknown_tier(self):
-        self.inventory_rejects("skill web-research: needs exactly owner and tier",
+        self.inventory_rejects("skill web-research: needs exactly owner, tier",
                                "web-research: {owner: ai-platform, tier: internal}", "web-research: {tier: internal}")
         self.setUp()
-        self.inventory_rejects("agent contoso-assistant: tier 'gold'", "assistant: {owner: ai-platform, tier: internal}",
-                               "assistant: {owner: ai-platform, tier: gold}")
+        self.inventory_rejects("agent contoso-assistant: tier 'gold'", "    tier: internal\n    purpose: Read-only",
+                               "    tier: gold\n    purpose: Read-only")
+
+    def first_line(self, field):
+        """The inventory's first `<field>: …` line (contoso-assistant's), whatever its value."""
+        return re.search(rf"^    {field}: .*\n", (self.tmp / mcp.INVENTORY).read_text(), re.M).group(0)
+
+    def test_inventory_rejects_agent_without_ai_act_field_or_with_unknown_value(self):
+        for field in ("purpose", "risk", "oversight", "reviewed"):
+            self.setUp()
+            self.inventory_rejects("agent contoso-assistant: needs exactly", self.first_line(field), "")
+        for field, value, want in (("purpose", "''", "no purpose"), ("risk", "unacceptable", "risk 'unacceptable' not in"),
+                                   ("oversight", "sometimes", "oversight 'sometimes' not in"),
+                                   ("reviewed", "last spring", "reviewed 'last spring' is not a YYYY-MM-DD date")):
+            self.setUp()
+            self.inventory_rejects(f"agent contoso-assistant: {want}", self.first_line(field), f"    {field}: {value}\n")
+
+    def test_review_older_than_180_days_is_overdue_naming_the_agent(self):
+        self.edit(mcp.INVENTORY, self.first_line("reviewed"), "    reviewed: 2026-01-01\n")
+        late = lambda today: [l for l in mcp.overdue(self.tmp, today) if "contoso-assistant" in l]
+        self.assertEqual([], late(datetime.date(2026, 6, 30)))  # 180 days
+        self.assertEqual(["agent contoso-assistant: reviewed 2026-01-01, over 180 days ago: review its purpose, "
+                          "risk and oversight in catalog/inventory.yaml"], late(datetime.date(2026, 7, 1)))
+
+    def test_portal_and_readme_show_the_ai_act_fields(self):
+        inv = mcp.load_inventory(self.tmp)["agents"]
+        out = mcp.outputs(mcp.load_all(self.tmp), self.tmp)
+        portal = json.loads(out[mcp.PORTAL])["agents"]
+        for name, e in inv.items():
+            fields = (e["purpose"], e["risk"], e["oversight"], str(e["reviewed"]))
+            self.assertEqual(fields, tuple(portal[name][k] for k in ("purpose", "risk", "oversight", "reviewed")))
+            self.assertIn(f"| {fields[0]} | {e['owner']} | {e['tier']} | {' | '.join(fields[1:])} |", out["catalog/README.md"])
 
     def test_inventory_rejects_agent_or_skill_without_entry(self):
         self.inventory_rejects("skill cite-sources has no entry", "  cite-sources: {owner: ai-platform, tier: internal}\n", "")
@@ -144,8 +177,8 @@ class McpCatalogTests(unittest.TestCase):
         hr = (self.tmp / "catalog/mcp/contoso-hr.yaml").read_text().replace("agents: [contoso-assistant]", "agents: []")
         (self.tmp / "catalog/mcp/contoso-hr.yaml").write_text(hr)
         self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant"), "internal")
-        self.assertIn("| [`contoso-assistant`](agents/contoso-assistant.md) | ai-platform | internal | internal |",
-                      mcp.outputs(mcp.load_all(self.tmp), self.tmp)["catalog/README.md"])
+        self.assertRegex(mcp.outputs(mcp.load_all(self.tmp), self.tmp)["catalog/README.md"],
+                         r"\| \[`contoso-assistant`\].* \| internal \| `lab/coder` \|")
 
 
 if __name__ == "__main__":

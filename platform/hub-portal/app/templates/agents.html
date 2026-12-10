@@ -14,7 +14,10 @@
 <article id="agent-{{ a.name }}">
   <header><strong>{{ a.name }}</strong> · ready: {{ a.ready }}</header>
   <dl>
+    <dt>Purpose</dt><dd>{{ a.purpose }}</dd>
     <dt>Owner · tier</dt><dd>{{ a.owner }} · {{ a.tier }}</dd>
+    <dt>Risk · oversight</dt><dd>{{ a.risk }} · {{ a.oversight }}</dd>
+    <dt>Reviewed</dt><dd>{{ a.reviewed }}</dd>
     <dt>Model alias</dt><dd>{{ a.model }}</dd>
     <dt>Identity</dt><dd>{{ a.identity }}</dd>
     <dt>Tools</dt><dd>{% for t in a.tools %}<code>{{ t }}</code> {% else %}none{% endfor %}</dd>
