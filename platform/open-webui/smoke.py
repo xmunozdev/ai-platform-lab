@@ -32,7 +32,7 @@ inet = s.probe(s.NODE_NS, "smoke-ow-inet")  # no NetworkPolicy there: the intern
 web = s.probe(A, "smoke-web", {"smoke-role": "egress-control", "lab.ai/gateway-web-client": "true"}, image=s.CURL)
 s.ready(chat, none, target, ctl, web, inet)
 ct = Contoso(s, "ow")
-other_app = ct.start() and ct.mint()  # Marta's valid contoso token, issued to another client
+ct_ok = ct.start()  # mints Marta's valid contoso token for another client (lab-cli)
 br.start()
 
 
@@ -119,6 +119,29 @@ s.denial("X-Forwarded-Email alone is no login (models 401, auths 401, no sign-in
          blocked=(m, me2) == (401, 401) and si != 200, why=f"models {m}, auths {me2}, sign-in {si}")
 
 
+# ---------------------------------------------------------------- chat through lab-gateway
+# Before the tool turns: those end Marta's contoso session, and Open WebUI's model calls carry
+# her (refreshed) token.
+code, d = api("GET", "/api/models", token)
+_, cfg = api("GET", "/api/config", token)
+ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
+s.check("the chat offers exactly the gateway's aliases coder, fast, judge (default coder)",
+        code == 200 and ids == "coder fast judge" and isinstance(cfg, dict) and cfg.get("default_models") == "coder",
+        f"{code} '{ids}'")
+t0 = time.time()
+code, d = api("POST", "/api/chat/completions", token,
+              '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
+reply = " ".join(((d.get("choices") or [{}])[0].get("message", {}).get("content") or "").split())[:80] if isinstance(d, dict) else ""
+chatted = s.check("a chat on fast through Open WebUI gets the gateway's answer", code == 200 and reply.startswith("mock groq-"),
+                  f"{code} '{reply or str(d)[:120]}'")
+s.check("the model got the Contoso assistant prompt as its system message",
+        "(system: You are the Contoso Iberia assistant" in str(d), reply)
+traced = wait_until(lambda: [a.get("enduser.pseudo.id") for a in gateway_spans(t0, 50)
+                               if a.get("agw.ai.original_model") == "fast"], 45, step=3) or []
+s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carries Marta's sub",
+        chatted and marta_id and marta_id in traced, f"subs {traced}")
+
+
 def turn(title, message="What are my absences?"):
     """A chat tool turn as the signed-in user through the edge: tool server lab-mcp, model coder
     (the e2e Gemini mock calls the tool named in the message). Returns (saved chat text, done)."""
@@ -188,26 +211,6 @@ else:
     else:
         s.skip("the tool-round cap and an ended session", "control: the first tool turn failed")
 
-# ---------------------------------------------------------------- chat through lab-gateway
-code, d = api("GET", "/api/models", token)
-_, cfg = api("GET", "/api/config", token)
-ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
-s.check("the chat offers exactly the gateway's aliases coder, fast, judge (default coder)",
-        code == 200 and ids == "coder fast judge" and isinstance(cfg, dict) and cfg.get("default_models") == "coder",
-        f"{code} '{ids}'")
-t0 = time.time()
-code, d = api("POST", "/api/chat/completions", token,
-              '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
-reply = " ".join(((d.get("choices") or [{}])[0].get("message", {}).get("content") or "").split())[:80] if isinstance(d, dict) else ""
-chatted = s.check("a chat on fast through Open WebUI gets the gateway's answer", code == 200 and reply.startswith("mock groq-"),
-                  f"{code} '{reply or str(d)[:120]}'")
-s.check("the model got the Contoso assistant prompt as its system message",
-        "(system: You are the Contoso Iberia assistant" in str(d), reply)
-traced = wait_until(lambda: [a.get("enduser.pseudo.id") for a in gateway_spans(t0, 50)
-                               if a.get("agw.ai.original_model") == "fast"], 45, step=3) or []
-s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carries Marta's sub",
-        chatted and marta_id and marta_id in traced, f"subs {traced}")
-
 # ---------------------------------------------------------------- features off
 off = ["enable_code_execution", "enable_code_interpreter", "enable_direct_connections", "enable_community_sharing",
        "enable_image_generation", "enable_signup", "enable_login_form", "enable_version_update_check", "enable_tools",
@@ -267,10 +270,11 @@ s.denial("Open WebUI's ingress rejects an unlabelled pod whose egress allows it"
          blocked=not s.tcp(ctl, "open-webui", 8080))
 # Listener web: smoke-egress-ctl may send to the proxy but lacks the label; smoke-web has the label
 # but no open-webui token.
-s.denial("an unlabelled pod can't connect to lab-gateway's listener web", control=chatted,
-         blocked=not s.tcp(ctl, f"lab-gateway.{P}.svc", 8082), control_why="Open WebUI's chat failed")
+s.denial("an unlabelled pod can't connect to lab-gateway's listener web", control=s.tcp(web, f"lab-gateway.{P}.svc", 8082),
+         blocked=not s.tcp(ctl, f"lab-gateway.{P}.svc", 8082), control_why="the labelled probe can't connect")
 ask = lambda tok: s.curl(web, GWURL + "/chat/completions", "-o", "/dev/null", *(["-H", f"Authorization: Bearer {tok}"] if tok else []),
                          "-H", "content-type: application/json", "-d", '{"model":"fast","messages":[{"role":"user","content":"ok"}]}')[0]
+other_app = ct_ok and ct.token()  # Marta's valid contoso token, issued to another client
 codes = (ask(""), ask(other_app) if other_app else 0)
 s.denial("listener web: no token -> 401, Marta's valid token from another client -> 403", control=chatted and bool(other_app),
          blocked=codes == (401, 403), why=str(codes), control_why="Open WebUI's chat or the other client's token failed")

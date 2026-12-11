@@ -9,11 +9,12 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
   OIDC to realm `contoso` (client `open-webui`, auto-redirect, PKCE). `employee` → `user`,
   others `pending`; nobody is admin. `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
-  same identity, traces and budget as OpenCode; the gateway adds the assistant prompt. Only `coder`/`fast`/`judge`, for every user (`BYPASS_MODEL_ACCESS_CONTROL`).
+  same identity and traces as OpenCode. Only `coder`/`fast`/`judge`, for every user
+  (`BYPASS_MODEL_ACCESS_CONTROL`).
 - Tools: one tool server, `lab-mcp` = `lab-gateway` `/mcp` (listener `http` :80) with the
   user's contoso access token (`system_oauth`); gateway rules and the contoso-hr exchange apply.
 - Same assistant as OpenCode's `contoso-assistant`: lab-gateway prepends its prompt on listener
-  `chat` (`catalog/chat_prompt.py`; no env for a default prompt here); max 16 tool rounds.
+  `web` (`catalog/chat_prompt.py`; no env for a default prompt here); max 16 tool rounds.
 - Off: built-in tools (`DEFAULT_MODEL_METADATA`; `lab-mcp` is on by default), code execution,
   Python tools/functions, image gen, memories, background title/tag calls,
   telemetry, Hugging Face downloads.
@@ -22,8 +23,8 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
   `agents` has internet egress.
 - History: SQLite on PVC `open-webui-data` (prune disabled), `Recreate`.
 - Gotcha: after the contoso session ends (SSO idle 30 min / max 10 h) the chat stays signed in
-  but tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the user signs out
-  and in again; no `/mcp` request is sent. Open WebUI refreshes the 10 min token only when
+  but model calls and tool turns fail ("Failed to connect to MCP server 'lab-mcp'") until the
+  user signs out and in again; no request reaches the gateway. Open WebUI refreshes the 10 min token only when
   < 5 min are left, so after an explicit contoso sign-out tools keep working up to ~5 min.
 - Gotcha: count chat tool calls from the saved message `output`, not gateway spans: a gateway
   retry adds a `tools/call` span.

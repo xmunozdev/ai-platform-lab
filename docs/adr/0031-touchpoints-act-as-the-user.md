@@ -11,10 +11,10 @@ model connection (`auth_type: system_oauth`).
 oauth2-proxy, no lab-admin) and calls `/mcp` on listener `http` and models on listener `web`
 with their token. `web` admits only client `open-webui` tokens and prepends the catalog's
 assistant prompt: v0.13.3 has no default-prompt setting (only models saved in its database
-carry one). One gateway-wide token budget spans `http` and `web`. Later: a hosted agent called
+carry one). Later: a hosted agent called
 by name, whose prompt lives server-side for every touchpoint.
 
-**Consequences:** one identity, trace and (per-user) budget across OpenCode and the web. Open
+**Consequences:** one identity and trace across OpenCode and the web. Open
 WebUI faces the internet behind the contoso login only: fake users without 2FA, accepted for
 the lab (brute-force lockout stays). Listener `chat` remains for opted-in kagent agents.
 

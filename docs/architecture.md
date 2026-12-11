@@ -126,7 +126,8 @@ flowchart LR
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80),
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
-  `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`, `lab.ai/otel-client`.
+  `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`,
+  `lab.ai/gateway-web-client`, `lab.ai/gateway-mcp-client`, `lab.ai/otel-client`.
 - **Kubernetes identities:** Flux kustomize/helm controllers (cluster-admin), kagent controller
   (Roles in `agents` only), `lab-inspector` (view, no Secrets), `lab-smoke` (verify agent, read-only).
 
