@@ -131,7 +131,9 @@ def check(identity, a, tools):
             yield False, f"{who}: {target}: {name} {e}"
             continue
         text = " ".join(" ".join(c.get("text", "") for c in result.get("content", [])).split())
-        yield not result.get("isError"), f"{who}: {target}: {name} {'error' if result.get('isError') else 'ok'}: {text[:120]}"
+        # An error in full (it says what to fix); a result only its start (it is real data).
+        err = result.get("isError")
+        yield not err, f"{who}: {target}: {name} {'error' if err else 'ok'}: {text[:600] if err else text[:120]}"
 
 
 def main(argv=None):
