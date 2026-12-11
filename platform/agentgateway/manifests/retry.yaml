@@ -12,5 +12,6 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   traffic:
     retry: {attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]}

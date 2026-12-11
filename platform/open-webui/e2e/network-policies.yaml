@@ -24,8 +24,8 @@ spec:
       ports: [{port: 443, protocol: TCP}]
     - to: [{podSelector: {matchLabels: {app: open-webui}}}]
       ports: [{port: 8080, protocol: TCP}]
-    # Lab-gateway's listener chat, so CLOSED there is the proxy's own ingress rule.
+    # Lab-gateway's listener web, so CLOSED there is the proxy's own ingress rule.
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
-      ports: [{port: 8080, protocol: TCP}]
+      ports: [{port: 8082, protocol: TCP}]

@@ -22,9 +22,9 @@ spec:
   selector: {matchLabels: {app: open-webui}}
   template:
     metadata:
-      # gateway-chat-client: listener chat; gateway-mcp-client: listener http's /mcp; keycloak-client:
-      # realm contoso (Keycloak's ingress).
-      labels: {app: open-webui, lab.ai/gateway-chat-client: "true", lab.ai/gateway-mcp-client: "true",
+      # gateway-web-client: listener web (models); gateway-mcp-client: listener http's /mcp;
+      # keycloak-client: realm contoso (Keycloak's ingress).
+      labels: {app: open-webui, lab.ai/gateway-web-client: "true", lab.ai/gateway-mcp-client: "true",
                lab.ai/keycloak-client: "true"}
     spec:
       automountServiceAccountToken: false
@@ -77,13 +77,14 @@ spec:
             - {name: ENABLE_API_KEYS, value: "false"}
             - {name: JWT_EXPIRES_IN, value: 12h}
             - {name: CORS_ALLOW_ORIGIN, value: https://code.lab.xmunoz.dev}
-            # Models: the gateway aliases only, on lab-gateway's keyed listener chat. The key is
-            # the owner's Secret lab-gateway-chat-key, sent as Authorization: Bearer.
+            # Models (ADR 0031): the gateway aliases only, on lab-gateway's listener web, with the
+            # signed-in user's contoso access token (system_oauth), as OpenCode calls listener http:
+            # same identity, traces and budget. The model list is fetched per user with that token.
             - {name: ENABLE_OLLAMA_API, value: "false"}
             - {name: ENABLE_OPENAI_API, value: "true"}
-            - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local:8080/v1}
-            - name: OPENAI_API_KEYS
-              valueFrom: {secretKeyRef: {name: lab-gateway-chat-key, key: key}}
+            - {name: OPENAI_API_BASE_URLS, value: http://lab-gateway.platform.svc.cluster.local:8082/v1}
+            - {name: OPENAI_API_KEYS, value: ""}
+            - {name: OPENAI_API_CONFIGS, value: '{"0": {"enable": true, "auth_type": "system_oauth"}}'}
             - {name: DEFAULT_MODELS, value: coder}
             # Every signed-in user sees the gateway's aliases (otherwise non-admins see no models).
             - {name: BYPASS_MODEL_ACCESS_CONTROL, value: "true"}

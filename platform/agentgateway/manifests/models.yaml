@@ -19,6 +19,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: openai/gpt-oss-20b}
   visibility: Internal
   provider: Groq
@@ -39,6 +40,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: openai/gpt-oss-120b}
   visibility: Internal
   provider: Groq
@@ -62,6 +64,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: qwen/qwen3.8-27b}
   visibility: Internal
   provider: Groq
@@ -82,6 +85,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: gemini-3.6-flash}
   visibility: Internal
   provider: Gemini
@@ -119,6 +123,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: gemini-3.5-flash-lite}
   visibility: Internal
   provider: Gemini
@@ -157,6 +162,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   match: {model: "google/gemma-4-31b-it:free"}
   visibility: Internal
   provider: Openrouter
@@ -176,6 +182,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:
@@ -191,6 +198,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:
@@ -207,6 +215,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:

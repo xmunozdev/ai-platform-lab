@@ -46,8 +46,18 @@ spec:
         kinds:
           - {group: agentgateway.dev, kind: AgentgatewayModel}
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
-    # Open WebUI's listener. A static key (auth.yaml) and the NetworkPolicy admit only Open
-    # WebUI; models only, no MCP. Pod port = Service port 8080.
+    # The web chat's models (ADR 0031): Open WebUI with the signed-in user's contoso token, the
+    # same identity, traces and budget as listener http; the gateway adds the assistant prompt
+    # here (chat-prompt.yaml). Models only, no MCP. Pod port = Service port 8082.
+    - name: web
+      protocol: HTTP
+      port: 8082
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+    # Opted-in kagent agents' listener. A static key (auth.yaml) and the NetworkPolicy admit only
+    # them; models only, no MCP. Pod port = Service port 8080.
     - name: chat
       protocol: HTTP
       port: 8080

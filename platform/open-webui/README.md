@@ -8,8 +8,8 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - Login: oauth2-proxy (lab-admin + TOTP; ingress admits only `lab.ai/chat-client`), then native
   OIDC to realm `contoso` (client `open-webui`, auto-redirect, PKCE). `employee` → `user`,
   others `pending`; nobody is admin. `X-Forwarded-Email` is ignored.
-- Models: `lab-gateway` listener `chat` with the static key (the gateway sees "Open WebUI", not
-  the user). Only `coder`/`fast`/`judge`, for every user (`BYPASS_MODEL_ACCESS_CONTROL`).
+- Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
+  same identity, traces and budget as OpenCode; the gateway adds the assistant prompt. Only `coder`/`fast`/`judge`, for every user (`BYPASS_MODEL_ACCESS_CONTROL`).
 - Tools: one tool server, `lab-mcp` = `lab-gateway` `/mcp` (listener `http` :80) with the
   user's contoso access token (`system_oauth`); gateway rules and the contoso-hr exchange apply.
 - Same assistant as OpenCode's `contoso-assistant`: lab-gateway prepends its prompt on listener
@@ -36,8 +36,7 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).
 
-**Secrets** (owner, ns `agents`): `open-webui` (`secret-key`), `lab-gateway-chat-key` (`key`),
-`open-webui-oidc` (`client-secret`, = `identity/keycloak-open-webui`).
+**Secrets** (owner, ns `agents`): `open-webui` (`secret-key`), `open-webui-oidc` (`client-secret`, = `identity/keycloak-open-webui`).
 Rotating `secret-key` logs everyone out.
 
 Docs: https://github.com/open-webui/open-webui/tree/v0.13.3

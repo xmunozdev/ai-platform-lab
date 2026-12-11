@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # check-secret.sh <namespace>: Secret open-webui has a non-empty key secret-key and
-# Secret lab-gateway-chat-key a non-empty key `key`, Secret open-webui-oidc a non-empty key
-# client-secret. Prints names only, never values. Created by the owner.
+# Secret open-webui-oidc a non-empty key client-secret. Prints names only, never values. Created by the owner.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secret.sh <namespace>}"
@@ -12,11 +11,10 @@ has() {
     -o go-template="{{if index .data \"$2\"}}yes{{end}}" 2>/dev/null || true)" == yes ]]
 }
 has open-webui secret-key || missing+=("open-webui (key secret-key)")
-has lab-gateway-chat-key key || missing+=("lab-gateway-chat-key (key key)")
 has open-webui-oidc client-secret || missing+=("open-webui-oidc (key client-secret)")
 if ((${#missing[@]})); then
   echo "ERROR: Secret(s) missing in namespace $ns, or with an empty key: ${missing[*]}." >&2
   echo "Create them on the VM (see platform/open-webui/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
-echo "Secrets open-webui, lab-gateway-chat-key and open-webui-oidc present in $ns"
+echo "Secrets open-webui and open-webui-oidc present in $ns"

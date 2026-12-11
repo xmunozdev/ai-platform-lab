@@ -14,5 +14,6 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   backend:
     http: {requestTimeout: 30s}

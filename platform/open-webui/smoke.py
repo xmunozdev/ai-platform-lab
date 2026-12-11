@@ -5,17 +5,17 @@ A user signs in through the edge (oauth2-proxy: a throwaway lab-admin user with 
 realm contoso as Marta; her Open WebUI token drives the API checks. Proven: X-Forwarded-Email
 alone is no login; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
 search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 16 rounds; with her contoso session ended
-no /mcp request leaves Open WebUI; chats reach the gateway's aliases with the catalog's prompt
-and are traced; risky features and built-in web search are off; chat history survives a pod
-replacement; only Open WebUI reaches lab-gateway's keyed listener chat; Open WebUI reaches only
-what it needs and no internet."""
+no /mcp request leaves Open WebUI; chats reach the gateway's aliases on listener web with the
+catalog's prompt, traced as Marta; risky features and built-in web search are off; chat history
+survives a pod replacement; listener web takes only Open WebUI's tokens, and Open WebUI can't
+reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, os, re, secrets, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import CODE, Browser, Smoke, jload, wait_until
+from smoke import CODE, Browser, Contoso, Smoke, jload, wait_until
 
 A, P = "agents", "platform"
 OW = "http://open-webui:8080"
-GWURL = f"http://lab-gateway.{P}.svc.cluster.local:8080/v1"
+GWURL = f"http://lab-gateway.{P}.svc.cluster.local:8082/v1"
 MARTA = "marta@contoso.example"
 USER = "smoke-ow"
 s = Smoke("platform/open-webui")
@@ -27,9 +27,12 @@ target = s.probe(A, "smoke-target", {"smoke-role": "egress-target"}, cmd=("httpd
                  pod_security={"sysctls": [{"name": "net.ipv4.ip_unprivileged_port_start", "value": "0"}]})
 ctl = s.probe(A, "smoke-egress-ctl", {"smoke-role": "egress-control"})
 inet = s.probe(s.NODE_NS, "smoke-ow-inet")  # no NetworkPolicy there: the internet control
-# May send to listener chat (e2e policy) and carries Open WebUI's gateway label, but not its key.
-chat_key = s.probe(A, "smoke-chat-key", {"smoke-role": "egress-control", "lab.ai/gateway-chat-client": "true"}, image=s.CURL)
-s.ready(chat, none, target, ctl, chat_key, inet)
+# May send to listener web (e2e policy) and carries Open WebUI's gateway label, but has no
+# open-webui token.
+web = s.probe(A, "smoke-web", {"smoke-role": "egress-control", "lab.ai/gateway-web-client": "true"}, image=s.CURL)
+s.ready(chat, none, target, ctl, web, inet)
+ct = Contoso(s, "ow")
+other_app = ct.start() and ct.mint()  # Marta's valid contoso token, issued to another client
 br.start()
 
 
@@ -200,9 +203,10 @@ chatted = s.check("a chat on fast through Open WebUI gets the gateway's answer",
                   f"{code} '{reply or str(d)[:120]}'")
 s.check("the model got the Contoso assistant prompt as its system message",
         "(system: You are the Contoso Iberia assistant" in str(d), reply)
-traced = wait_until(lambda: [a for a in gateway_spans(t0, 50) if a.get("agw.ai.original_model") == "fast"], 45, step=3)
-s.denial("lab-gateway traced the chat (alias fast, from Open WebUI)", control=chatted, blocked=bool(traced),
-         why="no trace found")
+traced = wait_until(lambda: [a.get("enduser.pseudo.id") for a in gateway_spans(t0, 50)
+                               if a.get("agw.ai.original_model") == "fast"], 45, step=3) or []
+s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carries Marta's sub",
+        chatted and marta_id and marta_id in traced, f"subs {traced}")
 
 # ---------------------------------------------------------------- features off
 off = ["enable_code_execution", "enable_code_interpreter", "enable_direct_connections", "enable_community_sharing",
@@ -240,16 +244,17 @@ def ptcp(app, host, port):
 
 
 node = s.out("get", "nodes", "-o", "jsonpath={.items[0].status.addresses[?(@.type==\"InternalIP\")].address}")
-needs = {"lab-gateway:8080 (chat)": ptcp("open-webui", f"lab-gateway.{P}.svc", 8080),
+needs = {"lab-gateway:8082 (web)": ptcp("open-webui", f"lab-gateway.{P}.svc", 8082),
          "lab-gateway:80 (/mcp)": ptcp("open-webui", f"lab-gateway.{P}.svc", 80),
          "keycloak:8080": ptcp("open-webui", "keycloak.identity.svc", 8080)}
-s.check("Open WebUI reaches what it needs: lab-gateway (chat, /mcp), Keycloak", all(needs.values()), str(needs))
+s.check("Open WebUI reaches what it needs: lab-gateway (web, /mcp), Keycloak", all(needs.values()), str(needs))
 idsvc = [(f"{x['metadata']['name']}.identity.svc", x["spec"]["ports"][0]["port"])
          for x in s.get("-n", "identity", "services").get("items", []) if x["metadata"]["name"] not in ("keycloak", "keycloak-nodeport")]
-others = [(node, 6443), (node, 10250), ("kubernetes.default.svc", 443), ("otel-collector.observability.svc", 4317), *idsvc]
+others = [(node, 6443), (node, 10250), ("kubernetes.default.svc", 443), ("otel-collector.observability.svc", 4317),
+          (f"lab-gateway.{P}.svc", 8080), *idsvc]
 reached = [f"{h}:{p}" for h, p in others if ptcp("open-webui", h, p)]
-s.denial("Open WebUI reaches nothing else (the node, the API server, the collector, identity's other Services)",
-         control=needs["lab-gateway:8080 (chat)"], blocked=not reached, why=" ".join(reached))
+s.denial("Open WebUI reaches nothing else (the node, the API server, the collector, lab-gateway's keyed listener chat, "
+         "identity's other Services)", control=needs["lab-gateway:8082 (web)"], blocked=not reached, why=" ".join(reached))
 if s.internet("a control pod in lab-smoke reaches public 1.1.1.1:443", s.tcp(inet, "1.1.1.1", 443)):
     s.check("Open WebUI can't reach the internet", not ptcp("open-webui", "1.1.1.1", 443), "reached 1.1.1.1:443")
 tip = s.out("-n", A, "get", "pod", "smoke-target", "-o", "jsonpath={.status.podIP}")
@@ -260,14 +265,15 @@ s.denial("an unlabelled pod has no path to Open WebUI", control=cc, blocked=not 
 # smoke-egress-ctl may send to Open WebUI: CLOSED is its ingress rule (no header spoofing).
 s.denial("Open WebUI's ingress rejects an unlabelled pod whose egress allows it", control=cc and tgt,
          blocked=not s.tcp(ctl, "open-webui", 8080))
-# Listener chat: smoke-egress-ctl may send to the proxy but lacks the label; smoke-chat-key has the
-# label and a wrong key.
-s.denial("an unlabelled pod can't connect to lab-gateway's listener chat", control=chatted,
-         blocked=not s.tcp(ctl, f"lab-gateway.{P}.svc", 8080), control_why="Open WebUI's chat failed")
-code, _ = s.curl(chat_key, GWURL + "/chat/completions", "-o", "/dev/null", "-H", "Authorization: Bearer not-the-chat-key",
-                 "-H", "content-type: application/json", "-d", '{"model":"fast","messages":[{"role":"user","content":"ok"}]}')
-s.denial("a pod with the chat label but a wrong key gets 401 on listener chat", control=chatted, blocked=code == 401,
-         why=str(code), control_why="Open WebUI's chat failed")
+# Listener web: smoke-egress-ctl may send to the proxy but lacks the label; smoke-web has the label
+# but no open-webui token.
+s.denial("an unlabelled pod can't connect to lab-gateway's listener web", control=chatted,
+         blocked=not s.tcp(ctl, f"lab-gateway.{P}.svc", 8082), control_why="Open WebUI's chat failed")
+ask = lambda tok: s.curl(web, GWURL + "/chat/completions", "-o", "/dev/null", *(["-H", f"Authorization: Bearer {tok}"] if tok else []),
+                         "-H", "content-type: application/json", "-d", '{"model":"fast","messages":[{"role":"user","content":"ok"}]}')[0]
+codes = (ask(""), ask(other_app) if other_app else 0)
+s.denial("listener web: no token -> 401, Marta's valid token from another client -> 403", control=chatted and bool(other_app),
+         blocked=codes == (401, 403), why=str(codes), control_why="Open WebUI's chat or the other client's token failed")
 
 s.flux_ready()
 s.done()

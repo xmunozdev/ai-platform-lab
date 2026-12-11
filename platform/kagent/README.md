@@ -36,6 +36,6 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
 - The agent image is `ghcr.io/kagent-dev/kagent/golang-adk:0.10.7` (chart version), pulled on
   first use; it is not in any render.
 
-**Secret** (owner, ns `agents`): `lab-gateway-chat-key` (`key`), the one Open WebUI uses.
+**Secret** (owner, ns `agents`): `lab-gateway-chat-key` (`key`), for agents opted in to listener `chat`.
 
 Docs: https://kagent.dev/docs/kagent (0.10.x); A2A: `go/core/internal/httpserver` at v0.10.7.
