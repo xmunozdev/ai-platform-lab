@@ -31,6 +31,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
   `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr`; the VM's `lab-admin` predates `hub-portal`.
+  Console steps name the realm (top-left dropdown). PKCE is client Settings → Capability config
+  → PKCE Method (shown with Standard flow on), not the Advanced tab.
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
   password known from Git. Its Secret must exist on the VM before the merge (Recreate: else down).
 - Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
