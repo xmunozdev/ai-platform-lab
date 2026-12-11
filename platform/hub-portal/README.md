@@ -4,8 +4,8 @@ Owner-only admin site for the hub at `hub.lab.xmunoz.dev` (ADR 0029; like an int
 portal or Azure AI Foundry's views over Git-managed config). It changes nothing itself: its forms open PRs.
 Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, `kagent-crds`.
 
-- One pod: oauth2-proxy v7.15.6 (realm `lab-admin`, client `hub-portal`, PKCE S256; as
-  `platform/oauth2-proxy`) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
+- One pod: oauth2-proxy v7.15.6 (realm `lab-admin`, client `hub-portal`, PKCE S256, host-only
+  `__Host-` cookie; as `platform/oauth2-proxy`) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
   Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools and inventory fields: purpose,
