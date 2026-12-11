@@ -3,7 +3,7 @@
 # only once both Deployments are Available and the Job Complete (install.sh waited for the
 # rollouts and ran the kcadm step). 12m: both Deployments are Recreate and Keycloak's first boot
 # re-augments the image (minutes on k3d). Orphan: removing this object deletes nothing.
-# The Secrets keycloak-admin, keycloak-db, keycloak-clients and keycloak-contoso-users
+# The Secrets keycloak-admin, keycloak-db and keycloak-contoso-users
 # stay the owner's, by name.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

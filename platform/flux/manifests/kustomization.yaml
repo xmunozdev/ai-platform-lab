@@ -67,9 +67,6 @@ patches:
         value: --override-manager=lab-public-gateway
       - op: add
         path: /spec/template/spec/containers/0/args/-
-        value: --override-manager=lab-oauth2-proxy
-      - op: add
-        path: /spec/template/spec/containers/0/args/-
         value: --override-manager=lab-open-webui
   # A ${var} with no value fails the build (Kustomization not Ready, message names it)
   # instead of becoming "" (the default): a lab-settings without its key must never apply.

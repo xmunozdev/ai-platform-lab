@@ -72,9 +72,6 @@ spec:
               valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
-            # Fills ${OPENCODE_WEB_CLIENT_SECRET} in realms/lab-admin.json at import.
-            - name: OPENCODE_WEB_CLIENT_SECRET
-              valueFrom: {secretKeyRef: {name: keycloak-clients, key: opencode-web-client-secret}}
             # Fill ${CONTOSO_*_PASSWORD} in realms/contoso.json at import (fake users). Not optional:
             # an unset variable would stay a literal "${...}" password.
             - name: CONTOSO_ANA_PASSWORD
