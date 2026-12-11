@@ -25,8 +25,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a merge reaches the VM without SSH from Actions; manual change reverted; bad commit
   → red `vm-smoke` + `fix:` issue.
 - **5 Identity** — realm `contoso` (Ana/Luis/Marta), `lab login` + token proxy, gateway
-  validates JWTs.
-  *Verify:* no token → 401; Marta's token → 200; expired → 401.
+  validates JWTs. Both touchpoints act as the user (ADR 0031): the web chat signs in to
+  `contoso` directly and calls models as the user; one daily model budget per user.
+  *Verify:* no token → 401; Marta's token → 200; expired → 401; Marta's web chat turn traces
+  her `sub`; past her budget, OpenCode and the web chat both get 429.
 
 ## Next
 - **7 Catalog** (ADR 0027) — catalog as code: one `catalog/mcp/<server>.yaml` per MCP server
