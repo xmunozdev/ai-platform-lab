@@ -22,9 +22,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CATALOG = REPO / "catalog/mcp"
 REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
-# One cheap read call per MCP target: (tool, arguments).
+# One cheap read call per MCP target: (tool, arguments). The VM runs main's allowlist, so a probe
+# must be a tool main already allows: a PR that adds the tool can't probe it.
 PROBES = {
-    "atlassian": ("atlassianUserInfo", {}),
+    "atlassian": ("searchConfluence", {"cql": "type = page"}),
     "contoso-hr": ("get_my_absences", {}),
     "web-search": ("web_search", {"query": "Python release notes"}),
 }
