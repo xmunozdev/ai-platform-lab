@@ -1,11 +1,11 @@
-# ADR 0004: Keycloak as the lab IdP; Entra ID Free later
+# ADR 0004: Keycloak as the lab IdP
 
-**Status:** Accepted · 2026-11-01
+**Status:** Accepted · 2026-11-01 · amended 2026-12-11 (no second IdP)
 
 **Context:** need users, roles, JWTs and token exchange at €0.
 
-**Decision:** Keycloak first (standard RFC 8693); Entra Free as optional second IdP in Phase 9
-(Entra OBO is a jwt-bearer grant, needs a card-verified tenant).
+**Decision:** Keycloak is the only IdP (standard RFC 8693). No Entra ID as a second IdP: Keycloak
+covers users, roles and token exchange; Entra OBO (a jwt-bearer grant) is learned from docs, not run.
 
 **Consequences:** ~1 GB RAM for Keycloak + DB. Concepts transfer; claim names and grants differ.
 

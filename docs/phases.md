@@ -44,8 +44,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **9 Evals and governance** — calibrated judge; a contoso-hr golden set run as an employee and as
   hr (roles decide what the assistant reveals); a public eval endpoint `auth.lab/eval` for two CI
   identities only (client credentials, own budget); an eval gate in CI on PRs that can change
-  answers; AI Act fields per agent (purpose, risk, oversight, a review date that expires);
-  optional Entra ID as second IdP.
+  answers; AI Act fields per agent (purpose, risk, oversight, a review date that expires).
   *Verify:* a bad prompt change fails CI.
 - **10 Hub portal** (ADR 0029) — owner-only admin site at `hub.lab` (oauth2-proxy, realm
   `lab-admin`): agents, MCP servers and tools, costs per agent/user/model (Grafana Cloud, price
