@@ -36,7 +36,7 @@ lab doctor       # one PASS/FAIL line per check, with the fix
 Then `opencode` (model `coder`; agent `contoso-assistant` for the fake Jira/Confluence and HR data). Details:
 [`clients/lab`](clients/lab/README.md), [`clients/opencode`](clients/opencode/README.md).
 
-**Phone:** `https://code.lab.xmunoz.dev` → Keycloak login (password + TOTP) → Open WebUI chat
+**Phone:** `https://code.lab.xmunoz.dev` → realm contoso login (password, fake users) → Open WebUI chat
 with web search.
 
 **Keycloak admin:** with the tunnel up, `http://localhost:8081/admin/`.

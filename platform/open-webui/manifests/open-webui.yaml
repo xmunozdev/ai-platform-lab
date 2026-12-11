@@ -75,11 +75,13 @@ spec:
             - {name: OAUTH_ADMIN_ROLES, value: lab-owner} # no such realm role: nobody is admin
             - {name: ENABLE_SIGNUP, value: "false"}
             - {name: ENABLE_LOGIN_FORM, value: "false"}
-            # The login form setting only hides the form; this refuses /api/v1/auths/signin and /ldap.
+            # The login form setting only hides the form; this refuses /api/v1/auths/signin (403).
             - {name: ENABLE_PASSWORD_AUTH, value: "false"}
             - {name: ENABLE_PASSWORD_CHANGE_FORM, value: "false"}
             - {name: ENABLE_API_KEYS, value: "false"}
-            - {name: JWT_EXPIRES_IN, value: 12h}
+            - {name: JWT_EXPIRES_IN, value: 10h}
+            # Signed-in users don't see the admin's name and email.
+            - {name: SHOW_ADMIN_DETAILS, value: "false"}
             - {name: CORS_ALLOW_ORIGIN, value: https://code.lab.xmunoz.dev}
             # Models (ADR 0031): the gateway aliases only, on lab-gateway's listener web, with the
             # signed-in user's contoso access token (system_oauth), as OpenCode calls listener http:

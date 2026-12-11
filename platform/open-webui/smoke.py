@@ -116,8 +116,10 @@ pub = lambda path, body="", *h: br.get("anon", "-o", "/dev/null", *h, *(["-H", "
 creds = '{"email":"%s","password":"%s"}' % (MARTA, s.secret("identity", "keycloak-contoso-users", "marta"))
 si, su = pub("/api/v1/auths/signin", creds), pub("/api/v1/auths/signup", creds[:-1] + ',"name":"x"}')
 m = pub("/api/models", "", "-H", f"X-Forwarded-Email: {MARTA}")
+m2 = api("GET", "/api/models", email=MARTA)[0]  # in-cluster: the header reaches Open WebUI
 s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refused and X-Forwarded-Email is no login",
-         control=signed_in, blocked=(si, su, m) == (403, 403, 401), why=f"sign-in {si}, sign-up {su}, models {m}")
+         control=signed_in, blocked=(si, su, m, m2) == (403, 403, 401, 401),
+         why=f"sign-in {si}, sign-up {su}, models {m} (edge) / {m2} (in-cluster)")
 
 
 # ---------------------------------------------------------------- chat through lab-gateway

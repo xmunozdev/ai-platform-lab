@@ -1,5 +1,5 @@
 # e2e only: an unlabelled control whose egress allows the portal and the private 443 target, so
-# when it can't connect to the portal, the portal's own ingress rule stopped it. Same pattern as platform/oauth2-proxy/e2e.
+# when it can't connect to the portal, the portal's own ingress rule stopped it. Same pattern as platform/open-webui/e2e.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: smoke-egress-control-hub-portal, namespace: portal}
