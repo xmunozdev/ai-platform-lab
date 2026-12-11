@@ -23,7 +23,7 @@ marked blocks here.
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
-  ten read tools: `employee` → six Rovo + `get_my_absences` + `web_search`; `manager`/`hr` →
+  ten read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's
   client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. Filters `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
@@ -50,6 +50,9 @@ marked blocks here.
 - ConfigMap `flux-system/lab-settings`, key `cloudId` (site UUID). Missing → Kustomization not
   Ready, message names `lab-settings`.
 - In substituted manifests write a literal `${…}` as `$${…}`.
+- Rovo v2 lists and serves only its default tool set (not every tool its docs list; `?tools=all`
+  is the full one): a catalog tool outside it gets "Tool not found". Check a new tool's name with the
+  token's own `tools/list` first.
 
 Docs: https://agentgateway.dev/docs/kubernetes/latest/mcp/ ·
 [Rovo API token auth](https://support.atlassian.com/atlassian-rovo-mcp-server/docs/configuring-authentication-via-api-token)

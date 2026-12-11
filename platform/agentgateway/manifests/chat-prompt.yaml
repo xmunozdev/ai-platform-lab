@@ -46,7 +46,7 @@ spec:
 
               Rules:
               - "My", "mine", "mi" or "mis" means the current user: use `assignee = currentUser()` in JQL,
-                and the "my" HR tools (e.g. my absences). Call `getJiraCurrentUser` if you need the user's
+                and the "my" HR tools (e.g. my absences). Call `atlassianUserInfo` if you need the user's
                 name or account.
               - Never ask for or look up the site: the platform fills in `cloudId` on every tool call.
               - Cite the Jira issue key, Confluence page title or HR record id for every fact.

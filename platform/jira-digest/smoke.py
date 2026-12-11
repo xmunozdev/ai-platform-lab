@@ -17,7 +17,7 @@ A2A = f"http://kagent-controller.{A}.svc.cluster.local:8083/api/a2a/{A}/jira-dig
 PROXY_HOST = f"jira-digest-token-proxy.{A}.svc.cluster.local"
 PROXY, MCP = f"http://{PROXY_HOST}:8080/mcp", f"http://lab-gateway.{P}.svc/mcp"
 MOCK = f"http://rovo-mcp-mock.{P}.svc:8080"
-CONFLUENCE = ("getConfluenceContent", "searchConfluence", "listConfluenceSpaces")
+CONFLUENCE = ("getConfluenceContent", "searchConfluence")
 ISSUES = json.load(open(os.path.join(HERE, "..", "..", "data", "fake-contoso", "jira.json")))
 OPEN = {i["key"] for i in ISSUES if i["key"].startswith("ITS-") and i["status"] != "Done"}
 s = Smoke("platform/jira-digest")

@@ -17,8 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 URL = f"http://lab-gateway.{P}.svc/mcp"
 MOCK = f"http://rovo-mcp-mock.{P}.svc:8080"
 HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
-MOCK_TOOLS = {"createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraCurrentUser", "getJiraIssue",
-              "listConfluenceSpaces", "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
+MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
+              "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
 # The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
@@ -286,8 +286,8 @@ if wait_until(lambda: fast() == "mock groq-gpt-oss-20b", 90, step=10):  # not ev
     llm_mock("rm -f /tmp/429-groq-gpt-oss-20b")
     tried = (served, attempts(tid4))
 before = calls()
-st, _, msg = run("listConfluenceSpaces", {"note": "UNAVAILABLE"})
-n = calls().get("listConfluenceSpaces", 0) - before.get("listConfluenceSpaces", 0)
+st, _, msg = run("searchConfluence", {"cql": "UNAVAILABLE"})
+n = calls().get("searchConfluence", 0) - before.get("searchConfluence", 0)
 s.denial("a tools/call whose server answers 503 reaches it once and the client gets the error",
          control=tried == ("mock groq-qwen-27b", ["429", "200"]),
          blocked=n == 1 and "auth-ok" not in text(msg) and (st >= 400 or "error" in (msg or {})),

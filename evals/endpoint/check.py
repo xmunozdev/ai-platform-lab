@@ -24,7 +24,7 @@ CATALOG = REPO / "catalog/mcp"
 REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
 # One cheap read call per MCP target: (tool, arguments).
 PROBES = {
-    "atlassian": ("listConfluenceSpaces", {}),
+    "atlassian": ("atlassianUserInfo", {}),
     "contoso-hr": ("get_my_absences", {}),
     "web-search": ("web_search", {"query": "Python release notes"}),
 }
