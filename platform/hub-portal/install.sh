@@ -31,8 +31,7 @@ if [[ "$LAB_ENV" == e2e ]]; then
       --from-literal=private-key="$key" >/dev/null
   fi
   image=ghcr.io/xmunozdev/hub-portal:e2e
-  docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  k3d_import hub-portal "$image"
+  k3d_image hub-portal "$image"
 fi
 # The Secret is the owner's. Flux applies regardless (on the VM the pod then never gets Ready);
 # fail here first with the message.

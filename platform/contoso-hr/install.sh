@@ -15,7 +15,6 @@ flux_installed || { echo "contoso-hr: Flux applies it: install platform/flux fir
 if [[ "$LAB_ENV" == e2e ]]; then
   kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-contoso-hr -k e2e/ >/dev/null
   image=ghcr.io/xmunozdev/contoso-hr:e2e
-  docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  k3d_import contoso-hr "$image"
+  k3d_image contoso-hr "$image"
 fi
 flux_apply platform/contoso-hr

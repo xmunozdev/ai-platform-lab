@@ -15,7 +15,6 @@ flux_installed || { echo "web-search: Flux applies it: install platform/flux fir
 if [[ "$LAB_ENV" == e2e ]]; then
   kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-web-search -k e2e/ >/dev/null
   image=ghcr.io/xmunozdev/web-search:e2e
-  docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  k3d_import web-search "$image"
+  k3d_image web-search "$image"
 fi
 flux_apply platform/web-search
