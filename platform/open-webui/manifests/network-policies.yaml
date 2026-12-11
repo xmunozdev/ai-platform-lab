@@ -1,13 +1,13 @@
 # Open WebUI traffic on top of the agents default-deny (ADR 0018).
 #
-# Only pods labelled lab.ai/chat-client=true (oauth2-proxy, the MFA gate) may connect to Open
-# WebUI. Its egress: lab-gateway's listener web on 8082 for models (the proxy admits
+# The public-gateway proxy (code.lab's route) and pods labelled lab.ai/chat-client=true (the smoke
+# probe) may connect to Open WebUI. Its egress: lab-gateway's listener web on 8082 for models (the proxy admits
 # lab.ai/gateway-web-client=true pods from agents) and listener http on 80 for /mcp
 # (lab.ai/gateway-mcp-client=true; web search is a tool there), and Keycloak for realm contoso.
 # No internet: no pod in agents has internet egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: open-webui}
+metadata: {name: open-webui, namespace: agents}
 spec:
   podSelector:
     matchLabels: {app: open-webui}
@@ -15,6 +15,8 @@ spec:
   ingress:
     - from:
         - podSelector: {matchLabels: {lab.ai/chat-client: "true"}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
       ports: [{port: 8080, protocol: TCP}]
   egress:
     # kube-router matches after DNAT, so the proxy's pod ports (= the listeners' Service ports).
@@ -27,10 +29,10 @@ spec:
           podSelector: {matchLabels: {app: keycloak}}
       ports: [{port: 8080, protocol: TCP}]
 ---
-# Chat clients (oauth2-proxy, the smoke probe): may send to Open WebUI only.
+# In-cluster chat clients (the smoke probe): may send to Open WebUI only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: open-webui-clients}
+metadata: {name: open-webui-clients, namespace: agents}
 spec:
   podSelector:
     matchLabels: {lab.ai/chat-client: "true"}
@@ -38,4 +40,20 @@ spec:
   egress:
     - to:
         - podSelector: {matchLabels: {app: open-webui}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# The public-gateway proxy may send to Open WebUI (its own policy, platform/public-gateway, allows
+# Keycloak and the solvers; policies add up). Shipped here so the edge gains this path only with
+# the route.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: public-gateway-to-open-webui, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
+          podSelector: {matchLabels: {app: open-webui}}
       ports: [{port: 8080, protocol: TCP}]

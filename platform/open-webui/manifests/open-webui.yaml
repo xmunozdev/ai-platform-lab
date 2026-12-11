@@ -6,6 +6,7 @@ kind: PersistentVolumeClaim
 # Never pruned: chat history survives a bad commit that drops it.
 metadata:
   name: open-webui-data
+  namespace: agents
   annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
 spec:
   accessModes: [ReadWriteOnce]
@@ -14,7 +15,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: open-webui, labels: {app: open-webui}}
+metadata: {name: open-webui, namespace: agents, labels: {app: open-webui}}
 spec:
   replicas: 1
   # RWO volume and SQLite: never two pods at once.
@@ -49,9 +50,10 @@ spec:
             - name: WEBUI_SECRET_KEY
               valueFrom: {secretKeyRef: {name: open-webui, key: secret-key}}
             - {name: ENABLE_PERSISTENT_CONFIG, value: "false"}
-            # Auth (ADR 0026): oauth2-proxy (lab-admin + TOTP) is the gate in front; behind it, the user
-            # signs in to realm contoso (client open-webui, PKCE). No trusted header: X-Forwarded-Email
-            # is ignored. Roles come from the ID token's `roles`: employee -> user, the rest pending.
+            # Auth (ADR 0031): code.lab reaches Open WebUI directly; the user signs in to realm contoso
+            # (client open-webui, PKCE). No password sign-in or sign-up, no trusted header
+            # (X-Forwarded-Email is ignored). Roles come from the ID token's `roles`: employee -> user,
+            # the rest pending.
             - {name: WEBUI_ADMIN_EMAIL, value: owner@lab.xmunoz.dev}
             - {name: WEBUI_ADMIN_NAME, value: Owner}
             - {name: DEFAULT_USER_ROLE, value: pending}
@@ -73,6 +75,8 @@ spec:
             - {name: OAUTH_ADMIN_ROLES, value: lab-owner} # no such realm role: nobody is admin
             - {name: ENABLE_SIGNUP, value: "false"}
             - {name: ENABLE_LOGIN_FORM, value: "false"}
+            # The login form setting only hides the form; this refuses /api/v1/auths/signin and /ldap.
+            - {name: ENABLE_PASSWORD_AUTH, value: "false"}
             - {name: ENABLE_PASSWORD_CHANGE_FORM, value: "false"}
             - {name: ENABLE_API_KEYS, value: "false"}
             - {name: JWT_EXPIRES_IN, value: 12h}
@@ -148,7 +152,7 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: open-webui}
+metadata: {name: open-webui, namespace: agents}
 spec:
   selector: {app: open-webui}
   ports: [{name: http, port: 8080, targetPort: http}]

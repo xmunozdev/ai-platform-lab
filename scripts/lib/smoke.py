@@ -445,7 +445,7 @@ def totp(secret, offset=0):
 
 class Browser:
     """A hostNetwork curl pod in lab-smoke calling the public LoadBalancer IP with --resolve, so
-    requests take the internet's path (ServiceLB, listener, route, oauth2-proxy). Cookie jars stay
+    requests take the internet's path (ServiceLB, listener, route, backend). Cookie jars stay
     in the pod; it trusts Pebble's intermediate from the public certificate (never tls.key)."""
 
     def __init__(self, s, name):
@@ -508,9 +508,9 @@ echo done'''
                            "user", action, name, email, password, timeout=120)
         return out.splitlines()[-1:] == ["done"]
 
-    def login(self, jar, user, password, host=CODE, title="<title>Open WebUI"):
+    def login(self, jar, user, password, host=HUB, title="<title>Agents · Hub portal"):
         """lab-admin password + TOTP enrolment on `host` until its page (`title` in it; default
-        Open WebUI at code.lab). Returns (step, secret, callback, last): step "home" when done,
+        the hub portal). Returns (step, secret, callback, last): step "home" when done,
         else the last step reached."""
         self.new_jar(jar)
         step, secret, cb = "start", "", None

@@ -72,25 +72,25 @@ else:
         s.bad("the fixture is back after re-pushing the tree")
 
 # Drift: Flux reverts a scale of a Kustomization's Deployment and a hand-edited limit of a
-# HelmRelease's. Needs oauth2-proxy and observability in this run (nightly --all).
-OP, OC = ("agents", "oauth2-proxy"), ("observability", "otel-collector")
+# HelmRelease's. Needs web-search and observability in this run (nightly --all).
+OP, OC = ("tools", "searxng"), ("observability", "otel-collector")
 MEM = "/spec/template/spec/containers/0/resources/limits/memory"
 reps = lambda: s.out("-n", OP[0], "get", "deployment", OP[1], "-o", "jsonpath={.spec.replicas}")
 mem = lambda: s.out("-n", OC[0], "get", "deployment", OC[1], "-o",
                     "jsonpath={.spec.template.spec.containers[0].resources.limits.memory}")  # lint-ok: the drift Flux must revert
 set_mem = lambda v: s.k("-n", OC[0], "patch", "deployment", OC[1], "--type=json",
                         "-p", json.dumps([{"op": "replace", "path": MEM, "value": v}]))
-if s.k("-n", N, "get", "kustomization/oauth2-proxy", "helmrelease/otel-collector")[0]:
-    s.skip("Flux reverts drift", "oauth2-proxy or observability isn't in this run")
+if s.k("-n", N, "get", "kustomization/web-search", "helmrelease/otel-collector")[0]:
+    s.skip("Flux reverts drift", "web-search or observability isn't in this run")
 else:
     # The fixture restore pushed a new revision: bring the dependency chain to it first, or each
     # link waits out Flux's 30 s dependency retry inside the 60 s budget below.
     rc, out = s.run(["bash", "-c", 'source "$1/scripts/lib/components.sh"; source "$1/scripts/lib/flux.sh"; '
-                     'rev="$(flux_expected_rev)"; for c in $(resolve_order platform/oauth2-proxy platform/observability); do '
+                     'rev="$(flux_expected_rev)"; for c in $(resolve_order platform/web-search platform/observability); do '
                      'flux_managed "$c" || continue; flux_wait "$(flux_name "$c")" 300 "$rev" >/dev/null || '
                      '{ echo "$c not Ready at $rev"; exit 1; }; done', "bash", ROOT], timeout=1800)
     if rc:
-        s.bad("setup: oauth2-proxy, observability and their deps are Ready", out)
+        s.bad("setup: web-search, observability and their deps are Ready", out)
     want = mem() if wait_ready("helmrelease/otel-collector", 60) else ""
 
     def restore():
@@ -100,8 +100,8 @@ else:
             set_mem(want)
     s.on_exit(restore)
     s.k("-n", OP[0], "scale", "deployment", OP[1], "--replicas=0")
-    nudge("kustomization/oauth2-proxy")
-    s.check("Flux reverts kubectl scale --replicas=0 of oauth2-proxy within 60 s",
+    nudge("kustomization/web-search")
+    s.check("Flux reverts kubectl scale --replicas=0 of SearXNG within 60 s",
             wait_until(lambda: reps() == "1", 60), f"replicas={reps()}")
     if not want.endswith("i"):
         s.bad("Flux reverts a hand-edited memory limit of otel-collector", f"no limit while Ready: '{want}'")
@@ -111,11 +111,11 @@ else:
         s.check(f"Flux reverts a hand-edited memory limit of otel-collector to {want} within 60 s",
                 wait_until(lambda: mem() == want, 60), f"limit={mem()}")
     restore()
-    for obj in ("kustomization/oauth2-proxy", "helmrelease/otel-collector"):
+    for obj in ("kustomization/web-search", "helmrelease/otel-collector"):
         nudge(obj)
     for ns, dep in (OP, OC):
         s.k("-n", ns, "rollout", "status", "deployment", dep, "--timeout=120s", timeout=150)
-    s.check("after the drift checks oauth2-proxy and otel-collector are back and Ready",
-            reps() == "1" and mem() == want and wait_ready("kustomization/oauth2-proxy", 60)
+    s.check("after the drift checks SearXNG and otel-collector are back and Ready",
+            reps() == "1" and mem() == want and wait_ready("kustomization/web-search", 60)
             and wait_ready("helmrelease/otel-collector", 60), f"replicas={reps()} limit={mem()}")
 s.done()

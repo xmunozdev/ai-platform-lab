@@ -8,7 +8,7 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
 - `auth.lab.xmunoz.dev`: only `/realms/lab-admin`, `/realms/contoso`, `/resources` → Keycloak;
   everything else 404. Sets `X-Forwarded-Proto/Host/Port` (set, not appended), drops client
   `X-Forwarded-For/-Prefix`. Non-normalized paths get 400 before routing.
-- `code.lab.xmunoz.dev`: route ships with `platform/oauth2-proxy`; `hub.lab.xmunoz.dev` with
+- `code.lab.xmunoz.dev`: route ships with `platform/open-webui`; `hub.lab.xmunoz.dev` with
   `platform/hub-portal`. A new name needs its DNS record before the merge (HTTP-01).
 - `auth.lab.xmunoz.dev/eval` (ADR 0030): `/eval/v1/chat/completions`, `/eval/v1/models`, `/eval/mcp` (prefix stripped) →
   `lab-gateway` listener `eval` (8081), which admits only CI's eval identities. The proxy's

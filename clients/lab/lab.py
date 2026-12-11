@@ -672,8 +672,10 @@ def check_mcp(cfg):
 
 
 def check_public(cfg):
-    """code.lab answers with a valid certificate and redirects to the auth host. WARN-only."""
-    url, auth = cfg["code_url"], cfg["auth_host"]
+    """code.lab answers with a valid certificate and its sign-in redirects to realm contoso on the
+    auth host. WARN-only."""
+    start = urllib.parse.urljoin(cfg["code_url"], "oauth/oidc/login")
+    url, auth = start, cfg["auth_host"]
     opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     host = urllib.parse.urlsplit(url).hostname
     for _ in range(5):
@@ -687,14 +689,16 @@ def check_public(cfg):
             url = urllib.parse.urljoin(url, loc)
             nxt = urllib.parse.urlsplit(url).hostname
             if nxt == auth:
-                tls = "valid certificate" if cfg["code_url"].startswith("https://") else "plain http, no certificate"
-                return "PASS", f"{cfg['code_url']} redirects to {auth} ({tls})", None
+                if not urllib.parse.urlsplit(url).path.startswith("/realms/contoso/"):
+                    return "WARN", f"{start} redirects to {url.split('?')[0]}, not realm contoso", None
+                tls = "valid certificate" if start.startswith("https://") else "plain http, no certificate"
+                return "PASS", f"{start} redirects to realm contoso on {auth} ({tls})", None
             if nxt != host:
-                return "WARN", f"{cfg['code_url']} redirects to {nxt}, not {auth}", None
+                return "WARN", f"{start} redirects to {nxt}, not {auth}", None
         except (OSError, ssl.SSLError) as e:  # URLError, certificate errors, refused, timeouts
             reason = getattr(e, "reason", e)
-            return "WARN", f"{cfg['code_url']}: {reason} (not deployed yet?)", None
-    return "WARN", f"{cfg['code_url']}: too many redirects", None
+            return "WARN", f"{start}: {reason} (not deployed yet?)", None
+    return "WARN", f"{start}: too many redirects", None
 
 
 def cmd_doctor(_args) -> int:

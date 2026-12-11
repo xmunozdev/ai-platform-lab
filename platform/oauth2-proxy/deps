@@ -1,2 +1,1 @@
-platform/public-gateway # the edge the route attaches to; brings Keycloak (the IdP)
-platform/open-webui # the upstream
+platform/open-webui # its code.lab route exists before Flux prunes the old one
