@@ -54,7 +54,8 @@ r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration", "-H
 s.check("a client's own X-Forwarded-Proto/Host/Port don't reach Keycloak",
         (jload(r.body, {}) or {}).get("token_endpoint") == ISSUER + "/protocol/openid-connect/token", r.brief())
 login = get(f"https://{AUTH}/realms/lab-admin/protocol/openid-connect/auth?client_id=hub-portal&response_type=code"
-            f"&scope=openid&redirect_uri=https%3A%2F%2F{HUB}%2Foauth2%2Fcallback")
+            f"&scope=openid&redirect_uri=https%3A%2F%2F{HUB}%2Foauth2%2Fcallback"
+            "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")  # PKCE required
 assets = sorted(set(re.findall(r'"(/resources/[^"]*)"', login.body)))
 broken = [a for a in assets if get(f"https://{AUTH}{a}", "-o", "/dev/null").st != 200]
 page = s.check("the lab-admin login page and every /resources asset it loads answer 200",
