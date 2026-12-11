@@ -19,6 +19,7 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
 
 ## Gotchas (0.10.7)
 
+- `Accepted=False` also means a transient error kagent retries: no Flux `failed:` expr on it.
 - Every Agent in `agents` becomes a pod (default limit 1Gi, quota 2Gi): another component's e2e
   stand-in Agent sets `deployment.replicas: 0` and small limits (`platform/hub-portal/e2e`).
 - `controller.auth.mode: unsecure`: the API on 8083 trusts any caller. It can create Agents with
