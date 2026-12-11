@@ -8,8 +8,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `platform/oauth2-proxy`) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
-  Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools, identity, the gateway's agent
-  budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
+  Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools and inventory fields: purpose,
+  owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
   `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the one bucket line of

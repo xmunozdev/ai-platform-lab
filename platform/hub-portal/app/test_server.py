@@ -14,7 +14,8 @@ CAT = {"servers": [{"target": "atlassian", "title": "Atlassian Rovo", "descripti
                                "agents": ["contoso-assistant", "jira-digest"]},
                               {"name": "searchConfluence", "access": "read", "roles": ["employee"],
                                "agents": ["contoso-assistant"]}]}],
-       "agents": {"jira-digest": {"owner": "ai-platform", "tier": "internal"}}}
+       "agents": {"jira-digest": {"owner": "ai-platform", "tier": "internal", "purpose": "Jira answers",
+                                  "risk": "minimal", "oversight": "human-on-the-loop", "reviewed": "2026-12-10"}}}
 POLICY = {"spec": {"traffic": {"rateLimit": {"conditional": [
     {"condition": 'has(jwt.realm_access) && request.path.startsWith("/mcp")',
      "policy": {"local": [{"key": "jwt.sub", "requests": 60, "unit": "Minutes"}]}},
@@ -43,8 +44,8 @@ class Agents(unittest.TestCase):
     def test_agent_without_agent_role_has_no_budget(self):
         other = {"metadata": {"name": "helper"}, "spec": {}}
         [row] = server.agents(CAT, [other], {}, ["b"])
-        self.assertEqual((row["identity"], row["budget"], row["model"], row["ready"], row["owner"]),
-                         ("the caller's", [], "-", "-", "-"))
+        self.assertEqual((row["identity"], row["budget"], row["model"], row["ready"], row["owner"], row["risk"],
+                          row["reviewed"]), ("the caller's", [], "-", "-", "-", "-", "-"))
 
 
 PRICES = {"fast": {"input": 0.075, "output": 0.30}, "coder": {"input": 0.30, "output": 2.50}}
@@ -158,7 +159,8 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
                              "dataClass: internal\nurl: https://mcp.example.com/v2/mcp\n"
                              "auth:\n  secret: {name: rovo, key: authorization}\ntenantBinding: true\ntools:\n"
                              "  - {name: getJiraIssue, access: read, roles: [employee], agents: [helper]}\n",
-    "catalog/inventory.yaml": "agents:\n  helper: {owner: it, tier: internal}\nskills: {}\n",
+    "catalog/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, risk: minimal,"
+                               " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills: {}\n"),
     "catalog/agents/helper.md": "---\nmodel: lab/fast\npermission:\n  " + M.replace("\n#", "\n  #") + "---\nHi\n",
     "catalog/README.md": M.replace("#", "<!--"),
     "platform/hub-portal/manifests/catalog.json": "{}\n",
@@ -246,11 +248,12 @@ class Pages(unittest.TestCase):
     def render(self, name, **ctx):
         return server.templates.get_template(name).render(user="owner@lab", **ctx)
 
-    def test_agents_page_lists_tools_and_budget(self):
+    def test_agents_page_lists_tools_ai_act_fields_and_budget(self):
         limits = server.budget(POLICY)
         html = self.render("agents.html", agents=server.agents(CAT, [AGENT], MODELS, limits), limits=limits,
                            daily=server.daily_tokens(POLICY))
-        for want in ('id="agent-jira-digest"', "<code>getJiraIssue</code>", "60 MCP requests per minute", "owner@lab",
+        for want in ('id="agent-jira-digest"', "<code>getJiraIssue</code>", "<dd>Jira answers</dd>",
+                     "<dd>minimal · human-on-the-loop</dd>", "<dd>2026-12-10</dd>", "60 MCP requests per minute", "owner@lab",
                      'name="tokens" min="1" step="1" value="200000"'):
             self.assertIn(want, html)
 

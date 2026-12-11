@@ -94,8 +94,12 @@ def budget(policy):
     return out
 
 
+INVENTORY_FIELDS = ("owner", "tier", "purpose", "risk", "oversight", "reviewed")
+
+
 def agents(cat, items, models, limits):
-    """One row per kagent Agent: owner and tier from the catalog, model alias from its ModelConfig,
+    """One row per kagent Agent: owner, tier and AI Act fields from the catalog ("-" when it has no
+    entry), model alias from its ModelConfig,
     tools from the catalog; an agent with an `agent-*` role on its tools has its own identity and
     the gateway's agent budget."""
     rows = []
@@ -106,7 +110,7 @@ def agents(cat, items, models, limits):
         tools = [t for s in cat["servers"] for t in s["tools"] if name in t.get("agents", [])]
         roles = sorted({r for t in tools for r in t["roles"] if r.startswith("agent-")})
         inv = cat["agents"].get(name, {})
-        rows.append({"name": name, "owner": inv.get("owner", "-"), "tier": inv.get("tier", "-"),
+        rows.append({"name": name, **{k: inv.get(k, "-") for k in INVENTORY_FIELDS},
                      "ready": condition(a, "Ready"), "model": (mc.get("spec") or {}).get("model", "-"),
                      "tools": [t["name"] for t in tools],
                      "identity": f"own (role {', '.join(roles)})" if roles else "the caller's",

@@ -19,7 +19,7 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   a run cap in the proxy: parallel tool calls off, and a model request with 8 tool results since
   the last user message gets "Stopped: … limit of 8 tool calls" without reaching the model
   (kagent 0.10.7 has no step cap).
-- Catalog: owner and tier in `catalog/inventory.yaml` (`manifest:` points here).
+- Catalog: owner, tier and AI Act fields in `catalog/inventory.yaml` (`manifest:` points here).
 
 ## Gotchas
 
