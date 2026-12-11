@@ -103,3 +103,53 @@ flux_order() {
   done
   resolve_order "$@"
 }
+
+# install_all <logdir> <components...> (install order): runs each install.sh. infra/k3s and
+# platform/flux at the head go one at a time; then each component starts once its deps in this
+# run are installed, up to E2E_JOBS (default 4) at once. Each install's output is printed in one
+# block when it ends; the first failure stops the others.
+install_all() {
+  local logs="$1" c d f rc ready
+  local -A run=() began=()
+  shift
+  declare -F log >/dev/null || log() { printf '%s\n' "$*"; }
+  while (($#)) && [[ "$1" == infra/k3s || "$1" == platform/flux ]]; do
+    log "install $1"
+    "./$1/install.sh" || return 1
+    shift
+  done
+  local todo=("$@") left
+  while ((${#todo[@]} + ${#run[@]})); do
+    left=()
+    for c in "${todo[@]}"; do
+      ready=1 # a dep still waiting or running holds it back; any other dep is installed
+      for d in $(deps_of "$c"); do [[ " ${todo[*]} ${!run[*]} " == *" $d "* ]] && ready=0; done
+      if ((ready && ${#run[@]} < ${E2E_JOBS:-4})); then
+        log "install $c"
+        f="$logs/install-${c//\//_}"; rm -f "$f.rc"
+        { "./$c/install.sh" >"$f.log" 2>&1; echo $? >"$f.rc"; } &
+        run[$c]=$! began[$c]=$SECONDS
+      else left+=("$c"); fi
+    done
+    todo=("${left[@]}")
+    ((${#run[@]})) || { log "install: none of ${todo[*]} can start"; return 1; }
+    # The first one to end (its exit code file appears); not `wait -n`, which loses a job that
+    # ended while another was being reaped.
+    c=""
+    while [[ -z "$c" ]]; do
+      for d in "${!run[@]}"; do [[ -s "$logs/install-${d//\//_}.rc" ]] && { c="$d"; break; }; done
+      [[ -n "$c" ]] || sleep 1
+    done
+    f="$logs/install-${c//\//_}"
+    wait "${run[$c]}" 2>/dev/null || true
+    unset "run[$c]"
+    rc="$(<"$f.rc")"
+    cat "$f.log"
+    if ((rc != 0)); then
+      log "install $c failed (exit $rc)"
+      if ((${#run[@]})); then kill "${run[@]}" 2>/dev/null || true; wait "${run[@]}" 2>/dev/null || true; fi
+      return 1
+    fi
+    log "installed $c ($((SECONDS - began[$c]))s)"
+  done
+}

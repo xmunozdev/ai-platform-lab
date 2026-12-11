@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Throwaway k3s in Docker (ADR 0009): create the cluster, install the components and their deps
 # with the same install.sh the VM uses, prove idempotency (not on PRs: --changed), smoke-test the
-# targets, tear down. Their images are pulled in parallel in the background while installs run.
+# targets, tear down. Their images are pulled in parallel in the background while installs run;
+# a component installs as soon as its deps have (several at once: install_all, scripts/lib/components.sh).
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked, and nothing is installed twice
@@ -16,6 +17,7 @@
 #                                      E2E_KEEP=1 run kept, re-push the tree (Flux-managed), reinstall
 #                                      only these, smoke only these. No deps, never in CI.
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
+#      E2E_JOBS (default 4): installs at once.
 #      SMOKE_FULL=1 runs the slow smoke checks without --all.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
@@ -298,10 +300,7 @@ if [[ -n "$takeover" ]]; then
     log "takeover: $c data before"; "./$c/e2e/takeover.sh" before "$work"
   done
 fi
-for c in "${installs[@]}"; do
-  log "install $c"
-  "./$c/install.sh"
-done
+install_all "$work" "${installs[@]}" || exit 1
 if [[ "$mode" != changed ]]; then # nightly and local runs; PRs skip the second pass
   for c in "${order[@]}"; do
     log "install $c again (must be idempotent)"

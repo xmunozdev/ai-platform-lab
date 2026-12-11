@@ -74,6 +74,30 @@ rm -r "$repo/platform/flux"
 rm -r "$repo/clusters"
 flux_managed platform/b && fail "flux_managed: no clusters/vm -> no" || pass "flux_managed: no clusters/vm -> no"
 
+# install_all: x first; y and z (both need x) at the same time; w (needs y) after y; a failure stops it.
+par="$tmp/par"; mkdir -p "$par/scripts/lib" "$par/logs"; cp scripts/lib/components.sh "$par/scripts/lib/"
+# shellcheck disable=SC2016 # the stub expands $(date) itself
+for c in x y z w; do
+  mkdir -p "$par/platform/$c"
+  printf '#!/bin/sh\necho "start %s $(date +%%s%%N)" >>"%s/trace"; sleep 0.4\n[ -e "%s/fail-%s" ] && exit 3\necho "end %s $(date +%%s%%N)" >>"%s/trace"\n' \
+    "$c" "$par" "$par" "$c" "$c" "$par" >"$par/platform/$c/install.sh"
+  chmod +x "$par/platform/$c/install.sh"
+done
+echo platform/x >"$par/platform/y/deps"; echo platform/x >"$par/platform/z/deps"; echo platform/y >"$par/platform/w/deps"
+at() { awk -v k="$1 $2" '$1" "$2 == k {print $3}' "$par/trace"; }
+# shellcheck disable=SC2016 # expanded by the inner bash
+inst() { (cd "$par" && bash -c 'source scripts/lib/components.sh && install_all logs "$@"' _ platform/x platform/y platform/z platform/w); }
+inst >/dev/null &&
+  (($(at end x) < $(at start y) && $(at start z) < $(at end y) && $(at start y) < $(at end z) && $(at end y) < $(at start w))) &&
+  pass "install_all: independent components at once, each after its deps" ||
+  fail "install_all: independent components at once, each after its deps" "$(cat "$par/trace")"
+rm -f "$par/trace"; touch "$par/fail-y"
+if parout="$(inst 2>&1)"; then
+  fail "install_all: a failed install fails the run" "$parout"
+elif grep -q 'install platform/y failed (exit 3)' <<<"$parout" && [[ -z "$(at start w)" ]]; then
+  pass "install_all: a failed install fails the run and its dependents never start"
+else fail "install_all: a failed install fails the run and its dependents never start" "$parout"; fi
+
 # --- e2e.sh selection without a cluster: E2E_DRY_RUN prints installs and smoke decisions ---
 mkdir -p "$repo/stubbin"; cp scripts/e2e.sh "$repo/scripts/"
 # shellcheck disable=SC2016 # the stub expands $0 and $* itself
