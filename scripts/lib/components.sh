@@ -107,7 +107,14 @@ flux_order() {
 # install_all <logdir> <components...> (install order): runs each install.sh. infra/k3s and
 # platform/flux at the head go one at a time; then each component starts once its deps in this
 # run are installed, up to E2E_JOBS (default 4) at once. Each install's output is printed in one
-# block when it ends; the first failure stops the others.
+# block when it ends; the first failure stops the others (and what they started).
+# kill_tree <pid>: the process and everything it started.
+kill_tree() {
+  local p
+  for p in $(pgrep -P "$1"); do kill_tree "$p"; done
+  kill "$1" 2>/dev/null || true
+}
+
 install_all() {
   local logs="$1" c d f rc ready
   local -A run=() began=()
@@ -127,7 +134,7 @@ install_all() {
       if ((ready && ${#run[@]} < ${E2E_JOBS:-4})); then
         log "install $c"
         f="$logs/install-${c//\//_}"; rm -f "$f.rc"
-        { "./$c/install.sh" >"$f.log" 2>&1; echo $? >"$f.rc"; } &
+        { rc=0; "./$c/install.sh" >"$f.log" 2>&1 || rc=$?; echo "$rc" >"$f.rc"; } &
         run[$c]=$! began[$c]=$SECONDS
       else left+=("$c"); fi
     done
@@ -147,7 +154,10 @@ install_all() {
     cat "$f.log"
     if ((rc != 0)); then
       log "install $c failed (exit $rc)"
-      if ((${#run[@]})); then kill "${run[@]}" 2>/dev/null || true; wait "${run[@]}" 2>/dev/null || true; fi
+      for d in "${!run[@]}"; do
+        kill_tree "${run[$d]}"; wait "${run[$d]}" 2>/dev/null || true
+        log "install $d stopped"; cat "$logs/install-${d//\//_}.log"
+      done
       return 1
     fi
     log "installed $c ($((SECONDS - began[$c]))s)"

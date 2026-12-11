@@ -79,8 +79,8 @@ par="$tmp/par"; mkdir -p "$par/scripts/lib" "$par/logs"; cp scripts/lib/componen
 # shellcheck disable=SC2016 # the stub expands $(date) itself
 for c in x y z w; do
   mkdir -p "$par/platform/$c"
-  printf '#!/bin/sh\necho "start %s $(date +%%s%%N)" >>"%s/trace"; sleep 0.4\n[ -e "%s/fail-%s" ] && exit 3\necho "end %s $(date +%%s%%N)" >>"%s/trace"\n' \
-    "$c" "$par" "$par" "$c" "$c" "$par" >"$par/platform/$c/install.sh"
+  printf '#!/bin/sh\necho "start %s $(date +%%s%%N)" >>"%s/trace"; sleep 0.4\n[ -e "%s/fail-%s" ] && exit 3\n[ -e "%s/slow-%s" ] && sleep 4.7\necho "end %s $(date +%%s%%N)" >>"%s/trace"\n' \
+    "$c" "$par" "$par" "$c" "$par" "$c" "$c" "$par" >"$par/platform/$c/install.sh"
   chmod +x "$par/platform/$c/install.sh"
 done
 echo platform/x >"$par/platform/y/deps"; echo platform/x >"$par/platform/z/deps"; echo platform/y >"$par/platform/w/deps"
@@ -97,6 +97,12 @@ if parout="$(inst 2>&1)"; then
 elif grep -q 'install platform/y failed (exit 3)' <<<"$parout" && [[ -z "$(at start w)" ]]; then
   pass "install_all: a failed install fails the run and its dependents never start"
 else fail "install_all: a failed install fails the run and its dependents never start" "$parout"; fi
+rm -f "$par/trace"; touch "$par/slow-z"
+# shellcheck disable=SC2016 # expanded by the inner bash
+if ! parout="$(cd "$par" && bash -c 'set -e; source scripts/lib/components.sh; install_all logs "$@"' _ platform/x platform/y platform/z 2>&1)" &&
+  grep -q 'install platform/z stopped' <<<"$parout" && ! pgrep -f 'sleep 4.7' >/dev/null; then
+  pass "install_all: under set -e a failure stops the installs still running, children included"
+else fail "install_all: under set -e a failure stops the installs still running, children included" "$parout"; fi
 
 # --- e2e.sh selection without a cluster: E2E_DRY_RUN prints installs and smoke decisions ---
 mkdir -p "$repo/stubbin"; cp scripts/e2e.sh "$repo/scripts/"
