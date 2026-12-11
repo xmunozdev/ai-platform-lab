@@ -27,7 +27,6 @@ flowchart LR
       kc["Keycloak + Postgres<br/>realms lab-admin · contoso"]
     end
     subgraph agents["agents"]
-      o2p["oauth2-proxy"]
       owui["Open WebUI"]
       ka["kagent<br/>A2A from labelled agents pods"]
       jd["jira-digest agent<br/>+ token proxy (own identity)"]
@@ -47,7 +46,7 @@ flowchart LR
   oc --> lab -- "SSH tunnel + contoso JWT" --> gw
   lab -- "login (PKCE)" --> pgw
   ph -- "HTTPS" --> pgw --> kc
-  pgw --> o2p -- "logged-in only" --> owui -- "contoso JWT" --> gw
+  pgw -- "contoso login" --> owui -- "contoso JWT" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
   gw -- "token exchange" --> hr
@@ -74,7 +73,6 @@ flowchart LR
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab` (+ `auth.lab/eval`) | Front Door / App Gateway |
-| `platform/oauth2-proxy` | OIDC login (TOTP) for `code.lab` | Entra App Proxy / Easy Auth |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
@@ -94,9 +92,9 @@ flowchart LR
 - **Tool call:** `contoso-assistant` (OpenCode, or the web chat with the same prompt) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020). Sent once:
   `/mcp` has no gateway retry (tool calls may not be idempotent).
-- **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
-  TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`
-  `web` and tools on `/mcp`, both with the user's own token (ADR 0031).
+- **Phone chat (ADRs 0026, 0031):** `code.lab` → public-gateway → Open WebUI, which signs the
+  user in to realm `contoso` → models on `lab-gateway` `web` and tools on `/mcp`, both with the
+  user's own token.
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
@@ -163,12 +161,11 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
-| platform/oauth2-proxy | oauth2-proxy 32Mi/64Mi | 64 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.38 GiB** |
+| **All** (excl. Jobs) | | **5.31 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -191,7 +188,6 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
-| platform/oauth2-proxy | – | `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.0`, `searxng/searxng:2026.11.9-57ff753ad` |

@@ -445,7 +445,7 @@ def totp(secret, offset=0):
 
 class Browser:
     """A hostNetwork curl pod in lab-smoke calling the public LoadBalancer IP with --resolve, so
-    requests take the internet's path (ServiceLB, listener, route, oauth2-proxy). Cookie jars stay
+    requests take the internet's path (ServiceLB, listener, route, backend). Cookie jars stay
     in the pod; it trusts Pebble's intermediate from the public certificate (never tls.key)."""
 
     def __init__(self, s, name):

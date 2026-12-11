@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Open WebUI (hosted chat) in agents (ADRs 0018, 0026).
+"""Open WebUI (hosted chat) in agents (ADRs 0018, 0031).
 
-A user signs in through the edge (oauth2-proxy: a throwaway lab-admin user with TOTP), then to
-realm contoso as Marta; her Open WebUI token drives the API checks. Proven: X-Forwarded-Email
-alone is no login; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
+A logged-out browser at code.lab (the public edge) signs in to realm contoso as Marta with her
+password only; her Open WebUI token drives the API checks. Proven: Open WebUI's password sign-in,
+sign-up and X-Forwarded-Email get no session; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
 search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 16 rounds; with her contoso session ended
 no /mcp request leaves Open WebUI; chats reach the gateway's aliases on listener web with the
 catalog's prompt, traced as Marta; risky features and built-in web search are off; chat history
 survives a pod replacement; listener web takes only Open WebUI's tokens, and Open WebUI can't
 reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
-import datetime, os, re, secrets, sys, time, uuid
+import datetime, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, wait_until
 
@@ -17,7 +17,6 @@ A, P = "agents", "platform"
 OW = "http://open-webui:8080"
 GWURL = f"http://lab-gateway.{P}.svc.cluster.local:8082/v1"
 MARTA = "marta@contoso.example"
-USER = "smoke-ow"
 s = Smoke("platform/open-webui")
 
 br = Browser(s, "smoke-ow-node")
@@ -88,35 +87,39 @@ lifespan = lambda v: kca("update", "clients/" + ow_cid, "-s", f'attributes."acce
 if ow_cid:
     lifespan(300)
     s.on_exit(lambda: lifespan(600))
-token, step, r = "", "lab-admin user", None
-pw = f"Smoke-{secrets.token_hex(12)}"
-br.user("delete", USER)
-if br.user("create", USER, f"{USER}@contoso.example", pw):
-    s.on_exit(lambda: br.user("delete", USER))
-    step, _, _, r = br.login("ow", USER, pw)
-    step = "lab-admin login: " + step
-    if step.endswith("home"):
-        step = "contoso login page"
-        r = br.follow("ow", br.get("ow", f"https://{CODE}/oauth/oidc/login"))
-        f = r.form("password")
-        if f and "/realms/contoso/" in f["action"]:
-            step = "contoso password"
-            r = br.follow("ow", br.submit("ow", "password", r, username="marta",
-                                          password=s.secret("identity", "keycloak-contoso-users", "marta")))
-        if step == "contoso password" and r.st == 302 and r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
-            step, r = "callback", br.get("ow", r.loc)
-            token = next((c.split(";")[0].split("=", 1)[1] for c in r.cookies if c.startswith("token=")), "")
+token, step = "", "code.lab"
+br.new_jar("ow")
+home = br.get("ow", f"https://{CODE}/")
+r = br.follow("ow", br.get("ow", f"https://{CODE}/oauth/oidc/login"))
+f = r.form("password")
+s.check("a logged-out browser at code.lab gets Open WebUI, whose sign-in is realm contoso's login page",
+        home.st == 200 and "<title>Open WebUI" in home.body and bool(f) and "/realms/contoso/" in f["action"],
+        f"home {home.brief()} / sign-in {r.brief()}")
+if f and "/realms/contoso/" in f["action"]:
+    step = "contoso password"
+    r = br.follow("ow", br.submit("ow", "password", r, username="marta",
+                                  password=s.secret("identity", "keycloak-contoso-users", "marta")))
+if step == "contoso password" and r.st == 302 and r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
+    step, r = "callback", br.get("ow", r.loc)
+    token = next((c.split(";")[0].split("=", 1)[1] for c in r.cookies if c.startswith("token=")), "")
 code, me = api("GET", "/api/v1/auths/", token) if token else (0, {})
-signed_in = s.check("through oauth2-proxy (lab-admin + TOTP), then realm contoso as Marta: Open WebUI user marta, role user",
+signed_in = s.check("through code.lab, realm contoso as Marta with her password only: Open WebUI user marta, role user",
                     code == 200 and isinstance(me, dict) and (me.get("email"), me.get("role")) == (MARTA, "user"),
-                    f"stopped at '{step}': {r.brief() if r else '-'} / me {code}")
+                    f"stopped at '{step}': {r.brief()} / me {code}")
 chats = []
 s.on_exit(lambda: [api("DELETE", f"/api/v1/chats/{c}", token) for c in chats if token])
 
-m, me2, si = (api("GET", "/api/models", email=MARTA)[0], api("GET", "/api/v1/auths/", email=MARTA)[0],
-              api("POST", "/api/v1/auths/signin", body='{"email":"","password":""}', email=MARTA)[0])
-s.denial("X-Forwarded-Email alone is no login (models 401, auths 401, no sign-in)", control=signed_in,
-         blocked=(m, me2) == (401, 401) and si != 200, why=f"models {m}, auths {me2}, sign-in {si}")
+# The internet's view: no Open WebUI password, sign-up or trusted header gets a session.
+br.new_jar("anon")
+pub = lambda path, body="", *h: br.get("anon", "-o", "/dev/null", *h, *(["-H", "content-type: application/json", "-d", body]
+                                                                         if body else []), f"https://{CODE}{path}").st
+creds = '{"email":"%s","password":"%s"}' % (MARTA, s.secret("identity", "keycloak-contoso-users", "marta"))
+si, su = pub("/api/v1/auths/signin", creds), pub("/api/v1/auths/signup", creds[:-1] + ',"name":"x"}')
+m = pub("/api/models", "", "-H", f"X-Forwarded-Email: {MARTA}")
+m2 = api("GET", "/api/models", email=MARTA)[0]  # in-cluster: the header reaches Open WebUI
+s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refused and X-Forwarded-Email is no login",
+         control=signed_in, blocked=(si, su, m, m2) == (403, 403, 401, 401),
+         why=f"sign-in {si}, sign-up {su}, models {m} (edge) / {m2} (in-cluster)")
 
 
 # ---------------------------------------------------------------- chat through lab-gateway

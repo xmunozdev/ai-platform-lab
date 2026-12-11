@@ -6,9 +6,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 ## Realms (`manifests/realms/`, imported at first boot)
 
 - **`lab-admin`**: owner only, TOTP required, brute-force lockout, no self-registration.
-  Clients `opencode-web` (code.lab's oauth2-proxy) and `hub-portal` (hub.lab's), both
-  confidential, PKCE S256 required. SSO idle 30 min / max 10 h: the real cap on a code.lab or
-  hub.lab session (oauth2-proxy's refresh fails once it ends). No users in Git: the owner creates
+  Clients `hub-portal` (hub.lab's oauth2-proxy) and `opencode-web` (unused: code.lab signs in
+  to `contoso`), both confidential, PKCE S256 required. SSO idle 30 min / max 10 h: the real cap
+  on a hub.lab session (oauth2-proxy's refresh fails once it ends). No users in Git: the owner creates
   theirs with email `owner@lab.xmunoz.dev`, verified.
 - **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, manager of
   Marta), `marta` (employee). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
@@ -50,7 +50,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 |---|---|
 | `keycloak-admin` | `username`, `password` |
 | `keycloak-db` | `password` (initdb only; rotate with `ALTER USER` first) |
-| `keycloak-clients` | `opencode-web-client-secret` (= `agents/oauth2-proxy` `client-secret`) |
+| `keycloak-clients` | `opencode-web-client-secret` (client `opencode-web`, unused) |
 | `keycloak-contoso-users` | `ana`, `luis`, `marta` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |

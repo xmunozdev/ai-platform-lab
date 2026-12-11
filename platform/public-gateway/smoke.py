@@ -53,8 +53,9 @@ r = get(f"https://{AUTH}/realms/lab-admin/.well-known/openid-configuration", "-H
         "-H", "X-Forwarded-Host: evil.example", "-H", "X-Forwarded-Port: 8443")
 s.check("a client's own X-Forwarded-Proto/Host/Port don't reach Keycloak",
         (jload(r.body, {}) or {}).get("token_endpoint") == ISSUER + "/protocol/openid-connect/token", r.brief())
-login = get(f"https://{AUTH}/realms/lab-admin/protocol/openid-connect/auth?client_id=opencode-web&response_type=code"
-            f"&scope=openid&redirect_uri=https%3A%2F%2F{CODE}%2Foauth2%2Fcallback")
+login = get(f"https://{AUTH}/realms/lab-admin/protocol/openid-connect/auth?client_id=hub-portal&response_type=code"
+            f"&scope=openid&redirect_uri=https%3A%2F%2F{HUB}%2Foauth2%2Fcallback"
+            "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")  # PKCE required
 assets = sorted(set(re.findall(r'"(/resources/[^"]*)"', login.body)))
 broken = [a for a in assets if get(f"https://{AUTH}{a}", "-o", "/dev/null").st != 200]
 page = s.check("the lab-admin login page and every /resources asset it loads answer 200",
@@ -79,9 +80,10 @@ for p in tricks:
     if r.st not in (400, 404) or "realms/master" in r.body:
         leaks[p] = r.st
 s.denial("path traversal to the master realm or /admin is refused", control=disc and page, blocked=not leaks, why=str(leaks))
-routed = s.k("-n", P, "get", "httproute", "public-gateway-code")[0] == 0  # added by platform/oauth2-proxy
+routed = s.k("-n", P, "get", "httproute", "public-gateway-open-webui")[0] == 0  # added by platform/open-webui
 r = get(f"https://{CODE}/realms/lab-admin/.well-known/openid-configuration")
-s.check("code.lab doesn't serve Keycloak", r.st in ((302, 401) if routed else (404,)) and '"issuer"' not in r.body, r.brief())
+# Routed: Open WebUI answers unknown paths with its own page.
+s.check("code.lab doesn't serve Keycloak", r.st == (200 if routed else 404) and '"issuer"' not in r.body, r.brief())
 
 # ---------------------------------------------------------------- the model API is public under auth.lab/eval only
 ctl = s.curl(br.pod, "http://127.0.0.1:30080/v1/models", "-o", "/dev/null")[0]  # 401: no token on lab-gateway
@@ -91,8 +93,10 @@ for base in (f"https://{AUTH}", f"https://{CODE}", f"https://{br.lb}", f"http://
     k = ["-k"] if base == f"https://{br.lb}" else []  # by IP: the certificate is for the names
     codes = (get(base + "/v1/models", "-o", "/dev/null", *k).st,
              get(base + "/v1/chat/completions", "-o", "/dev/null", *k, "-H", "content-type: application/json", "-d", body).st)
-    want = (301,) if base.startswith("http:") else (302, 401) if base == f"https://{CODE}" and routed else (404,)
-    if any(c not in want for c in codes):
+    # code.lab: Open WebUI's page for the GET, 405 for the POST (it has no /v1 API).
+    want = ((301,), (301,)) if base.startswith("http:") else ((200,), (405,)) if base == f"https://{CODE}" and routed \
+        else ((404,), (404,))
+    if any(c not in w for c, w in zip(codes, want)):
         wrong[base] = codes
 s.denial("/v1/models and /v1/chat/completions are served nowhere but under auth.lab/eval", control=ctl == 401,
          blocked=not wrong, why=str(wrong), control_why=f"lab-gateway's loopback NodePort answered {ctl}, not 401")

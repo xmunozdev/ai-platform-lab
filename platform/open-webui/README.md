@@ -1,13 +1,15 @@
 # Open WebUI
 
 Hosted chat for the phone, in `agents` (ADRs 0018, 0026). A thin, untrusted client, like the
-Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authorizes. Deps:
-`agentgateway`, `rovo-mcp` (the `/mcp` route; brings `contoso-hr` and `web-search`).
+Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agentgateway`,
+`rovo-mcp` (the `/mcp` route; brings `contoso-hr` and `web-search`), `public-gateway`.
 
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
-- Login: oauth2-proxy (lab-admin + TOTP; ingress admits only `lab.ai/chat-client`), then native
-  OIDC to realm `contoso` (client `open-webui`, auto-redirect, PKCE). `employee` → `user`,
-  others `pending`; nobody is admin. `X-Forwarded-Email` is ignored.
+- Login: `code.lab` → public-gateway → Open WebUI (route here; ingress admits only the edge and
+  `lab.ai/chat-client`), native OIDC to realm `contoso` (client `open-webui`, auto-redirect,
+  PKCE; password only, no 2FA: fake users). `employee` → `user`, others `pending`; nobody is
+  admin. No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
+  last 10 h; `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
   same identity and traces as OpenCode. Only `coder`/`fast`/`judge`, for every user
   (`BYPASS_MODEL_ACCESS_CONTROL`).
@@ -32,8 +34,6 @@ Copilot UI: the edge gates, the user signs in to `contoso`, the gateway authoriz
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.
 - Gotcha: realm import skips existing realms: on the VM the client was added in the console.
-- Smoke: signs in through the public edge, so run it with `platform/oauth2-proxy`
-  (`scripts/e2e.sh platform/open-webui platform/oauth2-proxy`); alone it fails at sign-in.
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).
 

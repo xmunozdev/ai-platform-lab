@@ -48,6 +48,7 @@ class Stub(http.server.BaseHTTPRequestHandler):
     models = ["coder", "fast", "judge"]
     mcp = "json"  # how POST /mcp answers an initialize: json, sse or 404
     status = 200  # what every call answers instead, e.g. 401 like lab proxy without a session
+    realm = "contoso"  # where Open WebUI's sign-in redirects
 
     def refuse(self):
         if self.status == 200:
@@ -83,13 +84,13 @@ class Stub(http.server.BaseHTTPRequestHandler):
             self.send_header("content-type", "application/json")
             self.end_headers()
             self.wfile.write(body.encode())
-        elif self.path == "/":  # like oauth2-proxy: first a same-host hop, then the IdP
+        elif self.path == "/oauth/oidc/login":  # like Open WebUI: first a same-host hop, then the IdP
             self.send_response(302)
-            self.send_header("location", "/oauth2/start?rd=%2F")
+            self.send_header("location", "/oauth/oidc/start")
             self.end_headers()
-        elif self.path.startswith("/oauth2/start"):
+        elif self.path == "/oauth/oidc/start":
             self.send_response(302)
-            self.send_header("location", "https://auth.test/realms/lab-admin/protocol/openid-connect/auth?x=1")
+            self.send_header("location", f"https://auth.test/realms/{self.realm}/protocol/openid-connect/auth?x=1")
             self.end_headers()
         else:
             self.send_response(404)
@@ -162,8 +163,8 @@ class LabTest(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("# lab harness config\n" + "".join(f"{k}={v}\n" for k, v in kv.items()))
 
-    def serve(self, models=("coder", "fast", "judge"), mcp="json", status=200):
-        handler = type("H", (Stub,), {"models": list(models), "mcp": mcp, "status": status})
+    def serve(self, models=("coder", "fast", "judge"), mcp="json", status=200, realm="contoso"):
+        handler = type("H", (Stub,), {"models": list(models), "mcp": mcp, "status": status, "realm": realm})
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
@@ -557,6 +558,13 @@ class TestAC4Doctor(LabTest):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual([line.split()[0] for line in lines].count("WARN"), 1, r.stdout)
         self.assertTrue(lines[-1].startswith("WARN"), r.stdout)
+
+    def test_public_endpoint_other_realm_warns(self):
+        url = self.ready()
+        self.config(**self.cfg(url, code_url=self.serve(realm="lab-admin") + "/"))
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(lines[-1].startswith("WARN") and "not realm contoso" in lines[-1], r.stdout)
 
     def test_public_endpoint_wrong_redirect_warns(self):
         url = self.ready()

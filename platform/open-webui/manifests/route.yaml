@@ -1,0 +1,33 @@
+# Code.lab.xmunoz.dev, every path, goes to Open WebUI, which signs users in to realm contoso
+# (ADR 0031). It lives in platform, next to public-gateway (allowedRoutes: Same). The forwarded
+# headers are set, not appended, so a client can't choose the scheme or host Open WebUI builds
+# its redirects from; identity headers a client sends are dropped (Open WebUI ignores them too).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: public-gateway-open-webui, namespace: platform}
+spec:
+  parentRefs: [{name: public-gateway, sectionName: https}]
+  hostnames: [code.lab.xmunoz.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - {name: X-Forwarded-Proto, value: https}
+              - {name: X-Forwarded-Host, value: code.lab.xmunoz.dev}
+            remove: [X-Forwarded-For, X-Forwarded-Prefix, X-Forwarded-Uri, X-Forwarded-Email, X-Forwarded-User,
+                     X-Forwarded-Preferred-Username, X-Forwarded-Groups]
+      # Cross-namespace: the ReferenceGrant below allows it (ADR 0015).
+      backendRefs: [{name: open-webui, namespace: agents, port: 8080}]
+---
+# HTTPRoutes in platform (public-gateway's code route) may send to Service open-webui only.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: {name: public-gateway-open-webui, namespace: agents}
+spec:
+  from:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: platform}
+  to:
+    - {group: "", kind: Service, name: open-webui}
