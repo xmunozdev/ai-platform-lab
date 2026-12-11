@@ -7,7 +7,8 @@ v1.7.0 has no browser-login policy, hence this. Deps: `public-gateway`, `open-we
 - OIDC code flow + PKCE S256 against realm `lab-admin`, client `opencode-web` (password + TOTP).
 - No hairpin: `--skip-oidc-discovery`; browser uses the public login URL, redeem/JWKS go to
   `keycloak.identity.svc:8080`. It has no network path to the public entry.
-- Cookie `Secure`/`HttpOnly`/`SameSite=Lax`, 12 h, refreshed every 4 min (access token is 5 min).
+- Cookie `__Host-oauth2_proxy`: host-only (code.lab, no subdomain), `Secure`/`HttpOnly`/`SameSite=Lax`,
+  12 h, refreshed every 4 min (access token is 5 min); Keycloak's SSO session (idle 30 min, max 10 h) ends it first.
 - Sets `X-Forwarded-Email` etc. and strips client copies (Open WebUI ignores them: it signs the
   user in to realm `contoso` itself, ADR 0026). No session: pages → 302 login, `/api/*`,
   `/ws/*` → 401.

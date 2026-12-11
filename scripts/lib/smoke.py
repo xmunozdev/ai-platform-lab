@@ -401,8 +401,8 @@ class Response:
         return next((x for x in f.forms if field in x["names"]), None)
 
     def cookie_check(self, rx, life_max=0):
-        """"ok" if every cookie matching rx is Domain=code.lab, Secure, HttpOnly, SameSite=Lax (and
-        lives at most life_max s), else what is wrong. Values are never shown."""
+        """"ok" if every cookie matching rx is host-only (a `__Host-` name, no Domain, Path=/), Secure,
+        HttpOnly, SameSite=Lax (and lives at most life_max s), else what is wrong. Values are never shown."""
         cs = [c for c in self.cookies if re.match(rx, c)]
         if not cs:
             return "no cookie " + rx
@@ -411,8 +411,12 @@ class Response:
             a = {}
             for x in c.split(";")[1:]:
                 key, _, v = x.strip().partition("="); a[key.lower()] = v
-            if a.get("domain", "").lstrip(".") != CODE:
-                errs.add("Domain=" + a.get("domain", "-"))
+            if not c.startswith("__Host-"):
+                errs.add("name without __Host-")
+            if "domain" in a:
+                errs.add("Domain=" + a["domain"])
+            if a.get("path") != "/":
+                errs.add("Path=" + a.get("path", "-"))
             errs |= {"no " + f for f in ("secure", "httponly") if f not in a}
             if a.get("samesite", "").lower() != "lax":
                 errs.add("SameSite=" + a.get("samesite", "-"))

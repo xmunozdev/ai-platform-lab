@@ -43,7 +43,10 @@ br.user("delete", USER)  # left by a killed run
 step, page = "", None
 if br.user("create", USER, EMAIL, pw):
     s.on_exit(lambda: br.user("delete", USER))
-    step, _, _, page = br.login("user", USER, pw, host=HUB, title="<title>Agents · Hub portal")
+    step, _, cb, page = br.login("user", USER, pw, host=HUB, title="<title>Agents · Hub portal")
+got = cb.cookie_check(r"__Host-oauth2_proxy(_\d+)?=", 43200) if step == "home" else f"no login (stopped after '{step}')"
+s.check("hub.lab's session cookie is host-only (__Host-, no Domain), Secure, HttpOnly, SameSite=Lax",
+        got == "ok", got)
 want = ['id="agent-smoke-hub-agent"', "<dd>fast</dd>", "MCP requests per minute", "model tokens, refilled by",
         "<dt>Purpose</dt>", "<dt>Risk · oversight</dt>", "<dt>Reviewed</dt>"]
 missing = [w for w in want if page is None or w not in page.body]

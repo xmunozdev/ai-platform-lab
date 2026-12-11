@@ -52,10 +52,11 @@ spec:
             - --scope=openid email profile
             # Any verified email of realm lab-admin (only the owner exists there).
             - --email-domain=*
+            # Host-only cookie (no Domain, `__Host-` name): sent to hub.lab only.
+            - --cookie-name=__Host-oauth2_proxy
             - --cookie-secure=true
             - --cookie-httponly=true
             - --cookie-samesite=lax
-            - --cookie-domain=hub.lab.xmunoz.dev
             - --cookie-expire=12h
             - --cookie-refresh=4m
             # X-Forwarded-Email from the session only; a client's own copy is deleted first. Bearer

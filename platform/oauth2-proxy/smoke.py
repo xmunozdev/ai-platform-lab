@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """oauth2-proxy, the Keycloak login (password + TOTP) in front of Open WebUI at code.lab
 (ADRs 0016, 0018): nothing reaches Open WebUI without a session; a new user enrols TOTP and
-lands on Open WebUI with a Secure, HttpOnly, SameSite=Lax session of at most 12 h; a wrong
-TOTP gets no session; oauth2-proxy reaches only Keycloak (in-cluster, no hairpin through the
+lands on Open WebUI with a host-only, Secure, HttpOnly, SameSite=Lax session of at most 12 h;
+Keycloak refuses its client's login without PKCE; a wrong TOTP gets no session; oauth2-proxy reaches only Keycloak (in-cluster, no hairpin through the
 public entry) and Open WebUI, and only the public-gateway proxy reaches it. The browser is a
 hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user."""
 import os, secrets, sys
@@ -33,8 +33,17 @@ s.check("without a session, code.lab redirects to Keycloak's login for opencode-
         (r.st, r.loc.split("?")[0], q.get("client_id"), q.get("code_challenge_method"), len(q.get("code_challenge", "")) >= 43,
          q.get("redirect_uri")) == (302, ISSUER + "/protocol/openid-connect/auth", "opencode-web", "S256", True,
                                     f"https://{CODE}/oauth2/callback"), r.brief())
-got = r.cookie_check(r"_oauth2_proxy[^=]*csrf")
-s.check("the login's CSRF cookie is Domain=code.lab, Secure, HttpOnly, SameSite=Lax", got == "ok", got)
+got = r.cookie_check(r"__Host-oauth2_proxy[^=]*csrf")
+s.check("the login's CSRF cookie is host-only (__Host-, no Domain), Secure, HttpOnly, SameSite=Lax", got == "ok", got)
+# Keycloak itself requires PKCE from opencode-web: the same auth request without a challenge is refused.
+auth = (f"{ISSUER}/protocol/openid-connect/auth?client_id=opencode-web&response_type=code&scope=openid&state=smoke"
+        f"&redirect_uri=https%3A%2F%2F{CODE}%2Foauth2%2Fcallback")
+with_pkce = br.get("pkce", auth + "&code_challenge_method=S256&code_challenge=" + "A" * 43)
+without = br.get("nopkce", auth)
+s.denial("Keycloak refuses an opencode-web login without a PKCE challenge", control=bool(with_pkce.form("password")),
+         blocked=(without.st, without.loc.split("?")[0], without.query.get("error"))
+         == (302, f"https://{CODE}/oauth2/callback", "invalid_request"),
+         why=without.brief(), control_why="with a challenge no login page: " + with_pkce.brief())
 leaked = {}
 for p in ("/api/models", "/api/config", "/api/v1/chats/", "/api/v1/auths/"):
     r = br.get("anon", "-H", f"X-Forwarded-Email: {EMAIL}", f"https://{CODE}{p}")
@@ -58,8 +67,9 @@ else:
     s.check("a new lab-admin user logs in (password), enrols TOTP from the page's secret and lands on Open WebUI",
             step == "home", f"stopped after '{step}': {r.brief()}")
 if step == "home":
-    got = cb.cookie_check(r"_oauth2_proxy(_\d+)?=", 43200)
-    s.check("the session cookie is Domain=code.lab, Secure, HttpOnly, SameSite=Lax, at most 12 h", got == "ok", got)
+    got = cb.cookie_check(r"__Host-oauth2_proxy(_\d+)?=", 43200)
+    s.check("the session cookie is host-only (__Host-, no Domain), Secure, HttpOnly, SameSite=Lax, at most 12 h",
+            got == "ok", got)
     # The enrolled user, right password, wrong code.
     br.new_jar("wrong")
     r = br.follow("wrong", br.get("wrong", f"https://{CODE}/"))

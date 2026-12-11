@@ -43,12 +43,14 @@ spec:
             - --scope=openid email profile
             # Any verified email of realm lab-admin (only the owner exists there).
             - --email-domain=*
-            # Cookie scoped to code.lab only, at most 12 h. Sessions end at the access token's
-            # expiry (Keycloak: 5 min) unless refreshed, so refresh before that.
+            # Host-only cookie (no Domain, `__Host-` name): sent to code.lab only, never to a
+            # subdomain; at most 12 h. Sessions end at the access token's expiry (Keycloak: 5 min)
+            # unless refreshed, so refresh before that. Keycloak's SSO session (lab-admin realm:
+            # idle 30 min, max 10 h) is the real cap: a refresh fails once it has ended.
+            - --cookie-name=__Host-oauth2_proxy
             - --cookie-secure=true
             - --cookie-httponly=true
             - --cookie-samesite=lax
-            - --cookie-domain=code.lab.xmunoz.dev
             - --cookie-expire=12h
             - --cookie-refresh=4m
             # X-Forwarded-User/-Email/-Preferred-Username/-Groups from the session; a client's
