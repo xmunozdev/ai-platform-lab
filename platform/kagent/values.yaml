@@ -29,8 +29,8 @@ ui:
   resources:
     requests: {cpu: 10m, memory: 16Mi}
     limits: {cpu: 100m, memory: 64Mi}
-# The default ModelConfig points at lab-gateway's listener chat with the key Open WebUI already
-# holds in agents (Secret lab-gateway-chat-key). Only pods labelled lab.ai/gateway-chat-client
+# The default ModelConfig points at lab-gateway's listener chat with the key in agents
+# (Secret lab-gateway-chat-key). Only pods labelled lab.ai/gateway-chat-client
 # get through the gateway's ingress, so an Agent must opt in with that label.
 providers:
   default: openAI

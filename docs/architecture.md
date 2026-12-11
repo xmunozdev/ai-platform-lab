@@ -47,7 +47,7 @@ flowchart LR
   oc --> lab -- "SSH tunnel + contoso JWT" --> gw
   lab -- "login (PKCE)" --> pgw
   ph -- "HTTPS" --> pgw --> kc
-  pgw --> o2p -- "logged-in only" --> owui -- "static key" --> gw
+  pgw --> o2p -- "logged-in only" --> owui -- "contoso JWT" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
   gw -- "token exchange" --> hr
@@ -69,7 +69,7 @@ flowchart LR
 | Component | What it does | Enterprise equivalent |
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
-| `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http`, static key on `chat` | AI gateway (APIM AI Gateway) |
+| `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
 | `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 11 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
@@ -96,7 +96,7 @@ flowchart LR
   `/mcp` has no gateway retry (tool calls may not be idempotent).
 - **Phone chat (ADR 0026):** `code.lab` → public-gateway → oauth2-proxy (lab-admin password +
   TOTP) → Open WebUI, which signs the user in to realm `contoso` → models on `lab-gateway`
-  `chat` (static key); tools on `/mcp` with the user's own token.
+  `web` and tools on `/mcp`, both with the user's own token (ADR 0031).
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
@@ -126,7 +126,8 @@ flowchart LR
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80),
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
-  `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`, `lab.ai/otel-client`.
+  `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`,
+  `lab.ai/gateway-web-client`, `lab.ai/gateway-mcp-client`, `lab.ai/otel-client`.
 - **Kubernetes identities:** Flux kustomize/helm controllers (cluster-admin), kagent controller
   (Roles in `agents` only), `lab-inspector` (view, no Secrets), `lab-smoke` (verify agent, read-only).
 

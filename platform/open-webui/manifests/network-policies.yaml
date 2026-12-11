@@ -1,8 +1,8 @@
 # Open WebUI traffic on top of the agents default-deny (ADR 0018).
 #
 # Only pods labelled lab.ai/chat-client=true (oauth2-proxy, the MFA gate) may connect to Open
-# WebUI. Its egress: lab-gateway's listener chat on 8080 (the proxy admits
-# lab.ai/gateway-chat-client=true pods from agents) and listener http on 80 for /mcp
+# WebUI. Its egress: lab-gateway's listener web on 8082 for models (the proxy admits
+# lab.ai/gateway-web-client=true pods from agents) and listener http on 80 for /mcp
 # (lab.ai/gateway-mcp-client=true; web search is a tool there), and Keycloak for realm contoso.
 # No internet: no pod in agents has internet egress.
 apiVersion: networking.k8s.io/v1
@@ -17,11 +17,11 @@ spec:
         - podSelector: {matchLabels: {lab.ai/chat-client: "true"}}
       ports: [{port: 8080, protocol: TCP}]
   egress:
-    # kube-router matches after DNAT, so the proxy's pod port 8080 (= listener chat's Service port).
+    # kube-router matches after DNAT, so the proxy's pod ports (= the listeners' Service ports).
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
-      ports: [{port: 8080, protocol: TCP}, {port: 80, protocol: TCP}]
+      ports: [{port: 8082, protocol: TCP}, {port: 80, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
           podSelector: {matchLabels: {app: keycloak}}

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# check-secret.sh <namespace>: Secret lab-gateway-chat-key has a non-empty key `key` (the one
-# Open WebUI uses). Prints names only, never values. Created by the owner.
+# check-secret.sh <namespace>: Secret lab-gateway-chat-key has a non-empty key `key` (for agents
+# opted in to listener chat). Prints names only, never values. Created by the owner.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}"
 ns="${1:?usage: check-secret.sh <namespace>}"

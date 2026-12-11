@@ -32,8 +32,9 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   Strict JWT as `http`, then only `azp` `eval-ci-employee` / `eval-ci-hr` (else 403); per `sub`
   60 `/mcp` requests a minute and a daily token bucket shaped like the agent budget, then 429.
   Only the public-gateway proxy reaches it. Models and `/mcp` attach to it.
-- `chat` :8080 — Open WebUI and opted-in kagent agents; static key `lab-gateway-chat-key`. Every request
-  gets the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).
+- `web` :8082 — Open WebUI's models: contoso JWT (`aud: lab-gateway`) from client `open-webui`
+  only (else 403). `chat` :8080 — opted-in kagent agents; static key `lab-gateway-chat-key`. Both
+  get the catalog's assistant prompt prepended (`chat-prompt.yaml`, generated).
 - Laptop path: NodePort 30080 bound to 127.0.0.1 only (kube-proxy `nodeport-addresses`, set by
   `deploy/k3s-config.sh`); that bind plus SSH is the boundary.
 
