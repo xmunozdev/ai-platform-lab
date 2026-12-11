@@ -47,8 +47,8 @@ naming the agent, once its `reviewed` date is over 180 days old.
 
 | Agent | Purpose | Owner | Tier | Risk | Oversight | Reviewed | Data class | Model | MCP servers | Skills |
 |---|---|---|---|---|---|---|---|---|---|---|
-| [`contoso-assistant`](agents/contoso-assistant.md) | Read-only employee assistant over Jira, Confluence, HR data by role and public web search | ai-platform | internal | limited | human-in-the-loop | 2026-12-10 | confidential | `lab/coder` | Atlassian Rovo, Contoso HR, Web search | `cite-sources`, `web-research` |
-| [`jira-digest`](../platform/jira-digest/manifests/agent.yaml) | Unattended answers to Jira questions over A2A, as its own read-only identity | ai-platform | internal | minimal | human-on-the-loop | 2026-12-10 | internal | kagent `jira-digest-model` | Atlassian Rovo | - |
+| [`contoso-assistant`](agents/contoso-assistant.md) | Read-only employee assistant over Jira, Confluence, HR data by role and public web search | ai-platform | internal | limited | human-in-the-loop | 2026-12-11 | confidential | `lab/coder` | Atlassian Rovo, Contoso HR, Web search | `cite-sources`, `web-research` |
+| [`jira-digest`](../platform/jira-digest/manifests/agent.yaml) | Unattended answers to Jira questions over A2A, as its own read-only identity | ai-platform | internal | minimal | human-on-the-loop | 2026-12-11 | internal | kagent `jira-digest-model` | Atlassian Rovo | - |
 
 **Skills**
 

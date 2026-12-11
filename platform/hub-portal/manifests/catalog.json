@@ -5,7 +5,7 @@
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
    "purpose": "Read-only employee assistant over Jira, Confluence, HR data by role and public web search",
-   "reviewed": "2026-12-10",
+   "reviewed": "2026-12-11",
    "risk": "limited",
    "tier": "internal"
   },
@@ -14,7 +14,7 @@
    "oversight": "human-on-the-loop",
    "owner": "ai-platform",
    "purpose": "Unattended answers to Jira questions over A2A, as its own read-only identity",
-   "reviewed": "2026-12-10",
+   "reviewed": "2026-12-11",
    "risk": "minimal",
    "tier": "internal"
   }

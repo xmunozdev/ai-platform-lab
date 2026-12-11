@@ -61,3 +61,9 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   cases deterministic.
 - **Takeaway:** tools sit behind the same front door as models, with the user's identity carried
   end to end and enforced at the gateway and again at the server.
+
+## Phase 9 — Evals and governance (open)
+- First AI inventory review: every agent kept its purpose, risk and oversight. Reading HR data
+  by role isn't an employment decision, so the assistant is limited risk, not high; the
+  unattended agent is human-on-the-loop (traces, budget, step cap), not in the loop. The review
+  date expires after 180 days and `check.sh` enforces the next one.
