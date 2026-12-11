@@ -14,7 +14,7 @@ agents:
     purpose: Read-only employee assistant over Jira, Confluence, HR data by role and public web search
     risk: limited
     oversight: human-in-the-loop
-    reviewed: 2026-12-10
+    reviewed: 2026-12-11
   jira-digest:
     owner: ai-platform
     tier: internal
@@ -22,7 +22,7 @@ agents:
     purpose: Unattended answers to Jira questions over A2A, as its own read-only identity
     risk: minimal
     oversight: human-on-the-loop
-    reviewed: 2026-12-10
+    reviewed: 2026-12-11
 skills:
   cite-sources: {owner: ai-platform, tier: internal}
   web-research: {owner: ai-platform, tier: internal}
