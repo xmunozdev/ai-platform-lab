@@ -32,13 +32,7 @@ if [[ "$LAB_ENV" == e2e ]]; then
   fi
   image=ghcr.io/xmunozdev/hub-portal:e2e
   docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  node="k3d-${KUBE_CONTEXT#k3d-}-server-0"
-  out="$(k3d image import -c "${KUBE_CONTEXT#k3d-}" "$image" 2>&1)" || true
-  if ! docker exec "$node" crictl inspecti "$image" >/dev/null 2>&1; then
-    echo "hub-portal: $image is not on $node after k3d image import:" >&2
-    tail -n 5 <<<"$out" >&2
-    exit 1
-  fi
+  k3d_import hub-portal "$image"
 fi
 # The Secret is the owner's. Flux applies regardless (on the VM the pod then never gets Ready);
 # fail here first with the message.

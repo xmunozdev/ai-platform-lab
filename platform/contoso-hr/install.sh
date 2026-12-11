@@ -16,15 +16,6 @@ if [[ "$LAB_ENV" == e2e ]]; then
   kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-contoso-hr -k e2e/ >/dev/null
   image=ghcr.io/xmunozdev/contoso-hr:e2e
   docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  node="k3d-${KUBE_CONTEXT#k3d-}-server-0"
-  out="$(k3d image import -c "${KUBE_CONTEXT#k3d-}" "$image" 2>&1)" || true
-  # A failed import (e.g. a full node disk) would otherwise surface only as ImagePullBackOff
-  # after Flux's timeout: check the image is on the node and say why if not.
-  if ! docker exec "$node" crictl inspecti "$image" >/dev/null 2>&1; then
-    echo "contoso-hr: $image is not on $node after k3d image import:" >&2
-    tail -n 5 <<<"$out" >&2
-    docker exec "$node" df -h /var/lib/rancher 2>&1 | tail -n 1 >&2
-    exit 1
-  fi
+  k3d_import contoso-hr "$image"
 fi
 flux_apply platform/contoso-hr

@@ -106,3 +106,19 @@ flux_ready() {
 }
 
 LAB_ROOT_FLUX="$(cd "$FLUX_LIB/../.." && pwd)"
+
+# k3d_import <component> <image>: imports a locally built image into the e2e k3d cluster, one
+# import at a time (parallel installs: concurrent imports share k3d's tools node and corrupt
+# each other's tarball). A failed import would otherwise surface only as ImagePullBackOff after
+# Flux's timeout: check the image is on the node and say why if not.
+k3d_import() {
+  local name="$1" image="$2" cluster="${KUBE_CONTEXT#k3d-}" out
+  local node="k3d-$cluster-server-0"
+  out="$(flock "${TMPDIR:-/tmp}/lab-k3d-import-$cluster.lock" k3d image import -c "$cluster" "$image" 2>&1)" || true
+  if ! docker exec "$node" crictl inspecti "$image" >/dev/null 2>&1; then
+    echo "$name: $image is not on $node after k3d image import:" >&2
+    tail -n 5 <<<"$out" >&2
+    docker exec "$node" df -h /var/lib/rancher 2>&1 | tail -n 1 >&2
+    return 1
+  fi
+}
