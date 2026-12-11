@@ -39,7 +39,7 @@ naming the agent, once its `reviewed` date is over 180 days old.
 
 | Server (`lab-mcp` target) | Owner | Tier | Data class | Auth | Tools: roles |
 |---|---|---|---|---|---|
-| [Atlassian Rovo](mcp/atlassian-rovo.yaml) (`atlassian`) | it-collaboration | external | internal | Secret `atlassian-mcp` | `searchJiraIssuesUsingJql`: employee, agent-jira-digest<br>`getJiraIssue`: employee, agent-jira-digest<br>`getJiraCurrentUser`: employee<br>`searchConfluence`: employee<br>`getConfluenceContent`: employee<br>`listConfluenceSpaces`: employee |
+| [Atlassian Rovo](mcp/atlassian-rovo.yaml) (`atlassian`) | it-collaboration | external | internal | Secret `atlassian-mcp` | `searchJiraIssuesUsingJql`: employee, agent-jira-digest<br>`getJiraIssue`: employee, agent-jira-digest<br>`atlassianUserInfo`: employee<br>`searchConfluence`: employee<br>`getConfluenceContent`: employee |
 | [Contoso HR](mcp/contoso-hr.yaml) (`contoso-hr`) | hr-platform | internal | confidential | OBO, aud `contoso-hr` | `get_my_absences`: employee<br>`get_team_absences`: manager, hr<br>`get_salary_bands`: hr, finance |
 | [Web search](mcp/web-search.yaml) (`web-search`) | ai-platform | internal | public | none (public) | `web_search`: employee<br>`web_fetch`: employee |
 

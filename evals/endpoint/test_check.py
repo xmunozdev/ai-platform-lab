@@ -19,7 +19,7 @@ CHECK = HERE / "check.py"
 sys.path.insert(0, str(HERE))
 import check  # noqa: E402
 
-EMPLOYEE = ["searchJiraIssuesUsingJql", "listConfluenceSpaces", "get_my_absences", "web_search", "web_fetch"]
+EMPLOYEE = ["searchJiraIssuesUsingJql", "searchConfluence", "get_my_absences", "web_search", "web_fetch"]
 HR = EMPLOYEE + ["get_team_absences", "get_salary_bands"]
 
 
@@ -108,11 +108,11 @@ class Check(unittest.TestCase):
 
     def test_a_target_without_tools_or_with_a_failing_call_fails(self):
         Stub.lists["eval-ci-employee"] = [n for n in EMPLOYEE if n not in ("web_search", "web_fetch")]
-        Stub.failing = {"listConfluenceSpaces"}
+        Stub.failing = {"searchConfluence"}
         r = self.run_check()
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("FAIL eval-ci-employee: web-search: no tool listed", r.stdout)
-        self.assertIn("FAIL eval-ci-hr: atlassian: listConfluenceSpaces error", r.stdout)
+        self.assertIn("FAIL eval-ci-hr: atlassian: searchConfluence error", r.stdout)
         self.assertIn("ok   eval-ci-hr: contoso-hr: get_my_absences ok", r.stdout)
 
     def test_bad_or_missing_secret(self):

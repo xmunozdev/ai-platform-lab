@@ -22,9 +22,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 CATALOG = REPO / "catalog/mcp"
 REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
-# One cheap read call per MCP target: (tool, arguments).
+# One cheap read call per MCP target: (tool, arguments). The VM runs main's allowlist, so a probe
+# must be a tool main already allows: a PR that adds the tool can't probe it.
 PROBES = {
-    "atlassian": ("listConfluenceSpaces", {}),
+    "atlassian": ("searchConfluence", {"cql": "type = page"}),
     "contoso-hr": ("get_my_absences", {}),
     "web-search": ("web_search", {"query": "Python release notes"}),
 }
@@ -130,7 +131,9 @@ def check(identity, a, tools):
             yield False, f"{who}: {target}: {name} {e}"
             continue
         text = " ".join(" ".join(c.get("text", "") for c in result.get("content", [])).split())
-        yield not result.get("isError"), f"{who}: {target}: {name} {'error' if result.get('isError') else 'ok'}: {text[:120]}"
+        # An error in full (it says what to fix); a result only its start (it is real data).
+        err = result.get("isError")
+        yield not err, f"{who}: {target}: {name} {'error' if err else 'ok'}: {text[:600] if err else text[:120]}"
 
 
 def main(argv=None):

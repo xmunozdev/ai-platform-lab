@@ -58,7 +58,7 @@
      "agents": [
       "contoso-assistant"
      ],
-     "name": "getJiraCurrentUser",
+     "name": "atlassianUserInfo",
      "roles": [
       "employee"
      ]
@@ -79,16 +79,6 @@
       "contoso-assistant"
      ],
      "name": "getConfluenceContent",
-     "roles": [
-      "employee"
-     ]
-    },
-    {
-     "access": "read",
-     "agents": [
-      "contoso-assistant"
-     ],
-     "name": "listConfluenceSpaces",
      "roles": [
       "employee"
      ]
