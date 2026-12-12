@@ -17,7 +17,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 
 ## In progress
 - **3b Remote access** — Keycloak, public-gateway + Let's Encrypt, Open WebUI,
-  contoso login at `code.lab`, `lab` harness. Left: DNS + Secrets (owner), verify on 5G (owner).
+  contoso login at `code.lab`, `lab` harness. Next: Keycloak console on `auth.lab` (TOTP, lockout)
+  and the model API + `/mcp` at `api.lab` (JWT), so nothing needs the tunnel. Left: DNS + Secrets
+  (owner), verify on 5G (owner).
   *Verify:* on 5G, MFA login at `code.lab`, a web-search answer with sources, "run `ls`" runs
   nothing, the call shows in Grafana.
 - **4b GitOps with Flux** — Flux applies everything from `main`, verify agent posts `vm-smoke`,
@@ -26,7 +28,8 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   → red `vm-smoke` + `fix:` issue.
 - **5 Identity** — realm `contoso` (Ana/Luis/Marta), `lab login` + token proxy, gateway
   validates JWTs. Both touchpoints act as the user (ADR 0031): the web chat signs in to
-  `contoso` directly and calls models as the user; one daily model budget per user.
+  `contoso` directly and calls models as the user; one daily model budget per user. A contoso
+  `admin` with every role, Open WebUI admin and no budget.
   *Verify:* no token → 401; Marta's token → 200; expired → 401; Marta's web chat turn traces
   her `sub`; past her budget, OpenCode and the web chat both get 429.
 
@@ -35,7 +38,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   (owner, tier, data class, auth, tools with roles) generates the gateway's targets, role rules,
   tenant binding, token exchange and agent tool lists; inventory table in `catalog/README.md`;
   agents and skills carry owner and tier, an agent's data class derived from its tools;
-  `lab setup` links agents and skills into OpenCode. agentregistry not adopted for now (no
+  `lab setup` links agents and skills into OpenCode. Hosted `contoso-assistant`: one server-side
+  agent (prompt, skills, tools from the catalog) that OpenCode and the web chat call by name as
+  model `contoso-assistant`, acting as the user through two-hop OBO. agentregistry not adopted for now (no
   gateway config, no authz); the browse UI is phase 10.
   *Verify:* a tool added in one catalog file is listed for its role and denied to others.
 - **8 Autonomous agent** — kagent 0.10.x (minimal, bundled Postgres; 1.x needs k8s 1.37 + Substrate),
