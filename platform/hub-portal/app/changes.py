@@ -33,7 +33,7 @@ mcp = _load_mcp()
 
 BUDGET_FILE = "platform/agentgateway/manifests/agent-budget.yaml"
 REALM_FILE = "platform/keycloak/manifests/realms/contoso.json"
-BUCKET = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}")
+BUCKET = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}(?=  # agents$)", re.M)
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files catalog/mcp.py reads (plus the kagent manifests the inventory names).
 CATALOG_GLOBS = ("catalog/mcp/*.yaml", "catalog/agents/*.md", "catalog/skills/*/SKILL.md", "catalog/inventory.yaml",

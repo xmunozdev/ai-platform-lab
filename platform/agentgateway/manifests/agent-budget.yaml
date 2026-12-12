@@ -1,20 +1,26 @@
-# Budgets of unattended agents on listener http (like an APIM token limit per caller). An agent is a
-# token with a realm role `agent-*` (its own client-credentials token, e.g. jira-digest); each
-# `sub` gets its own buckets. Human users have no budget here.
-#  - /mcp: 60 requests per minute (initialize and notifications count too) → JSON-RPC error
-#    "rate limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429);
-#  - models: a daily LLM token budget → 429. v1.7.0 has no Days unit: a bucket of the budget
-#    (tokens + burst) refilled by tokens = budget / 24, rounded up, every hour. The hub portal's
-#    budget form edits that one line (keep its shape). Tokens are the provider's reported usage
-#    (input + output) and count after the response, so a request is refused only once the bucket
-#    is empty.
-# The JWT policy (auth.yaml) runs first, so `jwt` holds the validated claims. The first matching
-# condition applies; a request matching none (a human) has no limit.
+# Per-caller budgets on lab-gateway (like an APIM token limit per caller), keyed on `sub`: each
+# identity gets its own buckets.
+#  - Agents (a token with a realm role `agent-*`, e.g. jira-digest's client-credentials token):
+#    /mcp 60 requests per minute (initialize and notifications count too) → JSON-RPC error "rate
+#    limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429); models a daily LLM
+#    token budget → 429. The hub portal's budget form edits the line marked `# agents` (keep its
+#    shape) and reads conditions containing "agent-" as the agents'.
+#  - Users (any other contoso token): a daily LLM token budget → 429. One bucket per user for
+#    OpenCode (listener http) and the web chat (listener web): this policy targets the whole
+#    Gateway, so it is one rate limiter with one bucket per key across listeners. /mcp is not
+#    counted for users.
+# v1.7.0 has no Days unit: a daily budget is a bucket of the budget (tokens + burst) refilled by
+# tokens = budget / 24, rounded up, every hour. Tokens are the provider's reported usage (input +
+# output) and count after the response, so a request is refused only once the bucket is empty.
+# The JWT policies run first, so `jwt` holds the validated claims. The first matching condition
+# applies; with no `jwt` (listener chat's static key) none matches and there is no limit.
+# Listener eval has its own rate limit (eval.yaml), which replaces this one there: a listener's
+# policy overrides the Gateway's for the same field. Budgets live in memory per proxy (README).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-agent-budget}
 spec:
-  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}]
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway}]
   traffic:
     rateLimit:
       conditional:
@@ -27,4 +33,9 @@ spec:
         - condition: has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r.startsWith("agent-"))
           policy:
             local:
-              - {key: jwt.sub, tokens: 8334, burst: 191666, unit: Hours}
+              - {key: jwt.sub, tokens: 8334, burst: 191666, unit: Hours}  # agents
+        # Users: 1,000,000 tokens a day each.
+        - condition: has(jwt.sub) && !request.path.startsWith("/mcp")
+          policy:
+            local:
+              - {key: jwt.sub, tokens: 41667, burst: 958333, unit: Hours}  # users

@@ -2,7 +2,8 @@
 # mirrors it: pods in a cloud sandbox can't reach the internet), and each concrete model's baseURL
 # pointed at the mock. Providers, Secrets and aliases stay exactly as on the VM. The
 # path names the model, so the mock's reply shows which concrete model served an alias. The
-# agents' and each eval identity's daily token budget is 300 (the mock reports 5 tokens per call), so smoke can spend it.
+# agents' and each eval identity's daily token budget is 300 (the mock reports 5 tokens per call), so smoke can spend it;
+# each user's is 20000, far above the other smokes' calls; smoke spends it with one "spend N tokens" call.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -38,6 +39,8 @@ patches:
             patch: |-
               - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/tokens, value: 15}
               - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/burst, value: 285}
+              - {op: replace, path: /spec/traffic/rateLimit/conditional/2/policy/local/0/tokens, value: 834}
+              - {op: replace, path: /spec/traffic/rateLimit/conditional/2/policy/local/0/burst, value: 19166}
           - target: {kind: AgentgatewayPolicy, name: lab-gateway-eval}
             patch: |-
               - {op: replace, path: /spec/traffic/rateLimit/conditional/1/policy/local/0/tokens, value: 15}

@@ -7,7 +7,8 @@ sign-up and X-Forwarded-Email get no session; a chat tool turn calls lab-gateway
 search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 16 rounds; with her contoso session ended
 no /mcp request leaves Open WebUI; chats reach the gateway's aliases on listener web with the
 catalog's prompt, traced as Marta; risky features and built-in web search are off; chat history
-survives a pod replacement; listener web takes only Open WebUI's tokens, and Open WebUI can't
+survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
+web chat; listener web takes only Open WebUI's tokens, and Open WebUI can't
 reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -281,6 +282,49 @@ other_app = ct_ok and ct.token()  # Marta's valid contoso token, issued to anoth
 codes = (ask(""), ask(other_app) if other_app else 0)
 s.denial("listener web: no token -> 401, Marta's valid token from another client -> 403", control=chatted and bool(other_app),
          blocked=codes == (401, 403), why=str(codes), control_why="Open WebUI's chat or the other client's token failed")
+
+# ---------------------------------------------------------------- one daily token budget per user
+def signin(user):
+    """Open WebUI token of a contoso user signed in through code.lab ("" on failure)."""
+    br.new_jar(user)
+    r = br.follow(user, br.get(user, f"https://{CODE}/oauth/oidc/login"))
+    if not r.form("password"):
+        return ""
+    r = br.follow(user, br.submit(user, "password", r, username=user,
+                                  password=s.secret("identity", "keycloak-contoso-users", user)))
+    if r.st != 302 or not r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
+        return ""
+    return next((c.split(";")[0].split("=", 1)[1] for c in br.get(user, r.loc).cookies if c.startswith("token=")), "")
+
+
+def gw_http(tok, message):
+    """Status of a model call on lab-gateway's listener http (OpenCode's path), from Open WebUI's pod."""
+    script = ("import json, sys, urllib.request, urllib.error\n"
+              "req = urllib.request.Request('http://lab-gateway.platform.svc.cluster.local/v1/chat/completions',"
+              " json.dumps({'model': 'fast', 'messages': [{'role': 'user', 'content': sys.argv[2]}]}).encode(),"
+              " {'Authorization': 'Bearer ' + sys.argv[1], 'content-type': 'application/json'})\n"
+              "try: print(urllib.request.urlopen(req, timeout=60).status)\n"
+              "except urllib.error.HTTPError as e: print(e.code)")
+    out = s.k("-n", A, "exec", "deploy/open-webui", "--", "python3", "-c", script, tok, message)[1].splitlines()
+    return int(out[-1]) if out and out[-1].isdigit() else 0
+
+
+def web_chat(tok):
+    """(served, refused by the gateway's rate limit) for a web chat call."""
+    code, d = api("POST", "/api/chat/completions", tok,
+                  '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
+    return code == 200 and "mock groq-" in str(d), code == 429 or "rate limit" in str(d).lower()
+
+
+# Ana spends her whole day (the e2e budget is 20000) through OpenCode's listener in one call.
+ana, luis, ana_cli = signin("ana"), signin("luis"), ct_ok and ct.mint("ana")
+spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens") == 200
+after = gw_http(ana_cli, "ok") if spent else 0
+s.check("Ana past her daily token budget on listener http (OpenCode's path): her next model call there gets 429",
+        spent and after == 429, f"spent={spent}, then {after}")
+s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
+         control=bool(ana and luis) and web_chat(luis)[0], blocked=after == 429 and web_chat(ana) == (False, True),
+         control_why="Luis's web chat failed (or a sign-in failed)")
 
 s.flux_ready()
 s.done()

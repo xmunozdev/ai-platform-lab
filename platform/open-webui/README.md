@@ -30,6 +30,8 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   < 5 min are left, so after an explicit contoso sign-out tools keep working up to ~5 min.
 - Gotcha: count chat tool calls from the saved message `output`, not gateway spans: a gateway
   retry adds a `tools/call` span.
+- Gotcha: smoke spends Ana's whole e2e token budget, which refills in hourly steps in the proxy's
+  memory: a rerun on a kept cluster within the hour fails until `lab-gateway` restarts.
 - Gotcha: `ENABLE_PLUGINS=false` also turns tool servers off; tools/functions are off one by one.
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.

@@ -29,6 +29,8 @@ spec:
       policy:
         matchExpressions:
           - has(jwt.azp) && jwt.azp in ["eval-ci-employee", "eval-ci-hr"]
+    # Replaces the Gateway's budgets (agent-budget.yaml) on this listener; without it CI identities
+    # would fall back to the users' bucket.
     rateLimit:
       conditional:
         - condition: request.path.startsWith("/mcp")
