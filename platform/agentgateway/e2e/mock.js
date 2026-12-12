@@ -27,6 +27,7 @@
 //  the last user text also says "again and again", the same tool call again as "mock-call-<n+1>"
 //  (an agent that never stops calling tools). If that text says "in parallel" too, each such turn
 //  carries two calls ("…-<n>a"/"…-<n>b"), unless the request sets parallel_tool_calls: false.
+//  A last user text "spend <n> tokens" reports usage of n tokens (a budget test), else 5.
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s.
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
@@ -147,15 +148,17 @@ function reply_openai(r) {
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
   if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
   if (msgs[0] && msgs[0].role === 'system') saw += ' (system: ' + String(msgs[0].content).slice(0, 40) + ')';
-  answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop');
+  var spend = last.role === 'user' && text(last.content).match(/\bspend (\d+) tokens\b/);
+  answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop', spend ? parseInt(spend[1], 10) : 5);
 }
 // A message's text: a string, or the text parts of a content array.
 function text(c) {
   return typeof c === 'string' ? c : (c || []).map(function (p) { return p.text || ''; }).join('');
 }
-function answer(r, m, message, finish) {
+function answer(r, m, message, finish, total) {
+  total = total || 5;
   r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
     choices: [{index: 0, message: message, finish_reason: finish}],
-    usage: {prompt_tokens: 3, completion_tokens: 2, total_tokens: 5}}));
+    usage: {prompt_tokens: total - 2, completion_tokens: 2, total_tokens: total}}));
 }
 export default {gemini, openai};

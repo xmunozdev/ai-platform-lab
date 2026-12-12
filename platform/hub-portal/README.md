@@ -12,7 +12,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
   `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
-- Forms (`app/changes.py`): the agents' daily token budget (`/`, the one bucket line of
+- Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
   `platform/agentgateway/manifests/agent-budget.yaml`) and a realm-contoso role on a catalog tool
   (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
@@ -51,7 +51,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 ## Gotchas
-- The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}` and a
+- The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents` and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).
 - A change to `catalog/mcp.py` reaches the tool-role form only with a new image tag.
 

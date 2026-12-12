@@ -22,12 +22,14 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - `http` :80 — laptop (`lab proxy`) and `lab.ai/gateway-client` pods; Strict JWT, issuer
   `…/realms/contoso`, aud `lab-gateway`. The controller fetches JWKS in-cluster (fails closed
   until it has them); the proxy strips the token upstream. `/mcp` lives here (`platform/rovo-mcp`).
-- Agent budget (`agent-budget.yaml`): a token with a realm role `agent-*` gets, per `sub`, 60
-  `/mcp` requests a minute and a model bucket of the daily token budget refilled at that budget a
-  day (1/24 an hour; v1.7.0 has no Days unit; at most ~2× in any 24 h; the hub portal's form opens
-  a PR changing it), provider-reported usage; then 429
-  (on `/mcp`: HTTP 200 with JSON-RPC error "rate limit exceeded", as MCP reports errors).
-  Humans have no budget.
+- Budgets (`agent-budget.yaml`, one policy on the whole Gateway, so one bucket per `sub` across
+  `http` and `web`): a token with a realm role `agent-*` gets 60 `/mcp` requests a minute and a
+  model bucket of the agents' daily token budget (`# agents` line; the hub portal's form opens a
+  PR changing it); any other user token gets 1,000,000 model tokens a day (`# users`), shared by
+  OpenCode and the web chat. Buckets refill at the budget a day (1/24 an hour; v1.7.0 has no Days
+  unit; at most ~2× in any 24 h), provider-reported usage; then 429 (on `/mcp`: HTTP 200 with
+  JSON-RPC error "rate limit exceeded", as MCP reports errors). `eval` keeps its own listener
+  policy (it replaces the Gateway's); `chat` has no JWT, so no budget applies there.
 - `eval` :8081 — CI from the internet via public-gateway's `auth.lab/eval` (ADR 0030; `eval.yaml`):
   Strict JWT as `http`, then only `azp` `eval-ci-employee` / `eval-ci-hr` (else 403); per `sub`
   60 `/mcp` requests a minute and a daily token bucket shaped like the agent budget, then 429.
@@ -40,8 +42,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 ## Gotchas (v1.7.0)
 
-- **Agent and eval budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
-  of the policy refills every agent; a second replica would double the budget.
+- **Budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
+  of the policy refills every agent and user; a second replica would double the budget.
 - `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
   depends on `rovo-mcp` (without it the proxy answers 404).
 

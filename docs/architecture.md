@@ -106,7 +106,8 @@ flowchart LR
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
   token proxy in `agents` (client credentials per call, cached; no token in a Secret) for both its
   model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
-  60 `/mcp` requests a minute and a daily model token bucket (`agent-budget.yaml`), then 429; the
+  60 `/mcp` requests a minute and a daily model token bucket (`agent-budget.yaml`), then 429 (users
+  get one daily bucket per `sub` too, shared by OpenCode and the web chat); the
   proxy turns parallel tool calls off and ends a run at 8 tool calls.
 - **CI evals (ADR 0030):** GitHub-hosted CI → `auth.lab/eval` → public-gateway → `lab-gateway`
   listener `eval` (8081): Strict JWT, only clients `eval-ci-employee` / `eval-ci-hr` (client
@@ -183,7 +184,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.5.0`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.5.1`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

@@ -80,10 +80,16 @@ def condition(obj, kind):
                  if c.get("type") == kind), "-")
 
 
+def agent_conditions(policy):
+    """The budget policy's conditions for agents (realm role agent-*); the others are users'."""
+    return [c for c in ((((policy or {}).get("spec") or {}).get("traffic") or {}).get("rateLimit") or {}).get("conditional") or []
+            if '"agent-"' in c.get("condition", "")]
+
+
 def budget(policy):
-    """Readable limits of the agent budget policy (rateLimit.conditional[].policy.local[])."""
+    """Readable limits of the agents' conditions in the budget policy (rateLimit.conditional[].policy.local[])."""
     out = []
-    for c in ((((policy or {}).get("spec") or {}).get("traffic") or {}).get("rateLimit") or {}).get("conditional") or []:
+    for c in agent_conditions(policy):
         what = "MCP requests" if "/mcp" in c.get("condition", "") else "requests"
         for lim in (c.get("policy") or {}).get("local") or []:
             unit = str(lim.get("unit", "")).lower().rstrip("s")
@@ -340,7 +346,7 @@ def page(request, name, status_code=200, **ctx):
 
 def daily_tokens(policy):
     """The agents' daily model token budget (tokens + burst of the hourly bucket), None if absent."""
-    for c in ((((policy or {}).get("spec") or {}).get("traffic") or {}).get("rateLimit") or {}).get("conditional") or []:
+    for c in agent_conditions(policy):
         for lim in (c.get("policy") or {}).get("local") or []:
             if "tokens" in lim:
                 return lim["tokens"] + lim.get("burst", 0)
