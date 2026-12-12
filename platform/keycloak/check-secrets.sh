@@ -6,7 +6,7 @@ set -euo pipefail
 ns="${1:?usage: check-secrets.sh <namespace>}"
 missing=()
 for want in keycloak-admin:username keycloak-admin:password keycloak-db:password \
-  keycloak-clients:opencode-web-client-secret keycloak-contoso-users:ana keycloak-contoso-users:luis \
+  keycloak-contoso-users:ana keycloak-contoso-users:luis \
   keycloak-contoso-users:marta keycloak-gateway-exchange:client-secret keycloak-open-webui:client-secret \
   jira-digest-agent-client:client-secret keycloak-hub-portal:client-secret; do
   name="${want%%:*}" key="${want#*:}"
@@ -20,4 +20,4 @@ if ((${#missing[@]})); then
   echo "Create them on the VM (see platform/keycloak/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
-echo "Secrets keycloak-admin, keycloak-db, keycloak-clients, keycloak-contoso-users, keycloak-gateway-exchange, keycloak-open-webui, jira-digest-agent-client, keycloak-hub-portal present in $ns"
+echo "Secrets keycloak-admin, keycloak-db, keycloak-contoso-users, keycloak-gateway-exchange, keycloak-open-webui, jira-digest-agent-client, keycloak-hub-portal present in $ns"

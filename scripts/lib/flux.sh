@@ -113,17 +113,23 @@ LAB_ROOT_FLUX="$(cd "$FLUX_LIB/../.." && pwd)"
 # otherwise surface only as ImagePullBackOff after Flux's timeout: check the image is on the node
 # and say why if not.
 k3d_image() {
-  local name="$1" image="$2" cluster="${KUBE_CONTEXT#k3d-}" out lock
+  local name="$1" image="$2" cluster="${KUBE_CONTEXT#k3d-}" out="" lock i ok=""
   local node="k3d-$cluster-server-0"
   exec {lock}>"${TMPDIR:-/tmp}/lab-k3d-image-$cluster.lock"
   flock "$lock"
   docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
-  out="$(k3d image import -c "$cluster" "$image" 2>&1)" || true
+  # k3d reports success even when its ctr import failed (seen: its tarball, named by the second,
+  # gone before ctr read it), so check the node and import again. crictl's 2 s default timeout
+  # expires under parallel installs.
+  for i in 1 2 3; do
+    out="$(k3d image import -c "$cluster" "$image" 2>&1)" || true
+    if docker exec "$node" crictl --timeout 30s inspecti "$image" >/dev/null 2>&1; then ok=1; break; fi
+    sleep 3
+  done
   flock -u "$lock"; exec {lock}>&-
-  if ! docker exec "$node" crictl inspecti "$image" >/dev/null 2>&1; then
-    echo "$name: $image is not on $node after k3d image import:" >&2
-    tail -n 5 <<<"$out" >&2
-    docker exec "$node" df -h /var/lib/rancher 2>&1 | tail -n 1 >&2
-    return 1
-  fi
+  [[ -n "$ok" ]] && return 0
+  echo "$name: $image is not on $node after $i k3d image imports; the last said:" >&2
+  tail -n 6 <<<"$out" >&2
+  docker exec "$node" df -h /var/lib/rancher 2>&1 | tail -n 1 >&2
+  return 1
 }
