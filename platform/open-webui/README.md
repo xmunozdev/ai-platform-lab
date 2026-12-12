@@ -7,8 +7,8 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
 - Login: `code.lab` → public-gateway → Open WebUI (route here; ingress admits only the edge and
   `lab.ai/chat-client`), native OIDC to realm `contoso` (client `open-webui`, auto-redirect,
-  PKCE; password only, no 2FA: fake users). `employee` → `user`, others `pending`; nobody is
-  admin. No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
+  PKCE; password only, no 2FA: fake users). `platform-admin` → `admin`, `employee` → `user`, others
+  `pending`. No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
   last 10 h; `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
   same identity and traces as OpenCode. Only `coder`/`fast`/`judge`, for every user

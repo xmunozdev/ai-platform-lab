@@ -10,8 +10,10 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   30 min / max 10 h: the real cap on a hub.lab session (oauth2-proxy's refresh fails once it
   ends). No users in Git: the owner creates theirs with email `owner@lab.xmunoz.dev`, verified.
 - **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, manager of
-  Marta), `marta` (employee). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
-  lab-gateway, lab-gateway-exchange`, the four roles). Token 5 min, SSO idle 30 min / max 10 h.
+  Marta), `marta` (employee), `platform-admin` (the four + role `platform-admin`: Open WebUI
+  admin, no model budget). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
+  lab-gateway, lab-gateway-exchange`, the four roles + `platform-admin`). Token 5 min, SSO idle
+  30 min / max 10 h.
   OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` only.
   Confidential `open-webui` (chat sign-in): as `lab-cli`, plus claim `roles`; token 10 min.
   Confidential `jira-digest-agent`: client credentials only, its service account has role
@@ -29,7 +31,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 - `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr`; the VM's `lab-admin` predates `hub-portal`.
+  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr` and role `platform-admin`
+  in `lab-cli`'s and `open-webui`'s scope; the VM's `lab-admin` predates `hub-portal`.
   Console steps name the realm (top-left dropdown). PKCE is client Settings → Capability config
   → PKCE Method (shown with Standard flow on), not the Advanced tab.
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
@@ -54,7 +57,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 |---|---|
 | `keycloak-admin` | `username`, `password` |
 | `keycloak-db` | `password` (initdb only; rotate with `ALTER USER` first) |
-| `keycloak-contoso-users` | `ana`, `luis`, `marta` |
+| `keycloak-contoso-users` | `ana`, `luis`, `marta`, `platform-admin` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |

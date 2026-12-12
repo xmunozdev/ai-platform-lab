@@ -5,7 +5,8 @@
 #    limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429); models a daily LLM
 #    token budget → 429. The hub portal's budget form edits the line marked `# agents` (keep its
 #    shape) and reads conditions containing "agent-" as the agents'.
-#  - Users (any other contoso token): a daily LLM token budget → 429. One bucket per user for
+#  - Users (any other contoso token without realm role `platform-admin`, which has no budget): a
+#    daily LLM token budget → 429. One bucket per user for
 #    OpenCode (listener http) and the web chat (listener web): this policy targets the whole
 #    Gateway, so it is one rate limiter with one bucket per key across listeners. /mcp is not
 #    counted for users. The default is the line marked `# users`; a user with an override
@@ -37,8 +38,10 @@ spec:
           policy:
             local:
               - {key: jwt.sub, tokens: 8334, burst: 191666, unit: Hours}  # agents
-        # Users: the default daily budget, each.
-        - condition: has(jwt.sub) && !request.path.startsWith("/mcp")
+        # Users: the default daily budget, each (role platform-admin: none).
+        - condition: >-
+            has(jwt.sub) && !request.path.startsWith("/mcp")
+            && !(has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r == "platform-admin"))
           policy:
             local:
               - {key: jwt.sub, tokens: 41667, burst: 958333, unit: Hours}  # users

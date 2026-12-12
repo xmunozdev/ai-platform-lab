@@ -7,7 +7,8 @@ ns="${1:?usage: check-secrets.sh <namespace>}"
 missing=()
 for want in keycloak-admin:username keycloak-admin:password keycloak-db:password \
   keycloak-contoso-users:ana keycloak-contoso-users:luis \
-  keycloak-contoso-users:marta keycloak-gateway-exchange:client-secret keycloak-open-webui:client-secret \
+  keycloak-contoso-users:marta keycloak-contoso-users:platform-admin \
+  keycloak-gateway-exchange:client-secret keycloak-open-webui:client-secret \
   jira-digest-agent-client:client-secret keycloak-hub-portal:client-secret \
   keycloak-bootstrap-client:client-id keycloak-bootstrap-client:client-secret; do
   name="${want%%:*}" key="${want#*:}"

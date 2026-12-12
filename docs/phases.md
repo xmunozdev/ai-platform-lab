@@ -29,7 +29,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **5 Identity** — realm `contoso` (Ana/Luis/Marta), `lab login` + token proxy, gateway
   validates JWTs. Both touchpoints act as the user (ADR 0031): the web chat signs in to
   `contoso` directly and calls models as the user; one daily model budget per user. A contoso
-  `admin` with every role, Open WebUI admin and no budget.
+  `platform-admin` with every role, Open WebUI admin and no budget.
   *Verify:* no token → 401; Marta's token → 200; expired → 401; Marta's web chat turn traces
   her `sub`; past her budget, OpenCode and the web chat both get 429.
 
