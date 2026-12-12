@@ -19,8 +19,9 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 ## Listeners and auth (`manifests/auth.yaml`, ADR 0024)
 
-- `http` :80 — laptop (`lab proxy`) and `lab.ai/gateway-client` pods; Strict JWT, issuer
-  `…/realms/contoso`, aud `lab-gateway`. The controller fetches JWKS in-cluster (fails closed
+- `http` :80 — laptop (`lab proxy`, via public-gateway's `api.lab` or the tunnel) and
+  `lab.ai/gateway-client` pods; Strict JWT, issuer `…/realms/contoso`, aud `lab-gateway`; the
+  `eval-ci-*` clients get 403 (they use `eval`). The controller fetches JWKS in-cluster (fails closed
   until it has them); the proxy strips the token upstream. `/mcp` lives here (`platform/rovo-mcp`).
 - Budgets (`agent-budget.yaml`, one policy on the whole Gateway, so one bucket per `sub` across
   `http` and `web`): a token with a realm role `agent-*` gets 60 `/mcp` requests a minute and a

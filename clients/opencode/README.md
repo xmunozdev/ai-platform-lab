@@ -1,7 +1,8 @@
 # OpenCode config
 
 `opencode.json.example` (copied by `lab setup`) points OpenCode at one model endpoint and one
-MCP endpoint, both the gateway via `lab proxy` (`127.0.0.1:8089`). No keys on the laptop.
+MCP endpoint, both the gateway via `lab proxy` (`127.0.0.1:8089` → `api.lab.xmunoz.dev`, no tunnel).
+No keys on the laptop.
 Pinned version: `VERSION`.
 
 | Alias | Use |

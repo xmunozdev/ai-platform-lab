@@ -3,15 +3,16 @@
 
   lab setup                 pinned OpenCode check, config from the repo template, web search on,
                             catalog agents and skills linked into OpenCode's config directory
-  lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak admin (8081)
+  lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak admin (8081); optional
   lab login [--user U]      sign in to realm contoso (lab-cli, PKCE); refresh token in ~/.config/lab
-  lab proxy [--port P]      127.0.0.1:8089 -> gateway, with a valid access token on every request
+  lab proxy [--port P]      127.0.0.1:8089 -> gateway (api.lab), with a valid access token on every request
   lab doctor                one PASS/WARN/FAIL line per link in the path, exit 1 on any FAIL
 
 Convenience, not control (ADR 0003): every rule is enforced server-side.
 Local settings (never in Git) live in ~/.config/lab/config as key=value lines:
   ssh_target=<you>@<vm>     required for `lab tunnel`
   gateway_url, code_url, auth_host, issuer, login_user, proxy_port   optional overrides
+                            (gateway_url=http://localhost:8080: over the tunnel, not api.lab)
 """
 import argparse
 import base64
@@ -42,7 +43,7 @@ CATALOG = REPO / "catalog"
 MODELS = ("coder", "fast", "judge")
 FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak admin NodePort
 DEFAULTS = {
-    "gateway_url": "http://localhost:8080",
+    "gateway_url": "https://api.lab.xmunoz.dev",  # the public model API; the tunnel's is localhost:8080
     "code_url": "https://code.lab.xmunoz.dev/",
     "auth_host": "auth.lab.xmunoz.dev",
     "issuer": "",  # empty: https://<auth_host>/realms/contoso
@@ -99,6 +100,11 @@ def read_config() -> dict:
                 k, v = line.split("=", 1)
                 cfg[k.strip()] = v.strip()
     return cfg
+
+
+def via_tunnel(cfg: dict) -> bool:
+    """True when gateway_url is the tunnel's local end, not api.lab."""
+    return urllib.parse.urlsplit(cfg["gateway_url"]).hostname in ("localhost", "127.0.0.1")
 
 
 def ssh_target(cfg: dict) -> str | None:
@@ -509,7 +515,8 @@ def make_proxy(cfg: dict, port: int, tokens=None):
                 resp = conn.getresponse()
             except OSError as e:
                 conn.close()
-                return self.answer(502, f"lab proxy: gateway {cfg['gateway_url']}: {e} (lab tunnel up?)")
+                hint = " (lab tunnel up?)" if via_tunnel(cfg) else ""
+                return self.answer(502, f"lab proxy: gateway {cfg['gateway_url']}: {e}{hint}")
             try:
                 self.send_response(resp.status, resp.reason)
                 for k, v in resp.getheaders():
@@ -585,6 +592,8 @@ def check_exa():
 
 
 def check_tunnel(cfg):
+    if not via_tunnel(cfg):
+        return "PASS", f"tunnel not needed (gateway {cfg['gateway_url']})", None
     target = ssh_target(cfg)
     if not target:
         return "FAIL", "tunnel: no ssh_target", f"add ssh_target=<you>@<vm> to {lab_dir() / 'config'}"
@@ -617,14 +626,17 @@ def via_proxy(cfg) -> str:
     return f"http://127.0.0.1:{int(cfg['proxy_port'])}"
 
 
-def proxy_fix(e: Exception) -> str:
+def proxy_fix(e: Exception, cfg: dict) -> str:
     if isinstance(e, urllib.error.HTTPError) and e.code == 401:
         return "lab login"
-    if isinstance(e, urllib.error.HTTPError) and e.code == 502:
-        return "lab tunnel up; if it is up, check the gateway (kubectl -n platform get pods over the tunnel)"
     if isinstance(e, urllib.error.URLError) and isinstance(e.reason, ConnectionRefusedError):
         return "lab proxy (in another terminal, or lab proxy &)"
-    return "lab tunnel up; lab proxy; if both run, check the gateway (kubectl -n platform get pods over the tunnel)"
+    gw = "check the gateway (kubectl -n platform get pods over the tunnel)"
+    if not via_tunnel(cfg):
+        return f"lab proxy; if it runs, check {cfg['gateway_url']} answers, then {gw}"
+    if isinstance(e, urllib.error.HTTPError) and e.code == 502:
+        return f"lab tunnel up; if it is up, {gw}"
+    return f"lab tunnel up; lab proxy; if both run, {gw}"
 
 
 def check_models(cfg):
@@ -634,7 +646,7 @@ def check_models(cfg):
         with opener.open(url, timeout=5) as r:
             ids = {m.get("id") for m in json.load(r).get("data", [])}
     except (OSError, ValueError, AttributeError) as e:
-        return "FAIL", f"GET {url}: {e}", proxy_fix(e)
+        return "FAIL", f"GET {url}: {e}", proxy_fix(e, cfg)
     missing = [m for m in MODELS if m not in ids]
     if missing:
         return "FAIL", f"GET {url}: missing {', '.join(missing)}", \
@@ -663,7 +675,7 @@ def check_mcp(cfg):
             else:
                 msg = json.load(r)
     except (OSError, ValueError) as e:
-        return "WARN", f"MCP initialize on {url}: {e} (fix: {proxy_fix(e)})", None
+        return "WARN", f"MCP initialize on {url}: {e} (fix: {proxy_fix(e, cfg)})", None
     result = msg.get("result") if isinstance(msg, dict) else None
     if not isinstance(result, dict) or not result.get("protocolVersion"):
         return "WARN", f"MCP initialize on {url}: no result in the answer", None

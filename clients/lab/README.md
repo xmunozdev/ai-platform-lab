@@ -6,12 +6,13 @@ rule is enforced on the VM. Install: see the root README.
 | Command | What it does |
 |---|---|
 | `lab setup` | Checks OpenCode = `clients/opencode/VERSION`; writes `~/.config/opencode/opencode.json` from the template (backs up a different one); enables web search (`~/.config/lab/env`); links `catalog/agents` and `catalog/skills`. Idempotent. |
-| `lab tunnel up\|status\|down` | SSH tunnel: `localhost:8080` → gateway, `localhost:8081` → Keycloak admin. |
+| `lab tunnel up\|status\|down` | SSH tunnel: `localhost:8080` → gateway, `localhost:8081` → Keycloak admin. Optional: the fallback path and Keycloak admin. |
 | `lab login [--user U]` | Realm `contoso`, client `lab-cli`, PKCE; refresh token in `~/.config/lab/token.json` (0600). Default user `marta`. |
-| `lab proxy [--port P]` | `127.0.0.1:8089` → gateway, adds a fresh access token to every call. No session → 401 "run lab login". Rejects browser requests (Origin, `Sec-Fetch-*`, foreign Host). |
-| `lab doctor` | PASS/WARN/FAIL per check (OpenCode pin, config, web search, tunnel, login, `/v1/models` and MCP `initialize` through `lab proxy` (the gateway needs a token), `code.lab` login redirect), with a `fix:` line. |
+| `lab proxy [--port P]` | `127.0.0.1:8089` → gateway (`https://api.lab.xmunoz.dev`, or `gateway_url`), adds a fresh access token to every call. No session → 401 "run lab login". Rejects browser requests (Origin, `Sec-Fetch-*`, foreign Host). |
+| `lab doctor` | PASS/WARN/FAIL per check (OpenCode pin, config, web search, tunnel (only when `gateway_url` is localhost), login, `/v1/models` and MCP `initialize` through `lab proxy` (the gateway needs a token), `code.lab` login redirect), with a `fix:` line. |
 
-Config `~/.config/lab/config` (`key=value`): `ssh_target` (required), `gateway_url`,
+Config `~/.config/lab/config` (`key=value`): `ssh_target` (for `lab tunnel`), `gateway_url`
+(`http://localhost:8080` to use the tunnel),
 `code_url`, `auth_host`, `issuer`, `login_user`, `proxy_port`.
 
 The session follows Keycloak: 30 min idle, 10 h max; then `lab login` again. Any local process
