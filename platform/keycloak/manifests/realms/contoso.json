@@ -27,7 +27,8 @@
       {"name": "hr", "description": "Human resources"},
       {"name": "finance", "description": "Finance"},
       {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
-      {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"}
+      {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
+      {"name": "platform-admin", "description": "Lab tryout account: Open WebUI admin, no daily model budget"}
     ]
   },
   "users": [
@@ -60,6 +61,16 @@
       "enabled": true,
       "realmRoles": ["employee"],
       "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
+    },
+    {
+      "username": "platform-admin",
+      "email": "platform-admin@contoso.example",
+      "emailVerified": true,
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "enabled": true,
+      "realmRoles": ["employee", "manager", "hr", "finance", "platform-admin"],
+      "credentials": [{"type": "password", "value": "${CONTOSO_PLATFORM_ADMIN_PASSWORD}", "temporary": false}]
     },
     {
       "username": "service-account-jira-digest-agent",
@@ -378,9 +389,9 @@
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager"]},
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
     {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
-    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager"]},
+    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
     {"client": "eval-ci-employee", "roles": ["employee"]},
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]}

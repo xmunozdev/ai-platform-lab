@@ -2,8 +2,9 @@
 """/mcp on lab-gateway (ADRs 0019, 0020, 0025): one MCP endpoint federating the Rovo stand-in,
 contoso-hr and web-search. The gateway injects the Rovo credential (a client's Authorization never
 reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
-and tools/call follow the read-only allowlist and the caller's roles; contoso-hr gets an exchanged
-token (it rejects the gateway token) and its outage doesn't take Rovo down; a revoked role is
+and tools/call follow the read-only allowlist and the caller's roles (platform-admin lists every
+person's tool); contoso-hr gets an exchanged token (it rejects the gateway token) and its outage
+doesn't take Rovo down; a revoked role is
 gone after a token refresh; the unattended jira-digest agent's own client-credentials token gets
 only its two Jira tools; MCP spans carry the tool and the caller's pseudonymous id, never
 arguments, results, credentials or the user's name. A Kustomization without the site config
@@ -32,7 +33,8 @@ c = s.probe(P, "smoke-mcp-client", {"lab.ai/gateway-client": "true"}, image=s.CU
 direct = s.probe(P, "smoke-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # e2e/: may reach the stand-in
 s.ready(c, direct)
 ct = Contoso(s, "rovo-mcp")
-if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
+if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret"),
+                 secret_env("PA", "keycloak-contoso-users", "platform-admin")]):
     s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
 
 
@@ -208,6 +210,15 @@ denied = {t: gw_denied(run(t, {})[2]) for t in others}
 s.denial("Marta's calls of every catalog tool outside her roles are denied at the gateway",
          control=bool(others) and all(ctl.values()), blocked=all(denied.values()), why=str(denied),
          control_why=f"a user with the role didn't get a result: {ctl}")
+# platform-admin, the lab's try-everything user: a password grant with $PA in the probe.
+pa = (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
+                   'username=platform-admin --data-urlencode "password=$PA" "$KC/realms/contoso/protocol/openid-connect/token"',
+                   f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
+people = {t for t, rs in ROLES.items() if not all(r.startswith("agent-") for r in rs)}  # tools some person may call
+pa_tools, hr_only = tools(pa)[0] if pa else set(), {"get_salary_bands", "get_team_absences"}
+s.denial("platform-admin lists every person's catalog tool, salary bands and team absences included; Marta lists neither",
+         control=bool(people) and pa_tools == people, blocked=hr_only <= people and not hr_only & got["marta"],
+         why=str(sorted(hr_only & got["marta"])), control_why=f"platform-admin: +{sorted(pa_tools - people)} -{sorted(people - pa_tools)}")
 # The unattended agent calls /mcp as itself: client credentials of jira-digest-agent ($JD in the probe).
 def agent_token(secret=""):
     out = ct._sh('s="${1:-$JD}"; curl -sS -m 30 -u "jira-digest-agent:$s" -d grant_type=client_credentials '

@@ -83,6 +83,8 @@ spec:
               valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: luis}}
             - name: CONTOSO_MARTA_PASSWORD
               valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: marta}}
+            - name: CONTOSO_PLATFORM_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-users, key: platform-admin}}
             # Fills ${GATEWAY_EXCHANGE_CLIENT_SECRET} (client lab-gateway-exchange) in realms/contoso.json.
             - name: GATEWAY_EXCHANGE_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: keycloak-gateway-exchange, key: client-secret}}

@@ -8,8 +8,8 @@ search question is answered from web_search on /mcp, traced as Marta; a model th
 no /mcp request leaves Open WebUI; chats reach the gateway's aliases on listener web with the
 catalog's prompt, traced as Marta; risky features and built-in web search are off; chat history
 survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
-web chat; listener web takes only Open WebUI's tokens, and Open WebUI can't
-reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
+web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
+Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, wait_until
@@ -325,6 +325,19 @@ s.check("Ana past her daily token budget on listener http (OpenCode's path): her
 s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
          control=bool(ana and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(ana) == (False, True),
          control_why="Marta's web chat failed (or a sign-in failed)")
+
+# ---------------------------------------------------------------- platform-admin: admin, no budget
+pa = signin("platform-admin")
+pa_role = (api("GET", "/api/v1/auths/", pa)[1] or {}).get("role") if pa else None
+s.denial("Open WebUI admin is role platform-admin's: platform-admin signed in at code.lab is admin, Marta a user",
+         control=pa_role == "admin", blocked=signed_in, control_why=f"platform-admin's role: {pa_role}")
+# Past the users' daily budget (20000 in e2e) in one call; Ana, past hers above, is refused.
+spend = '{"model":"fast","stream":false,"messages":[{"role":"user","content":"spend 30000 tokens"}]}'
+pa_spent = bool(pa) and api("POST", "/api/chat/completions", pa, spend)[0] == 200
+pa_after = web_chat(pa) if pa_spent else (False, False)
+ana_now = web_chat(ana) if ana else (False, False)
+s.check("platform-admin past the users' daily token budget still gets model answers (Ana past hers gets 429)",
+        pa_after == (True, False) and ana_now == (False, True), f"spent={pa_spent}, then {pa_after}; Ana {ana_now}")
 
 s.flux_ready()
 s.done()
