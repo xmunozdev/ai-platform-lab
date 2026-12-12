@@ -24,6 +24,7 @@
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
 # failed) and one summary line.
 #      E2E_FORCE_FAIL=1 fails before the cluster (tests the nightly failure path).
+#      E2E_PULL_BACKOFF (default 15): seconds, times the attempt, before retrying a k3d create after a transient registry error.
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=scripts/lib/components.sh
@@ -242,16 +243,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Registries (GHCR, Docker Hub) answer 5xx or time out now and then: retry a create that hit one,
+# after deleting whatever it left. Other errors (a wrong tag, a bad flag) fail at once.
+k3d_create() { # <log> <cluster|registry> create <name> [args...]
+  local out="$1" i; shift
+  for i in 1 2 3; do
+    k3d "$@" >"$out" 2>&1 && return 0
+    if ((i == 3)) || ! grep -qE 'Service Unavailable|Bad Gateway|Gateway Timeout|TLS handshake timeout|i/o timeout|connection reset' "$out"; then
+      cat "$out"; return 1
+    fi
+    log "k3d $1 create: transient registry/network error (attempt $i/3), retrying"
+    k3d "$1" delete "$3" >/dev/null 2>&1 || true
+    sleep $((i * ${E2E_PULL_BACKOFF:-15}))
+  done
+}
+
 k3d cluster delete "$CLUSTER" >/dev/null 2>&1 || true
 if ((flux)); then
   k3d registry delete "$REGISTRY" >/dev/null 2>&1 || true
   log "creating registry $REGISTRY ($REGISTRY_IMAGE) on $E2E_REGISTRY"
-  k3d registry create "${REGISTRY#k3d-}" --image "$REGISTRY_IMAGE" --port "$E2E_REGISTRY" >"$work/reg.log" 2>&1 ||
-    { cat "$work/reg.log"; exit 1; }
+  k3d_create "$work/reg.log" registry create "${REGISTRY#k3d-}" --image "$REGISTRY_IMAGE" --port "$E2E_REGISTRY" || exit 1
   args+=(--registry-use "$REGISTRY:${E2E_REGISTRY##*:}")
 fi
 log "creating k3s cluster ($K3S_IMAGE)"
-k3d "${args[@]}" >"$work/k3d.log" 2>&1 || { cat "$work/k3d.log"; exit 1; }
+k3d_create "$work/k3d.log" "${args[@]}" || exit 1
 k3d kubeconfig merge "$CLUSTER" --kubeconfig-merge-default >/dev/null
 kubectl --context "$CTX" wait --for=condition=Ready node --all --timeout=120s >/dev/null
 # k3s creates its add-ons (CoreDNS, …) a few seconds after the node is Ready.

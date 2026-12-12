@@ -151,6 +151,23 @@ e2eout="$(GITHUB_ACTIONS=true DRY='' e2e --reuse platform/c)"
   pass "e2e --reuse refused in CI (GITHUB_ACTIONS=true)" || fail "e2e --reuse refused in CI (GITHUB_ACTIONS=true)" "$e2eout"
 rm -f "$repo/kept" "$repo/stub-calls"
 
+# k3d create: a transient registry error is retried, any other error (a missing tag) is not. kubectl fails to stop the run there.
+# shellcheck disable=SC2016 # the stub expands $0 and $* itself
+printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\ncase "$*" in "cluster create"*) [ -e "%s/pulled" ] && exit 0; [ -n "$PULL" ] && touch "%s/pulled"; echo "$ERR"; exit 1;; esac\n' \
+  "$repo" "$repo" "$repo" >"$repo/stubbin/k3d"
+printf '#!/bin/sh\nexit 1\n' >"$repo/stubbin/kubectl"
+creates() { grep -c 'cluster create' "$repo/stub-calls"; }
+e2eout="$(DRY='' E2E_PULL_BACKOFF=0 PULL=1 ERR="docker failed to pull the image: 503 Service Unavailable" e2e platform/c)"
+[[ "$(creates)" == 2 && "$e2eout" == *"transient registry/network error (attempt 1/3), retrying"* ]] &&
+  pass "e2e: k3d create retries a transient registry error" || fail "e2e: k3d create retries a transient registry error" "$e2eout"
+rm -f "$repo/stub-calls" "$repo/pulled"
+if e2eout="$(DRY='' E2E_PULL_BACKOFF=0 ERR="docker failed to pull the image: manifest unknown" e2e platform/c)"; then fail "e2e: k3d create fails at once on other errors" "$e2eout"
+elif [[ "$(creates)" == 1 && "$e2eout" == *"manifest unknown"* ]]; then pass "e2e: k3d create fails at once on other errors, showing k3d's output"
+else fail "e2e: k3d create fails at once on other errors, showing k3d's output" "$e2eout"; fi
+rm -f "$repo/stub-calls" "$repo/pulled"
+# shellcheck disable=SC2016 # the stub expands $0 and $* itself
+printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n' "$repo" >"$repo/stubbin/k3d"; cp "$repo/stubbin/k3d" "$repo/stubbin/kubectl"
+
 rm "$repo/platform/b/values.yaml"
 [[ -z "$(changed_components "$base")" ]] && pass "no change, no components" || fail "no change, no components"
 
