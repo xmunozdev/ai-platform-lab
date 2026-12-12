@@ -310,9 +310,10 @@ def gw_http(tok, message):
 
 
 def web_chat(tok):
+    """(served, refused by the gateway's rate limit) for a web chat call."""
     code, d = api("POST", "/api/chat/completions", tok,
                   '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
-    return code == 200 and "mock groq-" in str(d)
+    return code == 200 and "mock groq-" in str(d), code == 429 or "rate limit" in str(d).lower()
 
 
 # Ana spends her whole day (the e2e budget is 20000) through OpenCode's listener in one call.
@@ -322,7 +323,7 @@ after = gw_http(ana_cli, "ok") if spent else 0
 s.check("Ana past her daily token budget on listener http (OpenCode's path): her next model call there gets 429",
         spent and after == 429, f"spent={spent}, then {after}")
 s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
-         control=bool(ana and luis) and web_chat(luis), blocked=after == 429 and not web_chat(ana),
+         control=bool(ana and luis) and web_chat(luis)[0], blocked=after == 429 and web_chat(ana) == (False, True),
          control_why="Luis's web chat failed (or a sign-in failed)")
 
 s.flux_ready()

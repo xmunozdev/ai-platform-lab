@@ -4,7 +4,7 @@
 #    /mcp 60 requests per minute (initialize and notifications count too) → JSON-RPC error "rate
 #    limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429); models a daily LLM
 #    token budget → 429. The hub portal's budget form edits the line marked `# agents` (keep its
-#    shape).
+#    shape) and reads conditions containing "agent-" as the agents'.
 #  - Users (any other contoso token): a daily LLM token budget → 429. One bucket per user for
 #    OpenCode (listener http) and the web chat (listener web): this policy targets the whole
 #    Gateway, so it is one rate limiter with one bucket per key across listeners. /mcp is not
