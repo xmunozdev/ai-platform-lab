@@ -16,7 +16,7 @@ eval identity (same proxy as contoso-hr's CI mode).
 conflicting VPN pages. A case passes when every expected source is cited.
 `test_golden.py` fails if a fixture key or title changes.
 
-Run on the laptop (`lab tunnel up`, `lab login`, `lab proxy` running; data loaded):
+Run on the laptop (`lab login`, `lab proxy` running; data loaded):
 
 ```bash
 python3 evals/jira-scout/run.py --show

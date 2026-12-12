@@ -502,6 +502,18 @@ class TestAC4Doctor(LabTest):
         r, lines = self.doctor()
         self.assert_fail(r, lines, "tunnel", "lab tunnel up")
 
+    def test_api_lab_needs_no_tunnel(self):
+        """The default gateway is api.lab: no ssh_target, no tunnel, and doctor still passes."""
+        url = self.ready()
+        cfg = self.cfg(url)
+        del cfg["ssh_target"], cfg["gateway_url"]
+        self.config(**cfg)
+        self.lab("tunnel", "down")
+        r, lines = self.doctor()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(all(line.startswith("PASS") for line in lines), r.stdout)
+        self.assertIn("tunnel not needed (gateway https://api.lab.xmunoz.dev)", r.stdout)
+
     def test_version_mismatch(self):
         self.ready()
         r, lines = self.doctor(STUB_OC_VERSION="1.0.0")

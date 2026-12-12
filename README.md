@@ -15,16 +15,13 @@ identity + OBO, MCP gateway, catalog, agent runtimes, observability, evals. €0
 mkdir -p ~/.local/bin && ln -sf "$PWD/clients/lab/lab.py" ~/.local/bin/lab
 ```
 ```bash
-mkdir -p ~/.config/lab && echo 'ssh_target=<you>@<vm>' >> ~/.config/lab/config
-```
-```bash
 npm i -g opencode-ai@$(cat clients/opencode/VERSION) && lab setup
 ```
 
 **Each session:**
 
 ```bash
-lab tunnel up && lab login
+lab login
 ```
 ```bash
 lab proxy        # leave running; adds your token to every call
@@ -39,14 +36,17 @@ Then `opencode` (model `coder`; agent `contoso-assistant` for the fake Jira/Conf
 **Phone:** `https://code.lab.xmunoz.dev` → realm contoso login (password, fake users) → Open WebUI chat
 with web search.
 
-**Keycloak admin:** with the tunnel up, `http://localhost:8081/admin/`.
+`lab proxy` calls `https://api.lab.xmunoz.dev` (no tunnel). Fallback over SSH: `ssh_target=<you>@<vm>`
+and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tunnel up`.
+
+**Keycloak admin:** `lab tunnel up` (needs `ssh_target`), then `http://localhost:8081/admin/`.
 
 **Traces and metrics:** Grafana Cloud → Tempo `service.name = lab-gateway`; filter on
 `agw.ai.original_model`.
 
 **Evals:** `python3 evals/jira-scout/run.py --show`, `evals/web-research/run.py` or
 `evals/contoso-hr/run.py --identity employee|hr` (permissions); add `--judge` to the first two
-for the LLM verdict (tunnel + `lab login` + `lab proxy` up). Details: `evals/README.md`.
+for the LLM verdict (`lab login` + `lab proxy` up). Details: `evals/README.md`.
 
 ## How work happens
 

@@ -1,5 +1,6 @@
-# Routes on public-gateway. Anything without a route answers 404, which is how keep
-# /admin, the master realm and the model API off the internet: they are simply never routed.
+# Routes on public-gateway. Anything without a route answers 404, which is how we keep
+# /admin and the master realm off the internet: they are simply never routed. The model API is
+# routed only at api.lab and auth.lab/eval, to lab-gateway listeners that require a token.
 #
 # Everything on :80 gets a 301 to https. cert-manager's solver route for a challenge
 # (hostname + Exact path /.well-known/acme-challenge/<token>) is more specific, so it wins.
@@ -60,3 +61,20 @@ spec:
     - matches: [{path: {type: PathPrefix, value: /eval/mcp}}]
       filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /mcp}}}]
       backendRefs: [{name: lab-gateway, port: 8081}]
+---
+# api.lab.xmunoz.dev: the model API and /mcp for laptops anywhere (`lab proxy`), like APIM's own
+# hostname: lab-gateway's listener http, which requires a valid realm-contoso token (Strict JWT),
+# refuses CI's eval identities and applies the users' budgets (platform/agentgateway auth.yaml,
+# agent-budget.yaml). Only these paths; anything else on api.lab answers 404.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: public-gateway-api, namespace: platform}
+spec:
+  parentRefs: [{name: public-gateway, sectionName: https}]
+  hostnames: [api.lab.xmunoz.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1/chat/completions}
+        - path: {type: PathPrefix, value: /v1/models}
+        - path: {type: PathPrefix, value: /mcp}
+      backendRefs: [{name: lab-gateway, port: 80}]

@@ -14,7 +14,7 @@ Pod Security `baseline`; each arrow is an allow policy shipped with its componen
 flowchart LR
   subgraph laptop["Laptop"]
     oc["OpenCode<br/>coder · fast · judge · contoso-assistant"]
-    lab["lab CLI<br/>tunnel · login · proxy :8089"]
+    lab["lab CLI<br/>login · proxy :8089 · tunnel (fallback)"]
   end
   ph["Phone browser"]
 
@@ -43,7 +43,7 @@ flowchart LR
     graf["Grafana Cloud"]
   end
 
-  oc --> lab -- "SSH tunnel + contoso JWT" --> gw
+  oc --> lab -- "api.lab + contoso JWT" --> pgw -- "listener http" --> gw
   lab -- "login (PKCE)" --> pgw
   ph -- "HTTPS" --> pgw --> kc
   pgw -- "contoso login" --> owui -- "contoso JWT" --> gw
@@ -80,12 +80,12 @@ flowchart LR
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); forms (agents' and users' token budgets, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
-| `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
+| `clients/lab`, `clients/opencode` | Laptop golden path: setup, login, token proxy to `api.lab` (SSH tunnel as fallback) | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks (incl. what each role may see) + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop or as CI's eval identities (check `evals` checks that path, without model calls, on PRs that can change answers) | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
 
 ## Key flows
 
-- **Model call:** OpenCode → `lab proxy` (adds Marta's JWT) → tunnel → `lab-gateway` →
+- **Model call:** OpenCode → `lab proxy` (adds Marta's JWT) → `api.lab` → public-gateway → `lab-gateway` `http` →
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
@@ -119,9 +119,10 @@ flowchart LR
 
 ## Network and access
 
-- **Public:** only `public-gateway` (LoadBalancer :80/:443). Model API and Keycloak admin are on
-  loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel; the internet reaches
-  only `lab-gateway`'s `eval` listener (CI's eval identities, ADR 0030).
+- **Public:** only `public-gateway` (LoadBalancer :80/:443). The internet reaches `lab-gateway`'s
+  `http` listener at `api.lab` (contoso users' tokens) and its `eval` listener at `auth.lab/eval`
+  (CI's eval identities, ADR 0030). Keycloak admin and a fallback gateway path are on loopback-only
+  NodePorts 30080/30081, reached over the owner's SSH tunnel.
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80),
   cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,

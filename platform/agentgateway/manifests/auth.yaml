@@ -1,9 +1,10 @@
 # Who may call lab-gateway (ADR 0024). Identity comes from the token, not the network.
 #
-# `http` (models, /mcp; laptop via `lab proxy`): only valid realm-contoso access tokens. The
-# controller fetches the JWKS from Keycloak's Service (ReferenceGrant in identity, controller
-# egress in network-policies.yaml) and pushes the keys to the proxy; until then every request
-# is refused. The proxy strips the validated token before calling upstream. v1.7.0 allows 60 s
+# `http` (models, /mcp; laptop via `lab proxy`, at api.lab or over the tunnel): only valid
+# realm-contoso access tokens, and not CI's eval identities (403: they have listener eval and
+# their own budgets). The controller fetches the JWKS from Keycloak's Service (ReferenceGrant in
+# identity, controller egress in network-policies.yaml) and pushes the keys to the proxy; until
+# then every request is refused. The proxy strips the validated token before calling upstream. v1.7.0 allows 60 s
 # clock leeway on exp.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
@@ -21,6 +22,11 @@ spec:
               backendRef: {name: keycloak, namespace: identity, port: 8080}
               jwksPath: /realms/contoso/protocol/openid-connect/certs
               cacheDuration: 5m
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - '!has(jwt.azp) || !(jwt.azp in ["eval-ci-employee", "eval-ci-hr"])'
 ---
 # `web` (Open WebUI's models, ADR 0031): the signed-in user's realm-contoso token, as on `http`,
 # and only tokens Keycloak issued to client open-webui (`azp`): any other valid token → 403, so
