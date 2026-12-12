@@ -1,16 +1,18 @@
-# Pins realm master's frontend URL to the tunnel, declaratively (it was a kcadm exec in
-# install.sh). KC_HOSTNAME_ADMIN moves only the console and the admin API; master's own endpoints
-# (login, token, the console's 3p-cookie iframe) follow the realm's frontendUrl, else KC_HOSTNAME
-# (keycloak.org/server/hostname, 26.8, "URL resolution"), and the iframe times out off the tunnel
-#. frontendUrl is a realm attribute in Postgres that no server option sets, and
-# --import-realm skips master (it exists), hence this Job.
+# Master realm setup (the realm --import-realm skips, as it exists), declaratively, as realm
+# lab-admin is configured from its file. The admin console is public at auth.lab (ADR 0033), so
+# master is protected like lab-admin:
+# - frontendUrl = KC_HOSTNAME: master's endpoints (login, token, the console's 3p-cookie iframe)
+#   follow the realm's frontendUrl (keycloak.org/server/hostname, 26.8, "URL resolution");
+# - brute-force lockout (lab-admin's numbers) and Configure OTP as a default action for new users.
+#   The owner's admin has TOTP: a login without the code is refused (conditional OTP).
+# - It signs in as client lab-bootstrap (client credentials, Secret keycloak-bootstrap-client), not
+#   with the admin password, which no longer works alone once the admin has TOTP. The secret
+#   reaches curl on stdin, never a command line; the log has status lines only.
 # - curl, not kcadm (a JVM): the identity memory quota has no room for it.
-# - The admin password comes from Secret keycloak-admin as env and reaches curl on stdin, never on
-#   a command line (as kcadm's KC_CLI_PASSWORD did); the log has status lines only. Idempotent: PUT
-#   only when the value differs.
 # - force: Flux recreates the Job when its spec changes (Job templates are immutable). It runs
 #   once per spec, not per reconcile: no ttlSecondsAfterFinished, or Flux would recreate it every
 #   interval. To re-run it (e.g. after fixing the Secret, or a wiped database): delete the Job.
+#   Each PUT is a partial representation, so re-runs are idempotent.
 # - Label lab.ai/keycloak-client=true: NetworkPolicies keycloak and keycloak-clients admit it.
 apiVersion: batch/v1
 kind: Job
@@ -36,11 +38,11 @@ spec:
           image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
           env:
             - {name: KC, value: "http://keycloak:8080"}
-            - {name: WANT, value: "http://localhost:8081"}
-            - name: KCU
-              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
-            - name: KCP
-              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+            - {name: WANT, value: "https://auth.lab.xmunoz.dev"}
+            - name: CID
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-id}}
+            - name: CS
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-secret}}
           command:
             - sh
             - -c
@@ -53,29 +55,37 @@ spec:
               done
               # A fresh token per call: once frontendUrl changes, master's issuer changes with it.
               tok() {
-                printf %s "$KCP" | curl -sS -m 30 -d grant_type=password -d client_id=admin-cli \
-                  --data-urlencode "username=$KCU" --data-urlencode password@- \
-                  "$KC/realms/master/protocol/openid-connect/token" |
+                printf %s "$CS" | curl -sS -m 30 -d grant_type=client_credentials --data-urlencode "client_id=$CID" \
+                  --data-urlencode client_secret@- "$KC/realms/master/protocol/openid-connect/token" |
                   sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
               }
-              cur() {
-                t="$(tok)"; [ -n "$t" ] || { echo "no admin token (check Secret keycloak-admin)" >&2; return 1; }
-                curl -sS -m 30 -H "Authorization: Bearer $t" "$KC/admin/realms/master" |
-                  grep -o '"frontendUrl":"[^"]*"' || true
+              call() { # call <method> <path under /admin/realms/master> [json]: the body (GET) or the status
+                t="$(tok)"; [ -n "$t" ] || { echo "no token for client $CID (check Secret keycloak-bootstrap-client)" >&2; return 1; }
+                if [ "$1" = GET ]; then curl -sS -m 30 -H "Authorization: Bearer $t" "$KC/admin/realms/master$2"
+                else curl -sS -m 30 -o /dev/null -w '%{http_code}' -X "$1" -H "Authorization: Bearer $t" \
+                  -H 'content-type: application/json' -d "$3" "$KC/admin/realms/master$2"; fi
               }
-              want="\"frontendUrl\":\"$WANT\""
-              got="$(cur)" || exit 1
-              if [ "$got" = "$want" ]; then echo "realm master: frontendUrl already $WANT"; exit 0; fi
-              t="$(tok)"; [ -n "$t" ] || { echo "no admin token (check Secret keycloak-admin)"; exit 1; }
-              # A partial representation: Keycloak updates the fields and attribute keys it carries
-              # (kcadm -s sent the merged realm); the smoke's checks prove the effect.
-              code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $t" \
-                -H 'content-type: application/json' -d "{\"attributes\":{\"frontendUrl\":\"$WANT\"}}" \
-                "$KC/admin/realms/master")"
-              [ "$code" = 204 ] || { echo "PUT realms/master: HTTP $code"; exit 1; }
-              got="$(cur)" || exit 1
-              [ "$got" = "$want" ] || { echo "realm master: frontendUrl not $WANT after the update"; exit 1; }
-              echo "realm master: frontendUrl set to $WANT (admin console via the tunnel)"
+              put() { code="$(call PUT "$1" "$2")" || exit 1; [ "$code" = 204 ] || { echo "PUT realms/master$1: HTTP $code"; exit 1; }; }
+              put "" "{\"attributes\":{\"frontendUrl\":\"$WANT\"},\"bruteForceProtected\":true,\"permanentLockout\":false,
+                \"failureFactor\":5,\"waitIncrementSeconds\":60,\"maxFailureWaitSeconds\":900,\"minimumQuickLoginWaitSeconds\":60,
+                \"quickLoginCheckMilliSeconds\":1000,\"maxDeltaTimeSeconds\":43200}"
+              # Read-modify-write: a partial representation would reset the action's name and priority.
+              otp="$(call GET /authentication/required-actions/CONFIGURE_TOTP)" || exit 1
+              put /authentication/required-actions/CONFIGURE_TOTP \
+                "$(printf %s "$otp" | sed 's/"enabled":false/"enabled":true/; s/"defaultAction":false/"defaultAction":true/')"
+              realm="$(call GET "")" || exit 1
+              otp="$(call GET /authentication/required-actions/CONFIGURE_TOTP)" || exit 1
+              case "$realm" in *"\"frontendUrl\":\"$WANT\""*) ;; *) echo "realm master: frontendUrl not $WANT"; exit 1 ;; esac
+              case "$realm" in *'"bruteForceProtected":true'*) ;; *) echo "realm master: brute-force protection off"; exit 1 ;; esac
+              case "$otp" in *'"defaultAction":true'*) ;; *) echo "realm master: Configure OTP not a default action"; exit 1 ;; esac
+              echo "realm master: frontendUrl $WANT, brute-force protection on, Configure OTP for new users"
+              # Conditional OTP: a user without a TOTP credential signs in with a password alone. Name them
+              # (service accounts aren't listed); the owner gives them TOTP or deletes them.
+              users="$(call GET '/users?briefRepresentation=true&max=1000')" || exit 1
+              for u in $(printf %s "$users" | grep -o '"id":"[^"]*","username":"[^"]*"' | sed 's/"id":"\([^"]*\)","username":"\([^"]*\)"/\1:\2/'); do
+                creds="$(call GET "/users/${u%%:*}/credentials")" || exit 1
+                case "$creds" in *'"type":"otp"'*) ;; *) echo "WARNING realm master: user ${u#*:} has no TOTP (password alone signs in)" ;; esac
+              done
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 32Mi}

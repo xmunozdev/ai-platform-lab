@@ -1,6 +1,6 @@
 # ADR 0016: Public HTTPS entry with Keycloak login
 
-**Status:** Accepted · 2026-11-10 (hosted chat: ADR 0018; amends ADR 0010)
+**Status:** Accepted · 2026-11-10 (hosted chat: ADR 0018; amends ADR 0010; public admin and API: ADR 0033)
 
 **Context:** chat from the phone over 5G on `xmunoz.dev` (DNS has no API; Cloudflare not
 possible; owner prefers a URL over Tailscale).

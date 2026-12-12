@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """public-gateway, the lab's only public entry (ADR 0016): HTTP redirects to HTTPS; every public
-name serves the issued certificate; auth exposes the realm logins and nothing else (no admin, no
-master realm, no traversal, no spoofed forwarded headers); the model API is public under auth.lab/eval and api.lab only; only
+name serves the issued certificate; auth exposes the realm logins and the admin console and nothing
+else (no traversal, no spoofed forwarded headers), and a master login needs TOTP and locks after
+wrong passwords (ADR 0033); the model API is public under auth.lab/eval and api.lab only; only
 public-gateway is a LoadBalancer; the proxy reaches only Keycloak, solvers, xDS and the routes'
 backends. auth.lab/eval serves CI's eval identities only (ADR 0030); api.lab serves the model API and
 /mcp to contoso users' tokens (`lab proxy` from anywhere). "The internet" is a hostNetwork curl pod calling the LoadBalancer IP (the Edge check workflow
 repeats it from the real internet)."""
-import os, re, sys
+import json, os, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import AUTH, CODE, HUB, Browser, Contoso, Smoke, jload, secret_env, wait_until
+from smoke import AUTH, CODE, HUB, Browser, Contoso, Smoke, jload, secret_env, totp, wait_until
 
 P = "platform"
 ISSUER = f"https://{AUTH}/realms/lab-admin"
@@ -68,21 +69,19 @@ r = get(f"https://{AUTH}/realms/contoso/protocol/openid-connect/auth?client_id=l
         "&code_challenge_method=S256")  # the RFC 7636 example challenge; nothing is redeemed
 s.check("realm contoso's login page for lab-cli (PKCE, loopback redirect) answers through public-gateway",
         r.st == 200 and 'id="kc-form-login"' in r.body, r.brief())
-paths = ["/admin/", "/admin/master/console/", "/admin/realms/lab-admin", "/realms/master/.well-known/openid-configuration",
-         "/realms/master/protocol/openid-connect/auth", "/", "/realms/lab-adminX/", "/realms/", "/metrics", "/health",
-         "/js/keycloak.js"]
+paths = ["/", "/realms/lab-adminX/", "/realms/masterX/", "/adminX/", "/realms/", "/metrics", "/health", "/js/keycloak.js"]
 open_ = {p: c for p in paths if (c := get(f"https://{AUTH}{p}", "-o", "/dev/null").st) != 404}
-s.denial("/admin, /realms/master, / and other paths on auth return 404", control=disc and page, blocked=not open_,
+s.denial("/, /metrics, /health and other unrouted paths on auth return 404", control=disc and page, blocked=not open_,
          why=str(open_))
 # agentgateway rejects a non-normalized path (400) before routing, or the normalized one has no route.
-tricks = ["/realms/lab-admin/../master/.well-known/openid-configuration", "/realms/lab-admin/%2e%2e/master/.well-known/openid-configuration",
-          "/realms/lab-admin/..%2fmaster/.well-known/openid-configuration", "/resources/..%2f..%2fadmin/", "/resources/..;/admin/"]
+tricks = ["/realms/lab-admin/../../metrics", "/realms/lab-admin/%2e%2e/%2e%2e/health", "/resources/..%2f..%2fhealth",
+          "/resources/..;/js/keycloak.js"]
 leaks = {}
 for p in tricks:
     r = get(f"https://{AUTH}{p}", "--path-as-is")
-    if r.st not in (400, 404) or "realms/master" in r.body:
+    if r.st not in (400, 404):
         leaks[p] = r.st
-s.denial("path traversal to the master realm or /admin is refused", control=disc and page, blocked=not leaks, why=str(leaks))
+s.denial("path traversal out of the routed prefixes is refused", control=disc and page, blocked=not leaks, why=str(leaks))
 routed = s.k("-n", P, "get", "httproute", "public-gateway-open-webui")[0] == 0  # added by platform/open-webui
 r = get(f"https://{CODE}/realms/lab-admin/.well-known/openid-configuration")
 # Routed: Open WebUI answers unknown paths with its own page.
@@ -203,6 +202,67 @@ rc, out = s.sh(br.pod, 't="$1"; shift; i=0; while [ $i -lt 70 ]; do i=$((i+1)); 
 spent = out.split()
 s.denial("an eval identity past its daily token budget gets 429 at auth.lab/eval; the other identity's budget is its own",
          control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked="429" in spent, why=" ".join(spent[-5:]))
+
+# ---------------------------------------------------------------- the admin console and realm master on auth.lab
+con = get(f"https://{AUTH}/admin/master/console/")
+urls = dict(re.findall(r'"(authUrl|authServerUrl|serverBaseUrl|adminBaseUrl)": *"([^"]*)"', con.body))
+console = s.check("the admin console answers through public-gateway, every URL it hands the browser on https://auth.lab",
+                  con.st == 200 and len(urls) == 4 and set(urls.values()) == {f"https://{AUTH}"}, f"{con.st} {urls}")
+# A throwaway master user with a known TOTP seed (the owner's admin has TOTP the same way).
+seed, pw, who = os.urandom(10).hex(), "Smoke-" + os.urandom(12).hex(), "smoke-master-otp"
+cred = {"type": "otp", "userLabel": "smoke", "secretData": json.dumps({"value": seed}),
+        "credentialData": json.dumps({"subType": "totp", "digits": 6, "counter": 0, "period": 30, "algorithm": "HmacSHA1"})}
+
+
+def master_user(create):
+    for u in ct.admin("GET", f"/master/users?username={who}&exact=true")[1] or []:
+        ct.admin("DELETE", "/master/users/" + u["id"])
+    if create:
+        ct.admin("POST", "/master/users", {"username": who, "enabled": True, "credentials": [
+            {"type": "password", "value": pw, "temporary": False}, cred]})
+    u = (ct.admin("GET", f"/master/users?username={who}&exact=true")[1] or [{}])[0]
+    if u.get("id"):  # new users get Configure OTP (a default action); this one already has TOTP, like the owner
+        ct.admin("PUT", f"/master/users/{u['id']}", {"requiredActions": []})
+    return u.get("id", ""), "CONFIGURE_TOTP" in (u.get("requiredActions") or [])
+
+
+def code_now():
+    """A TOTP code in a window not used before (master refuses a reused code)."""
+    while time.time() % 30 > 26 or int(time.time() // 30) == code_now.last:
+        time.sleep(1)
+    code_now.last = int(time.time() // 30)
+    return totp(seed)
+
+
+code_now.last = 0
+grant = lambda *a, password=None: get(f"https://{AUTH}/realms/master/protocol/openid-connect/token", "-d",
+                                     "grant_type=password", "-d", "client_id=admin-cli", "--data-urlencode",
+                                     f"username={who}", "--data-urlencode", f"password={password or pw}", *a).st
+s.on_exit(lambda: master_user(False))
+uid, enrol = master_user(True)
+rest = get(f"https://{AUTH}/admin/realms/master", "-o", "/dev/null").st
+s.denial("the admin REST API at auth.lab refuses a call without a token", control=console, blocked=rest == 401, why=str(rest))
+# The console's own sign-in (client security-admin-console, PKCE): password, then the TOTP form.
+br.new_jar("adm")
+cb = f"https://{AUTH}/admin/master/console/"
+r = br.get("adm", *api_res, f"https://{AUTH}/realms/master/protocol/openid-connect/auth?client_id=security-admin-console"
+           f"&response_type=code&scope=openid&redirect_uri={cb.replace(':', '%3A').replace('/', '%2F')}"
+           "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+r = br.submit("adm", "password", r, username=who, password=pw)
+asked = r.st == 200 and bool(r.form("otp")) and "code=" not in r.loc
+r = br.submit("adm", "otp", r, otp=code_now()) if asked else r
+signed = s.check("a master user signs in to the admin console at auth.lab with password and TOTP (new users must set TOTP up)",
+                 bool(uid) and enrol and console and asked and r.st == 302 and r.loc.startswith(cb) and "code=" in r.loc,
+                 f"Configure OTP on create: {enrol}; {r.brief()}")
+nototp = grant()
+s.denial("a master login with the right password but no TOTP code gets no session", control=signed,
+         blocked=asked and nototp in (400, 401), why=f"console asked for TOTP: {asked}; password grant {nototp}")
+fails = [grant(password="wrong-" + str(i)) for i in range(6)]
+locked = (ct.admin("GET", f"/master/attack-detection/brute-force/users/{uid}")[1] or {}).get("disabled")
+late = grant("-d", f"totp={code_now()}")
+s.denial("after repeated wrong passwords the master account is locked: the right password and TOTP are refused",
+         control=signed, blocked=locked is True and late in (400, 401), why=f"wrong {fails}, locked {locked}, then {late}")
+master_user(False)
 
 # ---------------------------------------------------------------- the proxy's network
 sip = s.out("-n", P, "get", "pod", "smoke-solver", "-o", "jsonpath={.status.podIP}") or "0.0.0.0"

@@ -57,9 +57,6 @@ spec:
             - {name: KC_HTTP_ENABLED, value: "true"}
             # One issuer for every client (phone, laptop, pods), whatever URL they used.
             - {name: KC_HOSTNAME, value: https://auth.lab.xmunoz.dev}
-            # Admin console URLs point at the tunnel. This does not stop the console being served
-            # on the frontend host: must not route /admin publicly.
-            - {name: KC_HOSTNAME_ADMIN, value: http://localhost:8081}
             # In-cluster clients get token/JWKS URLs on the host they called (the Service).
             - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
@@ -67,11 +64,17 @@ spec:
             # so it stays the CIDR: the NetworkPolicy decides who connects (the public-gateway
             # proxy, which sets X-Forwarded-*; oauth2-proxy; the node).
             - {name: KC_PROXY_TRUSTED_ADDRESSES, value: 10.42.0.0/16}
-            # Bootstrap admin of the master realm, from the owner's Secret.
+            # Bootstrap admin of the master realm, from the owner's Secret. Both bootstrap accounts are
+            # created only with the master realm (first boot); later they are ignored. The client is
+            # the one the master setup Job signs in with (on the VM the owner created it by hand).
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
             - name: KC_BOOTSTRAP_ADMIN_PASSWORD
               valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-id}}
+            - name: KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-secret}}
             # Fill ${CONTOSO_*_PASSWORD} in realms/contoso.json at import (fake users). Not optional:
             # an unset variable would stay a literal "${...}" password.
             - name: CONTOSO_ANA_PASSWORD

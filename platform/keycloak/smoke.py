@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Keycloak + its Postgres (ADR 0016): realm contoso issues the tokens the gateway trusts and
-swaps them only for contoso-hr through lab-gateway-exchange; the admin console answers on the
-node's loopback (the SSH tunnel) only; only labelled clients reach Keycloak and only Keycloak
+swaps them only for contoso-hr through lab-gateway-exchange; the admin console and realm master
+live on the public host (public-gateway proves the path, TOTP and lockout), and the NodePort answers
+on the node's loopback only; only labelled clients reach Keycloak and only Keycloak
 reaches Postgres; no secret leaks into a log; the realm survives Postgres and Keycloak restarts.
 Secrets stay in a probe's env; values never reach this script's output."""
 import os, re, sys, time
@@ -11,7 +12,7 @@ from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 I = "identity"
 ISSUER = "https://auth.lab.xmunoz.dev/realms/lab-admin"
 C_ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"
-TUNNEL = "http://localhost:8081"
+PUBLIC = "https://auth.lab.xmunoz.dev"
 JOB = "keycloak-master-frontend-url"
 s = Smoke("platform/keycloak")
 
@@ -61,17 +62,14 @@ else:
                  blocked=code == 400 and got[0] == "invalid_request",
                  why=f"{code} {got}")
 
-# ---------------------------------------------------------------- admin console via the tunnel only
-code, page = s.curl(node, "http://127.0.0.1:30081/admin/master/console/")
-lo = s.check("from the node, 127.0.0.1:30081 serves the admin console", code == 200, f"{code} {page[-160:]}")
-# keycloak-js loads its 3p-cookie iframe from authServerUrl: on any other host the console hangs.
-urls = dict(re.findall(r'"(authUrl|authServerUrl|serverBaseUrl|adminBaseUrl)": *"([^"]*)"', page))
-s.check("every URL the console hands the browser is on the tunnel",
-        len(urls) == 4 and set(urls.values()) == {TUNNEL}, str(urls))
+# ---------------------------------------------------------------- realm master on the public host; NodePort on loopback
 code, body = s.curl(node, "http://127.0.0.1:30081/realms/master/.well-known/openid-configuration")
+lo = code == 200
 d = jload(body, {}) or {}
-s.check("the master realm's login is on the tunnel", (d.get("issuer"), d.get("authorization_endpoint")) ==
-        (f"{TUNNEL}/realms/master", f"{TUNNEL}/realms/master/protocol/openid-connect/auth"), f"{code} {d.get('issuer')}")
+# keycloak-js loads its 3p-cookie iframe from the issuer's host: master must be on the console's host.
+s.check("the master realm's issuer and login are on the public host, whatever URL was called",
+        (d.get("issuer"), d.get("authorization_endpoint")) ==
+        (f"{PUBLIC}/realms/master", f"{PUBLIC}/realms/master/protocol/openid-connect/auth"), f"{code} {d.get('issuer')}")
 ips = s.out("get", "nodes", "-o", "jsonpath={.items[0].status.addresses[?(@.type==\"InternalIP\")].address}").split()
 for ip in ips or ["<none>"]:
     host = f"[{ip}]" if ":" in ip else ip
@@ -100,8 +98,10 @@ s.denial("an unlabelled probe can't reach Keycloak or Postgres", control=kc_ok a
 # ---------------------------------------------------------------- no secret in the Job's log
 logs = s.out("-n", I, "logs", "-l", "job-name=" + JOB, "--tail=-1", "--prefix")
 admin_pw = s.secret(I, "keycloak-admin", "password")
-s.check(f"Job {JOB}'s log holds no token and not the admin password",
-        logs and admin_pw and admin_pw not in logs and "access_token" not in logs and "Bearer" not in logs,
+boot_cs = s.secret(I, "keycloak-bootstrap-client", "client-secret")
+s.check(f"Job {JOB}'s log holds no token, no client secret and not the admin password",
+        logs and admin_pw and boot_cs and admin_pw not in logs and boot_cs not in logs and "access_token" not in logs
+        and "Bearer" not in logs,
         "empty log" if not logs else "leak")
 s.flux_ready()
 

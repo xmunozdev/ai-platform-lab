@@ -17,9 +17,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 
 ## In progress
 - **3b Remote access** — Keycloak, public-gateway + Let's Encrypt, Open WebUI,
-  contoso login at `code.lab`, `lab` harness. Model API + `/mcp` at `api.lab` (JWT), no
-  tunnel. Next: Keycloak console on `auth.lab` (TOTP, lockout). Left: Secrets (owner), verify on
-  5G (owner).
+  contoso login at `code.lab`, `lab` harness. Model API + `/mcp` at `api.lab` (JWT) and the
+  Keycloak console at `auth.lab/admin` (TOTP, lockout), no tunnel (ADR 0033). Left: verify on 5G
+  (owner).
   *Verify:* on 5G, MFA login at `code.lab`, a web-search answer with sources, "run `ls`" runs
   nothing, the call shows in Grafana.
 - **4b GitOps with Flux** — Flux applies everything from `main`, verify agent posts `vm-smoke`,

@@ -5,8 +5,8 @@ proxy, LoadBalancer :80/:443. Separate from `lab-gateway` so an edge mistake can
 model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manager`, `keycloak`.
 
 - `:443` TLS (Let's Encrypt, one Certificate for all names); `:80` ACME + 301 to https.
-- `auth.lab.xmunoz.dev`: only `/realms/lab-admin`, `/realms/contoso`, `/resources` → Keycloak;
-  everything else 404. Sets `X-Forwarded-Proto/Host/Port` (set, not appended), drops client
+- `auth.lab.xmunoz.dev`: only `/realms/lab-admin`, `/realms/contoso`, `/realms/master`, `/admin`
+  (console, ADR 0033), `/resources` → Keycloak; everything else 404. Sets `X-Forwarded-Proto/Host/Port` (set, not appended), drops client
   `X-Forwarded-For/-Prefix`. Non-normalized paths get 400 before routing.
 - `api.lab.xmunoz.dev`: `/v1/chat/completions`, `/v1/models`, `/mcp` → `lab-gateway` listener
   `http` (Strict contoso JWT, users' budgets; `lab proxy`'s default). Everything else 404.

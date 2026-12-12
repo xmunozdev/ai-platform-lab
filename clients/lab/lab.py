@@ -3,7 +3,7 @@
 
   lab setup                 pinned OpenCode check, config from the repo template, web search on,
                             catalog agents and skills linked into OpenCode's config directory
-  lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak admin (8081); optional
+  lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak (8081); optional
   lab login [--user U]      sign in to realm contoso (lab-cli, PKCE); refresh token in ~/.config/lab
   lab proxy [--port P]      127.0.0.1:8089 -> gateway (api.lab), with a valid access token on every request
   lab doctor                one PASS/WARN/FAIL line per link in the path, exit 1 on any FAIL
@@ -41,7 +41,7 @@ TEMPLATE = REPO / "clients/opencode/opencode.json.example"
 VERSION_FILE = REPO / "clients/opencode/VERSION"
 CATALOG = REPO / "catalog"
 MODELS = ("coder", "fast", "judge")
-FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak admin NodePort
+FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak NodePort
 DEFAULTS = {
     "gateway_url": "https://api.lab.xmunoz.dev",  # the public model API; the tunnel's is localhost:8080
     "code_url": "https://code.lab.xmunoz.dev/",
@@ -274,7 +274,7 @@ def cmd_tunnel(args) -> int:
         print(f"tunnel: failed to start (ssh exit {rc}). Is a port in use?  ss -ltnp | grep -E ':808[01] '",
               file=sys.stderr)
         return 1
-    print(f"tunnel: up ({target}): localhost:8080 -> gateway, localhost:8081 -> Keycloak admin")
+    print(f"tunnel: up ({target}): localhost:8080 -> gateway, localhost:8081 -> Keycloak")
     return 0
 
 
