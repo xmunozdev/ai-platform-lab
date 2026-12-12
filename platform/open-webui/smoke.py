@@ -317,14 +317,14 @@ def web_chat(tok):
 
 
 # Ana spends her whole day (the e2e budget is 20000) through OpenCode's listener in one call.
-ana, luis, ana_cli = signin("ana"), signin("luis"), ct_ok and ct.mint("ana")
+ana, marta, ana_cli = signin("ana"), signin("marta"), ct_ok and ct.mint("ana")
 spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens") == 200
 after = gw_http(ana_cli, "ok") if spent else 0
 s.check("Ana past her daily token budget on listener http (OpenCode's path): her next model call there gets 429",
         spent and after == 429, f"spent={spent}, then {after}")
 s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
-         control=bool(ana and luis) and web_chat(luis)[0], blocked=after == 429 and web_chat(ana) == (False, True),
-         control_why="Luis's web chat failed (or a sign-in failed)")
+         control=bool(ana and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(ana) == (False, True),
+         control_why="Marta's web chat failed (or a sign-in failed)")
 
 s.flux_ready()
 s.done()

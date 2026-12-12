@@ -8,8 +8,8 @@ The costs page prices Grafana's token usage per caller and model alias from the 
 "no price" for an alias missing from it, and never sends the Grafana read token to the browser.
 The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
 key and tokens stay on the server. A budget form post opens one PR with one file and the portal
-user; an unknown role or a post from another origin opens none (role edits and catalog outputs:
-unit tests).
+user; so does a user's budget override; an unknown role, an unknown username or a post from another
+origin opens none (role and budget edits, catalog outputs: unit tests).
 The browser is a hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user.
 The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
 stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json); the GitHub one
@@ -179,6 +179,27 @@ opened = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(tree
 s.check("changing the agents' daily token budget creates only a new portal/ branch and one PR from it that changes "
         "only the budget policy file and names the portal user", opened,
         f"{r.brief() if r else 'no session'}; writes {[(u, b.get('head', '')) for u, b in new]}")
+users = br.get("user", f"https://{HUB}/users") if step == "home" else None
+s.check("the users page lists the users' default daily budget and Luis's override from the live gateway policy",
+        users is not None and users.st == 200 and 'id="user-default"' in users.body and 'value="20000"' in users.body
+        and re.search(r'id="user-luis">.*?value="40000"', users.body, re.S) is not None,
+        users.brief() if users else "no session")
+before = len(writes())
+r = post("/user-budgets", "user=luis&tokens=48000")
+new = writes()[before:]
+trees = [b["tree"] for u, b in new if u == "trees"]
+pulls = [b for u, b in new if u == "pulls"]
+luis_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1 and len(pulls) == 1
+           and [e["path"] for e in trees[0]] == ["platform/agentgateway/manifests/agent-budget.yaml"]
+           and "{key: jwt.sub, tokens: 2000, burst: 46000, unit: Hours}  # user luis" in trees[0][0]["content"]
+           and pulls[0]["head"].startswith("portal/") and f"Portal-User: {EMAIL}" in pulls[0]["body"])
+s.check("setting Luis's daily token budget opens one portal/ PR that changes only the budget policy file",
+        luis_pr, f"{r.brief() if r else 'no session'}; writes {[(u, b.get('head', '')) for u, b in new]}")
+before = len(writes())
+r = post("/user-budgets", "user=nobody&tokens=48000")
+s.denial("a budget for a username that isn't a contoso user is refused with a message and opens no PR", control=luis_pr,
+         blocked=r is not None and r.st == 400 and "unknown user" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="a valid override for Luis opened no PR")
 before = len(writes())
 r = post("/tools/getJiraIssue/roles", "role=not-a-realm-role")
 s.denial("an unknown role on a catalog tool is refused with a message and opens no PR", control=opened,
