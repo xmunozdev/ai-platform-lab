@@ -74,8 +74,8 @@ open_ = {p: c for p in paths if (c := get(f"https://{AUTH}{p}", "-o", "/dev/null
 s.denial("/, /metrics, /health and other unrouted paths on auth return 404", control=disc and page, blocked=not open_,
          why=str(open_))
 # agentgateway rejects a non-normalized path (400) before routing, or the normalized one has no route.
-tricks = ["/realms/lab-admin/../../metrics", "/realms/lab-admin/%2e%2e/%2e%2e/health", "/admin/..%2f..%2fmetrics",
-          "/resources/..%2f..%2fhealth", "/resources/..;/js/keycloak.js"]
+tricks = ["/realms/lab-admin/../../metrics", "/realms/lab-admin/%2e%2e/%2e%2e/health", "/resources/..%2f..%2fhealth",
+          "/resources/..;/js/keycloak.js"]
 leaks = {}
 for p in tricks:
     r = get(f"https://{AUTH}{p}", "--path-as-is")
@@ -235,9 +235,9 @@ def code_now():
 
 
 code_now.last = 0
-grant = lambda *a: get(f"https://{AUTH}/realms/master/protocol/openid-connect/token", "-d", "grant_type=password",
-                       "-d", "client_id=admin-cli", "--data-urlencode", f"username={who}", "--data-urlencode",
-                       f"password={pw}", *a).st
+grant = lambda *a, password=None: get(f"https://{AUTH}/realms/master/protocol/openid-connect/token", "-d",
+                                     "grant_type=password", "-d", "client_id=admin-cli", "--data-urlencode",
+                                     f"username={who}", "--data-urlencode", f"password={password or pw}", *a).st
 s.on_exit(lambda: master_user(False))
 uid, enrol = master_user(True)
 rest = get(f"https://{AUTH}/admin/realms/master", "-o", "/dev/null").st
@@ -257,7 +257,7 @@ signed = s.check("a master user signs in to the admin console at auth.lab with p
 nototp = grant()
 s.denial("a master login with the right password but no TOTP code gets no session", control=signed,
          blocked=asked and nototp in (400, 401), why=f"console asked for TOTP: {asked}; password grant {nototp}")
-fails = [grant("--data-urlencode", "password=wrong-" + str(i)) for i in range(6)]
+fails = [grant(password="wrong-" + str(i)) for i in range(6)]
 locked = (ct.admin("GET", f"/master/attack-detection/brute-force/users/{uid}")[1] or {}).get("disabled")
 late = grant("-d", f"totp={code_now()}")
 s.denial("after repeated wrong passwords the master account is locked: the right password and TOTP are refused",

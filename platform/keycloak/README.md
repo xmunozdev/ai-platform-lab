@@ -45,6 +45,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   (fix the Secret, delete the Job). A master user without TOTP signs in with a password alone: the
   Job logs `WARNING … has no TOTP` for each; give them TOTP or delete them.
 - `KC_BOOTSTRAP_ADMIN_*` (user and client) apply only when master is created (first boot, e2e).
+- A form field sent twice: Keycloak reads the first (a smoke's wrong password replaces, never appends).
+- New users get default actions even when created with that credential (Configure OTP): clear them.
 
 ## Secrets (owner, ns `identity`)
 
