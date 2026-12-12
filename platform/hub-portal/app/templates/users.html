@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block main %}
+<h1>Users</h1>
+<p>Daily model tokens per user at the gateway, one bucket per user shared by OpenCode and the web chat.</p>
+{% if default %}
+<form method="post" action="/user-budgets" id="user-default">
+  <label>Default, for every user without an override
+    <input type="number" name="tokens" min="1" step="1" value="{{ default }}" required></label>
+  <button type="submit">Open a PR</button>
+</form>
+<table>
+  <thead><tr><th>User</th><th>Daily model tokens</th><th></th></tr></thead>
+  <tbody>
+  {% for u, day in overrides %}
+    <tr id="user-{{ u }}"><td>{{ u }}</td><td>
+      <form method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
+        <input type="number" name="tokens" min="1" step="1" value="{{ day }}" required>
+        <button type="submit">Open a PR</button></form></td><td>
+      <form method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
+        <input type="hidden" name="remove" value="1"><button type="submit" class="secondary">Remove: back to the default</button></form></td></tr>
+  {% else %}
+    <tr><td colspan="3">No overrides: every user has the default.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/user-budgets" id="user-add">
+  <label>Override for a user (realm contoso username)
+    <input type="text" name="user" required></label>
+  <label>Daily model tokens
+    <input type="number" name="tokens" min="1" step="1" required></label>
+  <button type="submit">Open a PR</button>
+</form>
+{% else %}
+<p>The gateway's budget policy has no users' budget.</p>
+{% endif %}
+{% endblock %}

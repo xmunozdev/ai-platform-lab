@@ -9,11 +9,13 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
   Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools and inventory fields: purpose,
-  owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
+  owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` the users' daily model token budget (default and per-user overrides), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
   `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
-  `platform/agentgateway/manifests/agent-budget.yaml`) and a realm-contoso role on a catalog tool
+  `platform/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
+  line, and one condition block per override on a realm-contoso user's username, added above the
+  `# Users` comment or removed) and a realm-contoso role on a catalog tool
   (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR. A post whose
@@ -51,7 +53,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 ## Gotchas
-- The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents` and a
+- The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
+  (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).
 - A change to `catalog/mcp.py` reaches the tool-role form only with a new image tag.
 

@@ -78,7 +78,7 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); forms (agents' token budget, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
+| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App); forms (agents' and users' token budgets, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, tunnel, login, token proxy | `az login` + managed settings |
 | `catalog/`, `evals/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks (incl. what each role may see) + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop or as CI's eval identities (check `evals` checks that path, without model calls, on PRs that can change answers) | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
@@ -107,7 +107,7 @@ flowchart LR
   token proxy in `agents` (client credentials per call, cached; no token in a Secret) for both its
   model and tool calls; only the agent pod reaches the proxy. Agent budgets key on that `sub`:
   60 `/mcp` requests a minute and a daily model token bucket (`agent-budget.yaml`), then 429 (users
-  get one daily bucket per `sub` too, shared by OpenCode and the web chat); the
+  get one daily bucket per `sub` too, shared by OpenCode and the web chat; a default plus per-username overrides); the
   proxy turns parallel tool calls off and ends a run at 8 tool calls.
 - **CI evals (ADR 0030):** GitHub-hosted CI → `auth.lab/eval` → public-gateway → `lab-gateway`
   listener `eval` (8081): Strict JWT, only clients `eval-ci-employee` / `eval-ci-hr` (client
@@ -184,7 +184,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.5.1`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.6.0`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

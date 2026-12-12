@@ -468,5 +468,20 @@ s.denial("an unlabelled platform pod can't reach the metrics port", control=scra
          control_why="the collector's scrape failed")
 s.denial("the proxy's ingress rejects an unlabelled pod on 15020 whose egress allows it", control=scraped,
          blocked=not s.tcp(ctl, f"{MSVC}.{P}.svc", 15020), control_why="the collector's scrape failed")
+
+# Users' daily budgets (e2e: the default is 20000 tokens, Luis's override 40000; the mock reports N
+# tokens for "spend N tokens"). Usage counts after the response: a call is refused once the bucket is empty.
+luis = ct.mint("luis")
+say = lambda text: post({"model": "fast", "messages": [{"role": "user", "content": text}]}, token=luis, tries=1)[0]
+spent = say("spend 30000 tokens") if luis else 0
+after = say("ok") if spent == 200 else 0
+served = spent == 200 and after == 200
+s.check("Luis's budget override applies: past the users' default (30000 tokens spent, default 20000) his next model "
+        "call is still served", served, f"spend {spent}, then {after}")
+more = say("spend 15000 tokens") if served else 0
+last = say("ok") if more == 200 else 0
+s.denial("past his own override (40000) Luis's next model call gets 429: his limit is enforced, not lifted",
+         control=served, blocked=more == 200 and last == 429, why=f"spend {more}, then {last}",
+         control_why="Luis wasn't served past the default")
 s.flux_ready()
 s.done()

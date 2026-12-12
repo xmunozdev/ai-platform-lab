@@ -25,8 +25,9 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - Budgets (`agent-budget.yaml`, one policy on the whole Gateway, so one bucket per `sub` across
   `http` and `web`): a token with a realm role `agent-*` gets 60 `/mcp` requests a minute and a
   model bucket of the agents' daily token budget (`# agents` line; the hub portal's form opens a
-  PR changing it); any other user token gets 1,000,000 model tokens a day (`# users`), shared by
-  OpenCode and the web chat. Buckets refill at the budget a day (1/24 an hour; v1.7.0 has no Days
+  PR changing it); any other user token gets the users' daily model tokens (`# users`, the default)
+  or their override (a condition on `preferred_username`, `# user <name>`; the portal's users form),
+  shared by OpenCode and the web chat. Buckets refill at the budget a day (1/24 an hour; v1.7.0 has no Days
   unit; at most ~2× in any 24 h), provider-reported usage; then 429 (on `/mcp`: HTTP 200 with
   JSON-RPC error "rate limit exceeded", as MCP reports errors). `eval` keeps its own listener
   policy (it replaces the Gateway's); `chat` has no JWT, so no budget applies there.

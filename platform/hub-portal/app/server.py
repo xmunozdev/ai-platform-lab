@@ -353,12 +353,36 @@ def daily_tokens(policy):
     return None
 
 
+def user_budgets(policy):
+    """(default, [(username, daily)]) of the users' daily model token budgets in the live policy:
+    conditions on a username are overrides, the other non-agent token bucket is the default."""
+    default, overrides = None, []
+    for c in ((((policy or {}).get("spec") or {}).get("traffic") or {}).get("rateLimit") or {}).get("conditional") or []:
+        cond = c.get("condition", "")
+        if '"agent-"' in cond:
+            continue
+        for lim in (c.get("policy") or {}).get("local") or []:
+            if "tokens" in lim:
+                m = re.search(r'jwt\.preferred_username == "([^"]+)"', cond)
+                day = lim["tokens"] + lim.get("burst", 0)
+                if m:
+                    overrides.append((m.group(1), day))
+                elif default is None:
+                    default = day
+    return default, sorted(overrides)
+
+
 def agents_page(request):
     models = {m["metadata"]["name"]: m for m in (kube(KAGENT + "/modelconfigs") or {}).get("items", [])}
     policy = kube(BUDGET)
     limits = budget(policy)
     rows = agents(catalog(), (kube(KAGENT + "/agents") or {}).get("items", []), models, limits)
     return page(request, "agents.html", agents=rows, limits=limits, daily=daily_tokens(policy))
+
+
+def users_page(request):
+    default, overrides = user_budgets(kube(BUDGET))
+    return page(request, "users.html", default=default, overrides=overrides)
 
 
 def mcp_page(request):
@@ -468,6 +492,22 @@ async def budget_post(request):
     return change(request, lambda what: f"feat(agentgateway): agents' daily token budget {int(value)}", make, "agent-budget")
 
 
+async def user_budget_post(request):
+    f = await form(request)
+    user, value, remove = f.get("user", "").strip(), f.get("tokens", ""), "remove" in f
+    who = f"user {user}" if user else "users' default"
+
+    def make(snap):
+        if remove:
+            old, files = changes.user_budget_remove(snap.read, user)
+            return f"Remove {user}'s daily model token budget override ({old} tokens): they get the users' default.", files
+        old, files = changes.user_budget_change(snap.read, user, value)
+        return f"Daily model token budget of the {who}: {old} → {int(value)} tokens.", files
+    title = (lambda what: f"feat(agentgateway): remove {user}'s daily token budget override") if remove else \
+        (lambda what: f"feat(agentgateway): daily token budget {int(value)} for the {who}")
+    return change(request, title, make, f"user-budget-{user or 'default'}")
+
+
 async def role_post(request):
     tool, role = request.path_params["tool"], (await form(request)).get("role", "").strip()
 
@@ -481,9 +521,11 @@ def healthz(request):
 
 
 app = Starlette(routes=[
-    Route("/", agents_page), Route("/mcp", mcp_page), Route("/costs", costs_page), Route("/prs", prs_page),
+    Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/costs", costs_page),
+    Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/healthz", healthz),
-    Route("/budget", budget_post, methods=["POST"]), Route("/tools/{tool}/roles", role_post, methods=["POST"]),
+    Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
+    Route("/tools/{tool}/roles", role_post, methods=["POST"]),
     Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
 ])
 
