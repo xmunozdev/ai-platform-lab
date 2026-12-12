@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Keycloak + its Postgres in identity, realm lab-admin (ADR 0016).
 # Flux applies it: flux/ holds a Kustomization (dependsOn = deps, wait: true on both
-# Deployments and Job keycloak-master-frontend-url, which pins realm master to the tunnel without
-# an exec) on manifests/. This script applies those Flux objects (the e2e overlay on k3d) and waits
+# Deployments and Job keycloak-master-frontend-url, which sets up realm master (public host, TOTP,
+# lockout) without an exec) on manifests/. This script applies those Flux objects (the e2e overlay on k3d) and waits
 # until they are Ready at the current revision. On the VM, lab-root applies them and install.sh doesn\'t run there.
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"

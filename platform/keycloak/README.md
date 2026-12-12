@@ -38,10 +38,13 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   ~1 min downtime.
 - Root FS stays writable: the stock image re-augments build options at each boot.
 - No `clientScopes` array in realm files (it would drop `realm_access` from tokens).
-- Admin console only via the tunnel (`localhost:8081`, NodePort 30081 on loopback). Job
-  `keycloak-master-frontend-url` sets master's frontend URL to it, signing in with `keycloak-admin`:
-  that Secret must stay valid or every deploy goes not-Ready (fix the Secret, delete the Job).
-- `public-gateway` must never route `/admin` or `/realms/master`.
+- Admin console at `https://auth.lab.xmunoz.dev/admin/` (ADR 0033). Job
+  `keycloak-master-frontend-url` sets up realm `master` (frontend URL = the public host,
+  lab-admin's brute-force lockout, Configure OTP for new users) as client `lab-bootstrap` (client
+  credentials): Secret `keycloak-bootstrap-client` must stay valid or every deploy goes not-Ready
+  (fix the Secret, delete the Job). A master user without TOTP signs in with a password alone: the
+  Job logs `WARNING … has no TOTP` for each; give them TOTP or delete them.
+- `KC_BOOTSTRAP_ADMIN_*` (user and client) apply only when master is created (first boot, e2e).
 
 ## Secrets (owner, ns `identity`)
 
@@ -54,5 +57,6 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 | `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
+| `keycloak-bootstrap-client` | `client-id`, `client-secret` (master client, service account role `admin`) |
 
 Docs: keycloak.org/server/hostname · /importExport · /all-config · /securing-apps/token-exchange

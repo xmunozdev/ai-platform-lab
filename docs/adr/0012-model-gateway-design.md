@@ -1,6 +1,6 @@
 # ADR 0012: Model gateway design
 
-**Status:** Accepted · 2026-11-08
+**Status:** Accepted · 2026-11-08 (laptop access amended by ADR 0033)
 
 **Context:** agentgateway v1.7.0 over card-less free tiers (Groq, Gemini, OpenRouter `:free`).
 NetworkPolicies can't match hostnames; plain NodePorts bypass ufw.

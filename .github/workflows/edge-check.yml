@@ -73,8 +73,11 @@ jobs:
           # Through DNS, as a browser would. -k: the certificate is checked below.
           c="$(curl -sk -m 15 -o /dev/null -w '%{http_code} %{redirect_url}' "http://$AUTH/" || true)"
           [[ "$c" == "301 https://$AUTH/" ]] && echo "ok http://$AUTH/ -> $c" || err "http://$AUTH/ -> '$c', want 301 to https."
-          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/admin/" || true)"
-          [[ "$c" == 404 ]] && echo "ok https://$AUTH/admin/ -> 404" || err "https://$AUTH/admin/ -> $c, want 404."
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/metrics" || true)"
+          [[ "$c" == 404 ]] && echo "ok https://$AUTH/metrics -> 404" || err "https://$AUTH/metrics -> $c, want 404 (unrouted)."
+          # The admin console is public (ADR 0033); its REST API still needs a token.
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/admin/realms/master" || true)"
+          [[ "$c" == 401 ]] && echo "ok https://$AUTH/admin/realms/master without a token -> 401" || err "https://$AUTH/admin/realms/master without a token -> $c, want 401."
           c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/realms/lab-admin/.well-known/openid-configuration" || true)"
           [[ "$c" == 200 ]] && echo "ok lab-admin discovery -> 200" || err "lab-admin discovery -> $c, want 200."
           # Valid for every public name: in date, with all SANs, and served for each SNI. The chain is

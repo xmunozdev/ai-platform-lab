@@ -39,7 +39,7 @@ with web search.
 `lab proxy` calls `https://api.lab.xmunoz.dev` (no tunnel). Fallback over SSH: `ssh_target=<you>@<vm>`
 and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tunnel up`.
 
-**Keycloak admin:** `lab tunnel up` (needs `ssh_target`), then `http://localhost:8081/admin/`.
+**Keycloak admin:** `https://auth.lab.xmunoz.dev/admin/` (realm `master`, password + TOTP).
 
 **Traces and metrics:** Grafana Cloud → Tempo `service.name = lab-gateway`; filter on
 `agw.ai.original_model`.
