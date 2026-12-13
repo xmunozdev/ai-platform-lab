@@ -1,0 +1,47 @@
+# The lab's sites for the public landing page (lab.xmunoz.dev). Edit this file, then run
+# `python3 platform/landing/gen.py`: it writes manifests/index.html from this file, realm contoso's
+# users and roles (platform/keycloak/manifests/realms/contoso.json) and the MCP catalog
+# (catalog/mcp/*.yaml). Every hostname a public-gateway HTTPRoute serves needs a site here (the
+# self-tests fail otherwise), so a new public site can't ship without its entry.
+#
+# access: `public: true` (anyone), `roles: [...]` (realm contoso users with any of them), `who:`
+# (anyone else, in words).
+sites:
+  - name: Lab home
+    url: https://lab.xmunoz.dev/
+    about: This page. What runs in the lab and who can open each part.
+    enterprise: Intranet apps page
+    access: {public: true}
+  - name: Contoso chat
+    url: https://code.lab.xmunoz.dev/
+    about: >-
+      Open WebUI: the Contoso assistant with the gateway's models and the MCP tools of the
+      signed-in user's roles. Role platform-admin is the chat's admin.
+    enterprise: Copilot Chat / an internal ChatGPT
+    access: {roles: [employee]}
+  - name: Model API and MCP
+    url: https://api.lab.xmunoz.dev/
+    about: >-
+      The AI gateway for laptops (OpenCode through lab proxy): models by alias and one /mcp
+      endpoint, with the user's own token, tools and daily budget.
+    enterprise: Azure API Management AI gateway
+    access: {roles: [employee]}
+  - name: Sign-in and admin console
+    url: https://auth.lab.xmunoz.dev/admin/
+    about: >-
+      Keycloak, the identity provider: realm contoso's sign-in for the people below, the owner's
+      realm lab-admin, and the admin console. auth.lab/eval serves CI's eval identities only.
+    enterprise: Microsoft Entra ID and its admin center
+    access: {who: "Lab owner (realm master, TOTP)"}
+  - name: Hub portal
+    url: https://hub.lab.xmunoz.dev/
+    about: >-
+      Agents, the MCP catalog by role, costs per caller and model, and forms that open pull
+      requests (budgets, a role on a tool).
+    enterprise: Internal developer portal (Backstage) / Azure AI Foundry
+    access: {who: "Lab owner (realm lab-admin, TOTP)"}
+  - name: Grafana
+    url: https://stoutjay280.grafana.net/
+    about: Traces and metrics of the gateway and agents (metadata only, never prompts).
+    enterprise: Azure Monitor / Application Insights
+    access: {who: "Lab owner (Grafana Cloud account)"}

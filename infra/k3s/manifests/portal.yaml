@@ -1,6 +1,6 @@
-# Namespace portal: the hub portal alone (ADR 0029), apart from platform and agents. Pod Security
-# labels, container defaults, memory quota (ADR
-# 0011); the quota fits the portal pod plus one rolling-update surge pod.
+# Namespace portal: the hub portal (ADR 0029) and the public landing page, apart from platform and
+# agents. Pod Security labels, container defaults, memory quota (ADR 0011); the quota fits both
+# pods rolling at once plus the smoke probes.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -24,4 +24,4 @@ apiVersion: v1
 kind: ResourceQuota
 metadata: {name: memory, namespace: portal}
 spec:
-  hard: {requests.memory: 512Mi, limits.memory: 512Mi, pods: "6"}
+  hard: {requests.memory: 640Mi, limits.memory: 640Mi, pods: "8"}

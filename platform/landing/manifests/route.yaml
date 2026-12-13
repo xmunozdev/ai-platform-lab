@@ -1,0 +1,24 @@
+# lab.xmunoz.dev, every path, goes to the landing page's nginx, which serves GET / only (404 or
+# 405 for the rest). The route lives in platform, next to public-gateway (allowedRoutes: Same),
+# but ships with this component.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: public-gateway-landing, namespace: platform}
+spec:
+  parentRefs: [{name: public-gateway, sectionName: https}]
+  hostnames: [lab.xmunoz.dev]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      # Cross-namespace: the ReferenceGrant below allows it (ADR 0015).
+      backendRefs: [{name: landing, namespace: portal, port: 8080}]
+---
+# HTTPRoutes in platform may send to Service landing only.
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: {name: public-gateway-landing, namespace: portal}
+spec:
+  from:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: platform}
+  to:
+    - {group: "", kind: Service, name: landing}

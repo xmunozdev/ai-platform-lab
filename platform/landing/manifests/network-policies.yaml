@@ -1,0 +1,30 @@
+# Landing page traffic on top of the portal and platform default-deny. The page pod: ingress only
+# from the public-gateway proxy on 8080; no egress at all (it serves files from its ConfigMaps).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: landing, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: landing}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress: []
+---
+# The public-gateway proxy may send to the landing page (shipped here, so the edge gains this path
+# only with the route).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: public-gateway-to-landing, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: public-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: portal}}
+          podSelector: {matchLabels: {app: landing}}
+      ports: [{port: 8080, protocol: TCP}]
