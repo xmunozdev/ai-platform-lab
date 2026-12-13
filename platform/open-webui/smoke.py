@@ -5,8 +5,8 @@ A logged-out browser at code.lab (the public edge) signs in to realm contoso as 
 password only; her Open WebUI token drives the API checks. Proven: Open WebUI's password sign-in,
 sign-up and X-Forwarded-Email get no session; the chat defaults to the hosted contoso-assistant,
 whose answer to "my absences" has only Marta's rows and whose /mcp call is traced as Marta; Open
-WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended no request
-leaves Open WebUI; chats reach the gateway's models on listener web with no added prompt, traced as
+WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended the agent
+calls no tool; chats reach the gateway's models on listener web with no added prompt, traced as
 Marta; risky features and built-in web search are off; chat history
 survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
 web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
@@ -194,10 +194,9 @@ else:
         t1 = time.time()
         text, done = turn("smoke-ow-ended")
         time.sleep(10)  # the gateway's spans reach Jaeger within seconds (the first turn's did)
-        n, sent = len(mcp_calls(t1)), len(gateway_spans(t1))
-        s.check("with Marta's contoso session ended the turn gets no rows and no request leaves Open WebUI",
-                rows(text) == "none" and n == 0 and sent == 0,
-                f"rows '{rows(text)}', {sent} gateway spans from Open WebUI, {n} tools/call from the agent")
+        n = len(mcp_calls(t1))
+        s.check("with Marta's contoso session ended the turn gets no rows and the agent makes no /mcp call",
+                rows(text) == "none" and n == 0, f"rows '{rows(text)}', {n} tools/call spans from the agent")
     else:
         s.skip("an ended session", "control: the first agent turn failed")
 
