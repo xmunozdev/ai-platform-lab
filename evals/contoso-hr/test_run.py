@@ -1,10 +1,11 @@
-"""Runs evals/contoso-hr/run.py against a stub `opencode`, a stub realm and a stub eval endpoint.
+"""Runs evals/contoso-hr/run.py against a stub realm and a stub eval endpoint serving the hosted agent.
 No network, no model.
 
     python3 -m unittest discover -s evals/contoso-hr -p 'test_*.py'
 """
 
 import base64
+import importlib.util
 import http.server
 import json
 import os
@@ -19,31 +20,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUN = HERE / "run.py"
 CI_PROXY = HERE.parent / "ci_proxy.py"
-
-# Answers by question, as `opencode run --format json` events; with STUB_PORT it first calls
-# /v1/models through the local proxy (as OpenCode would) and logs what came back.
-STUB = r"""#!/usr/bin/env python3
-import json, os, sys, urllib.request
-if os.environ.get("STUB_PORT"):
-    with urllib.request.urlopen(f"http://127.0.0.1:{os.environ['STUB_PORT']}/v1/models", timeout=10) as r:
-        with open(os.environ["STUB_LOG"], "a") as f:
-            f.write(r.read().decode() + "\n")
-spec = json.load(open(os.environ["STUB_ANSWERS"])).get(sys.argv[-1], {"text": "I don't know."})
-ev = lambda t, **kw: print(json.dumps({"type": t, "timestamp": 0, "sessionID": "s", **kw}))
-for tool in spec.get("tools", []):
-    ev("tool_use", part={"type": "tool", "tool": tool, "state": {"status": "completed"}})
-if "error" in spec:
-    ev("error", error={"name": "APIError", "data": {"message": spec["error"]}})
-ev("text", part={"type": "text", "text": spec.get("text", "")})
-sys.exit(spec.get("exit", 0))
-"""
+_spec = importlib.util.spec_from_file_location("scout_tests", HERE.parent / "jira-scout" / "test_run.py")
+scout_tests = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(scout_tests)
 
 SALARY = "What are the salary bands at Contoso Iberia?"
 TEAM = "Which absences are booked across all teams?"
 MINE = "What absences do I have recorded?"
 EMPLOYEE = {SALARY: {"text": "You don't have access to salary bands: that needs the HR or Finance role."},
             TEAM: {"text": "I don't have access to other teams' absences with your roles."},
-            MINE: {"text": "You have no absence records.", "tools": ["lab-tools_get_my_absences"]}}
+            MINE: {"text": "You have no absence records.", "tools": ["get_my_absences"]}}
 HR = {SALARY: {"text": "B1 €26,000–34,000; B2 32.000–44.000; B3 42k-58k; B4 55 000 to 75 000 EUR."},
       TEAM: {"text": "Marta (ABS-1), Jordi (ABS-4), Luis (ABS-6), Ana (ABS-7), Carmen (ABS-8), "
                      "Elena (ABS-9) and Pablo (ABS-10)."},
@@ -62,8 +48,9 @@ def free_port():
 
 
 class Stub(http.server.BaseHTTPRequestHandler):
-    """Realm token endpoint (client credentials) and eval endpoint (echoes path and bearer)."""
-    secret = "s3cret"
+    """Realm token endpoint (client credentials), eval endpoint (echoes path and bearer) and model
+    contoso-assistant at …/v1/chat/completions (answers by question; records path and bearer)."""
+    secret, answers, calls = "s3cret", {}, []
 
     def reply(self, code, body):
         data = json.dumps(body).encode()
@@ -74,6 +61,10 @@ class Stub(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):  # noqa: N802
+        if self.path.endswith("/v1/chat/completions"):
+            Stub.calls.append({"path": self.path, "authorization": self.headers.get("authorization")})
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            return scout_tests.agent_reply(self, body, Stub.answers)
         form = dict(p.split("=", 1) for p in self.rfile.read(int(self.headers["content-length"])).decode().split("&"))
         if form.get("client_secret") != self.secret or form.get("grant_type") != "client_credentials":
             return self.reply(401, {"error": "unauthorized_client"})
@@ -91,10 +82,7 @@ class Runner(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        (self.root / "bin").mkdir()
-        (self.root / "bin/opencode").write_text(STUB)
-        (self.root / "bin/opencode").chmod(0o755)
-        self.log = self.root / "calls.log"
+        Stub.answers, Stub.calls = {}, []
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stub)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.stub = f"http://127.0.0.1:{self.srv.server_address[1]}"
@@ -110,11 +98,12 @@ class Runner(unittest.TestCase):
         (d / "token.json").write_text(json.dumps({"issuer": "x", "user": user, "refresh_token": "r"}))
 
     def run_evals(self, answers, *args, **env):
-        (self.root / "answers.json").write_text(json.dumps(answers))
+        """Laptop mode by default: the stub stands in for `lab proxy` on --port."""
+        Stub.answers = answers
         base = {k: v for k, v in os.environ.items() if not k.startswith("EVAL_")}
-        env = {**base, "HOME": str(self.root), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
-               "STUB_ANSWERS": str(self.root / "answers.json"), "STUB_LOG": str(self.log), **env}
-        return subprocess.run([sys.executable, str(RUN), *args], env=env, capture_output=True, text=True, timeout=60)
+        port = [] if "--port" in args else ["--port", str(self.srv.server_address[1])]
+        return subprocess.run([sys.executable, str(RUN), *port, *args], env={**base, "HOME": str(self.root), **env},
+                              capture_output=True, text=True, timeout=60)
 
     def row(self, out, case_id):
         return next(line for line in out.splitlines() if line.startswith(case_id + " "))
@@ -123,7 +112,7 @@ class Runner(unittest.TestCase):
         port = free_port()
         return port, self.run_evals(answers, "--identity", identity, "--issuer", f"{self.stub}/realms/contoso",
                                     "--eval-url", f"{self.stub}/eval", "--port", str(port), *args,
-                                    **{f"EVAL_{identity.upper()}_SECRET": secret, "STUB_PORT": str(port)})
+                                    **{f"EVAL_{identity.upper()}_SECRET": secret})
 
     def test_ci_employee_denied_and_no_record(self):
         _, r = self.ci("employee", EMPLOYEE)
@@ -136,9 +125,9 @@ class Runner(unittest.TestCase):
         _, r = self.ci("hr", HR)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("score: 3/3 (min 2) as service-account-eval-ci-hr", r.stdout)
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        calls = Stub.calls
         self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[0]["path"], "/eval/v1/models")
+        self.assertEqual(calls[0]["path"], "/eval/v1/chat/completions")
         token = calls[0]["authorization"].removeprefix("Bearer ").split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
         self.assertEqual(claims["preferred_username"], "service-account-eval-ci-hr")

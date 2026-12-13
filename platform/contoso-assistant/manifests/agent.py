@@ -7,7 +7,9 @@ lab-gateway with that token: model `coder` and `/mcp` on listener http. Keycloak
 subject token (signature, expiry, and that this client is in its audience); a token it refuses →
 401. The prompt and the tool list come from the catalog (catalog.json, catalog/chat_prompt.py);
 the caller's system messages, tools and tool results are dropped. A run ends after MAX_TOOL_CALLS
-tool calls. Standard library only; logs carry no tokens, prompts or tool data.
+tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
+the catalog as `other`), so evals can check them. Standard library only; logs carry no tokens,
+prompts or tool data.
 """
 
 import base64
@@ -29,6 +31,7 @@ MODEL = "coder"
 MAX_TOOL_CALLS = 8
 MAX_BODY = 1 << 20
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
+TOOLS_HEADER = "X-Agent-Tools"
 EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
 
@@ -175,13 +178,13 @@ def model(token, messages, tools, post=http):
 
 
 def run(user_token, messages, catalog, secret, post=http):
-    """(answer text, tool calls made, usage)."""
+    """(answer text, names of the tool calls asked for, usage)."""
     prompt, allowed = catalog
     token = exchange(user_token, secret, post)
     mcp = Mcp(token, post)
     tools = function_tools(mcp.start(), allowed)
     names = {t["function"]["name"] for t in tools}
-    convo, calls, usage = conversation(messages, prompt), 0, {}
+    convo, calls, usage = conversation(messages, prompt), [], {}
     while True:
         msg, u = model(token, convo, tools, post)
         for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
@@ -189,7 +192,7 @@ def run(user_token, messages, catalog, secret, post=http):
         tcs = msg.get("tool_calls") or []
         if not tcs:
             return msg.get("content") or "", calls, usage
-        if calls + len(tcs) > MAX_TOOL_CALLS:
+        if len(calls) + len(tcs) > MAX_TOOL_CALLS:
             return STOPPED, calls, usage
         convo.append({"role": "assistant", "content": msg.get("content"), "tool_calls": tcs})
         for tc in tcs:
@@ -204,7 +207,7 @@ def run(user_token, messages, catalog, secret, post=http):
                 result = "Tool error: arguments are not a JSON object"
             else:
                 result = mcp.call(fn["name"], args)
-            calls += 1
+            calls.append(fn.get("name") if fn.get("name") in allowed else "other")
             convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
 
 
@@ -259,17 +262,19 @@ class Handler(BaseHTTPRequestHandler):
         except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
             self.log_message("run failed: %s", e.__class__.__name__ + (f": {e}" if isinstance(e, Upstream) else ""))
             return self.error(502, "the agent could not complete the run")
-        self.log_message("run done: %d tool calls, %d tokens", calls, int(usage.get("total_tokens") or 0))
+        self.log_message("run done: %d tool calls, %d tokens", len(calls), int(usage.get("total_tokens") or 0))
+        tools = [(TOOLS_HEADER, ",".join(calls))]
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
         if req.get("stream"):
             chunk = {**base, "object": "chat.completion.chunk",
                      "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
-            return self.send(200, f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", "text/event-stream")
+            return self.send(200, f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", "text/event-stream", tools)
         # Zero usage: lab-gateway already metered the run's own model calls against the user's budget
         # and would count them twice if this response reported them.
         zero = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         self.send(200, {**base, "object": "chat.completion", "usage": zero,
-                        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]},
+                  extra=tools)
 
     def log_message(self, fmt, *args):  # no query strings, headers or bodies
         sys.stderr.write("%s %s\n" % (self.command or "-", fmt % args))

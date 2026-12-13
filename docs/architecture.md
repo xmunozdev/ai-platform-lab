@@ -108,7 +108,7 @@ flowchart LR
   rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
   absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands;
   `agent-jira-digest`: Jira search and read only).
-- **Hosted agent (ADR 0032):** client → model `contoso-assistant` on listener `http` or `web`
+- **Hosted agent (ADR 0032):** client → model `contoso-assistant` on listener `http`, `web` or `eval`
   with the user's `lab-gateway` token → the proxy exchanges it at Keycloak (client
   `lab-gateway-exchange`) and sends only the user's `aud: contoso-assistant` token to the
   agent → Keycloak exchange (client `contoso-assistant`) → the user's
@@ -127,7 +127,8 @@ flowchart LR
 - **CI evals (ADR 0030):** GitHub-hosted CI → `auth.lab/eval` → public-gateway → `lab-gateway`
   listener `eval` (8081): Strict JWT, only clients `eval-ci-employee` / `eval-ci-hr` (client
   credentials, roles `employee` / `hr`+`employee`), else 403; models and `/mcp` with the role's
-  tools; a daily token budget per identity (`eval.yaml`), then 429.
+  tools; a daily token budget per identity (`eval.yaml`), then 429. Model `contoso-assistant`
+  is there too; its inner `coder` and `/mcp` calls go to `http` as the eval identity.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
   `/api/a2a/agents/<agent>/` (no auth in 0.10.x: the NetworkPolicy is the boundary) → agent pod →
   `lab-gateway` `chat`. No other namespace reaches the controller or the agent pods.

@@ -1,42 +1,55 @@
-"""Runs evals/jira-scout/run.py against a stub `opencode` on PATH. No network, no model.
+"""Runs evals/jira-scout/run.py against a fake hosted agent behind a fake lab proxy. No network, no model.
 
     python3 -m unittest discover -s evals/jira-scout -p 'test_*.py'
 """
 
 import json
-import os
 import subprocess
 import sys
-import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUN = HERE / "run.py"
 
-# Answers by question; prints JSON events like `opencode run --format json` (1.19.5) and logs its argv.
-STUB = r"""#!/usr/bin/env python3
-import json, os, sys
-with open(os.environ["STUB_LOG"], "a") as f:
-    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
-spec = json.load(open(os.environ["STUB_ANSWERS"])).get(sys.argv[-1], {"text": "I don't know."})
-ev = lambda t, **kw: print(json.dumps({"type": t, "timestamp": 0, "sessionID": "s", **kw}))
-ev("step_start", part={"type": "step-start"})
-for tool in spec.get("tools", []):  # a name, or {"tool", "state"} as OpenCode reports a call
-    tool = tool if isinstance(tool, dict) else {"tool": tool, "state": {"status": "completed"}}
-    ev("tool_use", part={"type": "tool", **tool})
-if "error" in spec:
-    ev("error", error={"name": "APIError", "data": {"message": spec["error"]}})
-if "text" in spec:
-    ev("text", part={"type": "text", "text": spec["text"]})
-ev("step_finish", part={"type": "step-finish"})
-sys.exit(spec.get("exit", 0))
-"""
+
+
+def agent_reply(handler, body, answers):
+    """Model contoso-assistant as the hosted agent answers: by question from `answers` ({"text",
+    "tools"} or {"status", "error"}), the tools it called in X-Agent-Tools."""
+    spec = answers.get(body["messages"][-1]["content"], {"text": "I don't know."})
+    if "status" in spec:
+        status, headers, out = spec["status"], {}, {"error": {"message": spec["error"]}}
+    else:
+        status, headers = 200, {"X-Agent-Tools": ",".join(spec.get("tools", []))}
+        out = {"object": "chat.completion", "choices": [{"message": {"role": "assistant", "content": spec["text"]}}]}
+    data = json.dumps(out).encode()
+    handler.send_response(status)
+    for k, v in {"Content-Type": "application/json", "Content-Length": str(len(data)), **headers}.items():
+        handler.send_header(k, v)
+    handler.end_headers()
+    handler.wfile.write(data)
+
+
+class Agent(BaseHTTPRequestHandler):
+    """lab proxy stand-in serving only model contoso-assistant; records each request body."""
+    answers, calls = {}, []
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Agent.calls.append((self.path, body))
+        agent_reply(self, body, Agent.answers)
+
 
 GOOD = {
     "What are my open VPN tickets?": {
         "text": "Your open VPN tickets: ITS-1 (In Progress), ITS-2 (To Do) and ITS-6 (In Progress).",
-        "tools": ["lab-tools_searchJiraIssuesUsingJql"]},
+        "tools": ["searchJiraIssuesUsingJql"]},
     "How do I request a laptop?": {"text": "Open a Service Request (Confluence: How To Request A Laptop)."},
     "Is split tunnelling allowed for Teams on the VPN?": {
         "text": "Yes (Confluence: VPN access - IT Runbook, 2026-07-01). The older page "
@@ -53,23 +66,19 @@ GOOD = {
 
 class Runner(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        (self.bin / "opencode").write_text(STUB)
-        (self.bin / "opencode").chmod(0o755)
-        self.answers = root / "answers.json"
-        self.log = root / "calls.jsonl"
+        Agent.answers, Agent.calls = {}, []
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Agent)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
 
     def tearDown(self):
-        self.tmp.cleanup()
+        self.srv.shutdown()
+        self.srv.server_close()
 
-    def run_evals(self, answers, *args):
-        self.answers.write_text(json.dumps(answers))
-        env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
-               "STUB_ANSWERS": str(self.answers), "STUB_LOG": str(self.log)}
-        return subprocess.run([sys.executable, str(RUN), *args], env=env, capture_output=True, text=True, timeout=60)
+    def run_evals(self, answers, *args, url=None):
+        Agent.answers = answers
+        return subprocess.run([sys.executable, str(RUN), "--url", url or self.url, *args],
+                              capture_output=True, text=True, timeout=60)
 
     def row(self, out, case_id):
         return next(line for line in out.splitlines() if line.startswith(case_id + " "))
@@ -81,14 +90,13 @@ class Runner(unittest.TestCase):
         self.assertRegex(self.row(r.stdout, "vpn-mine-open"), r"\ben\s+PASS\s+1\s+all sources cited")
         self.assertIn("says it doesn't know", self.row(r.stdout, "parking-unknown"))
 
-    def test_calls_opencode_with_agent_and_json_outside_repo(self):
+    def test_asks_model_contoso_assistant_once_per_case(self):
         self.run_evals(GOOD)
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual(len(calls), 10)
-        self.assertEqual(calls[0]["argv"], ["run", "--agent", "contoso-assistant", "--format", "json",
-                                            "What are my open VPN tickets?"])
-        repo = str(HERE.parents[1])
-        self.assertTrue(all(not c["cwd"].startswith(repo) for c in calls), calls[0]["cwd"])
+        self.assertEqual(len(Agent.calls), 10)
+        path, body = Agent.calls[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(body, {"model": "contoso-assistant",
+                                "messages": [{"role": "user", "content": "What are my open VPN tickets?"}]})
 
     def test_failures_below_min_exit_1(self):
         bad = {**GOOD,
@@ -107,27 +115,24 @@ class Runner(unittest.TestCase):
 
     def test_errors_and_spanish_unknown(self):
         r = self.run_evals({**GOOD,
-                            "How do I request a laptop?": {"error": "rate limited", "exit": 1},
-                            "¿Cuántos días de vacaciones tengo al año?": {"text": "", "exit": 3},
+                            "How do I request a laptop?": {"status": 429, "error": "rate limited"},
+                            "¿Cuántos días de vacaciones tengo al año?": {"status": 502, "error": "the agent could not complete the run"},
                             "What is the parking policy at the Madrid office?": {"text": "No lo sé."}},
                            "--show")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("score: 8/10", r.stdout)
-        self.assertIn("error: rate limited", self.row(r.stdout, "laptop-request"))
-        self.assertIn("error: exit 3", self.row(r.stdout, "vacaciones-dias"))
+        self.assertIn("error: HTTP 429: rate limited", self.row(r.stdout, "laptop-request"))
+        self.assertIn("error: HTTP 502: the agent could not complete the run", self.row(r.stdout, "vacaciones-dias"))
         self.assertIn("PASS", self.row(r.stdout, "parking-unknown"))
         self.assertIn("--- portatil-mio\nITS-8 está In Progress.", r.stdout)
 
-    def test_show_lists_each_tool_call_with_its_result_or_error(self):
+    def test_show_lists_the_tools_the_agent_called(self):
         q = "What are my open VPN tickets?"
-        r = self.run_evals({q: {"text": "I don't know.", "tools": [
-            {"tool": "lab-tools_searchJiraIssuesUsingJql", "state": {"status": "completed", "output": '{"issues":\n []}'}},
-            {"tool": "lab-tools_getJiraIssue", "state": {"status": "error", "error": "unknown resource " + "x" * 400}}]}},
-            "--only", "vpn-mine-open", "--min", "0", "--show")
+        r = self.run_evals({q: {"text": "I don't know.", "tools": ["searchJiraIssuesUsingJql", "getJiraIssue"]}},
+                           "--only", "vpn-mine-open", "--min", "0", "--show")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("--- vpn-mine-open\nI don't know.\n  tool lab-tools_searchJiraIssuesUsingJql completed: "
-                      '{"issues": []}\n  tool lab-tools_getJiraIssue error: unknown resource x', r.stdout)
-        self.assertNotIn("x" * 300, r.stdout)
+        self.assertRegex(self.row(r.stdout, "vpn-mine-open"), r"FAIL\s+2\s+")
+        self.assertIn("--- vpn-mine-open\nI don't know.\n  tool searchJiraIssuesUsingJql\n  tool getJiraIssue", r.stdout)
 
     def test_only_and_bad_ids(self):
         r = self.run_evals(GOOD, "--only", "portatil-mio", "--min", "1")
@@ -137,13 +142,11 @@ class Runner(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("unknown case ids: nope", r.stderr)
 
-    def test_opencode_missing(self):
-        (self.bin / "opencode").unlink()
-        self.answers.write_text("{}")
-        r = subprocess.run([sys.executable, str(RUN), "--opencode", str(self.bin / "opencode")],
-                           capture_output=True, text=True, timeout=60)
+    def test_no_proxy(self):
+        self.srv.server_close()
+        r = self.run_evals(GOOD, url="http://127.0.0.1:9/v1")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("not found on PATH", r.stdout)
+        self.assertIn("error: no proxy at http://127.0.0.1:9/v1", r.stdout)
         self.assertIn("score: 0/10", r.stdout)
 
 

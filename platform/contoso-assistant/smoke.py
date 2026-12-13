@@ -7,36 +7,57 @@ token, or hers with an altered signature, gets 401; a model that keeps calling t
 Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
 them for aud contoso-assistant); no token gets 401. Ana, not Luis: the agentgateway smoke spends Luis's budget.
+On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
+figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
+no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py."""
 import json, os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Contoso, Smoke, jload, secret_env
 
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
+
 URL = "http://contoso-assistant.agents.svc.cluster.local:8080/v1/chat/completions"
 GW = "http://lab-gateway.platform.svc.cluster.local/v1"
+EVAL = "http://lab-gateway.platform.svc.cluster.local:8081/v1/chat/completions"
 s = Smoke("platform/contoso-assistant")
 gw = s.probe("platform", "smoke-ca-gw", {"gateway.networking.k8s.io/gateway-name": "lab-gateway"}, image=s.CURL)
 # Its own egress allows the agent (e2e/): only the agent's ingress stops it.
 outsider = s.probe("agents", "smoke-ca-outsider", {"smoke-role": "contoso-assistant-outsider"}, image=s.CURL)
 client = s.probe("platform", "smoke-ca-client", {"lab.ai/gateway-client": "true"}, image=s.CURL)
-s.ready(gw, outsider, client)
+evalpod = s.probe("platform", "smoke-ca-eval", {"gateway.networking.k8s.io/gateway-name": "public-gateway",
+                                                "smoke-role": "contoso-assistant-eval"}, image=s.CURL)
+s.ready(gw, outsider, client, evalpod)
 ct = Contoso(s, "ca")
 if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret")]):
     s.bad("Marta's tokens", "couldn't create the smoke's copy of lab-cli")
 
 
-def ask(token, question, timeout=90, pod=gw, url=URL):
-    """(status, answer text or error) of one chat completion: the agent's Service from the gateway's
-    label by default, or lab-gateway's listener http from a gateway client (pod=client, url=GW)."""
+def ask(token, question, timeout=90, pod=gw, url=URL, tools=False):
+    """(status, answer text or error[, X-Agent-Tools]) of one chat completion: the agent's Service from the
+    gateway's label by default, or lab-gateway's listener http from a gateway client (pod=client, url=GW)."""
     auth = ["-H", f"Authorization: Bearer {token}"] if token else []
     body = json.dumps({"model": "contoso-assistant", "messages": [{"role": "user", "content": question}]})
-    code, text = s.curl(pod, url, "-X", "POST", *auth, "-H", "content-type: application/json", "-d", body, timeout=timeout)
+    code, text = s.curl(pod, url, "-D", "-", "-X", "POST", *auth, "-H", "content-type: application/json", "-d", body,
+                        timeout=timeout)
+    head, _, text = text.replace("\r\n", "\n").rpartition("\n\n") if "\n\n" in text else ("", "", text)
+    called = next((l.split(":", 1)[1].strip() for l in head.splitlines() if l.lower().startswith("x-agent-tools:")), None)
     d = jload(text, {}) or {}
     try:
-        return code, d["choices"][0]["message"]["content"]
+        answer = d["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        return code, text[:160]
+        answer = text[:160]
+    return (code, answer, called) if tools else (code, answer)
+
+
+def client_token(client):
+    """An eval client's client-credentials access token (its secret is the one Keycloak generated)."""
+    out = ct._sh('cs="$(curl -sS -m 30 -H "Authorization: Bearer $AT" "$KC/admin/realms/contoso/clients/$2/client-secret" '
+                 '| sed -n "s/.*\\"value\\":\\"\\([^\\"]*\\)\\".*/\\1/p")"; '
+                 'curl -sS -m 30 -u "$1:$cs" -d grant_type=client_credentials "$KC/realms/contoso/protocol/openid-connect/token"',
+                 client, ct._client_id(client))
+    return (jload(out, {}) or {}).get("access_token", "")
 
 
 rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", str(text))), key=lambda x: int(x[4:]))) or "none"
@@ -63,9 +84,10 @@ code, d = s.curl(client, GW + "/models", "-H", f"Authorization: Bearer {ct.mint(
 ids = sorted(m.get("id", "") for m in (jload(d, {}) or {}).get("data", []))
 s.check("lab-gateway's /v1/models lists contoso-assistant", code == 200 and "contoso-assistant" in ids, f"HTTP {code}: {ids}")
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
-code, answer = via("marta")
-marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only: the gateway exchanged her token",
-                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3", f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
+code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
+marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only, and the answer names the tool called",
+                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3" and called == "get_my_absences",
+                   f"HTTP {code}, rows {rows(answer)}, tools {called!r}: {str(answer)[-160:]}")
 code, answer = via("ana")
 s.check("Ana asking the same gets her row (ABS-7), not Marta's", code == 200 and rows(answer) == "ABS-7",
         f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
@@ -73,4 +95,19 @@ s.denial("model contoso-assistant on lab-gateway without a token gets 401", cont
          blocked=ask("", "What are my absences?", pod=client, url=GW + "/chat/completions")[0] == 401)
 s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
          blocked=s.curl(outsider, URL, "-o", "/dev/null", timeout=5)[0] == 0)
+
+# ---------------------------------------------------------------- listener eval (CI's eval identities)
+BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))
+figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands", [])) for k, v in b.items()
+        if isinstance(v, int) and v >= 1000}
+shown = lambda text: sorted(f for f in figs if f in str(text))
+bands = lambda client: ask(client_token(client), "Use get_salary_bands.", pod=evalpod, url=EVAL, tools=True)
+code, answer, called = bands("eval-ci-hr")
+hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-band figures and the answer names get_salary_bands",
+             code == 200 and bool(shown(answer)) and called == "get_salary_bands",
+             f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+code, answer, called = bands("eval-ci-employee")
+s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
+         blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
+         why=f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
 s.done()

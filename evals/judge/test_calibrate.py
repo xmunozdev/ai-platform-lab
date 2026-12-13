@@ -1,4 +1,4 @@
-"""capture.py against a stub `opencode`, calibrate.py against a fake gateway. No network, no model.
+"""capture.py and calibrate.py against a fake gateway (the hosted agent and judge). No network, no model.
 
     python3 -m unittest discover -s evals/judge -p 'test_*.py'
 """
@@ -13,7 +13,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from test_judge import GOOD, STUB, Gateway
+from test_judge import GOOD, Gateway
 
 HERE = Path(__file__).resolve().parent
 
@@ -90,21 +90,21 @@ class Capture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        (self.root / "opencode").write_text(STUB)
-        (self.root / "opencode").chmod(0o755)
-        (self.root / "answers.json").write_text(json.dumps(
-            {**GOOD, "How do I request a laptop?": {"error": "rate limited", "exit": 1}}))
+        Gateway.status, Gateway.calls = 200, []
+        Gateway.answers = {**GOOD, "How do I request a laptop?": {"status": 429, "error": "rate limited"}}
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.out = self.root / "calibration.jsonl"
 
     def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
         self.tmp.cleanup()
 
     def capture(self, *args):
-        env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
-               "STUB_ANSWERS": str(self.root / "answers.json"), "STUB_LOG": str(self.root / "calls.jsonl")}
-        return subprocess.run([sys.executable, str(HERE / "capture.py"), "--out", str(self.out),
-                               "--pages", "https://pages.example", *args],
-                              env=env, capture_output=True, text=True, timeout=60)
+        url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
+        return subprocess.run([sys.executable, str(HERE / "capture.py"), "--out", str(self.out), "--url", url,
+                               "--pages", "https://pages.example", *args], capture_output=True, text=True, timeout=60)
 
     def test_writes_30_unlabelled_rows_from_both_sets(self):
         r = self.capture()
@@ -117,7 +117,7 @@ class Capture(unittest.TestCase):
         self.assertTrue(data["vacaciones-dias-1"]["reference"].startswith("23 working days"))
         self.assertIn("https://pages.example/zentravo-release-notes.txt", data["pages-unknown-1"]["question"])
         self.assertEqual((data["laptop-request-1"]["answer"], data["laptop-request-1"]["note"]),
-                         ("", "agent error: rate limited"))
+                         ("", "agent error: HTTP 429: rate limited"))
 
     def test_does_not_overwrite_labels(self):
         self.out.write_text('{"id": "x", "label": "pass"}\n')

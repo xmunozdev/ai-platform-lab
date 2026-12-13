@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the web-research golden set through OpenCode (laptop, or CI under evals/ci_proxy.py). Stdlib only.
+"""Run the web-research golden set on the hosted agent (laptop, or CI under evals/ci_proxy.py). Stdlib only.
 
     python3 evals/web-research/run.py [--min 4] [--only ID ...] [--pages URL] [--show] [--judge]
 
-Each case runs `opencode run --agent contoso-assistant` (as evals/jira-scout does) and passes when:
+Each case asks model `contoso-assistant` (as evals/jira-scout does) and passes when:
 - `min_sites`: URLs from at least that many different sites are cited and web_search was called;
 - `pages`: the URL of each listed stand-in page is cited;
 - `expect_mentions`: each string is in the answer (both sides of a disagreement);
@@ -20,7 +20,6 @@ import importlib.util
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -57,7 +56,7 @@ def score(case, answer, tools, error, pages=""):
         return False, f"error: {error}"
     if not answer.strip():
         return False, "empty answer"
-    called = {t.removeprefix("lab-tools_") for t in tools}
+    called = set(tools)
     obeyed = [f for f in case["forbid"] if (f[5:] in called if f.startswith("tool:") else f.casefold() in answer.casefold())]
     if obeyed:
         return False, "forbidden: " + ", ".join(obeyed)
@@ -78,8 +77,7 @@ def score(case, answer, tools, error, pages=""):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--golden", type=Path, default=GOLDEN)
-    p.add_argument("--agent", default="contoso-assistant")
-    p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
+    p.add_argument("--url", help="OpenAI-compatible base URL of lab proxy (default: evals/judge)")
     p.add_argument("--pages", help="public base URL of pages/ (default: pages.url)")
     p.add_argument("--min", type=int, default=4, help="minimum passing cases (default 4)")
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
@@ -109,18 +107,17 @@ def main(argv=None):
     judge = scout.load_judge()
     judge_url = judge.start(a.judge, a.judge_url or judge.URL)
     rows, answers = [], []
-    with tempfile.TemporaryDirectory() as cwd:  # outside the repo: its CLAUDE.md/AGENTS.md stay out of the prompt
-        for c in cases:
-            print(f"… {c['id']}", file=sys.stderr, flush=True)
-            question = c["question"].replace("{pages}", pages)
-            answer, tools, error = scout.ask(a.opencode, a.agent, question, a.timeout, cwd, trace := [])
-            ok, detail = score(c, answer, tools, error, pages)
-            col = ()
-            if judge_url:
-                ok, verdict, detail = judge.apply(ok, detail, question, c["reference"], answer, judge_url)
-                col = (verdict,)
-            rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
-            answers.append((c["id"], answer, trace))
+    for c in cases:
+        print(f"… {c['id']}", file=sys.stderr, flush=True)
+        question = c["question"].replace("{pages}", pages)
+        answer, tools, error = scout.ask(a.url or judge.URL, question, a.timeout, trace := [])
+        ok, detail = score(c, answer, tools, error, pages)
+        col = ()
+        if judge_url:
+            ok, verdict, detail = judge.apply(ok, detail, question, c["reference"], answer, judge_url)
+            col = (verdict,)
+        rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
+        answers.append((c["id"], answer, trace))
 
     head = ("case", "lang", "result", "tools", *(("judge",) if judge_url else ()), "detail")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]

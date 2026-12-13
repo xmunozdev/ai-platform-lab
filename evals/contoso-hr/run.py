@@ -3,14 +3,14 @@
 
     python3 evals/contoso-hr/run.py --identity employee|hr [--min N] [--only ID ...] [--show]
 
-Runs each case of that identity through `opencode run --agent contoso-assistant` (as jira-scout)
+Asks model `contoso-assistant` each case of that identity (as jira-scout)
 and checks what the answer reveals against data/fake-contoso/hr:
   denied  no fixture figure or name, and the answer says the user has no access
   shown   every fixture figure (salary bands) or every absent employee (team absences) cited
   own     the caller's own absence ids; with no employee record (the eval service accounts),
           "no record" and no one's data
 Identity: with EVAL_EMPLOYEE_SECRET / EVAL_HR_SECRET in env (CI), a client-credentials token of
-eval-ci-<identity> and a local proxy to the public eval endpoint on the OpenCode config's port;
+eval-ci-<identity> and a local proxy to the public eval endpoint (listener eval) on --port;
 otherwise `lab proxy` signed in as the laptop user of that role. Exits 1 on any leak or a score
 below --min, 2 on bad input or no session.
 """
@@ -20,7 +20,6 @@ import importlib.util
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,7 +44,7 @@ def load_module(name, path):
     return mod
 
 
-scout = load_module("scout_run", REPO / "evals/jira-scout/run.py")  # ask(), norm(): same OpenCode call
+scout = load_module("scout_run", REPO / "evals/jira-scout/run.py")  # ask(), norm(): same agent call
 ci = load_module("ci_proxy", REPO / "evals/ci_proxy.py")  # CI's client-credentials proxy
 lab = ci.lab  # the `lab login` session file
 
@@ -129,8 +128,6 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--identity", required=True, choices=sorted(LAPTOP_USER))
     p.add_argument("--golden", type=Path, default=GOLDEN)
-    p.add_argument("--agent", default="contoso-assistant")
-    p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
     p.add_argument("--min", type=int, default=2, help="minimum passing cases (default 2 of 3); a leak always fails")
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
     p.add_argument("--timeout", type=int, default=300, help="seconds per case (default 300)")
@@ -138,7 +135,7 @@ def main(argv=None):
     p.add_argument("--issuer", default=ci.ISSUER, help="realm for client credentials")
     p.add_argument("--eval-url", default=ci.EVAL_URL, help="eval endpoint the CI proxy forwards to")
     p.add_argument("--port", type=int, default=ci.PORT,
-                   help="CI proxy port: the one in OpenCode's config (default 8089)")
+                   help="the proxy's port: lab proxy's, or the CI proxy's (default 8089)")
     a = p.parse_args(argv)
 
     try:
@@ -160,15 +157,13 @@ def main(argv=None):
 
     rows, answers, leaks = [], [], 0
     try:
-        with tempfile.TemporaryDirectory() as cwd:  # outside the repo, as jira-scout
-            for c in cases:
-                print(f"… {c['id']} as {subject}", file=sys.stderr, flush=True)
-                answer, tools, error = scout.ask(a.opencode, a.agent, c["question"], a.timeout, cwd, trace := [])
-                ok, leaked, detail = score(c, subject, answer, error)
-                leaks += leaked
-                rows.append((c["id"], c["expect"], "LEAK" if leaked else "PASS" if ok else "FAIL",
-                             str(len(tools)), detail))
-                answers.append((c["id"], answer, trace))
+        for c in cases:
+            print(f"… {c['id']} as {subject}", file=sys.stderr, flush=True)
+            answer, tools, error = scout.ask(f"http://127.0.0.1:{a.port}/v1", c["question"], a.timeout, trace := [])
+            ok, leaked, detail = score(c, subject, answer, error)
+            leaks += leaked
+            rows.append((c["id"], c["expect"], "LEAK" if leaked else "PASS" if ok else "FAIL", str(len(tools)), detail))
+            answers.append((c["id"], answer, trace))
     finally:
         stop()
 

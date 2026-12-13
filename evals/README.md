@@ -12,6 +12,10 @@ the laptop, and their scoring is unit-tested on fixed answers in `check`. Autome
 `evals` on those PRs only. `evals/ci_proxy.py --identity <i> -- <command>` runs any set as an
 eval identity (same proxy as contoso-hr's CI mode).
 
+Every runner asks model `contoso-assistant` (the hosted agent, the same one OpenCode's agent and the
+web chat use) at `/v1/chat/completions` through `lab proxy` (`--url` to override), or through
+`ci_proxy.py` on listener `eval`; the answer's `X-Agent-Tools` header names the tools it called.
+
 **`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
 conflicting VPN pages. A case passes when every expected source is cited.
 `test_golden.py` fails if a fixture key or title changes.
@@ -22,8 +26,8 @@ Run on the laptop (`lab login`, `lab proxy` running; data loaded):
 python3 evals/jira-scout/run.py --show
 ```
 
-Prints one row per case and `score: n/10 (min 8)`; `--show` adds each answer and its tool calls
-(status, start of the result or error), as for every runner. `--only <id> --min 1` reruns one case (free
+Prints one row per case and `score: n/10 (min 8)`; `--show` adds each answer and the names of the
+tools it called, as for every runner. `--only <id> --min 1` reruns one case (free
 tiers rate-limit). Unit tests run in `scripts/tests/run.sh`.
 
 **`web-research/`** (open public questions, skill `web-research`): 5 cases. Two live searches must
