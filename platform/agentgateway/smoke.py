@@ -112,8 +112,9 @@ s.denial("a pod in tools can't reach the proxy", control="route not found" in ou
 # ---------------------------------------------------------------- aliases, JWT, clients
 code, d = s.curl(client, GW + "/v1/models", "-H", f"authorization: Bearer {ct.token()}")
 d = jload(d, {}) or {}
-s.check("GET /v1/models lists only coder, fast and judge", sorted(m["id"] for m in d.get("data", [])) == ["coder", "fast", "judge"],
-        str(d)[:160])
+# contoso-assistant (platform/contoso-assistant) is listed too where it is deployed.
+s.check("GET /v1/models lists the aliases coder, fast and judge and no concrete model",
+        {m["id"] for m in d.get("data", [])} - {"contoso-assistant"} == {"coder", "fast", "judge"}, str(d)[:160])
 jbody = {"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "ok"}]}
 # The controller fetches the JWKS after the policy appears (retries every 15 s): until then, 401.
 wait_until(lambda: post(jbody, tries=1)[0] != 401, 90, step=3)

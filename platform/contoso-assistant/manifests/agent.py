@@ -259,13 +259,16 @@ class Handler(BaseHTTPRequestHandler):
         except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
             self.log_message("run failed: %s", e.__class__.__name__ + (f": {e}" if isinstance(e, Upstream) else ""))
             return self.error(502, "the agent could not complete the run")
-        self.log_message("run done: %d tool calls", calls)
+        self.log_message("run done: %d tool calls, %d tokens", calls, int(usage.get("total_tokens") or 0))
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
         if req.get("stream"):
             chunk = {**base, "object": "chat.completion.chunk",
                      "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
             return self.send(200, f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", "text/event-stream")
-        self.send(200, {**base, "object": "chat.completion", "usage": usage,
+        # Zero usage: lab-gateway already metered the run's own model calls against the user's budget
+        # and would count them twice if this response reported them.
+        zero = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        self.send(200, {**base, "object": "chat.completion", "usage": zero,
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})
 
     def log_message(self, fmt, *args):  # no query strings, headers or bodies

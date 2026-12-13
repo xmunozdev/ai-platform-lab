@@ -15,6 +15,7 @@ touches only `models.yaml`.
 | `fast` | `groq-gpt-oss-20b` → `groq-qwen-27b` → `gemini-flash-lite` → `openrouter-gemma` | small requests |
 | `judge` | `groq-gpt-oss-120b` → `groq-qwen-27b` → `gemini-flash` → `openrouter-gemma` | evals |
 
+Model `contoso-assistant` (`http`, `web`) is the hosted agent, shipped by `platform/contoso-assistant`.
 Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req/day) is always last.
 
 ## Listeners and auth (`manifests/auth.yaml`, ADR 0024)

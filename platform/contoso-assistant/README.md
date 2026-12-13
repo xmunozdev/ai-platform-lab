@@ -5,6 +5,11 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
 
 - Caller: `lab-gateway`'s proxy only (NetworkPolicy), with the user's token `aud:
   contoso-assistant`. No token or another audience → 401; Keycloak refusing the exchange → 401.
+- Gateway route (`manifests/gateway-model.yaml`, ns `platform`): model `contoso-assistant` on
+  listeners `http` and `web`; the proxy exchanges the caller's `lab-gateway` token (client
+  `lab-gateway-exchange`, Secret `platform/lab-gateway-exchange`) for `aud: contoso-assistant`.
+  Responses report zero `usage`: the budget already counted the run's `coder` calls. Listing on
+  `web` is checked by hand on the VM (smoke has no `azp: open-webui` token).
 - Hop: the agent exchanges it at Keycloak (client `contoso-assistant`, confidential) for the
   user's `aud: lab-gateway, lab-gateway-exchange` token, then calls model `coder` and `/mcp` on
   listener `http` with it, so the gateway's budgets, traces, role rules and contoso-hr exchange
@@ -22,6 +27,10 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
 - The VM's realm isn't re-imported: the owner made the client; its `lab-gateway-exchange`
   audience mapper is needed for contoso-hr tools (without it the exchange answers fine and
   contoso-hr's exchange at the gateway fails).
+- Through `lab-gateway`, a run must answer within the listener's 30 s backend timeout (to
+  headers; the agent sends them at the end), else 504 and the gateway's retry runs it again.
+- The token endpoint ref is checked as from kind `AgentgatewayModel`: Keycloak's ReferenceGrant
+  `agentgateway-jwks` lists it.
 - e2e: the model mock calls the tool named in the question and echoes its result; "again and
   again" makes it call tools forever.
 

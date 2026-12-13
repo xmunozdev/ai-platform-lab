@@ -58,6 +58,7 @@ flowchart LR
   ka -- "chat key" --> gw
   jd -- "own token, 2 Jira tools" --> gw
   jd --> kc
+  gw -- "model contoso-assistant (exchanged token)" --> ca
   ca -- "exchange (OBO)" --> kc
   ca -- "user's token: coder, /mcp" --> gw
   pgw -- "hub.lab, lab-admin login" --> hub
@@ -106,10 +107,14 @@ flowchart LR
   rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
   absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands;
   `agent-jira-digest`: Jira search and read only).
-- **Hosted agent (ADR 0032):** caller → `contoso-assistant` with the user's `aud:
-  contoso-assistant` token → Keycloak exchange (client `contoso-assistant`) → the user's
+- **Hosted agent (ADR 0032):** client → model `contoso-assistant` on listener `http` or `web`
+  with the user's `lab-gateway` token → the proxy exchanges it at Keycloak (client
+  `lab-gateway-exchange`) and sends only the user's `aud: contoso-assistant` token to the
+  agent → Keycloak exchange (client `contoso-assistant`) → the user's
   `aud: lab-gateway, lab-gateway-exchange` token → model `coder` and `/mcp` on listener `http`
   (contoso-hr's exchange follows as in OBO). Only the `lab-gateway` proxy reaches the agent.
+  `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
+  The agent reports zero usage: the budget counts its inner model calls once.
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
