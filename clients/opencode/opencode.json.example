@@ -14,7 +14,8 @@
       "models": {
         "coder": {},
         "fast": {},
-        "judge": {}
+        "judge": {},
+        "contoso-assistant": {}
       }
     }
   },

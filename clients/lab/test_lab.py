@@ -45,7 +45,7 @@ exit 0
 
 
 class Stub(http.server.BaseHTTPRequestHandler):
-    models = ["coder", "fast", "judge"]
+    models = ["coder", "contoso-assistant", "fast", "judge"]
     mcp = "json"  # how POST /mcp answers an initialize: json, sse or 404
     status = 200  # what every call answers instead, e.g. 401 like lab proxy without a session
     realm = "contoso"  # where Open WebUI's sign-in redirects
@@ -333,7 +333,7 @@ class TestTemplate(unittest.TestCase):
         oc = json.loads(TEMPLATE.read_text())
         lab = oc["provider"]["lab"]
         self.assertEqual(lab["options"], {"baseURL": "http://127.0.0.1:8089/v1"})  # no apiKey: the proxy adds the token
-        self.assertEqual(sorted(lab["models"]), ["coder", "fast", "judge"])
+        self.assertEqual(sorted(lab["models"]), ["coder", "contoso-assistant", "fast", "judge"])
 
     def test_lab_tools_enabled_without_oauth(self):
         oc = json.loads(TEMPLATE.read_text())

@@ -95,7 +95,7 @@ flowchart LR
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
-- **Tool call:** `contoso-assistant` (OpenCode's agent, or the hosted agent behind the web chat) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
+- **Tool call:** the hosted `contoso-assistant` (OpenCode's agent and the web chat's default model) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020). Sent once:
   `/mcp` has no gateway retry (tool calls may not be idempotent).
 - **Phone chat (ADRs 0026, 0031):** `code.lab` → public-gateway → Open WebUI, which signs the
@@ -220,6 +220,6 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 
 - Which agentgateway features are OSS vs Enterprise (gateway-issued OBO with `act`)?
 - Does OpenCode emit useful OTel traces? Its built-in web search (Exa) still bypasses the gateway
-  outside `contoso-assistant`, which allows only `web_search`/`web_fetch` on `/mcp`.
+  outside `contoso-assistant` (the hosted agent, which uses only `web_search`/`web_fetch` on `/mcp`).
 - Catalog → OpenCode sync: `arctl configure` doesn't list OpenCode (P7).
 - Do Atlassian Free plans support space-level restrictions?

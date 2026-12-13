@@ -25,7 +25,7 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("catalog/mcp", "catalog/agents", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests",
+        for d in ("catalog/mcp", "catalog/agents", "catalog/prompts", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests",
                   "platform/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
         for f in ("catalog/README.md", mcp.INVENTORY):
@@ -49,10 +49,8 @@ class McpCatalogTests(unittest.TestCase):
     def test_hand_edit_is_stale(self):
         self.assertEqual(mcp.stale(self.tmp), [])
         self.edit(f"{mcp.MANIFESTS}/tool-allowlist.yaml", '"hr", "finance"', '"hr", "finance", "employee"')
-        self.edit("catalog/agents/contoso-assistant.md", "  lab-tools_get_salary_bands: allow\n",
-                  "  lab-tools_get_salary_bands: allow\n  lab-tools_createJiraIssue: allow\n")
-        self.assertEqual(mcp.stale(self.tmp), [f"{mcp.MANIFESTS}/tool-allowlist.yaml",
-                                               "catalog/agents/contoso-assistant.md"])
+        self.edit("catalog/README.md", "`cite-sources`, `web-research` |", "`cite-sources` |")
+        self.assertEqual(mcp.stale(self.tmp), [f"{mcp.MANIFESTS}/tool-allowlist.yaml", "catalog/README.md"])
 
     def test_catalog_edit_without_rerun_is_stale(self):
         self.edit("catalog/mcp/contoso-hr.yaml", "roles: [hr, finance]", "roles: [hr]")
@@ -171,6 +169,12 @@ class McpCatalogTests(unittest.TestCase):
         self.inventory_rejects("agent jira-digest: no kagent Agent jira-digest in platform/x.yaml",
                                "manifest: platform/jira-digest/manifests/agent.yaml", "manifest: platform/x.yaml")
 
+    def test_agent_skills_come_from_its_prompt(self):
+        self.assertEqual(mcp.agent_skills(self.tmp, "contoso-assistant"), ["cite-sources", "web-research"])
+        self.edit("catalog/prompts/contoso-assistant.md", "load the `web-research` skill and follow it", "search")
+        self.assertEqual(mcp.agent_skills(self.tmp, "contoso-assistant"), ["cite-sources"])
+        self.assertIn("catalog/README.md", mcp.stale(self.tmp))
+
     def test_agent_data_class_follows_its_tools(self):
         servers = mcp.load_all(self.tmp)
         self.assertEqual(mcp.data_class(servers, "contoso-assistant"), "confidential")  # contoso-hr
@@ -178,7 +182,7 @@ class McpCatalogTests(unittest.TestCase):
         (self.tmp / "catalog/mcp/contoso-hr.yaml").write_text(hr)
         self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant"), "internal")
         self.assertRegex(mcp.outputs(mcp.load_all(self.tmp), self.tmp)["catalog/README.md"],
-                         r"\| \[`contoso-assistant`\].* \| internal \| `lab/coder` \|")
+                         r"\| \[`contoso-assistant`\].* \| internal \| `lab/contoso-assistant` \|")
 
 
 if __name__ == "__main__":
