@@ -133,7 +133,7 @@ def problems(name, text, allow, global_rules):
     if front.get("model") != "lab/coder":
         errs.append(f"model is {front.get('model')!r}, want 'lab/coder' (Groq's 8K/min can't fit the tool schemas)")
     if front.get("steps") != 16:
-        errs.append(f"steps is {front.get('steps')!r}, want 16 (Open WebUI's tool-round cap matches it)")
+        errs.append(f"steps is {front.get('steps')!r}, want 16")
     skill = [r for r in ruleset if match("skill", r[0])]
     for want in ("cite-sources", "web-research"):
         if not enabled("skill", ruleset) or not any(r[1] == want and r[2] == "allow" for r in skill):

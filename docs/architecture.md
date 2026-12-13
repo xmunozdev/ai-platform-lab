@@ -47,7 +47,7 @@ flowchart LR
   oc --> lab -- "api.lab + contoso JWT" --> pgw -- "listener http" --> gw
   lab -- "login (PKCE)" --> pgw
   ph -- "HTTPS" --> pgw --> kc
-  pgw -- "contoso login" --> owui -- "contoso JWT" --> gw
+  pgw -- "contoso login" --> owui -- "contoso JWT (models, web)" --> gw
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
   gw -- "token exchange" --> hr
@@ -95,12 +95,13 @@ flowchart LR
   alias chain. A 429/5xx/30 s timeout evicts the model 30 s and the retry lands on the next
   priority. Spans carry alias, provider model, tokens and the caller's `sub`
   (`enduser.pseudo.id`); never prompt text (ADR 0014).
-- **Tool call:** `contoso-assistant` (OpenCode, or the web chat with the same prompt) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
+- **Tool call:** `contoso-assistant` (OpenCode's agent, or the hosted agent behind the web chat) → `/mcp` → JWT validated and dropped → `cloudId` forced, CEL
   tool rules by role → Rovo with the gateway's read-only token (ADRs 0019, 0020). Sent once:
   `/mcp` has no gateway retry (tool calls may not be idempotent).
 - **Phone chat (ADRs 0026, 0031):** `code.lab` → public-gateway → Open WebUI, which signs the
-  user in to realm `contoso` → models on `lab-gateway` `web` and tools on `/mcp`, both with the
-  user's own token.
+  user in to realm `contoso` → models on `lab-gateway` `web` with the user's own token; default
+  model `contoso-assistant` (the hosted agent calls `/mcp` as the user). Open WebUI has no path
+  to `/mcp`.
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL

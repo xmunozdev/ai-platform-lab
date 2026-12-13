@@ -8,8 +8,8 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
 - Gateway route (`manifests/gateway-model.yaml`, ns `platform`): model `contoso-assistant` on
   listeners `http` and `web`; the proxy exchanges the caller's `lab-gateway` token (client
   `lab-gateway-exchange`, Secret `platform/lab-gateway-exchange`) for `aud: contoso-assistant`.
-  Responses report zero `usage`: the budget already counted the run's `coder` calls. Listing on
-  `web` is checked by hand on the VM (smoke has no `azp: open-webui` token).
+  Responses report zero `usage`: the budget already counted the run's `coder` calls. The web chat
+  (Open WebUI) defaults to it; its smoke covers listener `web`.
 - Hop: the agent exchanges it at Keycloak (client `contoso-assistant`, confidential) for the
   user's `aud: lab-gateway, lab-gateway-exchange` token, then calls model `coder` and `/mcp` on
   listener `http` with it, so the gateway's budgets, traces, role rules and contoso-hr exchange

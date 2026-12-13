@@ -35,7 +35,7 @@ Then `opencode` (model `coder`; agent `contoso-assistant` for the fake Jira/Conf
 [`clients/lab`](clients/lab/README.md), [`clients/opencode`](clients/opencode/README.md).
 
 **Phone:** `https://code.lab.xmunoz.dev` → realm contoso login (password, fake users) → Open WebUI chat
-with web search.
+on the hosted `contoso-assistant` (Jira, Confluence, HR, web search).
 
 `lab proxy` calls `https://api.lab.xmunoz.dev` (no tunnel). Fallback over SSH: `ssh_target=<you>@<vm>`
 and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tunnel up`.

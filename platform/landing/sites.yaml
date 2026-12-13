@@ -15,8 +15,8 @@ sites:
   - name: Contoso chat
     url: https://code.lab.xmunoz.dev/
     about: >-
-      Open WebUI: the Contoso assistant with the gateway's models and the MCP tools of the
-      signed-in user's roles. Role platform-admin is the chat's admin.
+      Open WebUI: the hosted contoso-assistant, with the MCP tools of the signed-in user's
+      roles, and the gateway's models. Role platform-admin is the chat's admin.
     enterprise: Copilot Chat / an internal ChatGPT
     access: {roles: [employee]}
   - name: Model API and MCP
