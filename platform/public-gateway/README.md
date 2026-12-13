@@ -11,7 +11,7 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
 - `api.lab.xmunoz.dev`: `/v1/chat/completions`, `/v1/models`, `/mcp` → `lab-gateway` listener
   `http` (Strict contoso JWT, users' budgets; `lab proxy`'s default). Everything else 404.
 - `code.lab.xmunoz.dev`: route ships with `platform/open-webui`; `hub.lab.xmunoz.dev` with
-  `platform/hub-portal`. A new name needs its DNS record before the merge (HTTP-01).
+  `platform/hub-portal`; `lab.xmunoz.dev` with `platform/landing`. A new name needs its DNS record before the merge (HTTP-01).
 - `auth.lab.xmunoz.dev/eval` (ADR 0030): `/eval/v1/chat/completions`, `/eval/v1/models`, `/eval/mcp` (prefix stripped) →
   `lab-gateway` listener `eval` (8081), which admits only CI's eval identities. The proxy's
   egress reaches listeners `http` and `eval` only.

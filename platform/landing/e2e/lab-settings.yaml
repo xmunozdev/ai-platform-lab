@@ -1,0 +1,7 @@
+# e2e only: the owner's Grafana stack URL in lab-settings (a fake one); on the VM the owner sets it.
+# In flux-system, where Flux reads substituteFrom; applied with this component's field manager, so
+# it adds the key beside rovo-mcp's cloudId without conflict.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: lab-settings, namespace: flux-system}
+data: {grafanaUrl: "https://lab-e2e.grafana.example/"}

@@ -56,6 +56,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **10 Hub portal** (ADR 0029) — owner-only admin site at `hub.lab` (oauth2-proxy, realm
   `lab-admin`): agents, MCP servers and tools, costs per agent/user/model (Grafana Cloud, price
   table in Git), the portal's PRs with checks and changed files; forms open `portal/` PRs through
-  a GitHub App, automerged when green. No Kubernetes write.
+  a GitHub App, automerged when green. No Kubernetes write. A public home at `lab.xmunoz.dev`
+  lists every site and who can open it, generated from Git.
   *Verify:* changing an agent's budget in the portal opens a PR, it merges, Flux applies it and the
   portal shows the new budget; a non-owner gets no page.

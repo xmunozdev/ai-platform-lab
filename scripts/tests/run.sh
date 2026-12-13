@@ -351,6 +351,11 @@ if agout="$(python3 -m unittest discover -s catalog/tests -p 'test_*.py' 2>&1)";
   pass "catalog agents ($(grep -o 'Ran [0-9]* tests' <<<"$agout"))"
 else fail "catalog agents" "$agout"; fi
 
+# --- platform/landing: page current, every public hostname has a site, no secrets ---
+if lpout="$(python3 -m unittest discover -s platform/landing -p 'test_*.py' 2>&1)"; then
+  pass "landing page ($(grep -o 'Ran [0-9]* tests' <<<"$lpout"))"
+else fail "landing page" "$lpout"; fi
+
 # --- data/fake-contoso: Jira/Confluence fixtures schema, coverage, fake emails only ---
 if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"

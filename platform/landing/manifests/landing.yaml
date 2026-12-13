@@ -1,0 +1,62 @@
+# The public landing page in portal: nginx serving one generated page (index.html, gen.py) from a
+# ConfigMap; a change to the page rolls the pod (configMapGenerator name hash). No Kubernetes API
+# access, no egress (default-deny), read-only root FS.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: landing, namespace: portal}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: landing, namespace: portal}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: landing}
+  template:
+    metadata:
+      labels: {app: landing}
+    spec:
+      serviceAccountName: landing
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+            - {name: page, mountPath: /srv, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: landing-nginx}
+        - name: page
+          configMap: {name: landing-page}
+        - name: tmp
+          emptyDir: {sizeLimit: 8Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: landing, namespace: portal}
+spec:
+  selector: {app: landing}
+  ports: [{name: http, port: 8080, targetPort: http}]
