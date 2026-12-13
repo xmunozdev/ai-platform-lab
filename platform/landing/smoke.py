@@ -36,12 +36,17 @@ s.denial("lab.xmunoz.dev serves GET / only: POST → 405, any other path → 404
          blocked=codes == (405, 404, 404), why=str(codes))
 
 # ---------------------------------------------------------------- the page's pod reaches nothing
-pod = "portal/" + s.out("-n", "portal", "get", "pods", "-l", "app=landing", "-o", "jsonpath={.items[0].metadata.name}")
+name = s.out("-n", "portal", "get", "pods", "-l", "app=landing", "-o", "jsonpath={.items[0].metadata.name}")
+pod = f"portal/{name}"
+# The landing pod itself connects where its policies allow (cluster DNS over TCP), so a refusal below is the policy.
+dns = bool(name) and s.tcp(pod, "kube-dns.kube-system.svc", 53)
 ctl = (s.tcp(kc, "keycloak.identity.svc", 8080), s.tcp(inet, "1.1.1.1", 443))
-s.denial("the landing pod can't reach Keycloak", control=ctl[0], blocked=not s.tcp(pod, "keycloak.identity.svc", 8080),
-         control_why="a Keycloak client couldn't connect")
+s.denial("the landing pod can't reach Keycloak", control=dns and ctl[0],
+         blocked=not s.tcp(pod, "keycloak.identity.svc", 8080),
+         control_why=f"landing pod '{name}' reaches DNS: {dns}; a Keycloak client connects: {ctl[0]}")
 if s.internet("a pod without NetworkPolicy reaches public 1.1.1.1:443 (the control below)", ctl[1]):
-    s.check("the landing pod can't reach the internet", not s.tcp(pod, "1.1.1.1", 443))
+    s.check("the landing pod can't reach the internet (it does reach cluster DNS)",
+            dns and not s.tcp(pod, "1.1.1.1", 443), f"landing pod '{name}' reaches DNS: {dns}")
 
 s.flux_ready()
 s.done()

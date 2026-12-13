@@ -20,7 +20,7 @@ public site: add its route, its entry in `sites.yaml`, re-run the generator.
 
 ## How it runs
 
-nginx (unprivileged, read-only root FS) in `portal` serves `GET /` only: other methods → 405,
+nginx (unprivileged, read-only root FS) in `portal` serves `GET`/`HEAD /` only: other methods → 405,
 other paths → 404, strict CSP. Ingress only from the public-gateway proxy; no egress. The page is
 a ConfigMap (a change rolls the pod). public-gateway's certificate includes `lab.xmunoz.dev`.
 

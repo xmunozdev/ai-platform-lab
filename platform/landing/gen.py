@@ -47,7 +47,7 @@ def people(root=ROOT):
 def public_hosts(root=ROOT):
     """Hostnames served by public-gateway's HTTPRoutes in the components' manifests."""
     hosts = set()
-    for f in sorted(root.glob("platform/*/manifests/*.yaml")):
+    for f in sorted(root.glob("platform/*/manifests/**/*.yaml")):
         for doc in yaml.safe_load_all(f.read_text()):
             if isinstance(doc, dict) and doc.get("kind") == "HTTPRoute" and any(
                     p.get("name") == "public-gateway" for p in doc.get("spec", {}).get("parentRefs", [])):
