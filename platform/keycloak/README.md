@@ -14,7 +14,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   admin, no model budget). Public client `lab-cli` (PKCE S256, loopback redirect, `aud:
   lab-gateway, lab-gateway-exchange`, the four roles + `platform-admin`). Token 5 min, SSO idle
   30 min / max 10 h.
-  OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` only.
+  OBO: confidential `lab-gateway-exchange` exchanges a user's token for `aud: contoso-hr` or
+  `contoso-assistant`. Confidential `contoso-assistant` (the hosted agent, ADR 0032) exchanges a
+  user's `aud: contoso-assistant` token for `aud: lab-gateway, lab-gateway-exchange`; token 5 min.
   Confidential `open-webui` (chat sign-in): as `lab-cli`, plus claim `roles`; token 10 min.
   Confidential `jira-digest-agent`: client credentials only, its service account has role
   `agent-jira-digest` only, `aud: lab-gateway`, token 5 min (an agent's identity, like an Entra SP).
@@ -31,7 +33,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 - `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
   reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
   The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr` and role `platform-admin`
+  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr`, `contoso-assistant` (made
+  by the owner; its `lab-gateway-exchange` audience mapper is a separate owner step) and role `platform-admin`
   in `lab-cli`'s and `open-webui`'s scope; the VM's `lab-admin` predates `hub-portal`.
   Console steps name the realm (top-left dropdown). PKCE is client Settings → Capability config
   → PKCE Method (shown with Standard flow on), not the Advanced tab.
@@ -63,6 +66,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 | `keycloak-contoso-users` | `ana`, `luis`, `marta`, `platform-admin` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
+| `keycloak-contoso-assistant` | `client-secret` (= `agents/contoso-assistant-client`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 | `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
 | `keycloak-bootstrap-client` | `client-id`, `client-secret` (master client, service account role `admin`) |

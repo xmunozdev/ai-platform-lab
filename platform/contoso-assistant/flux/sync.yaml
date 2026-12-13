@@ -1,0 +1,15 @@
+# Applies manifests/: the contoso-assistant Deployment, its code and catalog ConfigMap, Service and
+# NetworkPolicies. wait: Ready once the Deployment is Available (kstatus reads it). Orphan:
+# removing this object deletes nothing.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: contoso-assistant}
+spec:
+  dependsOn: [{name: keycloak}, {name: rovo-mcp}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/contoso-assistant/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 5m

@@ -1,0 +1,43 @@
+# contoso-assistant traffic on top of the agents and platform default-deny. DNS comes from
+# infra/k3s.
+#
+# contoso-assistant: only the lab-gateway proxy in platform may connect (its model route to the
+# agent). Egress: Keycloak's token endpoint (its ingress admits lab.ai/keycloak-client) and
+# lab-gateway's listener http (pod port 80; its ingress admits lab.ai/gateway-mcp-client in
+# agents). Nothing else: no internet, no other agent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: contoso-assistant, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {app: contoso-assistant}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
+          podSelector: {matchLabels: {app: keycloak}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 80, protocol: TCP}]
+---
+# The lab-gateway proxy may send to contoso-assistant (its own policy, platform/agentgateway,
+# allows the rest; policies add up). Shipped here so the gateway gains this path only with the agent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-to-contoso-assistant, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
+          podSelector: {matchLabels: {app: contoso-assistant}}
+      ports: [{port: 8080, protocol: TCP}]

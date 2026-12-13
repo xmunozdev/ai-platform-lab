@@ -9,7 +9,8 @@
 //    "<names of the declarations that have parameters, comma-separated>", query: "<the last text part>"}
 //    (web_search needs a query; the other tools ignore it), of the first declared
 //    function named like a word of the last text part, or ending in _<word>, else the first;
-//  - with a functionResponse: 400 unless that signature came back on the functionCall; then text,
+//  - with a functionResponse: 400 unless that signature came back on the functionCall; then text
+//    "mock <model> tool result ok: <the last functionResponse's response as JSON>",
 //    or the same functionCall again if the last text part says "again and again" (a model
 //    that never stops calling tools), signed "mock-sig-<model>-<round>" like Gemini signs each call;
 //  - 400 if `contents` ends with a model turn (the real API rejects it);
@@ -81,7 +82,8 @@ function reply_gemini(r) {
       var rounds = parts.filter(function (p) { return p.functionCall; }).length;
       reply = [{functionCall: call.functionCall, thoughtSignature: 'mock-sig-' + m + '-' + (rounds + 1)}];
     } else {
-      reply = [{text: 'mock ' + m + ' tool result ok'}];
+      var resp = parts.filter(function (p) { return p.functionResponse; }).pop().functionResponse.response;
+      reply = [{text: 'mock ' + m + ' tool result ok: ' + JSON.stringify(resp)}];
     }
   } else if (req.tools) {
     var fds = req.tools[0].functionDeclarations || [];

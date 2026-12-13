@@ -356,6 +356,11 @@ if lpout="$(python3 -m unittest discover -s platform/landing -p 'test_*.py' 2>&1
   pass "landing page ($(grep -o 'Ran [0-9]* tests' <<<"$lpout"))"
 else fail "landing page" "$lpout"; fi
 
+# --- platform/contoso-assistant: token exchange, catalog prompt and tools only, tool-call cap ---
+if caout="$(python3 -m unittest discover -s platform/contoso-assistant/manifests -p 'test_*.py' 2>&1)"; then
+  pass "contoso-assistant agent ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"
+else fail "contoso-assistant agent" "$caout"; fi
+
 # --- data/fake-contoso: Jira/Confluence fixtures schema, coverage, fake emails only ---
 if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
