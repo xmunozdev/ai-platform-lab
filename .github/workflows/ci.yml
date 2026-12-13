@@ -32,8 +32,9 @@ jobs:
       - name: Static checks (scripts/check.sh)
         run: ./scripts/check.sh
 
-  # PRs only: on main, vm-smoke proves each merge on the VM and the nightly e2e --all smokes
-  # everything.
+  # PRs only: deploys the changed components and their deps on a throwaway k3s, without smoke
+  # (E2E_NO_SMOKE=1); on main, vm-smoke proves each merge on the VM and the nightly e2e --all
+  # smokes everything.
   e2e:
     name: e2e
     if: github.event_name == 'pull_request'
@@ -53,7 +54,8 @@ jobs:
         run: |
           ./scripts/install-tools.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Throwaway k3s for changed components (scripts/e2e.sh)
+      - name: Throwaway k3s for changed components, no smoke (scripts/e2e.sh)
+        env: {E2E_NO_SMOKE: "1"}
         run: ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
 
   # Eval gate: a PR that can change an agent's answers (eval_gated, scripts/lib/automerge.sh)

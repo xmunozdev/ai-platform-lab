@@ -125,6 +125,10 @@ e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*
   fail "e2e --changed: nothing installed twice (the nightly proves idempotency)" "$e2eout"
 e2eout="$(e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
   pass "e2e --all: every component smoked" || fail "e2e --all: every component smoked" "$e2eout"
+e2eout="$(E2E_NO_SMOKE=1 e2e --changed "$base")"; [[ "$(plan_of "$e2eout")" != *"smoke platform/b;"* && "$(plan_of "$e2eout")" == *"install platform/b;"* ]] &&
+  pass "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" || fail "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" "$e2eout"
+e2eout="$(E2E_NO_SMOKE=1 e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
+  pass "E2E_NO_SMOKE=1 --all: the nightly still smokes every component" || fail "E2E_NO_SMOKE=1 --all: the nightly still smokes every component" "$e2eout"
 [[ ! -e "$repo/stub-calls" ]] && pass "e2e dry run never touches k3d/kubectl" || fail "e2e dry run never touches k3d/kubectl" "$(cat "$repo/stub-calls")"
 if e2eout="$(DRY='' E2E_FORCE_FAIL=1 e2e --all)"; then fail "E2E_FORCE_FAIL exits 1" "$e2eout"
 elif grep -q '^FAIL forced' <<<"$e2eout" && [[ ! -e "$repo/stub-calls" ]]; then pass "E2E_FORCE_FAIL exits 1 with a FAIL line, before the cluster"

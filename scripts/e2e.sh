@@ -19,6 +19,7 @@
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      E2E_JOBS (default 4): installs at once.
 #      SMOKE_FULL=1 runs the slow smoke checks without --all.
+#      E2E_NO_SMOKE=1 installs as usual but runs no smoke.py (PR CI: the nightly --all smokes).
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
@@ -69,6 +70,7 @@ smoke_all() { # runs the smoke.py of each `smoke` line; logs the skipped depende
     c="${line#* }"
     if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
     if [[ "$line" == dependent* ]]; then log "skip smoke $c (dependent: deployed, not smoked on PRs; nightly --all smokes it)"; continue; fi
+    if ((NO_SMOKE)); then log "skip smoke $c (E2E_NO_SMOKE=1: nightly --all smokes it)"; continue; fi
     if ((DRY)); then log "smoke $c"; else smoke_one "$c" || failed=1; fi
   done
   return "$failed"
@@ -83,6 +85,8 @@ smoke_one() { # <component>: prints its FAIL and SKIP lines (every non-ok line i
 }
 DRY=0
 [[ "${E2E_DRY_RUN:-}" == 1 ]] && DRY=1
+NO_SMOKE=0
+[[ "${E2E_NO_SMOKE:-}" == 1 && "$mode" != all ]] && NO_SMOKE=1
 mirror_charts() { # <dir> <component>...: the charts of the Flux-managed ones into the k3d registry
   local dir="$1" c chart ver
   shift
@@ -345,4 +349,4 @@ h=json.load(sys.stdin); print(len(h), h[0]["description"], "->", h[-1]["status"]
     else echo "FAIL Helm release $ns/$rel adopted (upgraded in place): history $h"; exit 1; fi
   done
 fi
-log "all smoke checks passed"
+if ((NO_SMOKE)); then log "deployed; smoke skipped (E2E_NO_SMOKE=1)"; else log "all smoke checks passed"; fi
