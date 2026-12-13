@@ -10,10 +10,12 @@ Pinned version: `VERSION`.
 | `coder` | default; use for OpenCode work |
 | `fast` | `small_model` (titles); Groq, 8K tok/min, too small for full OpenCode prompts |
 | `judge` | evals |
+| `contoso-assistant` | the hosted agent (prompt, tools, 8 tool calls); agent `contoso-assistant` uses it |
 
 **MCP `lab-tools`** = the gateway's `/mcp` (`oauth: false`). Denied for every agent
-(`"lab-tools_*": "deny"`), so `build`/`plan` don't carry the schemas. Only `contoso-assistant`
-allows its read tools (Rovo's six, contoso-hr's three) one by one (last matching rule wins). `catalog/tests` enforces this.
+(`"lab-tools_*": "deny"`), so no agent carries the schemas; `contoso-assistant` calls the tools
+inside the hosted agent, as the signed-in user. `catalog/tests` enforces this.
+Try it: `opencode run --agent contoso-assistant "my open issues"`.
 
 `baseURL` must end in `/v1`. Force a 429 to watch failover: ~40 quick `fast` requests through
 `127.0.0.1:8089/v1/chat/completions`.
