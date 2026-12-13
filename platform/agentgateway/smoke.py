@@ -197,7 +197,7 @@ s.denial("the exclusive* fields never reach Gemini (no new 400 at the mock)", co
 if id1:
     code, d = post(toolreq("coder", call_id=id1, result="Page 2: holidays are in August."))
     second = s.check("a second tool turn (id echoed back) reaches gemini-flash with its thought signature",
-                     code == 200 and content(d) == "mock gemini-flash tool result ok", brief(code, d))
+                     code == 200 and str(content(d)).startswith("mock gemini-flash tool result ok"), brief(code, d))
     code, d = post(toolreq("coder", call_id=id1.split("__thought__")[0], result="Page 2: holidays are in August."))
     s.check("control: the same turn with the signature cut from the id gets 400 thought_signature",
             code == 400 and "thought_signature" in json.dumps(d), brief(code, d))

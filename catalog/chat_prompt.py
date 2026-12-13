@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Writes the hosted chat's system prompt from the catalog: the contoso-assistant agent's
-prompt, with the cite-sources and web-research skills inlined (the chat has no skills). lab-gateway prepends it to
-every request on listener `web` (Open WebUI's) and `chat` (opted-in kagent agents), so OpenCode and the
-web chat get the same rules.
+"""Writes the hosted prompts from the catalog: the contoso-assistant agent's prompt, with the
+cite-sources and web-research skills inlined (neither the chat nor the hosted agent loads skills).
+- platform/agentgateway/manifests/chat-prompt.yaml: lab-gateway prepends it to every request on
+  listener `web` (Open WebUI's) and `chat` (opted-in kagent agents), so OpenCode and the web chat
+  get the same rules;
+- platform/contoso-assistant/manifests/catalog.json: the hosted agent's prompt and its tools (the
+  catalog/mcp/*.yaml tools that list contoso-assistant).
 
-    python3 catalog/chat_prompt.py          # rewrite platform/agentgateway/manifests/chat-prompt.yaml
-    python3 catalog/chat_prompt.py --check  # exit 1 if that file is stale (catalog/tests runs this)
+    python3 catalog/chat_prompt.py          # rewrite both
+    python3 catalog/chat_prompt.py --check  # exit 1 if either is stale (catalog/tests runs this)
 """
+import json
 import pathlib
 import re
 import sys
@@ -15,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 AGENT = ROOT / "catalog/agents/contoso-assistant.md"
 SKILLS = ROOT / "catalog/skills"
 OUT = ROOT / "platform/agentgateway/manifests/chat-prompt.yaml"
+HOSTED = ROOT / "platform/contoso-assistant/manifests/catalog.json"
 # The agent's line that loads each skill -> the heading its inlined text gets.
 INLINE = {
     "Before your first answer, load the `cite-sources` skill and follow it.": ("cite-sources", "How to cite:"),
@@ -60,10 +65,29 @@ spec:
 """
 
 
+STEPS = "- You have 16 steps: search first, open only what you need, then answer."
+
+
+def hosted_prompt():
+    """The prompt with the hosted agent's cap (8 tool calls a run, platform/contoso-assistant)."""
+    p = prompt()
+    if STEPS not in p:
+        raise SystemExit(f"{AGENT.name}: the line {STEPS!r} is missing")
+    return p.replace(STEPS, "- You have 8 tool calls: search first, open only what you need, then answer.")
+
+
+def hosted():
+    sys.path.insert(0, str(ROOT / "catalog"))
+    import mcp
+    tools = [t["name"] for t in mcp.tools(mcp.load_all(ROOT)) if "contoso-assistant" in t.get("agents", [])]
+    return json.dumps({"_generated": "by catalog/chat_prompt.py from catalog/: edit those, then run it",
+                       "prompt": hosted_prompt(), "tools": tools}, indent=2, ensure_ascii=False) + "\n"
+
+
 if __name__ == "__main__":
-    want = render()
-    if "--check" in sys.argv:
-        if not OUT.is_file() or OUT.read_text() != want:
-            sys.exit(f"{OUT.relative_to(ROOT)} is stale: run python3 catalog/chat_prompt.py")
-    else:
-        OUT.write_text(want)
+    for out, want in ((OUT, render()), (HOSTED, hosted())):
+        if "--check" in sys.argv:
+            if not out.is_file() or out.read_text() != want:
+                sys.exit(f"{out.relative_to(ROOT)} is stale: run python3 catalog/chat_prompt.py")
+        else:
+            out.write_text(want)

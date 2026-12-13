@@ -88,6 +88,9 @@ spec:
             # Fills ${GATEWAY_EXCHANGE_CLIENT_SECRET} (client lab-gateway-exchange) in realms/contoso.json.
             - name: GATEWAY_EXCHANGE_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: keycloak-gateway-exchange, key: client-secret}}
+            # Fills ${CONTOSO_ASSISTANT_CLIENT_SECRET} (client contoso-assistant) in realms/contoso.json.
+            - name: CONTOSO_ASSISTANT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-assistant, key: client-secret}}
             # Fills ${OPEN_WEBUI_CLIENT_SECRET} (client open-webui) in realms/contoso.json.
             - name: OPEN_WEBUI_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: keycloak-open-webui, key: client-secret}}

@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No `namespace:` here: the agent lives in agents, the gateway's egress rule in platform. Each
+# object sets its own.
+resources: [contoso-assistant.yaml, network-policies.yaml]
+configMapGenerator:
+  - name: contoso-assistant
+    namespace: agents
+    # catalog.json: written by catalog/chat_prompt.py (prompt and tools from catalog/).
+    files: [agent.py, catalog.json]

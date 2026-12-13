@@ -1,0 +1,13 @@
+# e2e only: an agents pod whose own egress allows contoso-assistant, so only the agent's ingress
+# can stop it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-contoso-assistant-outsider, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: contoso-assistant-outsider}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: contoso-assistant}}
+      ports: [{port: 8080, protocol: TCP}]

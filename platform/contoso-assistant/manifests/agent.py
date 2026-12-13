@@ -1,0 +1,285 @@
+"""contoso-assistant: the hosted agent, an OpenAI-style /v1/chat/completions that acts as the caller.
+
+Each request carries the signed-in user's access token issued for this agent (`aud:
+contoso-assistant`). The agent exchanges it at Keycloak (RFC 8693, its own confidential client
+`contoso-assistant`) for the user's `aud: lab-gateway` token, then runs the tool loop against
+lab-gateway with that token: model `coder` and `/mcp` on listener http. Keycloak validates the
+subject token (signature, expiry, and that this client is in its audience); a token it refuses →
+401. The prompt and the tool list come from the catalog (catalog.json, catalog/chat_prompt.py);
+the caller's system messages, tools and tool results are dropped. A run ends after MAX_TOOL_CALLS
+tool calls. Standard library only; logs carry no tokens, prompts or tool data.
+"""
+
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TOKEN_URL = os.environ.get(
+    "TOKEN_URL", "http://keycloak.identity.svc.cluster.local:8080/realms/contoso/protocol/openid-connect/token")
+GATEWAY = os.environ.get("GATEWAY_URL", "http://lab-gateway.platform.svc.cluster.local:80").rstrip("/")
+CLIENT_ID = "contoso-assistant"
+MODEL = "coder"
+MAX_TOOL_CALLS = 8
+MAX_BODY = 1 << 20
+STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
+EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
+
+
+class Refused(Exception):
+    """The caller's token was not accepted (→ 401)."""
+
+
+class Upstream(Exception):
+    """Keycloak, the model or /mcp failed (→ 502)."""
+
+
+def load_catalog(path):
+    with open(path) as f:
+        c = json.load(f)
+    return c["prompt"], list(c["tools"])
+
+
+def audiences(token):
+    """The unverified `aud` of a JWT (a cheap early refusal; Keycloak does the real validation)."""
+    try:
+        part = token.split(".")[1]
+        aud = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("aud", [])
+    except (IndexError, ValueError, AttributeError):
+        return []
+    return [aud] if isinstance(aud, str) else list(aud or [])
+
+
+def http(url, data=None, headers=None, timeout=60):
+    """(status, headers, body text); connection errors raise Upstream."""
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode(errors="replace")
+    except (urllib.error.URLError, OSError) as e:
+        raise Upstream(f"{url.split('?')[0]}: {e.__class__.__name__}") from None
+
+
+def exchange(subject_token, secret, post=http):
+    """The user's lab-gateway token for their contoso-assistant token (Keycloak decides)."""
+    if CLIENT_ID not in audiences(subject_token):
+        raise Refused("token not issued for contoso-assistant")
+    form = urllib.parse.urlencode({"grant_type": EXCHANGE, "subject_token": subject_token,
+                                   "subject_token_type": ACCESS_TOKEN, "requested_token_type": ACCESS_TOKEN}).encode()
+    basic = base64.b64encode(f"{CLIENT_ID}:{secret}".encode()).decode()
+    code, _, text = post(TOKEN_URL, form, {"Content-Type": "application/x-www-form-urlencoded",
+                                           "Authorization": "Basic " + basic}, 30)
+    if code in (400, 401, 403):
+        raise Refused("token exchange refused")
+    try:
+        tok = json.loads(text)["access_token"] if code == 200 else None
+    except (ValueError, KeyError):
+        tok = None
+    if not tok:
+        raise Upstream(f"token endpoint answered {code}")
+    return tok
+
+
+def sse_or_json(text):
+    """A Streamable HTTP answer: plain JSON or the last `data:` event."""
+    data = [l[5:].strip() for l in text.splitlines() if l.startswith("data:")]
+    try:
+        return json.loads(data[-1] if data else text)
+    except ValueError:
+        return {}
+
+
+class Mcp:
+    """One /mcp session on lab-gateway with the user's token."""
+
+    def __init__(self, token, post=http):
+        self.token, self.post, self.sid, self.n = token, post, "", 0
+
+    def rpc(self, method, params=None, notify=False):
+        body = {"jsonrpc": "2.0", "method": method, **({"params": params} if params is not None else {})}
+        if not notify:
+            self.n += 1
+            body["id"] = self.n
+        h = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+             "Accept": "application/json, text/event-stream"}
+        if self.sid:
+            h["Mcp-Session-Id"] = self.sid
+        code, headers, text = self.post(GATEWAY + "/mcp", json.dumps(body).encode(), h, 60)
+        if code == 401:
+            raise Upstream("/mcp refused the exchanged token")
+        if notify:
+            return {}
+        if code != 200:
+            raise Upstream(f"/mcp {method} answered {code}")
+        self.sid = self.sid or (headers.get("Mcp-Session-Id") or "")
+        return sse_or_json(text)
+
+    def start(self):
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                "clientInfo": {"name": CLIENT_ID, "version": "1"}})
+        self.rpc("notifications/initialized", notify=True)
+        return (self.rpc("tools/list").get("result") or {}).get("tools", [])
+
+    def call(self, name, args):
+        msg = self.rpc("tools/call", {"name": name, "arguments": args})
+        if "error" in msg:
+            return "Tool error: " + str((msg["error"] or {}).get("message", "unknown"))
+        res = msg.get("result") or {}
+        text = "\n".join(p.get("text", "") for p in res.get("content", []) if p.get("type") == "text")
+        if not text and "structuredContent" in res:
+            text = json.dumps(res["structuredContent"])
+        return ("Tool error: " if res.get("isError") else "") + text
+
+
+def function_tools(listed, allowed):
+    """The catalog's tools among those /mcp lists for this user, as OpenAI function tools."""
+    by_name = {t.get("name"): t for t in listed}
+    return [{"type": "function", "function": {"name": n, "description": by_name[n].get("description", ""),
+                                              "parameters": by_name[n].get("inputSchema") or {"type": "object"}}}
+            for n in allowed if n in by_name]
+
+
+def conversation(messages, prompt):
+    """The catalog prompt, then only the caller's user turns and assistant text."""
+    out = [{"role": "system", "content": prompt}]
+    for m in messages if isinstance(messages, list) else []:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text")
+        if isinstance(content, str) and content:
+            out.append({"role": m["role"], "content": content})
+    return out
+
+
+def model(token, messages, tools, post=http):
+    body = {"model": MODEL, "messages": messages}
+    if tools:
+        body.update(tools=tools, parallel_tool_calls=False)
+    code, _, text = post(GATEWAY + "/v1/chat/completions", json.dumps(body).encode(),
+                         {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, 120)
+    if code != 200:
+        raise Upstream(f"model answered {code}")
+    d = json.loads(text)
+    return d["choices"][0]["message"], d.get("usage") or {}
+
+
+def run(user_token, messages, catalog, secret, post=http):
+    """(answer text, tool calls made, usage)."""
+    prompt, allowed = catalog
+    token = exchange(user_token, secret, post)
+    mcp = Mcp(token, post)
+    tools = function_tools(mcp.start(), allowed)
+    names = {t["function"]["name"] for t in tools}
+    convo, calls, usage = conversation(messages, prompt), 0, {}
+    while True:
+        msg, u = model(token, convo, tools, post)
+        for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            usage[k] = usage.get(k, 0) + int(u.get(k) or 0)
+        tcs = msg.get("tool_calls") or []
+        if not tcs:
+            return msg.get("content") or "", calls, usage
+        if calls + len(tcs) > MAX_TOOL_CALLS:
+            return STOPPED, calls, usage
+        convo.append({"role": "assistant", "content": msg.get("content"), "tool_calls": tcs})
+        for tc in tcs:
+            fn = tc.get("function") or {}
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except ValueError:
+                args = None
+            if fn.get("name") not in names:
+                result = "Tool error: not available"
+            elif not isinstance(args, dict):
+                result = "Tool error: arguments are not a JSON object"
+            else:
+                result = mcp.call(fn["name"], args)
+            calls += 1
+            convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
+
+
+class Handler(BaseHTTPRequestHandler):
+    catalog = None
+    secret = ""
+    post = staticmethod(http)  # Keycloak and lab-gateway calls (tests swap it)
+    protocol_version = "HTTP/1.1"
+
+    def send(self, code, body, ctype="application/json", extra=()):
+        data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def error(self, code, message):
+        extra = [("WWW-Authenticate", 'Bearer realm="contoso-assistant"')] if code == 401 else []
+        self.send(code, {"error": {"message": message, "type": "invalid_request_error" if code < 500 else "server_error"}},
+                  extra=extra)
+
+    def do_GET(self):
+        if self.path == "/healthz":
+            return self.send(200, "ok", "text/plain")
+        self.error(404, "not found")
+
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            return self.error(404, "not found")
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer ") or not auth[7:].strip():
+            return self.error(401, "a bearer token is required")
+        size = self.headers.get("Content-Length") or "0"
+        if not size.isdigit():
+            return self.error(400, "a Content-Length is required")
+        size = int(size)
+        if size > MAX_BODY:
+            return self.error(413, "body too large")
+        try:
+            req = json.loads(self.rfile.read(size) or b"{}")
+        except ValueError:
+            req = None
+        if not isinstance(req, dict):
+            return self.error(400, "the body is not a JSON object")
+        try:
+            text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post)
+        except Refused as e:
+            return self.error(401, str(e))
+        except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
+            self.log_message("run failed: %s", e.__class__.__name__ + (f": {e}" if isinstance(e, Upstream) else ""))
+            return self.error(502, "the agent could not complete the run")
+        self.log_message("run done: %d tool calls", calls)
+        base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
+        if req.get("stream"):
+            chunk = {**base, "object": "chat.completion.chunk",
+                     "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
+            return self.send(200, f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", "text/event-stream")
+        self.send(200, {**base, "object": "chat.completion", "usage": usage,
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})
+
+    def log_message(self, fmt, *args):  # no query strings, headers or bodies
+        sys.stderr.write("%s %s\n" % (self.command or "-", fmt % args))
+
+    def log_request(self, code="-", size="-"):
+        sys.stderr.write(f"{self.command} {self.path.split('?')[0]} {code}\n")
+
+
+def main():
+    Handler.catalog = load_catalog(os.environ.get("CATALOG", "/etc/contoso-assistant/catalog.json"))
+    Handler.secret = os.environ["CLIENT_SECRET"]
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

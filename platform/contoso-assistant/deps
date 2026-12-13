@@ -1,0 +1,2 @@
+platform/keycloak # client contoso-assistant: the token exchange
+platform/rovo-mcp # lab-gateway's /mcp, its tool allowlist and the contoso-hr exchange
