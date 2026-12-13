@@ -2,8 +2,8 @@
 #
 # The public-gateway proxy (code.lab's route) and pods labelled lab.ai/chat-client=true (the smoke
 # probe) may connect to Open WebUI. Its egress: lab-gateway's listener web on 8082 for models (the proxy admits
-# lab.ai/gateway-web-client=true pods from agents) and listener http on 80 for /mcp
-# (lab.ai/gateway-mcp-client=true; web search is a tool there), and Keycloak for realm contoso.
+# lab.ai/gateway-web-client=true pods from agents) and Keycloak for realm contoso. Not listener http
+# (/mcp): the hosted contoso-assistant calls the tools.
 # No internet: no pod in agents has internet egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -23,7 +23,7 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
-      ports: [{port: 8082, protocol: TCP}, {port: 80, protocol: TCP}]
+      ports: [{port: 8082, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}
           podSelector: {matchLabels: {app: keycloak}}

@@ -11,7 +11,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   allowlist, tenant binding, `jira-scout` + golden set.
 - **6 MCP gateway** (ADR 0025) — role `manager` + token exchange in realm `contoso`;
   `contoso-hr` MCP server (own image, validates its token, filters by subject); federated behind
-  `/mcp` with per-target exchange; CEL rules by role; Open WebUI calls `/mcp` as the user; web
+  `/mcp` with per-target exchange; CEL rules by role; the web chat's hosted agent calls `/mcp` as the user; web
   research as `/mcp` tools (`web_search` + `web_fetch`, SearXNG in `tools`) with a `web-research`
   skill in `contoso-assistant`.
 

@@ -29,9 +29,8 @@ spec:
           - '!has(jwt.azp) || !(jwt.azp in ["eval-ci-employee", "eval-ci-hr"])'
 ---
 # `web` (Open WebUI's models, ADR 0031): the signed-in user's realm-contoso token, as on `http`,
-# and only tokens Keycloak issued to client open-webui (`azp`): any other valid token → 403, so
-# the assistant prompt added here reaches only the web chat. One app registration per client
-# behind one policy, like APIM's validate-jwt with a client check.
+# and only tokens Keycloak issued to client open-webui (`azp`): any other valid token → 403. One
+# app registration per client behind one policy, like APIM's validate-jwt with a client check.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-web}

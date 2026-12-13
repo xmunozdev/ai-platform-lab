@@ -30,8 +30,8 @@ spec:
 #   (kube-router matches after DNAT, so the pod port, not the Service port), and pods labelled
 #   lab.ai/gateway-chat-client=true in agents (kagent agents) on listener chat's 8080, pods labelled
 #   lab.ai/gateway-web-client=true in agents (Open WebUI's models, the user's token) on listener
-#   web's 8082, and pods labelled lab.ai/gateway-mcp-client=true in agents (Open WebUI's /mcp with
-#   the user's token, the jira-digest token proxy with the agent's) on 80, and the public-gateway proxy on listener
+#   web's 8082, and pods labelled lab.ai/gateway-mcp-client=true in agents (the hosted
+#   contoso-assistant with the user's token, the jira-digest token proxy with the agent's) on 80, and the public-gateway proxy on listener
 #   http's 80 (api.lab.xmunoz.dev) and eval's 8081 (auth.lab.xmunoz.dev/eval, ADR 0030);
 # - egress: xDS to the controller, and TCP 443 to public IPs only (the model providers). Private,
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
@@ -61,8 +61,8 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-web-client: "true"}}
       ports: [{port: 8082, protocol: TCP}]
-    # Open WebUI's tool server, /mcp on listener http. It also reaches that listener's model
-    # routes; a contoso JWT is required there, as for every caller.
+    # /mcp and models on listener http from agents: the hosted contoso-assistant and the
+    # jira-digest token proxy. A contoso JWT is required there, as for every caller.
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {lab.ai/gateway-mcp-client: "true"}}

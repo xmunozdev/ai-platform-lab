@@ -3,14 +3,15 @@
 
 A logged-out browser at code.lab (the public edge) signs in to realm contoso as Marta with her
 password only; her Open WebUI token drives the API checks. Proven: Open WebUI's password sign-in,
-sign-up and X-Forwarded-Email get no session; a chat tool turn calls lab-gateway's /mcp as Marta and gets only her rows; a
-search question is answered from web_search on /mcp, traced as Marta; a model that never stops calling tools is cut off after 16 rounds; with her contoso session ended
-no /mcp request leaves Open WebUI; chats reach the gateway's aliases on listener web with the
-catalog's prompt, traced as Marta; risky features and built-in web search are off; chat history
+sign-up and X-Forwarded-Email get no session; the chat defaults to the hosted contoso-assistant,
+whose answer to "my absences" has only Marta's rows and whose /mcp call is traced as Marta; Open
+WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended no request
+leaves Open WebUI; chats reach the gateway's models on listener web with no added prompt, traced as
+Marta; risky features and built-in web search are off; chat history
 survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
 web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
-import datetime, os, re, sys, time, uuid
+import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, wait_until
 
@@ -30,7 +31,9 @@ inet = s.probe(s.NODE_NS, "smoke-ow-inet")  # no NetworkPolicy there: the intern
 # May send to listener web (e2e policy) and carries Open WebUI's gateway label, but has no
 # open-webui token.
 web = s.probe(A, "smoke-web", {"smoke-role": "egress-control", "lab.ai/gateway-web-client": "true"}, image=s.CURL)
-s.ready(chat, none, target, ctl, web, inet)
+# OpenCode's path (listener http), for the budget checks.
+gwc = s.probe(P, "smoke-ow-gwclient", {"lab.ai/gateway-client": "true"}, image=s.CURL)
+s.ready(chat, none, target, ctl, web, inet, gwc)
 ct = Contoso(s, "ow")
 ct_ok = ct.start()  # mints Marta's valid contoso token for another client (lab-cli)
 br.start()
@@ -59,13 +62,14 @@ def ow_pod_ip():
     return s.out("-n", A, "get", "pods", "-l", "app=open-webui", "-o", "jsonpath={.items[0].status.podIP}")
 
 
-def gateway_spans(since, search=100):
-    """Attributes of lab-gateway's spans since `since` from Open WebUI's pod (Jaeger v3 API, OTLP JSON)."""
+def gateway_spans(since, search=100, ip=None):
+    """Attributes of lab-gateway's spans since `since` from Open WebUI's pod, or from `ip` (Jaeger v3
+    API, OTLP JSON)."""
     iso = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d = jload(s.raw("/api/v1/namespaces/observability/services/http:jaeger:16686/proxy/api/v3/traces"
                     f"?query.service_name=lab-gateway&query.start_time_min={iso(since - 60)}"
                     f"&query.start_time_max={iso(time.time() + 60)}&query.search_depth={search}"), {}) or {}
-    ip, out = ow_pod_ip(), []
+    ip, out = ip or ow_pod_ip(), []
     for r in (d.get("result") or {}).get("resourceSpans", []):
         for ss in r.get("scopeSpans", []):
             for sp in ss.get("spans", []):
@@ -75,7 +79,8 @@ def gateway_spans(since, search=100):
     return out
 
 
-mcp_calls = lambda since: [a for a in gateway_spans(since) if a.get("mcp.method.name") == "tools/call"]
+agent_ip = lambda: s.out("-n", A, "get", "pods", "-l", "app=contoso-assistant", "-o", "jsonpath={.items[0].status.podIP}")
+mcp_calls = lambda since: [a for a in gateway_spans(since, ip=agent_ip()) if a.get("mcp.method.name") == "tools/call"]
 
 # ---------------------------------------------------------------- sign-in as Marta
 # The SSO-idle case (30 min) can't be waited for: client open-webui's lifespan drops to 5 min for
@@ -124,23 +129,22 @@ s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refuse
 
 
 # ---------------------------------------------------------------- chat through lab-gateway
-# Before the tool turns: those end Marta's contoso session, and Open WebUI's model calls carry
+# Before the agent turns: those end Marta's contoso session, and Open WebUI's model calls carry
 # her (refreshed) token.
 code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
-# contoso-assistant (platform/contoso-assistant) is offered too where it is deployed.
-s.check("the chat offers exactly the gateway's aliases coder, fast, judge (default coder)",
-        code == 200 and ids.replace(" contoso-assistant", "") == "coder fast judge" and isinstance(cfg, dict) and cfg.get("default_models") == "coder",
-        f"{code} '{ids}'")
+s.check("the chat offers the gateway's models coder, contoso-assistant, fast, judge (default contoso-assistant)",
+        code == 200 and ids == "coder contoso-assistant fast judge" and isinstance(cfg, dict)
+        and cfg.get("default_models") == "contoso-assistant", f"{code} '{ids}', default {(cfg or {}).get('default_models')}")
 t0 = time.time()
 code, d = api("POST", "/api/chat/completions", token,
               '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
 reply = " ".join(((d.get("choices") or [{}])[0].get("message", {}).get("content") or "").split())[:80] if isinstance(d, dict) else ""
 chatted = s.check("a chat on fast through Open WebUI gets the gateway's answer", code == 200 and reply.startswith("mock groq-"),
                   f"{code} '{reply or str(d)[:120]}'")
-s.check("the model got the Contoso assistant prompt as its system message",
-        "(system: You are the Contoso Iberia assistant" in str(d), reply)
+s.check("listener web adds no system message: the model gets the chat's messages only", chatted and "(system:" not in str(d),
+        reply)
 traced = wait_until(lambda: [a.get("enduser.pseudo.id") for a in gateway_spans(t0, 50)
                                if a.get("agw.ai.original_model") == "fast"], 45, step=3) or []
 s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carries Marta's sub",
@@ -148,8 +152,9 @@ s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carr
 
 
 def turn(title, message="What are my absences?"):
-    """A chat tool turn as the signed-in user through the edge: tool server lab-mcp, model coder
-    (the e2e Gemini mock calls the tool named in the message). Returns (saved chat text, done)."""
+    """A chat turn as the signed-in user through the edge on model contoso-assistant: the hosted agent
+    calls /mcp and model coder (the e2e mock calls the tool named in the message). Returns (saved
+    chat text, done)."""
     auth = ["-H", "content-type: application/json", "-H", f"Authorization: Bearer {token}"]
     r = br.get("ow", *auth, "-d", '{"chat":{"title":"%s","messages":[]}}' % title, f"https://{CODE}/api/v1/chats/new")
     cid = (r.json() or {}).get("id", "") if isinstance(r.json(), dict) else ""
@@ -157,8 +162,8 @@ def turn(title, message="What are my absences?"):
         return "no chat: " + r.brief(), False
     chats.append(cid)
     mid = str(uuid.uuid4())
-    body = ('{"model":"coder","stream":true,"chat_id":"%s","id":"%s","tool_ids":["server:mcp:lab-mcp"],'
-            '"params":{"function_calling":"native"},"messages":[{"role":"user","content":"%s"}]}' % (cid, mid, message))
+    body = ('{"model":"contoso-assistant","stream":true,"chat_id":"%s","id":"%s",'
+            '"messages":[{"role":"user","content":"%s"}]}' % (cid, mid, message))
     br.get("ow", "-o", "/dev/null", *auth, "-d", body, f"https://{CODE}/api/chat/completions", timeout=150)
     saved = None
     for _ in range(30):
@@ -173,48 +178,28 @@ def turn(title, message="What are my absences?"):
 
 rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"
 if not signed_in:
-    s.skip("chat tool turns through /mcp as Marta", "control: no signed-in user")
+    s.skip("chat turns on the hosted agent as Marta", "control: no signed-in user")
+    one = False
 else:
     t0 = time.time()
-    text, done = turn("smoke-ow-tool")
-    one = s.check("a chat tool turn get_my_absences as Marta returns only her rows", rows(text) == "ABS-1 ABS-2 ABS-3",
-                  f"rows '{rows(text)}' {text[-120:]}")
+    text, done = turn("smoke-ow-agent")
     calls = wait_until(lambda: mcp_calls(t0), 45, step=3)
     who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
-    s.check("lab-gateway's tools/call span from Open WebUI carries Marta's sub", ("get_my_absences", marta_id) in who and
-            marta_id, str(who))
-    # Web search is a gateway tool: the e2e mock calls the tool whose name ends in a word of the
-    # message (case-sensitive: "search" -> web_search) with the message as its query; web-search
-    # answers from its SearXNG stand-in.
-    t3 = time.time()
-    text, done = turn("smoke-ow-search", "search the web for kubernetes release")
-    calls = wait_until(lambda: [a for a in mcp_calls(t3) if a.get("gen_ai.tool.name") == "web_search"], 45, step=3)
-    who = [a.get("enduser.pseudo.id") for a in calls or []]
-    s.check("a chat search question is answered from web_search on /mcp (result URLs), traced as Marta",
-            "https://news.example.org/fake-1" in text and marta_id and marta_id in who, f"spans {who}, {text[-160:]}")
+    one = s.check("a web chat on contoso-assistant answers 'my absences' with only Marta's rows; the agent's /mcp call "
+                  "is traced as Marta", rows(text) == "ABS-1 ABS-2 ABS-3" and bool(marta_id) and ("get_my_absences", marta_id) in who,
+                  f"rows '{rows(text)}', spans {who}: {text[-120:]}")
     if one:
-        # A model that keeps calling tools (the e2e mock, on "again and again") stops at 16 rounds,
-        # OpenCode's contoso-assistant step limit.
-        # Counted from Open WebUI's saved answer: the gateway's spans can include a retried call.
-        t2 = time.time()
-        text, done = turn("smoke-ow-loop", "Call get_my_absences again and again.")
-        msg = next((m for m in ((jload(text, {}).get("chat") or {}).get("history") or {}).get("messages", {}).values()
-                    if m.get("role") == "assistant"), {})
-        ran = [o for o in msg.get("output") or [] if o.get("type") == "function_call_output"]
-        reached = len(wait_until(lambda: (lambda c: len(c) >= 16 and c)(mcp_calls(t2)), 60, step=3) or [])
-        s.check("a model that never stops calling tools is cut off after 16 rounds and the answer completes",
-                len(ran) == 16 and reached >= 16 and done,
-                f"{len(ran)} tool results saved, {reached} tools/call on /mcp, done={done}, keys {sorted(msg)}")
         # Marta's contoso session ends; her token is due for refresh and can't be refreshed.
         kca("create", f"users/{marta_id}/logout", "-b", "{}")
         t1 = time.time()
         text, done = turn("smoke-ow-ended")
         time.sleep(10)  # the gateway's spans reach Jaeger within seconds (the first turn's did)
-        n = len([a for a in gateway_spans(t1) if "mcp.method.name" in a])
-        s.check("with Marta's contoso session ended the turn gets no rows and no /mcp request leaves Open WebUI",
-                rows(text) == "none" and n == 0, f"rows '{rows(text)}', {n} MCP spans")
+        n, sent = len(mcp_calls(t1)), len(gateway_spans(t1))
+        s.check("with Marta's contoso session ended the turn gets no rows and no request leaves Open WebUI",
+                rows(text) == "none" and n == 0 and sent == 0,
+                f"rows '{rows(text)}', {sent} gateway spans from Open WebUI, {n} tools/call from the agent")
     else:
-        s.skip("the tool-round cap and an ended session", "control: the first tool turn failed")
+        s.skip("an ended session", "control: the first agent turn failed")
 
 # ---------------------------------------------------------------- features off
 off = ["enable_code_execution", "enable_code_interpreter", "enable_direct_connections", "enable_community_sharing",
@@ -253,9 +238,12 @@ def ptcp(app, host, port):
 
 node = s.out("get", "nodes", "-o", "jsonpath={.items[0].status.addresses[?(@.type==\"InternalIP\")].address}")
 needs = {"lab-gateway:8082 (web)": ptcp("open-webui", f"lab-gateway.{P}.svc", 8082),
-         "lab-gateway:80 (/mcp)": ptcp("open-webui", f"lab-gateway.{P}.svc", 80),
          "keycloak:8080": ptcp("open-webui", "keycloak.identity.svc", 8080)}
-s.check("Open WebUI reaches what it needs: lab-gateway (web, /mcp), Keycloak", all(needs.values()), str(needs))
+s.check("Open WebUI reaches what it needs: lab-gateway's listener web, Keycloak", all(needs.values()), str(needs))
+s.denial("Open WebUI can't connect to lab-gateway's listener http (/mcp); the hosted agent can",
+         control=one and ptcp("contoso-assistant", f"lab-gateway.{P}.svc", 80),
+         blocked=not ptcp("open-webui", f"lab-gateway.{P}.svc", 80),
+         control_why="the agent's chat turn failed or it can't connect")
 idsvc = [(f"{x['metadata']['name']}.identity.svc", x["spec"]["ports"][0]["port"])
          for x in s.get("-n", "identity", "services").get("items", []) if x["metadata"]["name"] not in ("keycloak", "keycloak-nodeport")]
 others = [(node, 6443), (node, 10250), ("kubernetes.default.svc", 443), ("otel-collector.observability.svc", 4317),
@@ -299,15 +287,10 @@ def signin(user):
 
 
 def gw_http(tok, message):
-    """Status of a model call on lab-gateway's listener http (OpenCode's path), from Open WebUI's pod."""
-    script = ("import json, sys, urllib.request, urllib.error\n"
-              "req = urllib.request.Request('http://lab-gateway.platform.svc.cluster.local/v1/chat/completions',"
-              " json.dumps({'model': 'fast', 'messages': [{'role': 'user', 'content': sys.argv[2]}]}).encode(),"
-              " {'Authorization': 'Bearer ' + sys.argv[1], 'content-type': 'application/json'})\n"
-              "try: print(urllib.request.urlopen(req, timeout=60).status)\n"
-              "except urllib.error.HTTPError as e: print(e.code)")
-    out = s.k("-n", A, "exec", "deploy/open-webui", "--", "python3", "-c", script, tok, message)[1].splitlines()
-    return int(out[-1]) if out and out[-1].isdigit() else 0
+    """Status of a model call on lab-gateway's listener http (OpenCode's path), from a gateway client."""
+    body = json.dumps({"model": "fast", "messages": [{"role": "user", "content": message}]})
+    return s.curl(gwc, f"http://lab-gateway.{P}.svc.cluster.local/v1/chat/completions", "-o", "/dev/null", "-X", "POST",
+                  "-H", f"Authorization: Bearer {tok}", "-H", "content-type: application/json", "-d", body, timeout=60)[0]
 
 
 def web_chat(tok):
