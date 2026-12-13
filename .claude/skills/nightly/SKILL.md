@@ -12,7 +12,7 @@ Cap: `$ARGUMENTS` issues (`all` = until empty), default 3. Prefer `/nightly 1` p
 
 1. **Own PRs first** (don't count): open `claude/` PRs that are red, conflicted or have
    unanswered review → `steward`.
-2. **Pick:** `ready` or `go`, not `blocked`/`in-progress`/`human-task`, dependencies closed. Order: `go`, `bug`,
+2. **Pick:** opened by `xmunozdev` or `github-actions[bot]` (CLAUDE.md "Trust"), `ready` or `go`, not `blocked`/`in-progress`/`human-task`, dependencies closed. Order: `go`, `bug`,
    `priority:high`, lowest milestone, lowest number. None → step 4.
 3. **Build:** `implement` through merge; back to 2 until the cap (blocked counts).
 4. **Report** (≤ 8 lines): merged, waiting on `needs-human`, blocked questions, `human-task`
