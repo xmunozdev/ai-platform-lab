@@ -17,8 +17,26 @@ jobs:
     name: check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    # PRs: whether the PR touches a path that can change an agent's answers (eval_gated,
+    # scripts/lib/automerge.sh); job evals runs only then. A step here, not a job of its own.
+    outputs:
+      evals: ${{ steps.eval-gate.outputs.run }}
     steps:
       - uses: actions/checkout@v5
+      - name: Eval-gated paths changed?
+        id: eval-gate
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          source scripts/lib/automerge.sh
+          if gh api "$PR_FILES" --paginate --jq '.[].filename' | eval_gated; then
+            echo run=true >>"$GITHUB_OUTPUT"
+          else echo "No path that can change an agent's answers: no evals."; fi
       - uses: actions/cache@v4
         with:
           path: |
@@ -32,8 +50,9 @@ jobs:
       - name: Static checks (scripts/check.sh)
         run: ./scripts/check.sh
 
-  # PRs only: on main, vm-smoke proves each merge on the VM and the nightly e2e --all smokes
-  # everything.
+  # PRs only: deploys the changed components and their deps on a throwaway k3s, without smoke
+  # (E2E_NO_SMOKE=1); on main, vm-smoke proves each merge on the VM and the nightly e2e --all
+  # smokes everything.
   e2e:
     name: e2e
     if: github.event_name == 'pull_request'
@@ -53,37 +72,19 @@ jobs:
         run: |
           ./scripts/install-tools.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Throwaway k3s for changed components (scripts/e2e.sh)
+      - name: Throwaway k3s for changed components, no smoke (scripts/e2e.sh)
+        env: {E2E_NO_SMOKE: "1"}
         run: ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
 
-  # Eval gate: a PR that can change an agent's answers (eval_gated, scripts/lib/automerge.sh)
-  # checks CI's eval path at auth.lab.xmunoz.dev/eval (ADR 0030) as both eval identities: token,
-  # model list, MCP tools allowed by their roles, one read call per target. No model call: the
-  # golden sets run from the laptop; their scoring is unit-tested in check. Other PRs skip it;
-  # Automerge requires it on gated PRs.
-  eval-paths:
-    name: eval-paths
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.gate.outputs.run }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: Gated paths changed?
-        id: gate
-        run: |
-          source scripts/lib/automerge.sh
-          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | eval_gated; then
-            echo run=true >>"$GITHUB_OUTPUT"
-          else echo "No path that can change an agent's answers: no evals."; fi
-
+  # Eval gate: a PR that can change an agent's answers (check's eval-gate step) checks CI's eval
+  # path at auth.lab.xmunoz.dev/eval (ADR 0030) as both eval identities: token, model list, MCP
+  # tools allowed by their roles, one read call per target. No model call: the golden sets run
+  # from the laptop; their scoring is unit-tested in check. Other PRs skip it; Automerge requires
+  # it on gated PRs.
   evals:
     name: evals
-    needs: eval-paths
-    if: needs.eval-paths.outputs.run == 'true'
+    needs: check
+    if: needs.check.outputs.evals == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The eval identities' client secrets are environment secrets of vm (set by the owner).
