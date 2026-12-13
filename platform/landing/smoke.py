@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Landing page at lab.xmunoz.dev: a logged-out browser on the public path gets the lab home,
-which links every hostname public-gateway's routes serve and the owner's Grafana URL; any other
+which links every hostname public-gateway's routes serve and Grafana; any other
 method or path is refused; the page's pod reaches nothing (no Keycloak, no internet). The page's
 content follows the repo (platform/landing/test_gen.py)."""
-import json, os, sys
+import json, os, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Browser, Smoke
 
@@ -24,13 +24,17 @@ br.new_jar("anon")
 routes = json.loads(s.out("-n", "platform", "get", "httproutes", "-o", "json") or "{}").get("items", [])
 hosts = sorted({h for r in routes if any(p.get("name") == "public-gateway" for p in r["spec"].get("parentRefs", []))
                 for h in r["spec"].get("hostnames", [])})
-grafana = s.out("-n", "flux-system", "get", "configmap", "lab-settings", "-o", "jsonpath={.data.grafanaUrl}")
 home = get()
+for _ in range(10):  # a page change rolls the pod: the edge may need a few seconds for the new one
+    if home.st == 200:
+        break
+    time.sleep(3)
+    home = get()
 missing = [h for h in hosts if f'href="https://{h}/' not in home.body]
-s.check("a logged-out browser at lab.xmunoz.dev gets the lab home, linking every public hostname and the owner's Grafana",
-        home.st == 200 and "<title>AI Platform Lab" in home.body and LAB in hosts and not missing
-        and bool(grafana) and f'href="{grafana}"' in home.body and "${" not in home.body,
-        f"{home.brief()}; hosts {hosts}, missing {missing}, grafana linked: {bool(grafana) and grafana in home.body}")
+grafana = re.search(r'<a href="(https://[^"]+)">Grafana</a>', home.body)
+s.check("a logged-out browser at lab.xmunoz.dev gets the lab home, linking every public hostname and Grafana",
+        home.st == 200 and "<title>AI Platform Lab" in home.body and LAB in hosts and not missing and bool(grafana),
+        f"{home.brief()}; hosts {hosts}, missing {missing}, grafana linked: {bool(grafana)}")
 codes = (get("/", "-X", "POST", "-d", "x=1").st, get("/admin").st, get("/index.html").st)
 s.denial("lab.xmunoz.dev serves GET / only: POST → 405, any other path → 404", control=home.st == 200,
          blocked=codes == (405, 404, 404), why=str(codes))

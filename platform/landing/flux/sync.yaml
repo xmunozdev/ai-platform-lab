@@ -1,10 +1,6 @@
 # Applies manifests/: the landing page (nginx + its generated page), its NetworkPolicies and
 # public-gateway's route for lab.xmunoz.dev. wait: Ready only once the Deployment is Available and
 # the route's backend resolves. Orphan: removing this object deletes nothing.
-#
-# ${grafanaUrl} in manifests/index.html comes from ConfigMap lab-settings (the owner's values, as
-# for rovo-mcp). Not optional: without the key the build fails and this object is not Ready,
-# naming what is missing.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: landing}
@@ -15,8 +11,6 @@ spec:
   prune: true
   deletionPolicy: Orphan
   wait: true
-  postBuild:
-    substituteFrom: [{kind: ConfigMap, name: lab-settings}]
   # kstatus reads no ResolvedRefs condition on an HTTPRoute: it would call it Current at once.
   healthCheckExprs:
     - apiVersion: gateway.networking.k8s.io/v1

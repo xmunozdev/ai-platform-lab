@@ -7,18 +7,7 @@
 set -euo pipefail
 : "${KUBE_CONTEXT:?}" "${LAB_ENV:?}"
 cd "$(dirname "$0")"
-k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
 flux_installed || { echo "landing: Flux applies it: install platform/flux first" >&2; exit 1; }
-# e2e: a fake Grafana URL in lab-settings (the owner's value on the VM).
-if [[ "$LAB_ENV" == e2e ]]; then
-  k apply --server-side --field-manager=lab-landing -f e2e/lab-settings.yaml >/dev/null
-fi
-# The value is the owner's. Without it Flux's build fails (naming lab-settings); fail here first.
-url="$(k -n flux-system get configmap lab-settings -o jsonpath='{.data.grafanaUrl}' 2>/dev/null || true)"
-[[ "$url" == https://* ]] || {
-  echo "landing: ConfigMap flux-system/lab-settings needs key grafanaUrl (https://…), see platform/landing/README.md" >&2
-  exit 1
-}
 flux_apply platform/landing

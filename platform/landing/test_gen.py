@@ -31,8 +31,6 @@ class LandingPage(unittest.TestCase):
             self.assertEqual(re.findall(r"<code>([^<]+)</code>", row.group(1)), roles)
         self.assertNotRegex(page.lower(), r"password|secret|@lab\.xmunoz\.dev|\$\{contoso")
 
-    def test_only_the_grafana_value_is_substituted(self):
-        self.assertEqual(set(re.findall(r"\$\{[^}]*\}", gen.page())), {gen.GRAFANA})
 
 
 if __name__ == "__main__":

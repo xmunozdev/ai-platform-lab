@@ -8,7 +8,6 @@ contoso's people and roles, and the MCP catalog.
 import html
 import json
 import pathlib
-import re
 import sys
 from urllib.parse import urlsplit
 
@@ -18,7 +17,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "platform/landing"
 OUT = HERE / "manifests/index.html"
 REALM = "platform/keycloak/manifests/realms/contoso.json"
-GRAFANA = "${grafanaUrl}"  # Flux fills it from ConfigMap lab-settings (the only ${...} in the page)
 sys.path.insert(0, str(ROOT / "catalog"))
 import mcp  # noqa: E402
 
@@ -139,8 +137,6 @@ def main(argv):
     except (SiteError, mcp.CatalogError, KeyError, ValueError) as err:
         print(err, file=sys.stderr)
         return 1
-    bad = set(re.findall(r"\$\{[^}]*\}", text)) - {GRAFANA}
-    errs += [f"index.html: {v} isn't a lab-settings value (write $ another way)" for v in sorted(bad)]
     if "--check" in argv:
         if not OUT.exists() or OUT.read_text() != text:
             errs.append("platform/landing/manifests/index.html is stale: run python3 platform/landing/gen.py")

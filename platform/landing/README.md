@@ -26,11 +26,9 @@ a ConfigMap (a change rolls the pod). public-gateway's certificate includes `lab
 
 ## Gotchas
 
-- `${grafanaUrl}` is the only Flux substitution in the page; any other `${` in it fails the
-  self-tests (Flux would try to substitute it).
 - Access shown is what Git grants, not live state (a role added in the console isn't shown).
 
 ## Owner values
 
-DNS A record `lab.xmunoz.dev` → the VM, and ConfigMap `flux-system/lab-settings` key `grafanaUrl`
-(the Grafana Cloud stack URL, `https://…`). Without the key the Kustomization isn't Ready.
+DNS A record `lab.xmunoz.dev` → the VM. The Grafana Cloud stack URL is in `sites.yaml` (public
+on the page anyway).

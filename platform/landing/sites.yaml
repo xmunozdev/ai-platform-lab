@@ -5,7 +5,7 @@
 # self-tests fail otherwise), so a new public site can't ship without its entry.
 #
 # access: `public: true` (anyone), `roles: [...]` (realm contoso users with any of them), `who:`
-# (anyone else, in words). `${grafanaUrl}` is the owner's value from ConfigMap lab-settings.
+# (anyone else, in words).
 sites:
   - name: Lab home
     url: https://lab.xmunoz.dev/
@@ -41,7 +41,7 @@ sites:
     enterprise: Internal developer portal (Backstage) / Azure AI Foundry
     access: {who: "Lab owner (realm lab-admin, TOTP)"}
   - name: Grafana
-    url: ${grafanaUrl}
+    url: https://stoutjay280.grafana.net/
     about: Traces and metrics of the gateway and agents (metadata only, never prompts).
     enterprise: Azure Monitor / Application Insights
     access: {who: "Lab owner (Grafana Cloud account)"}
