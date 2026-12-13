@@ -5,7 +5,7 @@
 
 For each case in golden.jsonl it asks model `contoso-assistant` (the hosted agent, as OpenCode's
 agent and the web chat do) through `lab proxy` at /v1/chat/completions; the answer's X-Agent-Tools
-header names the tools it called. It scores the answer: a case passes when every expected source is cited (Jira key or
+header names the tools the model asked for. It scores the answer: a case passes when every expected source is cited (Jira key or
 Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
 With --judge, a case that passes also needs a `pass` from the LLM judge (evals/judge) against
 the case's `reference`. Prints a table and the score; exits 1 when the score is below --min,

@@ -14,7 +14,7 @@ eval identity (same proxy as contoso-hr's CI mode).
 
 Every runner asks model `contoso-assistant` (the hosted agent, the same one OpenCode's agent and the
 web chat use) at `/v1/chat/completions` through `lab proxy` (`--url` to override), or through
-`ci_proxy.py` on listener `eval`; the answer's `X-Agent-Tools` header names the tools it called.
+`ci_proxy.py` on listener `eval`; the answer's `X-Agent-Tools` header names the tools the model asked for.
 
 **`jira-scout/`** (Jira/Confluence questions to agent `contoso-assistant`): 10 cases (`golden.jsonl`), 4 in Spanish, one unanswerable, one needing both
 conflicting VPN pages. A case passes when every expected source is cited.

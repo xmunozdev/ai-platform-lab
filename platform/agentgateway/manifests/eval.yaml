@@ -7,7 +7,9 @@
 #    realm roles (employee; hr, employee) pick the MCP tools, as for anyone (rovo-mcp).
 #  - Budget per identity (`sub`): /mcp 60 requests a minute; models a daily LLM token budget →
 #    429, shaped like the agent budget (agent-budget.yaml: no Days unit in v1.7.0, so the
-#    budget as a bucket refilled by budget / 24 every hour; in memory per proxy).
+#    budget as a bucket refilled by budget / 24 every hour; in memory per proxy). Model
+#    contoso-assistant reports zero usage here: the hosted agent's own coder and /mcp calls go to
+#    listener http as the eval identity (azp contoso-assistant), under the per-sub user budget.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-eval}

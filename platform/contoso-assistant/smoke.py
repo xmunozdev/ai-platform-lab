@@ -85,9 +85,10 @@ ids = sorted(m.get("id", "") for m in (jload(d, {}) or {}).get("data", []))
 s.check("lab-gateway's /v1/models lists contoso-assistant", code == 200 and "contoso-assistant" in ids, f"HTTP {code}: {ids}")
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
 code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
-marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only, and the answer names the tool called",
-                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3" and called == "get_my_absences",
-                   f"HTTP {code}, rows {rows(answer)}, tools {called!r}: {str(answer)[-160:]}")
+marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only: the gateway exchanged her token",
+                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3", f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
+s.check("that answer's X-Agent-Tools, through lab-gateway, names the tool the agent called",
+        called == "get_my_absences", f"X-Agent-Tools {called!r}")
 code, answer = via("ana")
 s.check("Ana asking the same gets her row (ABS-7), not Marta's", code == 200 and rows(answer) == "ABS-7",
         f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
@@ -98,7 +99,7 @@ s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))
-figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands", [])) for k, v in b.items()
+figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands", [])) for v in b.values()
         if isinstance(v, int) and v >= 1000}
 shown = lambda text: sorted(f for f in figs if f in str(text))
 bands = lambda client: ask(client_token(client), "Use get_salary_bands.", pod=evalpod, url=EVAL, tools=True)
@@ -109,5 +110,6 @@ hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-
 code, answer, called = bands("eval-ci-employee")
 s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
          blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
-         why=f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+         why=("eval-ci-employee's eval budget is spent: this smoke must run before platform/public-gateway's. "
+              if code == 429 else "") + f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
 s.done()
