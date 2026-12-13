@@ -129,8 +129,9 @@ s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refuse
 code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
+# contoso-assistant (platform/contoso-assistant) is offered too where it is deployed.
 s.check("the chat offers exactly the gateway's aliases coder, fast, judge (default coder)",
-        code == 200 and ids == "coder fast judge" and isinstance(cfg, dict) and cfg.get("default_models") == "coder",
+        code == 200 and ids.replace(" contoso-assistant", "") == "coder fast judge" and isinstance(cfg, dict) and cfg.get("default_models") == "coder",
         f"{code} '{ids}'")
 t0 = time.time()
 code, d = api("POST", "/api/chat/completions", token,
