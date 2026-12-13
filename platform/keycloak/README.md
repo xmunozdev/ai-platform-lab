@@ -47,6 +47,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
   credentials): Secret `keycloak-bootstrap-client` must stay valid or every deploy goes not-Ready
   (fix the Secret, delete the Job). A master user without TOTP signs in with a password alone: the
   Job logs `WARNING … has no TOTP` for each; give them TOTP or delete them.
+- Job `PUT realms/master: HTTP 401` with a valid Secret: master's `frontendUrl` isn't
+  `KC_HOSTNAME`, so its tokens' issuer fails the admin API. Delete it in Postgres (`realm_attribute`
+  `frontendUrl` of realm master), restart Keycloak, delete the Job.
 - `KC_BOOTSTRAP_ADMIN_*` (user and client) apply only when master is created (first boot, e2e).
 - A form field sent twice: Keycloak reads the first (a smoke's wrong password replaces, never appends).
 - New users get default actions even when created with that credential (Configure OTP): clear them.
