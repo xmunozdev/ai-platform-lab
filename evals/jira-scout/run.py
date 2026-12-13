@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Run the jira-scout golden set through OpenCode (laptop, or CI under evals/ci_proxy.py). Stdlib only.
+"""Run the jira-scout golden set on the hosted agent (laptop, or CI under evals/ci_proxy.py). Stdlib only.
 
     python3 evals/jira-scout/run.py [--min 8] [--only ID ...] [--show] [--judge]
 
-For each case in golden.jsonl it runs `opencode run --agent contoso-assistant --format json <question>`
-and scores the answer: a case passes when every expected source is cited (Jira key or
+For each case in golden.jsonl it asks model `contoso-assistant` (the hosted agent, as OpenCode's
+agent and the web chat do) through `lab proxy` at /v1/chat/completions; the answer's X-Agent-Tools
+header names the tools the model asked for. It scores the answer: a case passes when every expected source is cited (Jira key or
 Confluence page title), or, for `expect_unknown`, when the answer says it doesn't know.
 With --judge, a case that passes also needs a `pass` from the LLM judge (evals/judge) against
 the case's `reference`. Prints a table and the score; exits 1 when the score is below --min,
@@ -15,9 +16,9 @@ import argparse
 import importlib.util
 import json
 import re
-import subprocess
 import sys
-import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,7 +27,9 @@ DASHES = str.maketrans({"–": "-", "—": "-", "‐": "-", "’": "'", "‘": "
 UNKNOWN = re.compile(r"\b(i\s+(?:don't|do\s+not)\s+know|no\s+lo\s+s[eé])\b")
 KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 FIELDS = {"id", "question", "lang", "expect_sources", "expect_unknown", "reference"}
-TRACE_CHARS = 300  # of each tool result in --show
+MODEL = "contoso-assistant"
+TOOLS_HEADER = "X-Agent-Tools"  # platform/contoso-assistant: the tools the run called, in order
+OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # lab proxy is local: skip HTTP(S)_PROXY
 
 
 def load_judge():
@@ -60,37 +63,28 @@ def load(path):
     return cases
 
 
-def ask(opencode, agent, question, timeout, cwd, trace=None):
-    """Return (answer text, tool names, error or None) for one `opencode run`; `trace`, if a list,
-    gets one line per tool call: name, status, the start of its output or error."""
-    cmd = [opencode, "run", "--agent", agent, "--format", "json", question]
+def ask(url, question, timeout, trace=None, model=MODEL):
+    """Return (answer text, tool names, error or None) for one chat completion at `url` (lab proxy or
+    the CI proxy); `trace`, if a list, gets each tool name."""
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": question}]}).encode()
+    req = urllib.request.Request(f"{url}/chat/completions", body, {"Content-Type": "application/json"})
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError:
-        return "", [], f"{opencode} not found on PATH"
-    except subprocess.TimeoutExpired:
-        return "", [], f"timeout after {timeout}s"
-    texts, tools, errors = [], [], []
-    for line in r.stdout.splitlines():
+        with OPEN(req, timeout=timeout) as r:
+            tools = [t for t in (r.headers.get(TOOLS_HEADER) or "").split(",") if t]
+            answer = json.loads(r.read())["choices"][0]["message"]["content"] or ""
+    except urllib.error.HTTPError as e:
         try:
-            ev = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        part = ev.get("part") or {}
-        if ev.get("type") == "text":
-            texts.append(part.get("text", ""))
-        elif ev.get("type") == "tool_use":
-            tools.append(part.get("tool", "?"))
-            if trace is not None:
-                state = part.get("state") or {}
-                out = " ".join(str(state.get("error") or state.get("output") or "").split())
-                trace.append(f"{tools[-1]} {state.get('status', '?')}: {out[:TRACE_CHARS]}")
-        elif ev.get("type") == "error":
-            err = ev.get("error") or {}
-            errors.append(str((err.get("data") or {}).get("message") or err.get("name") or err))
-    if r.returncode != 0 and not errors:
-        errors.append(f"exit {r.returncode}: {(r.stderr.strip().splitlines() or [''])[-1][:120]}")
-    return "\n".join(texts), tools, "; ".join(errors) or None
+            msg = json.loads(e.read())["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            msg = e.reason
+        return "", [], f"HTTP {e.code}: {msg}"
+    except (urllib.error.URLError, OSError) as e:
+        return "", [], f"no proxy at {url}: {getattr(e, 'reason', e)}"
+    except (ValueError, KeyError, IndexError, TypeError):
+        return "", [], "not a chat completion"
+    if trace is not None:
+        trace.extend(tools)
+    return answer, tools, None
 
 
 def shown(cid, answer, trace):
@@ -114,8 +108,7 @@ def score(case, answer, error):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--golden", type=Path, default=GOLDEN)
-    p.add_argument("--agent", default="contoso-assistant")
-    p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
+    p.add_argument("--url", help="OpenAI-compatible base URL of lab proxy (default: evals/judge)")
     p.add_argument("--min", type=int, default=8, help="minimum passing cases (default 8)")
     p.add_argument("--only", nargs="+", metavar="ID", help="run only these case ids")
     p.add_argument("--timeout", type=int, default=300, help="seconds per case (default 300)")
@@ -139,17 +132,16 @@ def main(argv=None):
     judge = load_judge()
     judge_url = judge.start(a.judge, a.judge_url or judge.URL)
     rows, answers = [], []
-    with tempfile.TemporaryDirectory() as cwd:  # outside the repo: its CLAUDE.md/AGENTS.md stay out of the prompt
-        for c in cases:
-            print(f"… {c['id']}", file=sys.stderr, flush=True)
-            answer, tools, error = ask(a.opencode, a.agent, c["question"], a.timeout, cwd, trace := [])
-            ok, detail = score(c, answer, error)
-            col = ()
-            if judge_url:
-                ok, verdict, detail = judge.apply(ok, detail, c["question"], c["reference"], answer, judge_url)
-                col = (verdict,)
-            rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
-            answers.append((c["id"], answer, trace))
+    for c in cases:
+        print(f"… {c['id']}", file=sys.stderr, flush=True)
+        answer, tools, error = ask(a.url or judge.URL, c["question"], a.timeout, trace := [])
+        ok, detail = score(c, answer, error)
+        col = ()
+        if judge_url:
+            ok, verdict, detail = judge.apply(ok, detail, c["question"], c["reference"], answer, judge_url)
+            col = (verdict,)
+        rows.append((c["id"], c["lang"], "PASS" if ok else "FAIL", str(len(tools)), *col, detail))
+        answers.append((c["id"], answer, trace))
 
     head = ("case", "lang", "result", "tools", *(("judge",) if judge_url else ()), "detail")
     widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head) - 1)]

@@ -1,4 +1,4 @@
-"""Runs evals/jira-scout/run.py --judge against a stub `opencode` and a fake gateway. No network, no model.
+"""Runs evals/jira-scout/run.py --judge against a fake gateway (judge and the hosted agent). No network, no model.
 
     python3 -m unittest discover -s evals/judge -p 'test_*.py'
 """
@@ -20,12 +20,13 @@ RUN = HERE.parent / "jira-scout" / "run.py"
 _spec = importlib.util.spec_from_file_location("scout_tests", HERE.parent / "jira-scout" / "test_run.py")
 scout_tests = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(scout_tests)
-STUB, GOOD = scout_tests.STUB, scout_tests.GOOD
+GOOD = scout_tests.GOOD
 
 
 class Gateway(BaseHTTPRequestHandler):
-    """lab proxy stand-in. `status` for every call; the judge's reply depends on the graded answer."""
-    status, calls = 200, []
+    """lab proxy stand-in. `status` for every call; the judge's reply depends on the graded answer;
+    model contoso-assistant answers from `answers`."""
+    status, calls, answers = 200, [], {}
 
     def log_message(self, *args):
         pass
@@ -44,6 +45,8 @@ class Gateway(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Gateway.calls.append(("POST", self.path, body))
+        if body["model"] == "contoso-assistant" and self.status == 200:
+            return scout_tests.agent_reply(self, body, Gateway.answers)
         user = body["messages"][-1]["content"]
         if "BADJSON" in user:
             content = "I think it passes."
@@ -57,12 +60,7 @@ class Gateway(BaseHTTPRequestHandler):
 
 class Judge(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        (root / "opencode").write_text(STUB)
-        (root / "opencode").chmod(0o755)
-        self.root = root
-        Gateway.status, Gateway.calls = 200, []
+        Gateway.status, Gateway.calls, Gateway.answers = 200, [], {}
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
@@ -70,20 +68,18 @@ class Judge(unittest.TestCase):
     def tearDown(self):
         self.srv.shutdown()
         self.srv.server_close()
-        self.tmp.cleanup()
 
-    def run_evals(self, answers, *args):
-        (self.root / "answers.json").write_text(json.dumps(answers))
-        env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
-               "STUB_ANSWERS": str(self.root / "answers.json"), "STUB_LOG": str(self.root / "calls.jsonl")}
-        return subprocess.run([sys.executable, str(RUN), "--judge", "--judge-url", self.url, *args],
-                              env=env, capture_output=True, text=True, timeout=60)
+    def run_evals(self, answers, *args, judge=True):
+        Gateway.answers = answers
+        flags = ["--judge"] if judge else []
+        return subprocess.run([sys.executable, str(RUN), *flags, "--judge-url", self.url, "--url", self.url, *args],
+                              capture_output=True, text=True, timeout=60)
 
     def row(self, out, case_id):
         return next(line for line in out.splitlines() if line.startswith(case_id + " "))
 
-    def chats(self):
-        return [body for method, _, body in Gateway.calls if method == "POST"]
+    def chats(self, model="judge"):
+        return [body for method, _, body in Gateway.calls if method == "POST" and body["model"] == model]
 
     def test_judge_passes_a_correct_answer_and_shows_the_model(self):
         r = self.run_evals(GOOD)
@@ -121,17 +117,13 @@ class Judge(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("run lab login", r.stderr)
         self.assertEqual(self.chats(), [])
-        self.assertFalse((self.root / "calls.jsonl").exists(), "the agent must not run either")
+        self.assertEqual(self.chats("contoso-assistant"), [], "the agent must not run either")
 
     def test_without_judge_flag_no_gateway_call(self):
-        (self.root / "answers.json").write_text(json.dumps(GOOD))
-        env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
-               "STUB_ANSWERS": str(self.root / "answers.json"), "STUB_LOG": str(self.root / "calls.jsonl")}
-        r = subprocess.run([sys.executable, str(RUN), "--judge-url", self.url], env=env,
-                           capture_output=True, text=True, timeout=60)
+        r = self.run_evals(GOOD, judge=False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("judge", r.stdout.splitlines()[0])
-        self.assertEqual(Gateway.calls, [])
+        self.assertEqual([c for c in Gateway.calls if c[0] == "GET"] + self.chats(), [])
 
 
 if __name__ == "__main__":

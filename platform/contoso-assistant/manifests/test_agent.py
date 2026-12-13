@@ -15,10 +15,10 @@ def jwt(aud):
 
 
 class Fake:
-    """Records requests; the model calls get_my_absences `loops` times (forever if None), then answers."""
+    """Records requests; the model calls `tool` `loops` times (forever if None), then answers."""
 
-    def __init__(self, loops=1, kc=200, listed=("get_my_absences", "get_salary_bands", "web_search")):
-        self.loops, self.kc, self.listed, self.seen, self.model_calls = loops, kc, listed, [], 0
+    def __init__(self, loops=1, kc=200, listed=("get_my_absences", "get_salary_bands", "web_search"), tool="get_my_absences"):
+        self.loops, self.kc, self.listed, self.tool, self.seen, self.model_calls = loops, kc, listed, tool, [], 0
 
     def __call__(self, url, data, headers, timeout):
         body = data.decode()
@@ -45,7 +45,7 @@ class Fake:
         self.last_model = req
         last = req["messages"][-1]
         if self.loops is None or self.model_calls <= self.loops:
-            call = {"id": f"c{self.model_calls}", "type": "function", "function": {"name": "get_my_absences", "arguments": "{}"}}
+            call = {"id": f"c{self.model_calls}", "type": "function", "function": {"name": self.tool, "arguments": "{}"}}
             msg = {"role": "assistant", "content": None, "tool_calls": [call]}
         else:
             msg = {"role": "assistant", "content": "answer: " + (last["content"] if last["role"] == "tool" else "none")}
@@ -58,7 +58,7 @@ class Run(unittest.TestCase):
         text, calls, usage = agent.run(jwt(["contoso-assistant"]), [{"role": "user", "content": "my absences"}],
                                        CATALOG, "SECRET", f)
         self.assertIn("ABS-1", text)
-        self.assertEqual((calls, usage["total_tokens"]), (1, 10))
+        self.assertEqual((calls, usage["total_tokens"]), (["get_my_absences"], 10))
         url, headers, form = f.seen[0]
         self.assertEqual(url, agent.TOKEN_URL)
         self.assertEqual(headers["Authorization"], "Basic " + base64.b64encode(b"contoso-assistant:SECRET").decode())
@@ -80,14 +80,18 @@ class Run(unittest.TestCase):
     def test_stops_after_max_tool_calls(self):
         f = Fake(loops=None)
         text, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "again"}], CATALOG, "S", f)
-        self.assertEqual((text, calls), (agent.STOPPED, agent.MAX_TOOL_CALLS))
+        self.assertEqual((text, len(calls)), (agent.STOPPED, agent.MAX_TOOL_CALLS))
         self.assertEqual(f.model_calls, agent.MAX_TOOL_CALLS + 1)
 
     def test_a_tool_outside_the_catalog_is_not_called(self):
         f = Fake(listed=("get_salary_bands",))
-        text, _, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG, "S", f)
-        self.assertEqual(text, "answer: Tool error: not available")
+        text, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG, "S", f)
+        self.assertEqual((text, calls), ("answer: Tool error: not available", ["get_my_absences"]))
         self.assertFalse([b for u, _, b in f.seen if '"tools/call"' in b])
+        # A name the catalog doesn't know is reported as `other`, never echoed.
+        _, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG, "S",
+                                Fake(tool="x\r\nSet-Cookie: a"))
+        self.assertEqual(calls, ["other"])
 
     def test_token_for_another_audience_is_refused_without_an_exchange(self):
         f = Fake()
@@ -121,6 +125,19 @@ class Http(unittest.TestCase):
         h.do_POST()
         self.assertIn(b" 200 ", h.wfile.getvalue().split(b"\r\n")[0] + b" ")
         self.assertNotIn("EVIL", json.dumps(f.last_model))
+
+    def test_answer_names_the_tools_called(self):
+        import io
+        for stream, loops, want in ((False, 1, b"X-Agent-Tools: get_my_absences\r\n"), (True, 1, b"X-Agent-Tools: get_my_absences\r\n"),
+                                    (False, 0, b"X-Agent-Tools: \r\n")):
+            body = json.dumps({"stream": stream, "messages": [{"role": "user", "content": "hi"}]}).encode()
+            h = agent.Handler.__new__(agent.Handler)
+            h.path, h.command, h.rfile, h.wfile = "/v1/chat/completions", "POST", io.BytesIO(body), io.BytesIO()
+            h.headers = {"Authorization": "Bearer " + jwt("contoso-assistant"), "Content-Length": str(len(body))}
+            h.request_version, h.requestline, h.client_address = "HTTP/1.1", "POST", ("t", 0)
+            h.catalog, h.secret, h.post = CATALOG, "S", Fake(loops=loops)
+            h.do_POST()
+            self.assertIn(want, h.wfile.getvalue().split(b"\r\n\r\n")[0] + b"\r\n", (stream, loops))
 
     def test_bad_content_length_is_400(self):
         import io

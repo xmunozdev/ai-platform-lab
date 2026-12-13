@@ -1,5 +1,6 @@
 # Model contoso-assistant on lab-gateway (AI gateway in front of the agent): listeners http
-# (OpenCode, the laptop) and web (Open WebUI) list it in /v1/models, and the proxy sends its
+# (OpenCode, the laptop), web (Open WebUI) and eval (CI's eval identities; the agent's own model and
+# /mcp calls still go to http) list it in /v1/models, and the proxy sends its
 # chat completions to the agent's Service. Before each call the proxy exchanges the caller's
 # validated lab-gateway token at Keycloak (RFC 8693, client lab-gateway-exchange, as for
 # contoso-hr in platform/rovo-mcp) for one with aud contoso-assistant and sends only that one.
@@ -18,6 +19,7 @@ spec:
   parentRefs:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
   provider: OpenAI
   baseURL: http://contoso-assistant.agents.svc.cluster.local:8080/v1
   policies:

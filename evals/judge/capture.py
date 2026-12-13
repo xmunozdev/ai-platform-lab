@@ -3,7 +3,7 @@
 
     python3 evals/judge/capture.py [--runs 2] [--pages URL] [--force]
 
-Runs every case of evals/jira-scout and evals/web-research through OpenCode `--runs` times and
+Runs every case of evals/jira-scout and evals/web-research on the hosted agent `--runs` times and
 writes one row per answer to calibration.jsonl: id, question, reference, answer and an empty
 `label` ("pass"|"fail", set by the owner) and `note`. An agent error is kept as an empty answer
 with the error in `note`. Refuses to overwrite an existing file (labels are work) unless --force.
@@ -13,7 +13,6 @@ import argparse
 import importlib.util
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,8 +30,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--out", type=Path, default=OUT)
     p.add_argument("--runs", type=int, default=2, help="answers per case (default 2: 30 rows)")
-    p.add_argument("--agent", default="contoso-assistant")
-    p.add_argument("--opencode", default="opencode", help="OpenCode binary (default: on PATH)")
+    p.add_argument("--url", help="OpenAI-compatible base URL of lab proxy (default: evals/judge)")
     p.add_argument("--pages", help="public base URL of web-research pages/ (default: its pages.url)")
     p.add_argument("--timeout", type=int, default=600, help="seconds per answer (default 600)")
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
@@ -50,16 +48,15 @@ def main(argv=None):
     cases = scout.load(scout.GOLDEN) + web.load(web.GOLDEN)
 
     rows = []
-    with tempfile.TemporaryDirectory() as cwd:  # outside the repo, as the runners do
-        for run in range(1, a.runs + 1):
-            for c in cases:
-                rid = f"{c['id']}-{run}"
-                print(f"… {rid}", file=sys.stderr, flush=True)
-                question = c["question"].replace("{pages}", pages)
-                answer, _, error = scout.ask(a.opencode, a.agent, question, a.timeout, cwd)
-                rows.append({"id": rid, "question": question, "reference": c["reference"],
-                             "answer": "" if error else answer, "label": "",
-                             "note": f"agent error: {error}" if error else ""})
+    for run in range(1, a.runs + 1):
+        for c in cases:
+            rid = f"{c['id']}-{run}"
+            print(f"… {rid}", file=sys.stderr, flush=True)
+            question = c["question"].replace("{pages}", pages)
+            answer, _, error = scout.ask(a.url or scout.load_judge().URL, question, a.timeout)
+            rows.append({"id": rid, "question": question, "reference": c["reference"],
+                         "answer": "" if error else answer, "label": "",
+                         "note": f"agent error: {error}" if error else ""})
     a.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     print(f"wrote {len(rows)} rows to {a.out}")
     return 0

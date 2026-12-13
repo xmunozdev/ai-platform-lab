@@ -6,7 +6,8 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
 - Caller: `lab-gateway`'s proxy only (NetworkPolicy), with the user's token `aud:
   contoso-assistant`. No token or another audience → 401; Keycloak refusing the exchange → 401.
 - Gateway route (`manifests/gateway-model.yaml`, ns `platform`): model `contoso-assistant` on
-  listeners `http` and `web`; the proxy exchanges the caller's `lab-gateway` token (client
+  listeners `http`, `web` and `eval` (CI's eval identities; the agent's own calls still go to
+  `http`, so they count against its per-`sub` user bucket, not `eval.yaml`'s); the proxy exchanges the caller's `lab-gateway` token (client
   `lab-gateway-exchange`, Secret `platform/lab-gateway-exchange`) for `aud: contoso-assistant`.
   Responses report zero `usage`: the budget already counted the run's `coder` calls. The web chat
   (Open WebUI) defaults to it; its smoke covers listener `web`.
@@ -17,7 +18,9 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
 - Prompt and tools: `manifests/catalog.json`, written by `catalog/chat_prompt.py` (the agent's
   prompt with its skills inlined; the tools whose `catalog/mcp/*.yaml` entry lists it), offered
   only where `/mcp` lists them for the user. The caller's system messages, tools and tool
-  results are dropped. A run ends after 8 tool calls with "Stopped: …".
+  results are dropped. A run ends after 8 tool calls with "Stopped: …". The answer's
+  `X-Agent-Tools` header lists the tools the model asked for, in order (a name outside the
+  catalog as `other`), for the evals.
 - Code: `manifests/agent.py`, standard library only, mounted from a ConfigMap into the pinned Python
   base image (no image of our own). Tests: `manifests/test_agent.py` (`scripts/tests/run.sh`).
   Non-streamed; `stream: true` gets the whole answer as one SSE chunk.
