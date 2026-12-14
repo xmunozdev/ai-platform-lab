@@ -103,6 +103,16 @@ class Run(unittest.TestCase):
             agent.run("not-a-jwt", [], CATALOG, "S", f)
         self.assertEqual(f.seen, [])
 
+    def test_required_role_missing_from_the_exchanged_token_is_forbidden(self):
+        self.addCleanup(setattr, agent, "REQUIRED_ROLE", agent.REQUIRED_ROLE)
+        agent.REQUIRED_ROLE = "developer"
+        with self.assertRaises(agent.Forbidden):  # the Fake's token has no roles
+            agent.run(jwt(["contoso-assistant"]), [{"role": "user", "content": "x"}], CATALOG, "S", Fake())
+        part = base64.urlsafe_b64encode(json.dumps({"realm_access": {"roles": ["employee", "developer"]}}).encode())
+        token = "h." + part.decode().rstrip("=") + ".s"
+        kc = lambda url, data, headers, timeout: (200, {}, json.dumps({"access_token": token}))
+        self.assertEqual(agent.exchange(jwt(["contoso-assistant"]), "S", post=kc), token)
+
     def test_keycloak_refusal_is_refused(self):
         for code in (400, 401, 403):
             with self.assertRaises(agent.Refused):

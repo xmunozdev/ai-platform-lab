@@ -9,6 +9,15 @@
    "risk": "limited",
    "tier": "internal"
   },
+  "contoso-coder": {
+   "dataClass": "public",
+   "oversight": "human-in-the-loop",
+   "owner": "ai-platform",
+   "purpose": "Coding help for developers, with public web search and page reading only",
+   "reviewed": "2026-12-14",
+   "risk": "limited",
+   "tier": "internal"
+  },
   "jira-digest": {
    "dataClass": "internal",
    "oversight": "human-on-the-loop",
@@ -140,7 +149,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-assistant"
+      "contoso-assistant",
+      "contoso-coder"
      ],
      "name": "web_search",
      "roles": [
@@ -150,7 +160,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-assistant"
+      "contoso-assistant",
+      "contoso-coder"
      ],
      "name": "web_fetch",
      "roles": [

@@ -18,6 +18,14 @@ agents:
     oversight: human-in-the-loop
     reviewed: 2026-12-11
     hosted: {model: coder, maxToolCalls: 8}
+  contoso-coder:
+    owner: ai-platform
+    tier: internal
+    purpose: Coding help for developers, with public web search and page reading only
+    risk: limited
+    oversight: human-in-the-loop
+    reviewed: 2026-12-14
+    hosted: {model: coder, maxToolCalls: 6, role: developer}
   jira-digest:
     owner: ai-platform
     tier: internal

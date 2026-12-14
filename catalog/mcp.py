@@ -166,13 +166,18 @@ def targets(servers):
     return out
 
 
-def allowlist(servers):
-    groups = {}  # role tuple -> tool names, in first-seen order
+def allowlist(servers, hosted=()):
+    """One rule per (roles, hosted agents refused) group. A hosted agent's token (`azp` is its
+    client) may call only the tools whose `agents` list it, whatever the user's roles."""
+    groups = {}  # (role tuple, refused agents) -> tool names, in first-seen order
     for t in tools(servers):
-        groups.setdefault(tuple(t["roles"]), []).append(t["name"])
+        refused = tuple(a for a in sorted(hosted) if a not in t.get("agents", []))
+        groups.setdefault((tuple(t["roles"]), refused), []).append(t["name"])
     out = ["matchExpressions:"]
-    for roles, names in groups.items():
+    for (roles, refused), names in groups.items():
         role_cel = "jwt.realm_access.roles.exists(r, r in [" + ", ".join(f'"{r}"' for r in roles) + "])"
+        if refused:
+            role_cel += " && !(jwt.azp in [" + ", ".join(f'"{a}"' for a in refused) + "])"
         out.append("  - |-")
         if len(names) == 1:
             out += [f'    mcp.tool.name in ["{names[0]}"]', f"      && {role_cel}"]
@@ -350,7 +355,8 @@ def replace_block(text, lines, where):
 def outputs(servers, root=ROOT):
     """Path -> wanted text for every generated file."""
     blocks = {f"{MANIFESTS}/mcp.yaml": targets(servers),
-              f"{MANIFESTS}/tool-allowlist.yaml": allowlist(servers),
+              f"{MANIFESTS}/tool-allowlist.yaml": allowlist(servers, [n for n, e in load_inventory(root)["agents"].items()
+                                                                       if "hosted" in e]),
               f"{MANIFESTS}/tenant-binding.yaml": unbound(servers),
               f"{MANIFESTS}/token-exchange.yaml": exchanges(servers),
               "catalog/README.md": inventory(servers, root)}
