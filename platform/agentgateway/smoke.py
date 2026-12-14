@@ -132,7 +132,7 @@ s.denial("listener http: a token with an altered signature -> 401", control=fres
 if not s.full:
     s.skip("listener http: an expired token -> 401", "waits 75 s; nightly: SMOKE_FULL=1")
 elif fresh == 200:
-    time.sleep(max(0, jwt_claims(short).get("exp", 0) + 65 - time.time()))  # v1.7.0 allows 60 s leeway
+    time.sleep(max(0, jwt_claims(short).get("exp", 0) + 65 - time.time()))  # v1.8.1 allows 60 s leeway
     old = post(jbody, token=short, tries=1)[0]
     s.check("listener http: the 10 s token, expired past the 60 s leeway -> 401", old == 401, str(old))
 served = {}
@@ -210,7 +210,7 @@ code, d = post({"model": "coder", "messages": [{"role": "user", "content": "What
 s.check("message text containing \"exclusiveMinimum\":0 reaches Gemini unchanged", content(d) == "mock gemini-flash saw literal",
         brief(code, d))
 code, d = post(toolreq("coder", pad=150000))
-s.check("a 150 KB coder tool request returns a tool call (limit 2 MiB)", code == 200 and toolcall(d)[1] == "get_page", brief(code, d))
+s.check("a 150 KB coder tool request returns a tool call (under the body limit)", code == 200 and toolcall(d)[1] == "get_page", brief(code, d))
 # An MCP tool without arguments (contoso-hr's) next to one with arguments: the mock rejects an
 # object schema without properties like Gemini and names, in the call's args, the declarations
 # that still have parameters.

@@ -3,7 +3,7 @@
 # sends only that one. The user's token never reaches contoso-hr; Atlassian keeps its static
 # credential (mcp.yaml).
 #
-# agentgateway v1.7.0:
+# agentgateway v1.8.1:
 #  - the JWT policy (platform/agentgateway auth.yaml) strips the token after validating it, so
 #    the subject token is read from the validated JWT (`jwt.rawToken.unredacted()`), not from
 #    Authorization. `preserveToken: true` would also work, but leaves the user's token on every

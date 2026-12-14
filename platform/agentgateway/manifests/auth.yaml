@@ -4,7 +4,7 @@
 # realm-contoso access tokens, and not CI's eval identities (403: they have listener eval and
 # their own budgets). The controller fetches the JWKS from Keycloak's Service (ReferenceGrant in
 # identity, controller egress in network-policies.yaml) and pushes the keys to the proxy; until
-# then every request is refused. The proxy strips the validated token before calling upstream. v1.7.0 allows 60 s
+# then every request is refused. The proxy strips the validated token before calling upstream. v1.8.1 allows 60 s
 # clock leeway on exp.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

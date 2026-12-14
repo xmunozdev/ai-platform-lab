@@ -26,5 +26,5 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
 curl -s https://auth.lab.xmunoz.dev/realms/lab-admin/.well-known/openid-configuration | head -c 200
 ```
 
-Docs: agentgateway 1.7 (setup/listeners/https) · Gateway API v1.6 HTTPRoute ·
+Docs: agentgateway 1.8 (setup/listeners/https) · Gateway API v1.6 HTTPRoute ·
 cert-manager usage/gateway

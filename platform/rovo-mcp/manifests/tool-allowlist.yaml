@@ -1,7 +1,7 @@
 # MCP tool rules by role for lab-mcp (ADR 0003, ADR 0025): the gateway is the policy enforcement
 # point. Rovo's token scopes and contoso-hr's own row filter are the second layer.
 #
-# MCP authorization (agentgateway v1.7.0): matchExpressions are OR'd; tools/list is filtered to
+# MCP authorization (agentgateway v1.8.1): matchExpressions are OR'd; tools/list is filtered to
 # the tools some rule allows for the caller, and tools/call of any other tool is rejected (JSON-RPC
 # error "unknown resource") before it reaches a target. `jwt` is the caller's validated
 # lab-gateway token; roles are Keycloak realm roles (`realm_access.roles`, Entra app roles).

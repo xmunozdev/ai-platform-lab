@@ -4,7 +4,7 @@ kind: OCIRepository
 metadata: {name: agentgateway-chart, namespace: flux-system}
 spec:
   url: oci://cr.agentgateway.dev/charts/agentgateway
-  ref: {tag: v1.7.0}
+  ref: {tag: v1.8.1}
   layerSelector: {mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip, operation: copy}
   interval: 10m
 ---
