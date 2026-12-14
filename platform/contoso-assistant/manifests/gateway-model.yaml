@@ -7,7 +7,7 @@
 # The JWT policy strips the caller's token, so the subject token is read from the validated JWT.
 # Shipped here (namespace platform) so the gateway gains the model only with the agent.
 #
-# agentgateway v1.7.0:
+# agentgateway v1.8.1:
 #  - a concrete model without match.model is requested by its metadata.name;
 #  - baseURL ends in /v1: the OpenAI provider appends /chat/completions;
 #  - the token endpoint's backendRef is resolved as from kind AgentgatewayModel, so Keycloak's

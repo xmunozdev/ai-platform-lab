@@ -3,7 +3,7 @@
 # an attempt with no response headers after 30 s fails as 504 UpstreamCallTimeout. The retry
 # policy (retry.yaml) re-sends it, and the health condition (models.yaml) evicts the model, so the
 # retry lands on the next priority: 30 s + 0.5 s backoff + the next tier, inside a 60 s client.
-# v1.7.0 has no timeout on AgentgatewayModel, so this covers both listeners, `http` and `chat`.
+# v1.8.1 has no timeout on AgentgatewayModel, so this covers both listeners, `http` and `chat`.
 # The deadline is to the response headers: a streamed reply is never cut once it starts, but a
 # non-streaming reply that takes > 30 s is (README "Failover").
 apiVersion: agentgateway.dev/v1alpha1

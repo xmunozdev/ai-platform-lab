@@ -6,10 +6,10 @@
 # "Bearer " stripped). Free-tier model IDs checked 2026-11-09; the chains are in ../README.md.
 #
 # Health: a 5xx or 429 evicts the model for 30 s (each repeat eviction in a row lasts 30 s
-# longer; a success resets it). With `duration` set, v1.7.0 ignores the provider's Retry-After.
+# longer; a success resets it). With `duration` set, v1.8.1 ignores the provider's Retry-After.
 # The same block is repeated per model: AgentgatewayModel has no shared health default.
 # `!has(response.code)` is an attempt with no response at all: the 30 s backend timeout
-# (timeout.yaml) or a connection failure. v1.7.0 evaluates the condition with no response then,
+# (timeout.yaml) or a connection failure. v1.8.1 evaluates the condition with no response then,
 # so `response.code` alone is an error, which counts as healthy, and a hung provider is never evicted.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -92,7 +92,7 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.8.1 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
     # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
     # rejects an object schema without properties (MCP tools without arguments); drop such a
@@ -108,7 +108,7 @@ spec:
           ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
       # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
-      # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
+      # message as user. No slicing in v1.8.1's CEL: the last message is matched by value
       # (README "Gemini trailing assistant message").
       - field: messages
         expression: >-
@@ -130,7 +130,7 @@ spec:
   policies:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
-    # agentgateway v1.7.0 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
+    # agentgateway v1.8.1 forwards exclusiveMinimum/exclusiveMaximum in tool schemas, which
     # the Gemini API rejects (OpenCode's tools use them). Strip both from `tools` before the
     # OpenAI->Gemini conversion: regex over compact JSON, scalar values only. Gemini also
     # rejects an object schema without properties (MCP tools without arguments); drop such a
@@ -146,7 +146,7 @@ spec:
           ? t.merge({"function": t.function.filterKeys(k, k != "parameters")}) : t))
       # OpenCode's last step ends the request with an assistant message (max steps reached);
       # Gemini rejects a conversation ending on the model's side. Re-send a trailing assistant
-      # message as user. No slicing in v1.7.0's CEL: the last message is matched by value
+      # message as user. No slicing in v1.8.1's CEL: the last message is matched by value
       # (README "Gemini trailing assistant message").
       - field: messages
         expression: >-

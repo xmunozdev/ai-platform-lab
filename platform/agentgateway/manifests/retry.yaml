@@ -1,7 +1,7 @@
 # Retry on the Gateway listener (ADR 0012): a request that gets a 5xx or 429 is sent again,
 # and the failover picks the next healthy priority, so the client doesn't see the error. The
-# backoff lets the 429's eviction land before the retry. v1.7.0 buffers the body for replay only
-# up to 64 KiB (hard-coded): a bigger request that hits a 429 returns it once (README). Policies
+# backoff lets the 429's eviction land before the retry. Bodies are replayed up to the frontend
+# buffer limit, capped at 2Mi below (README). Policies
 # can't target an AgentgatewayModel, so this covers both listeners: `http` and `chat`.
 # A `/mcp` tools/call is still sent once: the MCP backend doesn't replay it (rovo-mcp smoke).
 apiVersion: agentgateway.dev/v1alpha1
@@ -15,3 +15,15 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   traffic:
     retry: {attempts: 2, backoff: 500ms, codes: [429, 500, 502, 503, 504]}
+---
+# Body buffer cap on every listener (frontend policies target the whole Gateway). The proxy
+# defaults to 32 MiB for LLM requests, and retry buffers whole bodies: a few large chats at once
+# would OOM the 256Mi proxy and refill every in-memory budget. 2Mi keeps the earlier LLM limit.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: lab-gateway-body-limit}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway}
+  frontend:
+    http: {maxBufferSize: 2Mi}

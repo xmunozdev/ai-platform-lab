@@ -147,7 +147,7 @@ def budget_agent():
 def statuses(token, path, body, n):
     """Statuses of n POSTs of body to lab-gateway's path with the token, in order; 429 for the gateway
     limiter's refusal ("rate limit exceeded": HTTP 429 on models, HTTP 200 with that JSON-RPC error
-    on /mcp in v1.7.0), 0 for a 429 that isn't the limiter's."""
+    on /mcp in v1.8.1), 0 for a 429 that isn't the limiter's."""
     _, out = s.sh(gw, 'i=0; while [ $i -lt "$4" ]; do c="$(curl -sS -m 30 -o /tmp/b -w "%{http_code}" '
                       '-H "authorization: Bearer $1" -H "content-type: application/json" '
                       '-H "accept: application/json, text/event-stream" -d "$3" "$2")"; '

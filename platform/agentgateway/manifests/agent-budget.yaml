@@ -2,7 +2,7 @@
 # identity gets its own buckets.
 #  - Agents (a token with a realm role `agent-*`, e.g. jira-digest's client-credentials token):
 #    /mcp 60 requests per minute (initialize and notifications count too) → JSON-RPC error "rate
-#    limit exceeded" (v1.7.0 answers MCP clients with HTTP 200, not 429); models a daily LLM
+#    limit exceeded" (v1.8.1 answers MCP clients with HTTP 200, not 429); models a daily LLM
 #    token budget → 429. The hub portal's budget form edits the line marked `# agents` (keep its
 #    shape) and reads conditions containing "agent-" as the agents'.
 #  - Users (any other contoso token without realm role `platform-admin`, which has no budget): a
@@ -13,7 +13,7 @@
 #    (condition on their username, line marked `# user <username>`) gets that one instead. The
 #    hub portal's users form edits those lines and adds or removes override blocks above the
 #    `# Users` comment (keep their shape).
-# v1.7.0 has no Days unit: a daily budget is a bucket of the budget (tokens + burst) refilled by
+# v1.8.1 has no Days unit: a daily budget is a bucket of the budget (tokens + burst) refilled by
 # tokens = budget / 24, rounded up, every hour. Tokens are the provider's reported usage (input +
 # output) and count after the response, so a request is refused only once the bucket is empty.
 # The JWT policies run first, so `jwt` holds the validated claims. The first matching condition

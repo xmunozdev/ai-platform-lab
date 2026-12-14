@@ -22,6 +22,8 @@ marked blocks here.
   Keycloak as `lab-gateway-exchange`; contoso-hr gets only the `aud: contoso-hr` token. The
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
+- Backend credentials are applied per request: a stateful session never carries another
+  route's (upstream advisory GHSA-gghm-86rw-mm23).
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
   ten read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's
@@ -32,7 +34,7 @@ marked blocks here.
 - `manifests/tenant-binding.yaml`: MCP guardrails set `arguments.cloudId` from Flux
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.
-- With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.7.0): match by
+- With two targets, `mcp.tool.target` is not yet resolved in request guardrails (v1.8.1): match by
   tool name there (tenant binding skips the tools of every `tenantBinding: false` server).
 - A caller without `aud: lab-gateway-exchange` (the agent's token) can't be exchanged: the
   contoso-hr target fails for it and FailOpen hides it (its role has no contoso-hr tool anyway).

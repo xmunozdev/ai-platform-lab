@@ -29,7 +29,7 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   model bucket of the agents' daily token budget (`# agents` line; the hub portal's form opens a
   PR changing it); realm role `platform-admin` has no budget; any other user token gets the
   users' daily model tokens (`# users`, the default) or their override (a condition on `preferred_username`, `# user <name>`; the portal's users form),
-  shared by OpenCode and the web chat. Buckets refill at the budget a day (1/24 an hour; v1.7.0 has no Days
+  shared by OpenCode and the web chat. Buckets refill at the budget a day (1/24 an hour; v1.8.1 has no Days
   unit; at most ~2× in any 24 h), provider-reported usage; then 429 (on `/mcp`: HTTP 200 with
   JSON-RPC error "rate limit exceeded", as MCP reports errors). `eval` keeps its own listener
   policy (it replaces the Gateway's); `chat` has no JWT, so no budget applies there.
@@ -44,7 +44,7 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 - Laptop path: NodePort 30080 bound to 127.0.0.1 only (kube-proxy `nodeport-addresses`, set by
   `deploy/k3s-config.sh`); that bind plus SSH is the boundary.
 
-## Gotchas (v1.7.0)
+## Gotchas (v1.8.1)
 
 - **Budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
   of the policy refills every agent and user; a second replica would double the budget.
@@ -56,8 +56,9 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   attempts, 500 ms (a `/mcp` tools/call is sent once: the MCP backend doesn't replay it).
   Backend timeout 30 s (to headers; streams are never cut).
 - `Retry-After` is ignored when eviction `duration` is set (docs say otherwise).
-- Retry replays bodies ≤ 64 KiB only; LLM requests are capped at 2 MiB.
-- **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.7.0 forwards
+- Bodies are buffered, and replayed on retry, up to 2 MiB (`lab-gateway-body-limit` in
+  `retry.yaml`; the proxy's own LLM default is 32 MiB, too much for its 256Mi limit).
+- **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.8.1 forwards
   (`ALLOWED_SCHEMA_FIELDS`), and an object schema without properties (tools without arguments,
   e.g. contoso-hr's). A `transformations` block on the Gemini models drops both.
   Remove when upstream stops forwarding them.
@@ -94,5 +95,5 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 kubectl -n platform logs deploy/lab-gateway -f | grep -E 'original_model|retry'
 ```
 
-Docs: https://agentgateway.dev/docs/kubernetes/latest/ (1.7.x). `AgentgatewayParameters` has no
+Docs: https://agentgateway.dev/docs/kubernetes/latest/ (1.8.x). `AgentgatewayParameters` has no
 schema: e2e is the real check; re-read the docs before upgrading.

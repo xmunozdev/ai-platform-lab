@@ -2,7 +2,7 @@
 # tools/call's cloudId from ConfigMap lab-settings, so agents never know the site and can't
 # pick another one (merge: the right side wins, a client's cloudId is overwritten).
 #
-# agentgateway v1.7.0 MCP guardrails (spec.backend.mcp.guardrails):
+# agentgateway v1.8.1 MCP guardrails (spec.backend.mcp.guardrails):
 #  - they run before MCP authorization; the allowlist (tool-allowlist.yaml) checks the tool name
 #    resolved before this transform, so it must never change `name`;
 #  - the proxy keeps only the FIRST guardrails policy per backend: every guardrail processor for
@@ -22,7 +22,7 @@ spec:
     mcp:
       guardrails:
         processors:
-          # Set cloudId on every call except contoso-hr's tools. v1.7.0 resolves mcp.tool.target
+          # Set cloudId on every call except contoso-hr's tools. v1.8.1 resolves mcp.tool.target
           # only after request guardrails once lab-mcp has two targets, so match by tool name; a
           # new Rovo tool is bound by default.
           - methods: {tools/call: Request}
