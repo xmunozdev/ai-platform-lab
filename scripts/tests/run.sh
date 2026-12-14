@@ -360,10 +360,10 @@ if lpout="$(python3 -m unittest discover -s platform/landing -p 'test_*.py' 2>&1
   pass "landing page ($(grep -o 'Ran [0-9]* tests' <<<"$lpout"))"
 else fail "landing page" "$lpout"; fi
 
-# --- platform/contoso-assistant: token exchange, catalog prompt and tools only, tool-call cap ---
-if caout="$(python3 -m unittest discover -s platform/contoso-assistant/manifests -p 'test_*.py' 2>&1)"; then
-  pass "contoso-assistant agent ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"
-else fail "contoso-assistant agent" "$caout"; fi
+# --- platform/hosted-agents: token exchange, catalog prompt and tools only, tool-call cap ---
+if caout="$(python3 -m unittest discover -s platform/hosted-agents/manifests -p 'test_*.py' 2>&1)"; then
+  pass "hosted agent runtime ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"
+else fail "hosted agent runtime" "$caout"; fi
 
 # --- platform/keycloak: realm contoso's clients and roles reconciled from the file, users untouched ---
 if kcout="$(python3 -m unittest discover -s platform/keycloak/manifests -p 'test_*.py' 2>&1)"; then

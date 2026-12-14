@@ -69,7 +69,7 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 | `keycloak-contoso-users` | `ana`, `luis`, `marta`, `platform-admin` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
-| `keycloak-contoso-assistant` | `client-secret` (= `agents/contoso-assistant-client`) |
+| `keycloak-<agent>` per hosted agent (`keycloak-contoso-assistant`) | `client-secret` (= `agents/<agent>-client`; `catalog/hosted.py` adds it to `check-secrets.sh`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 | `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
 | `keycloak-bootstrap-client` | `client-id`, `client-secret` (master client, service account role `admin`) |

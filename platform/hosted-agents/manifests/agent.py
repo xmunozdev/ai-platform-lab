@@ -1,11 +1,13 @@
-"""contoso-assistant: the hosted agent, an OpenAI-style /v1/chat/completions that acts as the caller.
+"""The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
+One Deployment per agent (catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
+AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap.
 
-Each request carries the signed-in user's access token issued for this agent (`aud:
-contoso-assistant`). The agent exchanges it at Keycloak (RFC 8693, its own confidential client
-`contoso-assistant`) for the user's `aud: lab-gateway` token, then runs the tool loop against
-lab-gateway with that token: model `coder` and `/mcp` on listener http. Keycloak validates the
+Each request carries the signed-in user's access token issued for this agent (`aud: <AGENT_NAME>`).
+The agent exchanges it at Keycloak (RFC 8693, its own confidential client AGENT_NAME) for the
+user's `aud: lab-gateway` token, then runs the tool loop against lab-gateway with that token:
+model AGENT_MODEL and `/mcp` on listener http. Keycloak validates the
 subject token (signature, expiry, and that this client is in its audience); a token it refuses →
-401. The prompt and the tool list come from the catalog (catalog.json, catalog/chat_prompt.py);
+401. The prompt and the tool list come from the catalog (catalog.json, catalog/hosted.py);
 the caller's system messages, tools and tool results are dropped. A run ends after MAX_TOOL_CALLS
 tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
 the catalog as `other`), so evals can check them. With `stream: true` the headers and a first chunk
@@ -34,9 +36,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TOKEN_URL = os.environ.get(
     "TOKEN_URL", "http://keycloak.identity.svc.cluster.local:8080/realms/contoso/protocol/openid-connect/token")
 GATEWAY = os.environ.get("GATEWAY_URL", "http://lab-gateway.platform.svc.cluster.local:80").rstrip("/")
-CLIENT_ID = "contoso-assistant"
-MODEL = "coder"
-MAX_TOOL_CALLS = 8
+CLIENT_ID = os.environ["AGENT_NAME"]
+MODEL = os.environ.get("AGENT_MODEL", "coder")
+MAX_TOOL_CALLS = int(os.environ.get("MAX_TOOL_CALLS", "8"))
 MAX_BODY = 1 << 20
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
@@ -87,9 +89,9 @@ def http(url, data=None, headers=None, timeout=60):
 
 
 def exchange(subject_token, secret, post=http):
-    """The user's lab-gateway token for their contoso-assistant token (Keycloak decides)."""
+    """The user's lab-gateway token for their token issued for this agent (Keycloak decides)."""
     if CLIENT_ID not in audiences(subject_token):
-        raise Refused("token not issued for contoso-assistant")
+        raise Refused(f"token not issued for {CLIENT_ID}")
     form = urllib.parse.urlencode({"grant_type": EXCHANGE, "subject_token": subject_token,
                                    "subject_token_type": ACCESS_TOKEN, "requested_token_type": ACCESS_TOKEN}).encode()
     basic = base64.b64encode(f"{CLIENT_ID}:{secret}".encode()).decode()
@@ -269,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def error(self, code, message):
-        extra = [("WWW-Authenticate", 'Bearer realm="contoso-assistant"')] if code == 401 else []
+        extra = [("WWW-Authenticate", 'Bearer realm="' + CLIENT_ID + '"')] if code == 401 else []
         self.send(code, {"error": {"message": message, "type": "invalid_request_error" if code < 500 else "server_error"}},
                   extra=extra)
 
@@ -387,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    Handler.catalog = load_catalog(os.environ.get("CATALOG", "/etc/contoso-assistant/catalog.json"))
+    Handler.catalog = load_catalog(os.environ.get("CATALOG", "/etc/agent/catalog.json"))
     Handler.secret = os.environ["CLIENT_SECRET"]
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 

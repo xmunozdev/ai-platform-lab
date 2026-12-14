@@ -12,7 +12,7 @@ spec:
 # Lab-gateway's JWT policy (platform) reads realm contoso's JWKS from Service keycloak. The
 # agentgateway controller fetches it (AGW_BACKEND_REF_GRANT_MODE route-and-policy needs this grant).
 # The MCP token exchange policy (platform/rovo-mcp) and model contoso-assistant's exchange
-# (platform/contoso-assistant) call the token endpoint through it too.
+# (platform/hosted-agents) call the token endpoint through it too.
 apiVersion: gateway.networking.k8s.io/v1
 kind: ReferenceGrant
 metadata: {name: agentgateway-jwks}

@@ -18,6 +18,6 @@ resources:
   - ../../../platform/kagent-crds/flux
   - ../../../platform/kagent/flux
   - ../../../platform/jira-digest/flux
-  - ../../../platform/contoso-assistant/flux
+  - ../../../platform/hosted-agents/flux
   - ../../../platform/hub-portal/flux
   - ../../../platform/landing/flux
