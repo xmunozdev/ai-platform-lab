@@ -1,0 +1,179 @@
+"""Reconciles realm contoso's clients and roles with realms/contoso.json, after --import-realm.
+
+--import-realm skips a realm that exists, so this applies the file's realm roles (created, and
+their description), clients (created, or updated in place: settings, secret, attributes),
+each client's protocol mappers, its realm-role scope mappings and its service account's realm
+roles (missing ones added, extra ones among the file's realm roles removed). Never users,
+passwords, credentials, sessions or linked accounts; never deletes a client or a role. Clients
+that aren't in the file (the owner's, a smoke's) are left alone.
+
+Signs in to realm master as client lab-bootstrap (client credentials). A client's `${VAR}`
+secret is filled from the environment; an unset one fails the run (a literal "${...}" would be
+a secret known from Git). Logs names and counts only, never tokens or secrets. Standard library.
+"""
+
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+KC = os.environ.get("KC", "http://keycloak:8080").rstrip("/")
+REALM_FILE = os.environ.get("REALM_FILE", "/realms/contoso.json")
+VAR = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
+
+
+class Failed(Exception):
+    pass
+
+
+def call(method, path, body=None, token=None, form=None):
+    """(status, parsed JSON or None) of a request to Keycloak."""
+    headers, data = {}, None
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    elif body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(KC + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            text = r.read().decode()
+            return r.status, json.loads(text) if text.strip() else None
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except (urllib.error.URLError, OSError) as e:
+        raise Failed(f"{method} {path.split('?')[0]}: {e.__class__.__name__}") from None
+
+
+class Admin:
+    """Admin REST calls under /admin/realms/<realm>, with a fresh token when the last is old."""
+
+    def __init__(self, realm):
+        self.realm, self.tok, self.at = realm, "", 0.0
+
+    def token(self):
+        if time.time() - self.at > 30:
+            code, d = call("POST", "/realms/master/protocol/openid-connect/token",
+                           form={"grant_type": "client_credentials", "client_id": os.environ["CID"],
+                                 "client_secret": os.environ["CS"]})
+            if code != 200 or not (d or {}).get("access_token"):
+                raise Failed(f"no token for the bootstrap client (HTTP {code}; check Secret keycloak-bootstrap-client)")
+            self.tok, self.at = d["access_token"], time.time()
+        return self.tok
+
+    def __call__(self, method, path, body=None, ok=(200, 201, 204)):
+        code, d = call(method, f"/admin/realms/{self.realm}{path}", body, self.token())
+        if code not in ok:
+            raise Failed(f"{method} realms/{self.realm}{path.split('?')[0]}: HTTP {code}")
+        return d
+
+
+def fill_secret(client):
+    """The client with its `${VAR}` secret filled from the environment."""
+    m = VAR.match(str(client.get("secret", "")))
+    if not m:
+        return client
+    value = os.environ.get(m.group(1))
+    if not value:
+        raise Failed(f"client {client['clientId']}: ${{{m.group(1)}}} is not set")
+    return {**client, "secret": value}
+
+
+def sync_roles(adm, roles, have, want, add_path, label):
+    """Make `have` (role representations) hold `want` (names), touching only the file's realm roles."""
+    names = {r["name"] for r in have}
+    add = [adm("GET", "/roles/" + urllib.parse.quote(n)) for n in want if n not in names]
+    drop = [r for r in have if r["name"] in roles and r["name"] not in want]
+    if add:
+        adm("POST", add_path, add)
+    if drop:
+        adm("DELETE", add_path, drop)
+    if add or drop:
+        print(f"{label}: +{len(add)} -{len(drop)} realm roles")
+
+
+def mapper_key(m):
+    return (m.get("protocol"), m.get("protocolMapper"), json.dumps(m.get("config") or {}, sort_keys=True))
+
+
+def reconcile(realm, adm):
+    roles = {r["name"] for r in realm.get("roles", {}).get("realm", [])}
+    live = {r["name"]: r for r in adm("GET", "/roles?briefRepresentation=false&max=1000") or []}
+    for r in realm.get("roles", {}).get("realm", []):
+        want = {"name": r["name"], "description": r.get("description", "")}
+        if r["name"] not in live:
+            adm("POST", "/roles", want)
+            print(f"role {r['name']}: created")
+        elif (live[r["name"]].get("description") or "") != want["description"]:
+            adm("PUT", "/roles/" + urllib.parse.quote(r["name"]), {**live[r["name"]], **want})
+            print(f"role {r['name']}: updated")
+
+    scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}
+    accounts = {u["serviceAccountClientId"]: u.get("realmRoles", []) for u in realm.get("users", [])
+                if u.get("serviceAccountClientId")}
+    for c in realm.get("clients", []):
+        c = fill_secret(c)
+        cid = c["clientId"]
+        found = adm("GET", "/clients?search=false&clientId=" + urllib.parse.quote(cid)) or []
+        if not found:
+            adm("POST", "/clients", c)
+            found = adm("GET", "/clients?search=false&clientId=" + urllib.parse.quote(cid)) or []
+            print(f"client {cid}: created")
+        else:
+            cur = found[0]
+            rep = {k: v for k, v in c.items() if k != "protocolMappers"}
+            rep["attributes"] = {**(cur.get("attributes") or {}), **(c.get("attributes") or {})}
+            adm("PUT", f"/clients/{cur['id']}", {**rep, "id": cur["id"]})
+            have = {m["name"]: m for m in adm("GET", f"/clients/{cur['id']}/protocol-mappers/models") or []}
+            want = {m["name"]: m for m in c.get("protocolMappers", [])}
+            for name, m in want.items():
+                if name not in have:
+                    adm("POST", f"/clients/{cur['id']}/protocol-mappers/models", m)
+                elif mapper_key(have[name]) != mapper_key(m):
+                    adm("PUT", f"/clients/{cur['id']}/protocol-mappers/models/{have[name]['id']}",
+                        {**m, "id": have[name]["id"]})
+            for name, m in have.items():
+                if name not in want:
+                    adm("DELETE", f"/clients/{cur['id']}/protocol-mappers/models/{m['id']}")
+            print(f"client {cid}: updated ({len(want)} mappers)")
+        uid = found[0]["id"]
+        if cid in scope:
+            sync_roles(adm, roles, adm("GET", f"/clients/{uid}/scope-mappings/realm") or [], scope[cid],
+                       f"/clients/{uid}/scope-mappings/realm", f"client {cid} scope")
+        if cid in accounts and c.get("serviceAccountsEnabled"):
+            sa = adm("GET", f"/clients/{uid}/service-account-user")["id"]
+            sync_roles(adm, roles, adm("GET", f"/users/{sa}/role-mappings/realm") or [], accounts[cid],
+                       f"/users/{sa}/role-mappings/realm", f"client {cid} service account")
+
+
+def main():
+    with open(REALM_FILE) as f:
+        realm = json.load(f)
+    for _ in range(200):  # Keycloak's first boot is slow
+        try:
+            if call("GET", "/realms/" + realm["realm"])[0] == 200:
+                break
+        except Failed:
+            pass
+        time.sleep(3)
+    else:
+        print("Keycloak or realm " + realm["realm"] + " not up after 10 min")
+        return 1
+    try:
+        reconcile(realm, Admin(realm["realm"]))
+    except Failed as e:
+        print(f"realm {realm['realm']}: {e}")
+        return 1
+    print(f"realm {realm['realm']}: clients and roles match the file")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
