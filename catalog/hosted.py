@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hosted agents from the catalog: an agent file (catalog/agents/<name>.md), its prompt
-(catalog/prompts/<name>.md) and an inventory entry with `hosted: {model, maxToolCalls}` (ADR 0035).
+(catalog/prompts/<name>.md) and an inventory entry with `hosted: {model, maxToolCalls}` and an
+optional `role`, the realm role a user needs (else the runtime answers 403) (ADR 0035).
 Every hosted agent runs the one runtime (platform/hosted-agents/manifests/agent.py) as its own
 Deployment and its own Keycloak client. Writes:
   platform/hosted-agents/manifests/<name>.yaml      Deployment, Service, NetworkPolicies, gateway model
@@ -51,8 +52,10 @@ def agents(root=ROOT):
         where = f"{mcp.INVENTORY}: agent {name}: hosted"
         if not NAME.match(name) or len(name) > 40:
             raise mcp.CatalogError(f"{where}: the name must be lowercase words joined by '-', ≤ 40 chars")
-        if not isinstance(h, dict) or set(h) != {"model", "maxToolCalls"}:
-            raise mcp.CatalogError(f"{where}: needs exactly model and maxToolCalls")
+        if not isinstance(h, dict) or set(h) - {"role"} != {"model", "maxToolCalls"}:
+            raise mcp.CatalogError(f"{where}: needs model and maxToolCalls, and optionally role")
+        if "role" in h and h["role"] not in realm_roles(root):
+            raise mcp.CatalogError(f"{where}: role {h['role']!r} is not a realm role in {REALM}")
         if h["model"] not in ALIASES:
             raise mcp.CatalogError(f"{where}: model {h['model']!r} is not one of {sorted(ALIASES)}")
         if type(h["maxToolCalls"]) is not int or not 1 <= h["maxToolCalls"] <= 20:
@@ -65,6 +68,15 @@ def agents(root=ROOT):
             raise mcp.CatalogError(f"{where}: the prompt says {cap.group(1)} tool calls, maxToolCalls is {h['maxToolCalls']}")
         out[name] = h
     return out
+
+
+def realm_roles(root):
+    return {r["name"] for r in json.loads((root / REALM).read_text())["roles"]["realm"]}
+
+
+def scope(h):
+    """The realm roles an agent's exchanged user token may carry."""
+    return ROLES + ([h["role"]] if h.get("role") and h["role"] not in ROLES else [])
 
 
 def env_var(name):
@@ -123,7 +135,7 @@ spec:
             - {{name: AGENT_NAME, value: {name}}}
             - {{name: AGENT_MODEL, value: {h['model']}}}
             - {{name: MAX_TOOL_CALLS, value: "{h['maxToolCalls']}"}}
-            - name: CLIENT_SECRET
+{f"            - {{name: REQUIRED_ROLE, value: {h['role']}}}" + chr(10) if h.get("role") else ""}            - name: CLIENT_SECRET
               valueFrom: {{secretKeyRef: {{name: {name}-client, key: client-secret}}}}
           ports: [{{name: http, containerPort: 8080}}]
           resources:
@@ -277,15 +289,15 @@ def upsert(items, new, key):
     items.append(new)
 
 
-def realm(text, names):
+def realm(text, hosted):
     data = json.loads(text)
     exchange = next((c for c in data["clients"] if c["clientId"] == EXCHANGE_CLIENT), None)
     if exchange is None:
         raise mcp.CatalogError(f"{REALM}: no client {EXCHANGE_CLIENT}")
-    for n in names:
+    for n, h in hosted.items():
         upsert(data["clients"], client(n), "clientId")
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": ROLES}, "client")
+        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(h)}, "client")
     return dump(data) + "\n"
 
 
@@ -317,7 +329,7 @@ def outputs(root=ROOT):
     """Path -> wanted text for every generated file."""
     hosted = agents(root)
     names = list(hosted)
-    realm_text = realm((root / REALM).read_text(), names)
+    realm_text = realm((root / REALM).read_text(), hosted)
     out = {f"{COMPONENT}/kustomization.yaml": kustomization(names), REALM: realm_text}
     for n, h in hosted.items():
         out[f"{COMPONENT}/{n}.yaml"] = manifest(n, h)

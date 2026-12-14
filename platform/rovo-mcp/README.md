@@ -27,7 +27,9 @@ marked blocks here.
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
   ten read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's
-  client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. Filters `tools/list`; other calls
+  client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. A hosted agent's token
+  (`azp` = its client) gets only the tools whose catalog entry lists it (`contoso-coder`: the web
+  tools), whatever the user's roles. Filters `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
   contoso-hr's row filter are the second layer. `check-allowlist.sh` requires a role on every
   rule and rejects write verbs (runs before install).

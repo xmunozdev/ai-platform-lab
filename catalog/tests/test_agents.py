@@ -25,7 +25,10 @@ SKILLS = ROOT / "catalog" / "skills"
 CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
 ALLOWLIST = ROOT / "platform" / "rovo-mcp" / "check-allowlist.sh"
 SERVER = "lab-tools"
-HOSTED = "contoso-assistant"  # the hosted agent; its OpenCode file is only these keys
+HOSTED = "contoso-assistant"  # the hosted agent every touchpoint uses
+# Hosted agents (catalog/hosted.py): their OpenCode files are only these keys.
+HOSTED_AGENTS = {n for n, e in (yaml.safe_load((ROOT / "catalog/inventory.yaml").read_text())["agents"] or {}).items()
+                 if "hosted" in e}
 HOSTED_FRONT = {"description", "mode", "model"}
 CHAT_PROMPT = ROOT / "catalog" / "chat_prompt.py"  # writes the hosted copies of the prompt
 # Agent keys 1.19.5 knows (core/src/v1/config/agent.ts KNOWN_KEYS, minus the deprecated
@@ -115,15 +118,15 @@ def problems(name, text, allow, global_rules, models):
     named = {k[len(prefix):] for k, _, _ in ruleset if k.startswith(prefix) and "*" not in k and "?" not in k}
     errs += [f"{prefix}{t} is enabled; no agent may use {SERVER}"
              for t in sorted(set(allow) | set(PROBES) | named) if enabled(prefix + t, ruleset)]
-    if name == HOSTED:
+    if name in HOSTED_AGENTS:
         if set(front) != HOSTED_FRONT:
             errs.append(f"frontmatter keys are {sorted(front)}, want only {sorted(HOSTED_FRONT)}")
         if front.get("mode") != "primary":
             errs.append(f"mode is {front.get('mode')!r}, want 'primary'")
-        if front.get("model") != f"lab/{HOSTED}":
-            errs.append(f"model is {front.get('model')!r}, want 'lab/{HOSTED}' (the hosted agent)")
+        if front.get("model") != f"lab/{name}":
+            errs.append(f"model is {front.get('model')!r}, want 'lab/{name}' (the hosted agent)")
         if body.strip():
-            errs.append(f"has a prompt; the hosted agent's is catalog/prompts/{HOSTED}.md")
+            errs.append(f"has a prompt; the hosted agent's is catalog/prompts/{name}.md")
     model = str(front.get("model", ""))
     if model.startswith("lab/") and model[4:] not in models:
         errs.append(f"model {model!r} is not in {CONFIG.name}")

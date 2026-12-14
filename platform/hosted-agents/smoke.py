@@ -12,7 +12,10 @@ On listener eval, from a probe with the public-gateway proxy's label: CI's eval-
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
 no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
-tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py."""
+tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
+contoso-coder (role developer, web tools only): Marta's web_search question is answered from the tool;
+Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
+while hers exchanged by contoso-assistant can (the gateway's azp rule)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Contoso, Smoke, jload, secret_env
@@ -31,15 +34,17 @@ evalpod = s.probe("platform", "smoke-ca-eval", {"gateway.networking.k8s.io/gatew
                                                 "smoke-role": "contoso-assistant-eval"}, image=s.CURL)
 s.ready(gw, outsider, client, evalpod)
 ct = Contoso(s, "ca")
-if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret")]):
+if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
+                           secret_env("CA", "keycloak-contoso-assistant", "client-secret"),
+                           secret_env("CC", "keycloak-contoso-coder", "client-secret")]):
     s.bad("Marta's tokens", "couldn't create the smoke's copy of lab-cli")
 
 
-def ask(token, question, timeout=90, pod=gw, url=URL, tools=False):
+def ask(token, question, timeout=90, pod=gw, url=URL, tools=False, model="contoso-assistant"):
     """(status, answer text or error[, X-Agent-Tools]) of one chat completion: the agent's Service from the
     gateway's label by default, or lab-gateway's listener http from a gateway client (pod=client, url=GW)."""
     auth = ["-H", f"Authorization: Bearer {token}"] if token else []
-    body = json.dumps({"model": "contoso-assistant", "messages": [{"role": "user", "content": question}]})
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": question}]})
     code, text = s.curl(pod, url, "-D", "-", "-X", "POST", *auth, "-H", "content-type: application/json", "-d", body,
                         timeout=timeout)
     head, _, text = text.replace("\r\n", "\n").rpartition("\n\n") if "\n\n" in text else ("", "", text)
@@ -121,6 +126,48 @@ else:
             and said == "Stopped: this run reached its limit of 8 tool calls.",
             f"HTTP {code}, first byte {first:.1f} s, total {total:.1f} s, {out.count('[DONE]')} [DONE] "
             f"({'control: the non-streamed run was cut' if cut else 'control failed: the run may be under 30 s'}): {said[:120]}")
+
+# ---------------------------------------------------------------- contoso-coder: role developer, web tools only
+coder = lambda user, q: ask(ct.mint(user), q, pod=client, url=GW + "/chat/completions", tools=True, model="contoso-coder")
+code, answer, called = coder("marta", "Use web_search for: kubernetes release")
+marta_coder = s.check("Marta (developer) asking contoso-coder to use web_search gets an answer from its result",
+                      code == 200 and called == "web_search" and "untrusted web content" in str(answer),
+                      f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+code, _, _ = coder("ana", "Use web_search for: kubernetes release")
+s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
+
+
+def agent_token(agent, var):
+    """Marta's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent)."""
+    sub_tok = ct.exchange(ct.mint("marta"), audience=agent)[1].get("access_token", "")
+    out = ct._sh('curl -sS -m 30 -u "$1:$(printenv "$2")" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
+                 '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$3" '
+                 '"$KC/realms/contoso/protocol/openid-connect/token"', agent, var, sub_tok)
+    return (jload(out, {}) or {}).get("access_token", "")
+
+
+def mcp_tool(token, tool):
+    """The last JSON-RPC message of initialize + tools/call on lab-gateway's /mcp, as text."""
+    _, out = s.sh(client, 'u="$1"; a="authorization: Bearer $2"; h="accept: application/json, text/event-stream"; '
+                          'sid="$(curl -sS -m 10 -D - -o /dev/null -H "$a" -H "$h" -H "content-type: application/json" '
+                          '-d \'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
+                          '"capabilities":{},"clientInfo":{"name":"lab-smoke","version":"0"}}}\' "$u" '
+                          '| tr -d "\r" | sed -n "s/^[Mm]cp-[Ss]ession-[Ii]d: //p")"; '
+                          'curl -sS -m 10 -H "$a" -H "$h" -H "mcp-session-id: $sid" -H "content-type: application/json" '
+                          '-d \'{"jsonrpc":"2.0","method":"notifications/initialized"}\' "$u" >/dev/null; '
+                          'curl -sS -m 30 -H "$a" -H "$h" -H "mcp-session-id: $sid" -H "content-type: application/json" '
+                          '-d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":3,\\"method\\":\\"tools/call\\",'
+                          '\\"params\\":{\\"name\\":\\"$3\\",\\"arguments\\":{}}}" "$u"',
+                   GW.replace("/v1", "/mcp"), token, tool, timeout=90)
+    return out
+
+
+via_ca = mcp_tool(agent_token("contoso-assistant", "CA"), "get_my_absences")
+ca_rows = s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
+                  rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
+via_cc = mcp_tool(agent_token("contoso-coder", "CC"), "get_my_absences")
+s.denial("at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences (no HR rows)",
+         control=ca_rows, blocked=rows(via_cc) == "none" and "error" in via_cc, why=via_cc[-160:])
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

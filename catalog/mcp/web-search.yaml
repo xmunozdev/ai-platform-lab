@@ -11,5 +11,5 @@ url: http://web-search.tools.svc.cluster.local:8080/mcp
 auth: none
 tenantBinding: false
 tools:
-  - {name: web_search, access: read, roles: [employee], agents: [contoso-assistant]}
-  - {name: web_fetch, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: web_search, access: read, roles: [employee], agents: [contoso-assistant, contoso-coder]}
+  - {name: web_fetch, access: read, roles: [employee], agents: [contoso-assistant, contoso-coder]}

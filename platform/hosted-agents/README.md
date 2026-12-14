@@ -2,7 +2,8 @@
 
 Hosted agents (ADRs 0032, 0035): one runtime, one Deployment and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
-Service with OBO). Today: `contoso-assistant`. Deps: `keycloak`, `rovo-mcp`.
+Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
+`developer`, web tools only). Deps: `keycloak`, `rovo-mcp`.
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls}` (`catalog/inventory.yaml`), its tools' `agents:` in
@@ -29,12 +30,11 @@ Service with OBO). Today: `contoso-assistant`. Deps: `keycloak`, `rovo-mcp`.
 ## Gotchas
 - The VM's realm isn't re-imported: the reconcile Job applies a new client, but the owner makes its
   Secrets first (Keycloak won't start without `keycloak-<agent>`).
-- Through `lab-gateway`, a non-streamed run must answer within 30 s (to headers), else 504 and the
-  gateway's retry runs it again; streamed runs aren't cut.
-- e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds" stalls.
+- Through `lab-gateway`, a non-streamed run must answer within 30 s (to headers), else 504 and
+  is retried; streamed runs aren't cut. e2e mock: calls the tool named in the question; "again
+  and again" loops; "pause 5 seconds" stalls.
 - Removing an agent keeps its client in `contoso.json` and its secret in Keycloak's env: delete the
   client there and in Keycloak, run `catalog/hosted.py`, then the owner drops its Secrets.
 
 **Secrets** (owner) per agent: `agents/<agent>-client` (`client-secret`) = `identity/keycloak-<agent>`.
-
 Docs: https://www.keycloak.org/securing-apps/token-exchange (26.8, standard token exchange)

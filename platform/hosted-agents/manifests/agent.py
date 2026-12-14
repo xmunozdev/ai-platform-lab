@@ -1,6 +1,7 @@
 """The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
 One Deployment per agent (catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
-AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap.
+AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_ROLE (optional) the realm role a
+user needs (else 403, read from the token Keycloak's exchange returns).
 
 Each request carries the signed-in user's access token issued for this agent (`aud: <AGENT_NAME>`).
 The agent exchanges it at Keycloak (RFC 8693, its own confidential client AGENT_NAME) for the
@@ -39,6 +40,7 @@ GATEWAY = os.environ.get("GATEWAY_URL", "http://lab-gateway.platform.svc.cluster
 CLIENT_ID = os.environ["AGENT_NAME"]
 MODEL = os.environ.get("AGENT_MODEL", "coder")
 MAX_TOOL_CALLS = int(os.environ.get("MAX_TOOL_CALLS", "8"))
+REQUIRED_ROLE = os.environ.get("REQUIRED_ROLE", "")
 MAX_BODY = 1 << 20
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
@@ -50,6 +52,10 @@ ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
 
 class Refused(Exception):
     """The caller's token was not accepted (→ 401)."""
+
+
+class Forbidden(Exception):
+    """The caller lacks the agent's REQUIRED_ROLE (→ 403)."""
 
 
 class Upstream(Exception):
@@ -66,13 +72,19 @@ def load_catalog(path):
     return c["prompt"], list(c["tools"])
 
 
-def audiences(token):
-    """The unverified `aud` of a JWT (a cheap early refusal; Keycloak does the real validation)."""
+def claims(token):
+    """The unverified payload of a JWT ({} if it isn't one)."""
     try:
         part = token.split(".")[1]
-        aud = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("aud", [])
+        data = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
     except (IndexError, ValueError, AttributeError):
-        return []
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def audiences(token):
+    """The unverified `aud` of a JWT (a cheap early refusal; Keycloak does the real validation)."""
+    aud = claims(token).get("aud", [])
     return [aud] if isinstance(aud, str) else list(aud or [])
 
 
@@ -105,6 +117,9 @@ def exchange(subject_token, secret, post=http):
         tok = None
     if not tok:
         raise Upstream(f"token endpoint answered {code}")
+    # Keycloak's own answer: its realm roles are the user's (within this client's scope).
+    if REQUIRED_ROLE and REQUIRED_ROLE not in (claims(tok).get("realm_access") or {}).get("roles", []):
+        raise Forbidden(f"role {REQUIRED_ROLE} is required")
     return tok
 
 
@@ -306,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
             text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post)
         except Refused as e:
             return self.error(401, str(e))
+        except Forbidden as e:
+            return self.error(403, str(e))
         except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
             self.failed(e)
             return self.error(502, "the agent could not complete the run")
@@ -353,6 +370,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.done(calls, usage)
             except Refused as e:
                 return self.error(401, str(e))
+            except Forbidden as e:
+                return self.error(403, str(e))
             except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
                 self.failed(e)
                 if not open_:

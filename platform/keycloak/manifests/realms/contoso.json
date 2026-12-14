@@ -28,7 +28,8 @@
       {"name": "finance", "description": "Finance"},
       {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
-      {"name": "platform-admin", "description": "Lab tryout account: Open WebUI admin, no daily model budget"}
+      {"name": "platform-admin", "description": "Lab tryout account: Open WebUI admin, no daily model budget"},
+      {"name": "developer", "description": "May use the contoso-coder agent"}
     ]
   },
   "users": [
@@ -59,7 +60,7 @@
       "firstName": "Marta",
       "lastName": "Lopez",
       "enabled": true,
-      "realmRoles": ["employee"],
+      "realmRoles": ["employee", "developer"],
       "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
     },
     {
@@ -69,7 +70,7 @@
       "firstName": "Platform",
       "lastName": "Admin",
       "enabled": true,
-      "realmRoles": ["employee", "manager", "hr", "finance", "platform-admin"],
+      "realmRoles": ["employee", "manager", "hr", "finance", "platform-admin", "developer"],
       "credentials": [{"type": "password", "value": "${CONTOSO_PLATFORM_ADMIN_PASSWORD}", "temporary": false}]
     },
     {
@@ -82,7 +83,7 @@
       "username": "service-account-eval-ci-employee",
       "enabled": true,
       "serviceAccountClientId": "eval-ci-employee",
-      "realmRoles": ["employee"]
+      "realmRoles": ["employee", "developer"]
     },
     {
       "username": "service-account-eval-ci-hr",
@@ -244,6 +245,17 @@
           "protocolMapper": "oidc-audience-mapper",
           "config": {
             "included.client.audience": "contoso-assistant",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience contoso-coder",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "contoso-coder",
             "access.token.claim": "true",
             "id.token.claim": "false",
             "introspection.token.claim": "true"
@@ -445,15 +457,64 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "contoso-coder",
+      "name": "Hosted contoso-coder agent, on-behalf-of token exchange (confidential)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${CONTOSO_CODER_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
+        "access.token.lifespan": "300",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience lab-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "lab-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience lab-gateway-exchange",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "lab-gateway-exchange",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
-    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
+    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager", "developer"]},
     {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
-    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
+    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
-    {"client": "eval-ci-employee", "roles": ["employee"]},
-    {"client": "eval-ci-hr", "roles": ["employee", "hr"]}
+    {"client": "eval-ci-employee", "roles": ["employee", "developer"]},
+    {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
+    {"client": "contoso-coder", "roles": ["employee", "hr", "finance", "manager", "developer"]}
   ]
 }
