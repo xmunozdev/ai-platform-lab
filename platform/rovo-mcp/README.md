@@ -22,10 +22,8 @@ marked blocks here.
   Keycloak as `lab-gateway-exchange`; contoso-hr gets only the `aud: contoso-hr` token. The
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
-- Backend credentials (the `atlassian-mcp` header, the exchanged token) are applied per request:
-  v1.8.1 rebuilds a stateful session's upstreams on each request, so a session opened on one
-  route or listener never carries another's credentials. Keep backend auth on `lab-mcp` and its
-  targets, never on a route.
+- Backend credentials are applied per request: a stateful session never carries another
+  route's (upstream advisory GHSA-gghm-86rw-mm23).
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
   ten read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's

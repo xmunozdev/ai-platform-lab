@@ -3,7 +3,7 @@
 <dir>/<group>/<kind>_<version>.json, the same layout as the datreeio CRDs-catalog.
 
 check.sh tries these before the catalog, so resources are validated against the CRDs of the
-pinned chart, not the catalog's `main` (which lagged agentgateway v1.7.0). As strict as the
+pinned chart, not the catalog's `main` (which can lag a pin). As strict as the
 catalog: objects with properties and no additionalProperties get `additionalProperties: false`
 (unless x-kubernetes-preserve-unknown-fields or a oneOf/anyOf/allOf/not branch), int-or-string
 and nullable are expanded. Like the catalog, x-kubernetes-validations (CEL) rules aren't checked.

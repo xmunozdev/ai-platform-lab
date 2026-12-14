@@ -56,8 +56,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   attempts, 500 ms (a `/mcp` tools/call is sent once: the MCP backend doesn't replay it).
   Backend timeout 30 s (to headers; streams are never cut).
 - `Retry-After` is ignored when eviction `duration` is set (docs say otherwise).
-- Bodies are buffered, and replayed on retry, up to 2 MiB (32 MiB for LLM requests); a larger
-  request gets 413. `frontend.http.maxBufferSize` would lower it.
+- Bodies are buffered, and replayed on retry, up to 2 MiB (`lab-gateway-body-limit` in
+  `retry.yaml`; the proxy's own LLM default is 32 MiB, too much for its 256Mi limit).
 - **Gemini tool schemas:** Gemini rejects `exclusiveMinimum/Maximum`, which v1.8.1 forwards
   (`ALLOWED_SCHEMA_FIELDS`), and an object schema without properties (tools without arguments,
   e.g. contoso-hr's). A `transformations` block on the Gemini models drops both.
