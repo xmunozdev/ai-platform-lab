@@ -4,7 +4,8 @@
 A logged-out browser at code.lab (the public edge) signs in to realm contoso as Marta with her
 password only; her Open WebUI token drives the API checks. Proven: Open WebUI's password sign-in,
 sign-up and X-Forwarded-Email get no session; the chat defaults to the hosted contoso-assistant,
-whose answer to "my absences" has only Marta's rows and whose /mcp call is traced as Marta; Open
+whose answer to "my absences" has only Marta's rows and whose /mcp call is traced as Marta; a
+searching turn shows its step and a web_search entry (listener http's answer has neither); Open
 WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended the agent
 calls no tool; chats reach the gateway's models on listener web with no added prompt, traced as
 Marta; risky features and built-in web search are off; chat history
@@ -154,7 +155,7 @@ s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carr
 def turn(title, message="What are my absences?"):
     """A chat turn as the signed-in user through the edge on model contoso-assistant: the hosted agent
     calls /mcp and model coder (the e2e mock calls the tool named in the message). Returns (saved
-    chat text, done)."""
+    chat text, done, the saved answer message)."""
     auth = ["-H", "content-type: application/json", "-H", f"Authorization: Bearer {token}"]
     r = br.get("ow", *auth, "-d", '{"chat":{"title":"%s","messages":[]}}' % title, f"https://{CODE}/api/v1/chats/new")
     cid = (r.json() or {}).get("id", "") if isinstance(r.json(), dict) else ""
@@ -171,9 +172,9 @@ def turn(title, message="What are my absences?"):
         msg = (((saved.json() or {}).get("chat") or {}).get("history") or {}).get("messages", {}).get(mid, {}) \
             if isinstance(saved.json(), dict) else {}
         if msg.get("done") is True:
-            return saved.body, True
+            return saved.body, True, msg
         time.sleep(2)
-    return saved.body if saved else "", False
+    return (saved.body if saved else ""), False, {}
 
 
 rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"
@@ -182,17 +183,34 @@ if not signed_in:
     one = False
 else:
     t0 = time.time()
-    text, done = turn("smoke-ow-agent")
+    text, done, _ = turn("smoke-ow-agent")
     calls = wait_until(lambda: mcp_calls(t0), 45, step=3)
     who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
     one = s.check("a web chat on contoso-assistant answers 'my absences' with only Marta's rows; the agent's /mcp call "
                   "is traced as Marta", rows(text) == "ABS-1 ABS-2 ABS-3" and bool(marta_id) and ("get_my_absences", marta_id) in who,
                   f"rows '{rows(text)}', spans {who}: {text[-120:]}")
+    # Listener web asks the agent for the web chat's display: step status (Open WebUI saves it as
+    # statusHistory) and one tool entry per call in the answer, with no tool result.
+    ask = "Use web_search for: VPN outage news"
+    _, _, msg = turn("smoke-ow-tools", ask)
+    content, steps = str(msg.get("content", "")), [h.get("description", "") for h in msg.get("statusHistory") or []]
+    entries = re.findall(r'<details type="tool_calls"[^>]*name="([^"]+)"', content)
+    shown = s.check("a web chat turn that searches shows its step ('Searching: …') and one web_search entry, without the result",
+                    entries == ["web_search"] and any(x.startswith("Searching: ") for x in steps)
+                    and "result=" not in content, f"entries {entries}, steps {steps}: {content[:200]}")
+    if ct_ok:
+        body = json.dumps({"model": "contoso-assistant", "stream": True, "messages": [{"role": "user", "content": ask}]})
+        code, out = s.curl(gwc, f"http://lab-gateway.{P}.svc.cluster.local/v1/chat/completions", "-N", "-X", "POST",
+                           "-H", f"Authorization: Bearer {ct.mint('marta')}", "-H", "content-type: application/json",
+                           "-d", body, timeout=90)
+        s.denial("the same request on listener http (OpenCode's path) gets a plain answer: no status, no tool entries",
+                 control=shown, blocked=code == 200 and "[DONE]" in out and "<details" not in out and '"event"' not in out,
+                 why=f"HTTP {code}: {out[:200]}")
     if one:
         # Marta's contoso session ends; her token is due for refresh and can't be refreshed.
         kca("create", f"users/{marta_id}/logout", "-b", "{}")
         t1 = time.time()
-        text, done = turn("smoke-ow-ended")
+        text, done, _ = turn("smoke-ow-ended")
         time.sleep(10)  # the gateway's spans reach Jaeger within seconds (the first turn's did)
         n = len(mcp_calls(t1))
         s.check("with Marta's contoso session ended the turn gets no rows and the agent makes no /mcp call",

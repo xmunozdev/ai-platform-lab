@@ -25,6 +25,8 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
   base image (no image of our own). Tests: `manifests/test_agent.py` (`scripts/tests/run.sh`).
   `stream: true`: headers and a first chunk once the exchange succeeds, an empty chunk per tool
   call, then the answer and `[DONE]` (no `X-Agent-Tools`; a late failure ends it with "Error: …").
+  With `X-Agent-Display: web` (lab-gateway's listener `web`) it adds Open WebUI status events per step
+  and a `<details type="tool_calls">` entry per call before the answer; it strips those from history.
 
 ## Gotchas
 

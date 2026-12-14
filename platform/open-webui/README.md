@@ -24,8 +24,9 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   but model calls fail until the user signs out and in again (one request still reaches the
   gateway; the agent calls no tool). Open WebUI refreshes the 10 min
   token only when < 5 min are left, so after an explicit contoso sign-out chats keep working up to ~5 min.
-- Gotcha: a `contoso-assistant` answer must come within lab-gateway's 30 s backend timeout
-  (the agent sends headers at the end of its run, even streamed), else 504 and a re-run.
+- The hosted agent streams: listener `web` sets `X-Agent-Display: web`, so it sends each step as a
+  status event ("Searching: …") and puts one tool entry per call (name, arguments; no result) before
+  the answer. OpenCode and the evals (listener `http`/`eval`) get the plain answer.
 - Gotcha: users who picked a model in their settings keep it; `DEFAULT_MODELS` applies only to
   users with none.
 - Gotcha: smoke spends Ana's whole e2e token budget, which refills in hourly steps in the proxy's

@@ -11,13 +11,18 @@ tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in or
 the catalog as `other`), so evals can check them. With `stream: true` the headers and a first chunk
 go out once the exchange succeeds, a chunk follows each tool call and the answer ends the stream, so
 a run longer than lab-gateway's 30 s backend timeout (to headers) isn't cut and retried; streamed
-answers carry no TOOLS_HEADER. Standard library only; logs carry no tokens,
+answers carry no TOOLS_HEADER. With DISPLAY_HEADER `web` (lab-gateway sets it on listener web, the
+web chat) a streamed answer also carries Open WebUI status events for each step and, before the
+answer, one `<details type="tool_calls">` entry per tool call (name and arguments, never results).
+Standard library only; logs carry no tokens,
 prompts or tool data.
 """
 
 import base64
+import html
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -35,6 +40,8 @@ MAX_TOOL_CALLS = 8
 MAX_BODY = 1 << 20
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
+DISPLAY_HEADER = "X-Agent-Display"
+TOOL_ENTRY = re.compile(r'<details type="tool_calls"[^>]*>.*?</details>\n?', re.S)
 EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
 ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
 
@@ -167,6 +174,8 @@ def conversation(messages, prompt):
         content = m.get("content")
         if isinstance(content, list):
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text")
+        if isinstance(content, str) and m["role"] == "assistant":
+            content = TOOL_ENTRY.sub("", content).strip()  # the web chat's tool entries
         if isinstance(content, str) and content:
             out.append({"role": m["role"], "content": content})
     return out
@@ -184,9 +193,10 @@ def model(token, messages, tools, post=http):
     return d["choices"][0]["message"], d.get("usage") or {}
 
 
-def run(user_token, messages, catalog, secret, post=http, started=None, step=None):
+def run(user_token, messages, catalog, secret, post=http, started=None, calling=None, step=None):
     """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
-    succeeds, step(name) after each tool call (a streamed answer's progress)."""
+    succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
+    streamed answer's progress; name as in TOOLS_HEADER)."""
     prompt, allowed = catalog
     token = exchange(user_token, secret, post)
     if started:
@@ -211,16 +221,35 @@ def run(user_token, messages, catalog, secret, post=http, started=None, step=Non
                 args = json.loads(fn.get("arguments") or "{}")
             except ValueError:
                 args = None
+            name = fn.get("name") if fn.get("name") in allowed else "other"
+            refused = fn.get("name") not in names or not isinstance(args, dict)
+            if calling and not refused:
+                calling(name, args)
             if fn.get("name") not in names:
                 result = "Tool error: not available"
             elif not isinstance(args, dict):
                 result = "Tool error: arguments are not a JSON object"
             else:
                 result = mcp.call(fn["name"], args)
-            calls.append(fn.get("name") if fn.get("name") in allowed else "other")
+            calls.append(name)
             convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
             if step:
-                step(calls[-1])
+                step(name, args if isinstance(args, dict) else {}, refused)
+
+
+def step_title(name, args):
+    """The web chat's status for a tool call: the tool and its main argument."""
+    main = args.get("query") or args.get("url") or next((v for v in args.values() if isinstance(v, str)), "")
+    title = {"web_search": "Searching", "web_fetch": "Fetching"}.get(name, name)
+    return f"{title}: {str(main)[:80]}…" if main else f"{title}…"
+
+
+def tool_entry(n, name, args, refused):
+    """One Open WebUI tool-call entry (MarkdownTokens.svelte): name and arguments, no result."""
+    attr = lambda v: html.escape(v, quote=True)
+    status = ' status="rejected"' if refused else ""
+    return (f'<details type="tool_calls" done="true" id="call-{n}" name="{attr(name)}" '
+            f'arguments="{attr(json.dumps(args))}"{status}>\n<summary>Tool Executed</summary>\n</details>\n')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -269,7 +298,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(400, "the body is not a JSON object")
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
         if req.get("stream"):
-            return self.stream(auth[7:].strip(), req.get("messages"), base)
+            return self.stream(auth[7:].strip(), req.get("messages"), base,
+                               self.headers.get(DISPLAY_HEADER, "") == "web")
         try:
             text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post)
         except Refused as e:
@@ -286,16 +316,23 @@ class Handler(BaseHTTPRequestHandler):
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]},
                   extra=tools)
 
-    def stream(self, token, messages, base):
+    def stream(self, token, messages, base, web=False):
         """SSE: headers and a first chunk once the exchange succeeds, a chunk per tool call, then the
         answer and [DONE]. Refused before the headers → 401; a failure after them ends the stream
-        with a short error answer."""
-        open_ = []
+        with a short error answer. web: status events and tool entries for Open WebUI."""
+        open_, entries = [], []
 
-        def event(delta, finish=None):
+        def event(delta, finish=None, status=None):
             chunk = {**base, "object": "chat.completion.chunk",
                      "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            if status and web:  # Open WebUI emits a chunk's `event` to the chat (middleware.py)
+                chunk["event"] = {"type": "status", "data": {"description": status[0], "done": status[1]}}
             self.chunk(f"data: {json.dumps(chunk)}\n\n".encode())
+
+        def after(name, args, refused):
+            if web:
+                entries.append(tool_entry(len(entries) + 1, name, args, refused))
+            event({}, status=("Thinking…", False))
 
         def started():
             self.send_response(200)
@@ -304,12 +341,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
             open_.append(True)
-            event({"role": "assistant", "content": ""})
+            event({"role": "assistant", "content": ""}, status=("Thinking…", False))
 
         try:
             try:
                 text, calls, usage = run(token, messages, self.catalog, self.secret, self.post,
-                                         started=started, step=lambda name: event({}))
+                                         started=started, step=after,
+                                         calling=lambda name, args: event({}, status=(step_title(name, args), False)))
                 self.done(calls, usage)
             except Refused as e:
                 return self.error(401, str(e))
@@ -318,7 +356,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not open_:
                     return self.error(502, "the agent could not complete the run")
                 text = "Error: the agent could not complete the run."
-            event({"content": text}, "stop")
+            n = len(entries)
+            event({"content": "".join(entries) + text}, "stop",
+                  status=(f"Used {n} tool{'s' if n != 1 else ''}" if n else "Answered", True))
             self.chunk(b"data: [DONE]\n\n")
             self.chunk(b"")
         except Gone:
