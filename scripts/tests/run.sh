@@ -365,6 +365,11 @@ if caout="$(python3 -m unittest discover -s platform/contoso-assistant/manifests
   pass "contoso-assistant agent ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"
 else fail "contoso-assistant agent" "$caout"; fi
 
+# --- platform/keycloak: realm contoso's clients and roles reconciled from the file, users untouched ---
+if kcout="$(python3 -m unittest discover -s platform/keycloak/manifests -p 'test_*.py' 2>&1)"; then
+  pass "keycloak realm reconcile ($(grep -o 'Ran [0-9]* tests' <<<"$kcout"))"
+else fail "keycloak realm reconcile" "$kcout"; fi
+
 # --- data/fake-contoso: Jira/Confluence fixtures schema, coverage, fake emails only ---
 if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
   pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"

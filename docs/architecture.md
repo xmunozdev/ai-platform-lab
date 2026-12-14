@@ -181,7 +181,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
-| platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job) | 1.28 GiB |
+| platform/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job), keycloak-realm-contoso 48Mi/48Mi (Job) | 1.28 GiB |
 | platform/landing | landing 16Mi/32Mi | 32 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
@@ -210,7 +210,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
-| platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `quay.io/keycloak/keycloak:26.8.2` |
+| platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |

@@ -3,9 +3,11 @@
 swaps them only for contoso-hr through lab-gateway-exchange; the admin console and realm master
 live on the public host (public-gateway proves the path, TOTP and lockout), and the NodePort answers
 on the node's loopback only; only labelled clients reach Keycloak and only Keycloak
-reaches Postgres; no secret leaks into a log; the realm survives Postgres and Keycloak restarts.
+reaches Postgres; no secret leaks into a log; the realm survives Postgres and Keycloak restarts;
+realm contoso drifted live (a client deleted, lab-cli's redirect URIs and scope changed) is put
+back as in Git by Job keycloak-realm-contoso, which leaves Marta's user and password alone.
 Secrets stay in a probe's env; values never reach this script's output."""
-import os, re, sys, time
+import json, os, re, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 
@@ -14,6 +16,7 @@ ISSUER = "https://auth.lab.xmunoz.dev/realms/lab-admin"
 C_ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"
 PUBLIC = "https://auth.lab.xmunoz.dev"
 JOB = "keycloak-master-frontend-url"
+RJOB = "keycloak-realm-contoso"
 s = Smoke("platform/keycloak")
 
 gx = secret_env("GX", "keycloak-gateway-exchange", "client-secret")
@@ -94,6 +97,53 @@ s.denial("Keycloak reaches nothing but Postgres (an open in-cluster target is un
          blocked=not ktcp(tip, 443), control_why="the target isn't reachable from the control pod")
 s.denial("an unlabelled probe can't reach Keycloak or Postgres", control=kc_ok and pg_ok,
          blocked=not s.tcp(none, "keycloak", 8080) and not s.tcp(none, "keycloak-postgres", 5432))
+
+# ---------------------------------------------------------------- realm contoso from Git
+def rerun_reconcile():
+    """Runs a copy of Job keycloak-realm-contoso (what Flux does when the realm file changes)."""
+    tpl = ((jload(s.out("-n", I, "get", "job", RJOB, "-o", "json"), {}) or {}).get("spec") or {}).get("template") or {}
+    labels = (tpl.get("metadata") or {}).get("labels") or {}
+    tpl["metadata"] = {"labels": {k: v for k, v in labels.items() if "controller-uid" not in k and "job-name" not in k}}
+    name = RJOB + "-smoke"
+    s.k("-n", I, "delete", "job", name, "--ignore-not-found", "--wait=true", timeout=90)
+    s.on_exit(lambda: s.k("-n", I, "delete", "job", name, "--ignore-not-found", timeout=90))
+    job = {"apiVersion": "batch/v1", "kind": "Job", "metadata": {"name": name, "namespace": I},
+           "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 300, "template": tpl}}
+    s.k("apply", "-f", "-", input=json.dumps(job))
+    return s.k("-n", I, "wait", "job/" + name, "--for=condition=complete", "--timeout=300s", timeout=330)[0] == 0
+
+
+if not started:
+    s.skip("realm contoso drifted live is put back as in Git", "control: the smoke's admin probe isn't up")
+else:
+    lc = (ct.adm("GET", "/clients?clientId=lab-cli") or [{}])[0]
+    hr = ct.adm("GET", "/roles/hr") or {}
+    marta = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0]
+    drifted = bool(lc.get("id") and hr.get("name") and marta.get("id"))
+    if drifted:
+        ct.adm("PUT", f"/clients/{lc['id']}", {**lc, "redirectUris": ["http://drift.invalid/*"]})
+        ct.adm("DELETE", f"/clients/{lc['id']}/scope-mappings/realm", [hr])
+        for c in ct.adm("GET", "/clients?clientId=contoso-hr") or []:
+            ct.adm("DELETE", "/clients/" + c["id"])
+        first = marta.get("firstName", "")
+        ct.adm("PUT", f"/users/{marta['id']}", {**marta, "firstName": "Smoke-kept"})
+        s.on_exit(lambda: ct.adm("PUT", f"/users/{marta['id']}", {**marta, "firstName": first}))
+    ran = drifted and rerun_reconcile()
+    lc = (ct.adm("GET", "/clients?clientId=lab-cli") or [{}])[0]
+    scope = sorted(r["name"] for r in ct.adm("GET", f"/clients/{lc.get('id')}/scope-mappings/realm") or [])
+    back = (bool(ct.adm("GET", "/clients?clientId=contoso-hr")), lc.get("redirectUris"), "hr" in scope)
+    restored = s.check("realm contoso drifted live (contoso-hr deleted, lab-cli's redirect URIs and scope changed) is "
+                       "back as in Git after Job keycloak-realm-contoso runs", ran and back == (True, ["http://127.0.0.1/*"], True),
+                       f"drifted {drifted}, job ran {ran}: {back}")
+    after = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0]
+    s.denial("that reconcile leaves users alone: Marta's console-set first name stays and her password still signs in",
+             control=restored, blocked=after.get("firstName") == "Smoke-kept" and bool(ct.mint("marta")),
+             why=f"first name {after.get('firstName')!r}")
+    rlogs = s.out("-n", I, "logs", "-l", "job-name=" + RJOB + "-smoke", "--tail=-1")
+    leaked = [k for k in ("keycloak-gateway-exchange", "keycloak-contoso-assistant", "keycloak-open-webui",
+                          "jira-digest-agent-client", "keycloak-bootstrap-client") if (v := s.secret(I, k, "client-secret")) and v in rlogs]
+    s.check("the reconcile Job's log names what it did and holds no client secret or token",
+            "match the file" in rlogs and not leaked and "access_token" not in rlogs, f"leaked {leaked}: {rlogs[-200:]}")
 
 # ---------------------------------------------------------------- no secret in the Job's log
 logs = s.out("-n", I, "logs", "-l", "job-name=" + JOB, "--tail=-1", "--prefix")

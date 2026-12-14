@@ -5,6 +5,12 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 
 ## Realms (`manifests/realms/`, imported at first boot)
 
+Realm `contoso` then follows Git: Job `keycloak-realm-contoso` (`manifests/reconcile.py`) applies its
+realm roles and clients (settings, `${…}` secrets, protocol mappers, scope mappings, service-account
+roles) whenever the file or script changes. It never touches users, passwords, TOTP or linked
+accounts, never deletes a client or role, and leaves clients not in the file alone. Console edits to
+a client in the file are overwritten on the next run (delete the Job to re-run it now).
+
 - **`lab-admin`**: owner only, TOTP required, brute-force lockout, no self-registration.
   Client `hub-portal` (hub.lab's oauth2-proxy), confidential, PKCE S256 required. SSO idle
   30 min / max 10 h: the real cap on a hub.lab session (oauth2-proxy's refresh fails once it
@@ -30,12 +36,9 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 
 ## Gotchas (26.8)
 
-- `--import-realm` **skips existing realms**: later realm-file or client-secret changes don't
-  reach the VM. Change them in the console too, or delete the realm (loses the owner's user).
-  The VM's `contoso` predates role `manager` and clients `lab-gateway-exchange`, `contoso-hr`,
-  `open-webui`, `jira-digest-agent`, `eval-ci-employee`, `eval-ci-hr`, `contoso-assistant` (made
-  by the owner; its `lab-gateway-exchange` audience mapper is a separate owner step) and role `platform-admin`
-  in `lab-cli`'s and `open-webui`'s scope; the VM's `lab-admin` predates `hub-portal`.
+- `--import-realm` **skips existing realms**: `contoso`'s clients and roles follow Git through
+  the reconcile Job; its users and realm settings (lifespans, lockout), and all of `lab-admin`
+  (the VM's predates `hub-portal`), still need the console.
   Console steps name the realm (top-left dropdown). PKCE is client Settings → Capability config
   → PKCE Method (shown with Standard flow on), not the Advanced tab.
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a

@@ -1,0 +1,67 @@
+# Realm contoso from Git after the first import: --import-realm skips a realm that exists, so
+# reconcile.py applies realms/contoso.json's clients (settings, secret, protocol mappers, scope
+# mappings, service-account roles) and realm roles through the admin API. Never users, passwords,
+# TOTP or linked accounts; never deletes a client or role (README "Realms").
+# - Python (standard library) in the pinned base image, no image of our own; a JVM (kcadm)
+#   doesn't fit the identity memory quota.
+# - Signs in to master as client lab-bootstrap (Secret keycloak-bootstrap-client), like
+#   keycloak-master-frontend-url. Client secrets come from the Secrets Keycloak imports them from.
+# - force: Flux recreates the Job when its spec changes, and the ConfigMaps' hash suffixes change
+#   it whenever the realm file or the script does. To re-run it now: delete the Job.
+# - Label lab.ai/keycloak-client=true: NetworkPolicies keycloak and keycloak-clients admit it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-realm-contoso
+  annotations: {kustomize.toolkit.fluxcd.io/force: enabled}
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 690 # under the Flux timeout (12m); Keycloak's first boot is slow
+  template:
+    metadata:
+      labels: {app: keycloak-realm-contoso, lab.ai/keycloak-client: "true"}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: reconcile
+          image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+          command: [python3, -I, /app/reconcile.py]
+          env:
+            - {name: KC, value: "http://keycloak:8080"}
+            - {name: REALM_FILE, value: /realms/contoso.json}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - name: CID
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-id}}
+            - name: CS
+              valueFrom: {secretKeyRef: {name: keycloak-bootstrap-client, key: client-secret}}
+            # The ${...} client secrets in realms/contoso.json (the same Secrets Keycloak imports from).
+            - name: GATEWAY_EXCHANGE_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-gateway-exchange, key: client-secret}}
+            - name: CONTOSO_ASSISTANT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-contoso-assistant, key: client-secret}}
+            - name: OPEN_WEBUI_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-open-webui, key: client-secret}}
+            - name: JIRA_DIGEST_AGENT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: jira-digest-agent-client, key: client-secret}}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+            - {name: realms, mountPath: /realms, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {cpu: 200m, memory: 48Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: app
+          configMap: {name: keycloak-realm-reconcile}
+        - name: realms
+          configMap: {name: keycloak-realms, items: [{key: contoso.json, path: contoso.json}]}
