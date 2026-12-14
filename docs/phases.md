@@ -60,3 +60,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   lists every site and who can open it, generated from Git.
   *Verify:* changing an agent's budget in the portal opens a PR, it merges, Flux applies it and the
   portal shows the new budget; a non-owner gets no page.
+- **11 Coding agent** — hosted agents share one runtime (an agent is a catalog entry; each gets its
+  own Keycloak client, realm `contoso` reconciled from Git); `contoso-coder` for role `developer`
+  with web research and GitHub as the user: a GitHub App's user token, stored by Keycloak when the
+  user links GitHub, fetched only by the coder's client; it opens PRs from `coder/` branches and
+  never merges. agentgateway 1.8.x first.
+  *Verify:* on `code.lab`, Marta asks contoso-coder to fix a file → a `coder/` PR under her GitHub
+  name; a merge request is refused; contoso-assistant gets no GitHub tools.
