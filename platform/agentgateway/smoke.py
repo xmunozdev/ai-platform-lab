@@ -112,7 +112,7 @@ s.denial("a pod in tools can't reach the proxy", control="route not found" in ou
 # ---------------------------------------------------------------- aliases, JWT, clients
 code, d = s.curl(client, GW + "/v1/models", "-H", f"authorization: Bearer {ct.token()}")
 d = jload(d, {}) or {}
-# contoso-assistant (platform/contoso-assistant) is listed too where it is deployed.
+# contoso-assistant (platform/hosted-agents) is listed too where it is deployed.
 s.check("GET /v1/models lists the aliases coder, fast and judge and no concrete model",
         {m["id"] for m in d.get("data", [])} - {"contoso-assistant"} == {"coder", "fast", "judge"}, str(d)[:160])
 jbody = {"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "ok"}]}

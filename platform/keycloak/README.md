@@ -36,6 +36,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 
 ## Gotchas (26.8)
 
+- `realms/contoso.json`'s layout is `catalog/hosted.py`'s (it rewrites the file): after a hand
+  edit, run it, or the catalog tests call the file stale.
+
 - `--import-realm` **skips existing realms**: `contoso`'s clients and roles follow Git through
   the reconcile Job; its users and realm settings (lifespans, lockout), and all of `lab-admin`
   (the VM's predates `hub-portal`), still need the console.
@@ -69,7 +72,7 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 | `keycloak-contoso-users` | `ana`, `luis`, `marta`, `platform-admin` |
 | `keycloak-gateway-exchange` | `client-secret` (= `platform/lab-gateway-exchange`) |
 | `keycloak-open-webui` | `client-secret` (= `agents/open-webui-oidc`) |
-| `keycloak-contoso-assistant` | `client-secret` (= `agents/contoso-assistant-client`) |
+| `keycloak-<agent>` per hosted agent (`keycloak-contoso-assistant`) | `client-secret` (= `agents/<agent>-client`; `catalog/hosted.py` adds it to `check-secrets.sh`) |
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 | `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
 | `keycloak-bootstrap-client` | `client-id`, `client-secret` (master client, service account role `admin`) |

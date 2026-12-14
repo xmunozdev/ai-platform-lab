@@ -1,10 +1,12 @@
 """agent.py against a fake Keycloak and lab-gateway (no network, no model)."""
 import base64
 import json
+import os
 import pathlib
 import unittest
 
-import agent
+os.environ.setdefault("AGENT_NAME", "contoso-assistant")
+import agent  # noqa: E402
 
 CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"])
 
@@ -238,10 +240,12 @@ class Http(unittest.TestCase):
 
 
 class GeneratedCatalog(unittest.TestCase):
-    def test_catalog_json_loads(self):
-        prompt, tools = agent.load_catalog(pathlib.Path(__file__).parent / "catalog.json")
-        self.assertIn("Contoso Iberia assistant", prompt)
-        self.assertIn("get_my_absences", tools)
+    def test_every_catalog_json_loads(self):
+        files = sorted(pathlib.Path(__file__).parent.glob("*.json"))
+        self.assertTrue(files)
+        for f in files:
+            prompt, tools = agent.load_catalog(f)
+            self.assertTrue(prompt and tools, f.name)
 
 
 if __name__ == "__main__":

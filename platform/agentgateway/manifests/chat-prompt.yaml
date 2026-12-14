@@ -2,7 +2,7 @@
 # catalog/skills/{cite-sources,web-research}: edit those, then run the script. lab-gateway
 # prepends contoso-assistant's rules as a system message to every request on listener `chat`
 # (opted-in kagent agents). Listener `web` adds none: the web chat's default model is the hosted
-# contoso-assistant (platform/contoso-assistant), which has the same rules.
+# contoso-assistant (platform/hosted-agents), which has the same rules.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-chat-prompt}

@@ -6,7 +6,7 @@ kind: Kustomization
 namespace: flux-system
 resources: [../sync.yaml]
 patches:
-  - target: {kind: Kustomization, name: contoso-assistant}
+  - target: {kind: Kustomization, name: hosted-agents}
     patch: |-
       - op: replace
         path: /spec/sourceRef/kind

@@ -22,7 +22,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 URL = "http://contoso-assistant.agents.svc.cluster.local:8080/v1/chat/completions"
 GW = "http://lab-gateway.platform.svc.cluster.local/v1"
 EVAL = "http://lab-gateway.platform.svc.cluster.local:8081/v1/chat/completions"
-s = Smoke("platform/contoso-assistant")
+s = Smoke("platform/hosted-agents")
 gw = s.probe("platform", "smoke-ca-gw", {"gateway.networking.k8s.io/gateway-name": "lab-gateway"}, image=s.CURL)
 # Its own egress allows the agent (e2e/): only the agent's ingress stops it.
 outsider = s.probe("agents", "smoke-ca-outsider", {"smoke-role": "contoso-assistant-outsider"}, image=s.CURL)

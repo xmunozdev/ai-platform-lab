@@ -1,0 +1,132 @@
+"""catalog/hosted.py (ADR 0035): hosted agents' files are fresh, and an inventory entry is enough
+for another agent's Deployment, gateway model and Keycloak client.
+
+Run: python3 -m unittest discover -s catalog/tests -p 'test_*.py'
+"""
+import importlib.util
+import json
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("catalog_hosted", ROOT / "catalog" / "hosted.py")
+hosted = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hosted)
+mcp = sys.modules["mcp"]
+KEYCLOAK = ["platform/keycloak/manifests/realms", "platform/keycloak/manifests/keycloak.yaml",
+            "platform/keycloak/manifests/realm-reconcile.yaml", "platform/keycloak/check-secrets.sh",
+            "platform/keycloak/e2e/secrets.yaml", "platform/jira-digest/manifests"]
+ENTRY = """  hr-helper:
+    owner: hr-platform
+    tier: internal
+    purpose: Answers HR policy questions
+    risk: limited
+    oversight: human-in-the-loop
+    reviewed: 2026-12-11
+    hosted: {model: fast, maxToolCalls: 3}
+"""
+
+
+class HostedAgentsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for d in ["catalog", hosted.COMPONENT] + KEYCLOAK:
+            (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
+            (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
+
+    def write(self, rel, text):
+        (self.tmp / rel).write_text(text)
+
+    def add_agent(self, entry=ENTRY, prompt=True):
+        self.write("catalog/agents/hr-helper.md", "---\ndescription: HR helper\nmode: primary\nmodel: lab/hr-helper\n---\n")
+        if prompt:
+            self.write("catalog/prompts/hr-helper.md", "You answer HR policy questions.\n")
+        inv = (self.tmp / mcp.INVENTORY).read_text()
+        self.write(mcp.INVENTORY, inv.replace("  jira-digest:\n", entry + "  jira-digest:\n", 1))
+        hr = (self.tmp / "catalog/mcp/contoso-hr.yaml").read_text()
+        self.write("catalog/mcp/contoso-hr.yaml", hr.replace("agents: [contoso-assistant]}", "agents: [contoso-assistant, hr-helper]}", 1))
+
+    def generate(self):
+        for p, text in hosted.outputs(self.tmp).items():
+            self.write(p, text)
+
+    def test_repo_is_fresh(self):
+        self.assertEqual(hosted.stale(ROOT), [], "run python3 catalog/hosted.py")
+
+    def test_second_agent_gets_its_manifests_and_client(self):
+        before = json.loads((ROOT / hosted.REALM).read_text())
+        self.add_agent()
+        self.generate()
+        docs = {(d["kind"], d["metadata"]["name"]): d
+                for d in yaml.safe_load_all((self.tmp / hosted.COMPONENT / "hr-helper.yaml").read_text())}
+        dep = docs[("Deployment", "hr-helper")]["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") or e["valueFrom"]["secretKeyRef"]["name"] for e in dep["env"]}
+        self.assertEqual((env["AGENT_NAME"], env["AGENT_MODEL"], env["MAX_TOOL_CALLS"], env["CLIENT_SECRET"]),
+                         ("hr-helper", "fast", "3", "hr-helper-client"))
+        model = docs[("AgentgatewayModel", "hr-helper")]["spec"]
+        self.assertEqual(model["policies"]["auth"]["oauthTokenExchange"]["audiences"], ["hr-helper"])
+        self.assertIn(("NetworkPolicy", "lab-gateway-to-hr-helper"), docs)
+        cat = json.loads((self.tmp / hosted.COMPONENT / "hr-helper.json").read_text())
+        self.assertEqual(cat["tools"], ["get_my_absences"])
+        self.assertIn("hr-helper.yaml", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
+        realm = json.loads((self.tmp / hosted.REALM).read_text())
+        clients = {c["clientId"]: c for c in realm["clients"]}
+        self.assertEqual(clients["hr-helper"]["secret"], "${HR_HELPER_CLIENT_SECRET}")
+        self.assertIn("audience hr-helper", [m["name"] for m in clients["lab-gateway-exchange"]["protocolMappers"]])
+        self.assertIn("hr-helper", [m["client"] for m in realm["scopeMappings"]])
+        self.assertEqual(clients["contoso-assistant"],
+                         next(c for c in before["clients"] if c["clientId"] == "contoso-assistant"))
+        for rel, want in (("platform/keycloak/manifests/keycloak.yaml", "name: HR_HELPER_CLIENT_SECRET"),
+                          ("platform/keycloak/manifests/realm-reconcile.yaml", "name: keycloak-hr-helper"),
+                          ("platform/keycloak/check-secrets.sh", "keycloak-hr-helper:client-secret"),
+                          ("platform/keycloak/e2e/secrets.yaml", "fake-hr-helper-secret-e2e")):
+            self.assertIn(want, (self.tmp / rel).read_text(), rel)
+        self.assertEqual(hosted.stale(self.tmp), [])
+
+    def test_removed_agent_keeps_its_client_secret(self):
+        # Its client stays in the realm, so Keycloak and the reconcile Job still need its secret.
+        self.add_agent()
+        self.generate()
+        self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
+        for f in ("agents/hr-helper.md", "prompts/hr-helper.md"):
+            (self.tmp / "catalog" / f).unlink()
+        self.write("catalog/mcp/contoso-hr.yaml", (ROOT / "catalog/mcp/contoso-hr.yaml").read_text())
+        for f in ("hr-helper.yaml", "hr-helper.json"):
+            (self.tmp / hosted.COMPONENT / f).unlink()
+        self.generate()
+        self.assertIn("name: HR_HELPER_CLIENT_SECRET", (self.tmp / "platform/keycloak/manifests/realm-reconcile.yaml").read_text())
+        self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
+
+    def test_prompt_cap_matches_inventory(self):
+        self.add_agent()
+        self.write("catalog/prompts/hr-helper.md", "You answer HR policy questions. You have 5 tool calls.\n")
+        with self.assertRaisesRegex(mcp.CatalogError, "says 5 tool calls"):
+            hosted.outputs(self.tmp)
+
+    def test_hand_edited_or_orphaned_file_is_stale(self):
+        p = self.tmp / hosted.COMPONENT / "contoso-assistant.yaml"
+        p.write_text(p.read_text().replace("cpu: 200m", "cpu: 400m"))
+        self.write(f"{hosted.COMPONENT}/old-agent.yaml", "kind: List\n")
+        self.assertEqual(hosted.stale(self.tmp), [f"{hosted.COMPONENT}/contoso-assistant.yaml",
+                                                  f"{hosted.COMPONENT}/old-agent.yaml"])
+
+    def test_rejects_bad_entries(self):
+        for entry, prompt, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), True, "maxToolCalls"),
+                                    (ENTRY.replace("model: fast, ", ""), True, "model and maxToolCalls"),
+                                    (ENTRY.replace("model: fast", "model: contoso-assistant"), True, "not one of"),
+                                    (ENTRY, False, "no catalog/prompts/hr-helper.md")):
+            with self.subTest(want=want):
+                self.setUp()
+                self.add_agent(entry, prompt)
+                with self.assertRaisesRegex(mcp.CatalogError, want):
+                    hosted.outputs(self.tmp)
+
+
+if __name__ == "__main__":
+    unittest.main()

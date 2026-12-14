@@ -1,6 +1,6 @@
 """Static checks of catalog/agents/*.md and catalog/prompts/*.md for OpenCode 1.19.5. No OpenCode needed.
 
-contoso-assistant is the hosted agent (platform/contoso-assistant): its OpenCode file only picks the
+contoso-assistant is the hosted agent (platform/hosted-agents): its OpenCode file only picks the
 model `lab/contoso-assistant`; the prompt, tools and cap live behind the gateway. No agent enables
 the `lab-tools` MCP server: an agent's tool rules are the global config's `permission`
 (clients/opencode/opencode.json.example) followed by its frontmatter `permission`, in file order;

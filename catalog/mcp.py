@@ -229,7 +229,7 @@ def load_inventory(root=ROOT):
             raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name} has no catalog file")
         keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
         for name, e in entries.items():
-            if not isinstance(e, dict) or set(e) - {"manifest"} != keys:
+            if not isinstance(e, dict) or set(e) - {"manifest", "hosted"} != keys:
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys))}")
             if not isinstance(e["owner"], str) or not e["owner"].strip():
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: no owner")

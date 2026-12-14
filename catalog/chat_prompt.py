@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Writes the hosted prompts from the catalog: contoso-assistant's prompt (catalog/prompts), with the
-cite-sources and web-research skills inlined (neither the chat nor the hosted agent loads skills).
-- platform/agentgateway/manifests/chat-prompt.yaml: lab-gateway prepends it to every request on
-  listener `chat` (opted-in kagent agents). Listener `web` (Open WebUI) adds none: the web chat's
-  default model is the hosted agent, which holds the prompt;
-- platform/contoso-assistant/manifests/catalog.json: the hosted agent's prompt and its tools (the
-  catalog/mcp/*.yaml tools that list contoso-assistant).
+"""Writes platform/agentgateway/manifests/chat-prompt.yaml from contoso-assistant's prompt
+(catalog/prompts), with the cite-sources and web-research skills inlined (neither the chat nor a
+hosted agent loads skills): lab-gateway prepends it to every request on listener `chat` (opted-in
+kagent agents). Listener `web` (Open WebUI) adds none: the web chat's default model is the hosted
+agent, which holds the prompt. prompt() also gives each hosted agent its prompt (catalog/hosted.py).
 
-    python3 catalog/chat_prompt.py          # rewrite both
-    python3 catalog/chat_prompt.py --check  # exit 1 if either is stale (catalog/tests runs this)
+    python3 catalog/chat_prompt.py          # rewrite it
+    python3 catalog/chat_prompt.py --check  # exit 1 if it is stale (catalog/tests runs this)
 """
-import json
 import pathlib
 import re
 import sys
@@ -19,7 +16,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROMPT = ROOT / "catalog/prompts/contoso-assistant.md"
 SKILLS = ROOT / "catalog/skills"
 OUT = ROOT / "platform/agentgateway/manifests/chat-prompt.yaml"
-HOSTED = ROOT / "platform/contoso-assistant/manifests/catalog.json"
 # The prompt's line that loads each skill -> the heading its inlined text gets.
 INLINE = {
     "Before your first answer, load the `cite-sources` skill and follow it.": ("cite-sources", "How to cite:"),
@@ -32,12 +28,15 @@ def body(path):
     return re.match(r"^---\n.*?\n---\n(.*)$", path.read_text(), re.S).group(1).strip()
 
 
-def prompt():
-    text = PROMPT.read_text().strip()
+def prompt(path=PROMPT, skills=SKILLS):
+    """The prompt file with each skill it loads inlined; contoso-assistant's must load both."""
+    text = path.read_text().strip()
     for line, (skill, heading) in INLINE.items():
         if line not in text:
-            raise SystemExit(f"{PROMPT.relative_to(ROOT)}: the line {line!r} is missing")
-        text = text.replace(line, heading + "\n" + body(SKILLS / skill / "SKILL.md"))
+            if path == PROMPT:
+                raise SystemExit(f"{PROMPT.relative_to(ROOT)}: the line {line!r} is missing")
+            continue
+        text = text.replace(line, heading + "\n" + body(skills / skill / "SKILL.md"))
     return text
 
 
@@ -47,7 +46,7 @@ def render():
 # catalog/skills/{{cite-sources,web-research}}: edit those, then run the script. lab-gateway
 # prepends contoso-assistant's rules as a system message to every request on listener `chat`
 # (opted-in kagent agents). Listener `web` adds none: the web chat's default model is the hosted
-# contoso-assistant (platform/contoso-assistant), which has the same rules.
+# contoso-assistant (platform/hosted-agents), which has the same rules.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {{name: lab-gateway-chat-prompt}}
@@ -64,18 +63,9 @@ spec:
 """
 
 
-def hosted():
-    sys.path.insert(0, str(ROOT / "catalog"))
-    import mcp
-    tools = [t["name"] for t in mcp.tools(mcp.load_all(ROOT)) if "contoso-assistant" in t.get("agents", [])]
-    return json.dumps({"_generated": "by catalog/chat_prompt.py from catalog/: edit those, then run it",
-                       "prompt": prompt(), "tools": tools}, indent=2, ensure_ascii=False) + "\n"
-
-
 if __name__ == "__main__":
-    for out, want in ((OUT, render()), (HOSTED, hosted())):
-        if "--check" in sys.argv:
-            if not out.is_file() or out.read_text() != want:
-                sys.exit(f"{out.relative_to(ROOT)} is stale: run python3 catalog/chat_prompt.py")
-        else:
-            out.write_text(want)
+    if "--check" in sys.argv:
+        if not OUT.is_file() or OUT.read_text() != render():
+            sys.exit(f"{OUT.relative_to(ROOT)} is stale: run python3 catalog/chat_prompt.py")
+    else:
+        OUT.write_text(render())
