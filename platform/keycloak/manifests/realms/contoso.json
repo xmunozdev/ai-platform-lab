@@ -508,13 +508,13 @@
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
-    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager", "developer"]},
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
+    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
-    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
+    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
-    {"client": "eval-ci-employee", "roles": ["employee", "developer"]},
+    {"client": "eval-ci-employee", "roles": ["employee"]},
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
-    {"client": "contoso-coder", "roles": ["employee", "hr", "finance", "manager", "developer"]}
+    {"client": "contoso-coder", "roles": ["employee", "developer"]}
   ]
 }

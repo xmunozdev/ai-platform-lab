@@ -6,11 +6,12 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 `developer`, web tools only). Deps: `keycloak`, `rovo-mcp`.
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
-  `hosted: {model, maxToolCalls}` (`catalog/inventory.yaml`), its tools' `agents:` in
+  `hosted: {model, maxToolCalls, role?}` (`catalog/inventory.yaml`), its tools' `agents:` in
   `catalog/mcp/`, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
   `manifests/kustomization.yaml` and its client in Keycloak's `contoso.json`, env, e2e Secret and
   `check-secrets.sh` (`check.sh` fails if stale). The owner creates its two Secrets (below).
-- Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401.
+- Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
+  `role`, a user without it gets 403 (Open WebUI still lists the model to everyone).
 - Gateway route (model `<agent>`, ns `platform`): listeners `http`, `web` and `eval` (CI's eval
   identities; the agent's own calls still go to `http`, so they count against its per-`sub` user
   bucket, not `eval.yaml`'s); the proxy exchanges the caller's `lab-gateway` token (client
@@ -21,18 +22,17 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   so the gateway's budgets, traces, role rules and contoso-hr exchange see the user.
 - Prompt and tools: `manifests/<agent>.json` (prompt with its skills inlined; the tools whose
   `catalog/mcp/*.yaml` entry lists it), offered only where `/mcp` lists them for the user. The
-  caller's system messages, tools and tool results are dropped. A run ends after `maxToolCalls`
-  with "Stopped: …". The answer's `X-Agent-Tools` header lists the tools the model asked for.
+  caller's system messages, tools and results are dropped. A run ends after `maxToolCalls` with
+  "Stopped: …"; `X-Agent-Tools` lists the tools the model asked for.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;
-  `X-Agent-Display: web` adds Open WebUI status events and a `<details>` entry per call.
+  `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
 - The VM's realm isn't re-imported: the reconcile Job applies a new client, but the owner makes its
   Secrets first (Keycloak won't start without `keycloak-<agent>`).
-- Through `lab-gateway`, a non-streamed run must answer within 30 s (to headers), else 504 and
-  is retried; streamed runs aren't cut. e2e mock: calls the tool named in the question; "again
-  and again" loops; "pause 5 seconds" stalls.
+- Via `lab-gateway` a non-streamed run must answer within 30 s, else 504 (streams aren't cut).
+  e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
 - Removing an agent keeps its client in `contoso.json` and its secret in Keycloak's env: delete the
   client there and in Keycloak, run `catalog/hosted.py`, then the owner drops its Secrets.
 

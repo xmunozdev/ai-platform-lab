@@ -18,7 +18,7 @@ Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder c
 while hers exchanged by contoso-assistant can (the gateway's azp rule)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import Contoso, Smoke, jload, secret_env
+from smoke import Contoso, Smoke, jload, jwt_claims, secret_env
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 
@@ -163,11 +163,16 @@ def mcp_tool(token, tool):
 
 
 via_ca = mcp_tool(agent_token("contoso-assistant", "CA"), "get_my_absences")
-ca_rows = s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
-                  rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
-via_cc = mcp_tool(agent_token("contoso-coder", "CC"), "get_my_absences")
-s.denial("at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences (no HR rows)",
-         control=ca_rows, blocked=rows(via_cc) == "none" and "error" in via_cc, why=via_cc[-160:])
+s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
+        rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
+cc_tok = agent_token("contoso-coder", "CC")
+web = mcp_tool(cc_tok, "web_search")
+cc_ok = s.check("at /mcp, Marta's token exchanged by contoso-coder (azp contoso-coder) calls web_search",
+                jwt_claims(cc_tok).get("azp") == "contoso-coder" and "untrusted web content" in web,
+                f"azp {jwt_claims(cc_tok).get('azp')!r}: {web[-160:]}")
+via_cc = mcp_tool(cc_tok, "get_my_absences")
+s.denial("at /mcp, the same contoso-coder token can't call get_my_absences (unknown resource, no HR rows)",
+         control=cc_ok, blocked=rows(via_cc) == "none" and "unknown resource" in via_cc, why=via_cc[-160:])
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

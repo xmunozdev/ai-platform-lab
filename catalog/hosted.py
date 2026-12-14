@@ -74,9 +74,11 @@ def realm_roles(root):
     return {r["name"] for r in json.loads((root / REALM).read_text())["roles"]["realm"]}
 
 
-def scope(h):
-    """The realm roles an agent's exchanged user token may carry."""
-    return ROLES + ([h["role"]] if h.get("role") and h["role"] not in ROLES else [])
+def scope(root, name, h):
+    """The realm roles an agent's exchanged user token may carry: the user roles its tools need,
+    and its own `role`."""
+    need = {r for t in mcp.tools(mcp.load_all(root)) if name in t.get("agents", []) for r in t["roles"]}
+    return [r for r in ROLES if r in need] + ([h["role"]] if h.get("role") else [])
 
 
 def env_var(name):
@@ -289,7 +291,7 @@ def upsert(items, new, key):
     items.append(new)
 
 
-def realm(text, hosted):
+def realm(text, hosted, root):
     data = json.loads(text)
     exchange = next((c for c in data["clients"] if c["clientId"] == EXCHANGE_CLIENT), None)
     if exchange is None:
@@ -297,7 +299,7 @@ def realm(text, hosted):
     for n, h in hosted.items():
         upsert(data["clients"], client(n), "clientId")
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(h)}, "client")
+        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n, h)}, "client")
     return dump(data) + "\n"
 
 
@@ -329,7 +331,7 @@ def outputs(root=ROOT):
     """Path -> wanted text for every generated file."""
     hosted = agents(root)
     names = list(hosted)
-    realm_text = realm((root / REALM).read_text(), hosted)
+    realm_text = realm((root / REALM).read_text(), hosted, root)
     out = {f"{COMPONENT}/kustomization.yaml": kustomization(names), REALM: realm_text}
     for n, h in hosted.items():
         out[f"{COMPONENT}/{n}.yaml"] = manifest(n, h)

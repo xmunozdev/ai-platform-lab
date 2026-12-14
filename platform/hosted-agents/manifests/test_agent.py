@@ -110,7 +110,8 @@ class Run(unittest.TestCase):
             agent.run(jwt(["contoso-assistant"]), [{"role": "user", "content": "x"}], CATALOG, "S", Fake())
         part = base64.urlsafe_b64encode(json.dumps({"realm_access": {"roles": ["employee", "developer"]}}).encode())
         token = "h." + part.decode().rstrip("=") + ".s"
-        self.assertEqual(agent.claims(token)["realm_access"]["roles"], ["employee", "developer"])
+        kc = lambda url, data, headers, timeout: (200, {}, json.dumps({"access_token": token}))
+        self.assertEqual(agent.exchange(jwt(["contoso-assistant"]), "S", post=kc), token)
 
     def test_keycloak_refusal_is_refused(self):
         for code in (400, 401, 403):
