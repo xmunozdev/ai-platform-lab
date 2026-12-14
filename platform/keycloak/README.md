@@ -36,6 +36,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 
 ## Gotchas (26.8)
 
+- `realms/contoso.json`'s layout is `catalog/hosted.py`'s (it rewrites the file): after a hand
+  edit, run it, or the catalog tests call the file stale.
+
 - `--import-realm` **skips existing realms**: `contoso`'s clients and roles follow Git through
   the reconcile Job; its users and realm settings (lifespans, lockout), and all of `lab-admin`
   (the VM's predates `hub-portal`), still need the console.

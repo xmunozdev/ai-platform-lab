@@ -17,7 +17,9 @@ exchange, and Keycloak can't tell them apart) and one multi-agent Deployment (on
 rollout takes them all down; a NetworkPolicy can't tell them apart).
 
 **Consequences:** a new agent costs one pod (~32 Mi) and two owner Secrets; removing one leaves
-its Keycloak client (the reconcile Job never deletes clients). Runtime changes roll every agent.
+its client in the realm and its secret in Keycloak's env (the reconcile Job never deletes clients)
+until the owner deletes both. Every agent gets the same role scope; its tool list is enforced by
+the runtime and the gateway's role rules. Runtime changes roll every agent.
 
 **Enterprise:** Foundry Agent Service: agents as definitions on a shared runtime, each with its
 own Entra agent identity.

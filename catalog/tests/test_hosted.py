@@ -89,6 +89,26 @@ class HostedAgentsTests(unittest.TestCase):
             self.assertIn(want, (self.tmp / rel).read_text(), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
 
+    def test_removed_agent_keeps_its_client_secret(self):
+        # Its client stays in the realm, so Keycloak and the reconcile Job still need its secret.
+        self.add_agent()
+        self.generate()
+        self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
+        for f in ("agents/hr-helper.md", "prompts/hr-helper.md"):
+            (self.tmp / "catalog" / f).unlink()
+        self.write("catalog/mcp/contoso-hr.yaml", (ROOT / "catalog/mcp/contoso-hr.yaml").read_text())
+        for f in ("hr-helper.yaml", "hr-helper.json"):
+            (self.tmp / hosted.COMPONENT / f).unlink()
+        self.generate()
+        self.assertIn("name: HR_HELPER_CLIENT_SECRET", (self.tmp / "platform/keycloak/manifests/realm-reconcile.yaml").read_text())
+        self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
+
+    def test_prompt_cap_matches_inventory(self):
+        self.add_agent()
+        self.write("catalog/prompts/hr-helper.md", "You answer HR policy questions. You have 5 tool calls.\n")
+        with self.assertRaisesRegex(mcp.CatalogError, "says 5 tool calls"):
+            hosted.outputs(self.tmp)
+
     def test_hand_edited_or_orphaned_file_is_stale(self):
         p = self.tmp / hosted.COMPONENT / "contoso-assistant.yaml"
         p.write_text(p.read_text().replace("cpu: 200m", "cpu: 400m"))
@@ -99,6 +119,7 @@ class HostedAgentsTests(unittest.TestCase):
     def test_rejects_bad_entries(self):
         for entry, prompt, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), True, "maxToolCalls"),
                                     (ENTRY.replace("model: fast, ", ""), True, "model and maxToolCalls"),
+                                    (ENTRY.replace("model: fast", "model: contoso-assistant"), True, "not one of"),
                                     (ENTRY, False, "no catalog/prompts/hr-helper.md")):
             with self.subTest(want=want):
                 self.setUp()
