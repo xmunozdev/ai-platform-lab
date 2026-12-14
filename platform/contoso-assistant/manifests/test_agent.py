@@ -186,6 +186,47 @@ class Http(unittest.TestCase):
         self.assertIn(b"could not complete the run", out)
         self.assertIn(b"data: [DONE]", out)
 
+    def stream_events(self, display, fake):
+        body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode()
+        h = self.handler(body, jwt("contoso-assistant"), fake)
+        if display:
+            h.headers[agent.DISPLAY_HEADER] = display
+        h.do_POST()
+        rest = h.wfile.getvalue().partition(b"\r\n\r\n")[2].decode()
+        return [json.loads(l[6:]) for l in rest.splitlines() if l.startswith("data: {")]
+
+    def test_web_stream_shows_each_step_and_one_entry_per_tool_call(self):
+        events = self.stream_events("web", Fake(loops=2, tool="web_search"))
+        status = [e["event"]["data"] for e in events if "event" in e]
+        self.assertEqual([s["description"] for s in status],
+                         ["Thinking…", "Searching…", "Thinking…", "Searching…", "Thinking…", "Used 2 tools"])
+        self.assertEqual([s["done"] for s in status], [False] * 5 + [True])
+        answer = events[-1]["choices"][0]["delta"]["content"]
+        self.assertEqual(answer.count('<details type="tool_calls" done="true"'), 2)
+        self.assertIn('name="web_search" arguments="{}"', answer)
+        self.assertNotIn("ABS-1", answer.split("</details>")[0])  # tool results stay out of the entries
+        self.assertTrue(answer.endswith("</details>\n" + answer.rpartition("</details>\n")[2]) and "answer:" in answer)
+
+    def test_entries_and_titles(self):
+        self.assertEqual(agent.step_title("web_search", {"query": "vpn"}), "Searching: vpn…")
+        self.assertEqual(agent.step_title("web_fetch", {"url": "https://x.org"}), "Fetching: https://x.org…")
+        e = agent.tool_entry(1, "other", {"q": '"><script>'}, True)
+        self.assertIn('status="rejected"', e)
+        self.assertNotIn("<script>", e)
+        events = self.stream_events("web", Fake(loops=1, listed=("web_search",)))  # get_my_absences not listed
+        self.assertIn('name="get_my_absences" arguments="{}" status="rejected"', events[-1]["choices"][0]["delta"]["content"])
+
+    def test_other_callers_get_no_status_or_entries(self):
+        for display in ("", "http"):
+            events = self.stream_events(display, Fake(loops=2))
+            self.assertFalse([e for e in events if "event" in e], display)
+            self.assertNotIn("<details", events[-1]["choices"][0]["delta"]["content"], display)
+
+    def test_tool_entries_in_history_never_reach_the_model(self):
+        entry = agent.tool_entry(1, "web_search", {"query": "x"}, False)
+        convo = agent.conversation([{"role": "user", "content": "q"}, {"role": "assistant", "content": entry + "the answer"}], "P")
+        self.assertEqual(convo[-1], {"role": "assistant", "content": "the answer"})
+
     def test_bad_content_length_is_400(self):
         import io
         h = agent.Handler.__new__(agent.Handler)
