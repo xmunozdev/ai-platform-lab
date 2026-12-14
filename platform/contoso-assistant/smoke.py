@@ -6,7 +6,8 @@ and called model coder and /mcp (contoso-hr's exchange) as her; no token or her 
 token, or hers with an altered signature, gets 401; a model that keeps calling tools is stopped after 8; an agents pod can't connect.
 Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
-them for aud contoso-assistant); no token gets 401. Ana, not Luis: the agentgateway smoke spends Luis's budget.
+them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses each step) gets 504
+non-streamed and answers once streamed (nightly). Ana, not Luis: the agentgateway smoke spends Luis's budget.
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
 no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
@@ -96,6 +97,30 @@ s.denial("model contoso-assistant on lab-gateway without a token gets 401", cont
          blocked=ask("", "What are my absences?", pod=client, url=GW + "/chat/completions")[0] == 401)
 s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
          blocked=s.curl(outsider, URL, "-o", "/dev/null", timeout=5)[0] == 0)
+
+# A run past the listener's 30 s backend timeout (to headers): the mock pauses 5 s per model call,
+# 9 calls until the cap stops it (~45 s). Non-streamed, the gateway cuts it at 30 s and retries it;
+# streamed, the headers go out at once, so it runs once and answers.
+SLOW = "Call get_my_absences again and again, pause 5 seconds each step."
+if not s.full:
+    s.skip("a ~45 s run through lab-gateway: streamed answers once, non-streamed gets 504", "nightly: SMOKE_FULL=1")
+else:
+    code, _ = ask(ct.mint("ana"), SLOW, timeout=120, pod=client, url=GW + "/chat/completions")
+    cut = s.check("a ~45 s run non-streamed through lab-gateway gets 504 (cut by the 30 s backend timeout)",
+                  code == 504, f"HTTP {code}")
+    body = json.dumps({"model": "contoso-assistant", "stream": True, "messages": [{"role": "user", "content": SLOW}]})
+    code, out = s.curl(client, GW + "/chat/completions", "-N", "-X", "POST", "-H", f"Authorization: Bearer {ct.mint('ana')}",
+                       "-H", "content-type: application/json", "-d", body,
+                       "-w", "\n%{time_starttransfer} %{time_total}\n%{http_code}", timeout=120)
+    out, _, times = out.rpartition("\n")
+    first, total = (list(map(float, times.split())) + [0, 0])[:2] if re.fullmatch(r"[\d.]+ [\d.]+", times) else (0, 0)
+    said = "".join(((jload(l[6:], {}) or {}).get("choices") or [{}])[0].get("delta", {}).get("content") or ""
+                   for l in out.splitlines() if l.startswith("data: {"))
+    s.check("the same run streamed through lab-gateway sends its first bytes within 10 s and answers once with 200 after > 30 s",
+            code == 200 and 0 < first < 10 and total > 30 and out.count("[DONE]") == 1
+            and said == "Stopped: this run reached its limit of 8 tool calls.",
+            f"HTTP {code}, first byte {first:.1f} s, total {total:.1f} s, {out.count('[DONE]')} [DONE] "
+            f"({'control: the non-streamed run was cut' if cut else 'control failed: the run may be under 30 s'}): {said[:120]}")
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

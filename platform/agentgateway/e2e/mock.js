@@ -29,7 +29,8 @@
 //  (an agent that never stops calling tools). If that text says "in parallel" too, each such turn
 //  carries two calls ("…-<n>a"/"…-<n>b"), unless the request sets parallel_tool_calls: false.
 //  A last user text "spend <n> tokens" reports usage of n tokens (a budget test), else 5.
-// Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s.
+// Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s; a request whose
+//  text says "pause <n> seconds" (n ≤ 25) gets each reply after n s (a slow step, under the 30 s timeout).
 function err(r, code, msg) {
   r.return(code, JSON.stringify({error: {code: code, status: 'INVALID_ARGUMENT', message: msg}}));
 }
@@ -38,8 +39,10 @@ function body(r) {
 }
 // A provider that hangs. The gateway's 30 s backend timeout gives up long before this.
 function hang(r, f) {
-  if (r.variables.hang !== '1') return false;
-  setTimeout(function () { f(r); }, 120000);
+  var pause = String(r.requestText || '').match(/\bpause (\d+) seconds\b/);
+  var ms = r.variables.hang === '1' ? 120000 : pause ? Math.min(parseInt(pause[1], 10), 25) * 1000 : 0;
+  if (!ms) return false;
+  setTimeout(function () { f(r); }, ms);
   return true;
 }
 function gemini(r) {
