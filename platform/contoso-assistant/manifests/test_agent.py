@@ -128,8 +128,7 @@ class Http(unittest.TestCase):
 
     def test_answer_names_the_tools_called(self):
         import io
-        for stream, loops, want in ((False, 1, b"X-Agent-Tools: get_my_absences\r\n"), (True, 1, b"X-Agent-Tools: get_my_absences\r\n"),
-                                    (False, 0, b"X-Agent-Tools: \r\n")):
+        for stream, loops, want in ((False, 1, b"X-Agent-Tools: get_my_absences\r\n"), (False, 0, b"X-Agent-Tools: \r\n")):
             body = json.dumps({"stream": stream, "messages": [{"role": "user", "content": "hi"}]}).encode()
             h = agent.Handler.__new__(agent.Handler)
             h.path, h.command, h.rfile, h.wfile = "/v1/chat/completions", "POST", io.BytesIO(body), io.BytesIO()
@@ -138,6 +137,54 @@ class Http(unittest.TestCase):
             h.catalog, h.secret, h.post = CATALOG, "S", Fake(loops=loops)
             h.do_POST()
             self.assertIn(want, h.wfile.getvalue().split(b"\r\n\r\n")[0] + b"\r\n", (stream, loops))
+
+    def handler(self, body, token, post):
+        import io
+        h = agent.Handler.__new__(agent.Handler)
+        h.path, h.command, h.rfile, h.wfile = "/v1/chat/completions", "POST", io.BytesIO(body), io.BytesIO()
+        h.headers = {"Authorization": "Bearer " + token, "Content-Length": str(len(body))}
+        h.request_version, h.requestline, h.client_address = "HTTP/1.1", "POST", ("t", 0)
+        h.catalog, h.secret, h.post = CATALOG, "S", post
+        return h
+
+    def test_stream_sends_headers_before_the_model_then_progress_and_the_answer(self):
+        body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode()
+        f = Fake(loops=2)
+        h = self.handler(body, jwt("contoso-assistant"), None)
+        at_model = []
+
+        def post(url, data, headers, timeout):
+            if url.endswith("/chat/completions"):
+                at_model.append(h.wfile.getvalue())
+            return f(url, data, headers, timeout)
+        h.post = post
+        h.do_POST()
+        head, _, rest = h.wfile.getvalue().partition(b"\r\n\r\n")
+        self.assertTrue(at_model[0].startswith(b"HTTP/1.1 200 ") and b'"role": "assistant"' in at_model[0], at_model[0])
+        self.assertIn(b"Transfer-Encoding: chunked", head)
+        self.assertNotIn(b"X-Agent-Tools", head)
+        events = [json.loads(l[6:]) for l in rest.decode().splitlines() if l.startswith("data: {")]
+        self.assertEqual([e["choices"][0]["delta"] for e in events[:3]], [{"role": "assistant", "content": ""}, {}, {}])
+        self.assertIn("ABS-1", events[-1]["choices"][0]["delta"]["content"])
+        self.assertEqual(events[-1]["choices"][0]["finish_reason"], "stop")
+        self.assertTrue(rest.endswith(b"data: [DONE]\n\n\r\n0\r\n\r\n"), rest[-40:])
+
+    def test_stream_refused_before_headers_is_401_and_a_late_failure_ends_the_stream(self):
+        body = json.dumps({"stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode()
+        h = self.handler(body, jwt("lab-gateway"), Fake())
+        h.do_POST()
+        self.assertIn(b" 401 ", h.wfile.getvalue().split(b"\r\n")[0] + b" ")
+
+        def broken(url, data, headers, timeout):
+            if url.endswith("/chat/completions"):
+                return 500, {}, "{}"
+            return Fake()(url, data, headers, timeout)
+        h = self.handler(body, jwt("contoso-assistant"), broken)
+        h.do_POST()
+        out = h.wfile.getvalue()
+        self.assertTrue(out.startswith(b"HTTP/1.1 200 "))
+        self.assertIn(b"could not complete the run", out)
+        self.assertIn(b"data: [DONE]", out)
 
     def test_bad_content_length_is_400(self):
         import io

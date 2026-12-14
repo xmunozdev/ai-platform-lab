@@ -8,7 +8,10 @@ subject token (signature, expiry, and that this client is in its audience); a to
 401. The prompt and the tool list come from the catalog (catalog.json, catalog/chat_prompt.py);
 the caller's system messages, tools and tool results are dropped. A run ends after MAX_TOOL_CALLS
 tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
-the catalog as `other`), so evals can check them. Standard library only; logs carry no tokens,
+the catalog as `other`), so evals can check them. With `stream: true` the headers and a first chunk
+go out once the exchange succeeds, a chunk follows each tool call and the answer ends the stream, so
+a run longer than lab-gateway's 30 s backend timeout (to headers) isn't cut and retried; streamed
+answers carry no TOOLS_HEADER. Standard library only; logs carry no tokens,
 prompts or tool data.
 """
 
@@ -42,6 +45,10 @@ class Refused(Exception):
 
 class Upstream(Exception):
     """Keycloak, the model or /mcp failed (→ 502)."""
+
+
+class Gone(Exception):
+    """The caller closed a streamed answer: the run stops."""
 
 
 def load_catalog(path):
@@ -177,10 +184,13 @@ def model(token, messages, tools, post=http):
     return d["choices"][0]["message"], d.get("usage") or {}
 
 
-def run(user_token, messages, catalog, secret, post=http):
-    """(answer text, names of the tool calls asked for, usage)."""
+def run(user_token, messages, catalog, secret, post=http, started=None, step=None):
+    """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
+    succeeds, step(name) after each tool call (a streamed answer's progress)."""
     prompt, allowed = catalog
     token = exchange(user_token, secret, post)
+    if started:
+        started()
     mcp = Mcp(token, post)
     tools = function_tools(mcp.start(), allowed)
     names = {t["function"]["name"] for t in tools}
@@ -209,6 +219,8 @@ def run(user_token, messages, catalog, secret, post=http):
                 result = mcp.call(fn["name"], args)
             calls.append(fn.get("name") if fn.get("name") in allowed else "other")
             convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
+            if step:
+                step(calls[-1])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -255,26 +267,77 @@ class Handler(BaseHTTPRequestHandler):
             req = None
         if not isinstance(req, dict):
             return self.error(400, "the body is not a JSON object")
+        base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
+        if req.get("stream"):
+            return self.stream(auth[7:].strip(), req.get("messages"), base)
         try:
             text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post)
         except Refused as e:
             return self.error(401, str(e))
         except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
-            self.log_message("run failed: %s", e.__class__.__name__ + (f": {e}" if isinstance(e, Upstream) else ""))
+            self.failed(e)
             return self.error(502, "the agent could not complete the run")
-        self.log_message("run done: %d tool calls, %d tokens", len(calls), int(usage.get("total_tokens") or 0))
+        self.done(calls, usage)
         tools = [(TOOLS_HEADER, ",".join(calls))]
-        base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
-        if req.get("stream"):
-            chunk = {**base, "object": "chat.completion.chunk",
-                     "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
-            return self.send(200, f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", "text/event-stream", tools)
         # Zero usage: lab-gateway already metered the run's own model calls against the user's budget
         # and would count them twice if this response reported them.
         zero = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         self.send(200, {**base, "object": "chat.completion", "usage": zero,
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]},
                   extra=tools)
+
+    def stream(self, token, messages, base):
+        """SSE: headers and a first chunk once the exchange succeeds, a chunk per tool call, then the
+        answer and [DONE]. Refused before the headers → 401; a failure after them ends the stream
+        with a short error answer."""
+        open_ = []
+
+        def event(delta, finish=None):
+            chunk = {**base, "object": "chat.completion.chunk",
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            self.chunk(f"data: {json.dumps(chunk)}\n\n".encode())
+
+        def started():
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            open_.append(True)
+            event({"role": "assistant", "content": ""})
+
+        try:
+            try:
+                text, calls, usage = run(token, messages, self.catalog, self.secret, self.post,
+                                         started=started, step=lambda name: event({}))
+                self.done(calls, usage)
+            except Refused as e:
+                return self.error(401, str(e))
+            except (Upstream, ValueError, KeyError, IndexError, TypeError) as e:
+                self.failed(e)
+                if not open_:
+                    return self.error(502, "the agent could not complete the run")
+                text = "Error: the agent could not complete the run."
+            event({"content": text}, "stop")
+            self.chunk(b"data: [DONE]\n\n")
+            self.chunk(b"")
+        except Gone:
+            self.close_connection = True
+            self.log_message("run stopped: the caller closed the stream")
+
+    def chunk(self, data):
+        """One HTTP/1.1 chunk (empty: the last one)."""
+        try:
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+            self.wfile.flush()
+        except OSError:
+            raise Gone() from None
+
+    def done(self, calls, usage):
+        self.log_message("run done: %d tool calls, %d tokens", len(calls), int(usage.get("total_tokens") or 0))
+
+    def failed(self, e):
+        self.log_message("run failed: %s", e.__class__.__name__ + (f": {e}" if isinstance(e, Upstream) else ""))
 
     def log_message(self, fmt, *args):  # no query strings, headers or bodies
         sys.stderr.write("%s %s\n" % (self.command or "-", fmt % args))

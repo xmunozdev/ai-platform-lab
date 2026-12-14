@@ -23,19 +23,20 @@ the signed-in user, like a Foundry agent with OBO. Deps: `keycloak`, `rovo-mcp`.
   catalog as `other`), for the evals.
 - Code: `manifests/agent.py`, standard library only, mounted from a ConfigMap into the pinned Python
   base image (no image of our own). Tests: `manifests/test_agent.py` (`scripts/tests/run.sh`).
-  Non-streamed; `stream: true` gets the whole answer as one SSE chunk.
+  `stream: true`: headers and a first chunk once the exchange succeeds, an empty chunk per tool
+  call, then the answer and `[DONE]` (no `X-Agent-Tools`; a late failure ends it with "Error: …").
 
 ## Gotchas
 
 - The VM's realm isn't re-imported: the owner made the client; its `lab-gateway-exchange`
   audience mapper is needed for contoso-hr tools (without it the exchange answers fine and
   contoso-hr's exchange at the gateway fails).
-- Through `lab-gateway`, a run must answer within the listener's 30 s backend timeout (to
-  headers; the agent sends them at the end), else 504 and the gateway's retry runs it again.
+- Through `lab-gateway`, a non-streamed run must answer within the listener's 30 s backend
+  timeout (to headers), else 504 and the gateway's retry runs it again; streamed runs aren't cut.
 - The token endpoint ref is checked as from kind `AgentgatewayModel`: Keycloak's ReferenceGrant
   `agentgateway-jwks` lists it.
 - e2e: the model mock calls the tool named in the question and echoes its result; "again and
-  again" makes it call tools forever.
+  again" makes it call tools forever; "pause 5 seconds" delays each model reply (a slow run).
 
 **Secret** (owner, ns `agents`): `contoso-assistant-client` (`client-secret`), the same value as
 `identity/keycloak-contoso-assistant`.
