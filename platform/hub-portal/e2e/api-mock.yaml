@@ -1,6 +1,6 @@
 # API stand-ins (e2e only), one nginx (api-mock.conf): Grafana Cloud's Prometheus API on 8080
 # (prom-1d.json, prom-7d.json) and GitHub's on 8081 (gh-*.json, main's files from ConfigMap
-# api-mock-repo). The smoke checks the costs and PRs pages against these fixed answers, and the
+# api-mock-repo). The smoke checks the costs, PRs and status pages against these fixed answers, and the
 # forms against the writes it logs.
 apiVersion: apps/v1
 kind: Deployment

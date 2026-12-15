@@ -1,0 +1,8 @@
+{"total_count": 3, "workflow_runs": [
+  {"id": 903, "status": "completed", "conclusion": "skipped", "head_sha": "e2emain0000000000000000000000000000000000",
+   "html_url": "https://github.com/xmunozdev/ai-platform-lab/actions/runs/903"},
+  {"id": 902, "status": "completed", "conclusion": "success", "head_sha": "e2emain0000000000000000000000000000000000",
+   "html_url": "https://github.com/xmunozdev/ai-platform-lab/actions/runs/902"},
+  {"id": 901, "status": "completed", "conclusion": "failure", "head_sha": "e2eold00000000000000000000000000000000000",
+   "html_url": "https://github.com/xmunozdev/ai-platform-lab/actions/runs/901"}
+]}

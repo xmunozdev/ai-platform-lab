@@ -10,7 +10,9 @@ The costs page prices Grafana's token usage per caller and model alias from the 
 The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
 key and tokens stay on the server. A budget form post opens one PR with one file and the portal
 user; so does a user's budget override; an unknown role, an unknown username or a post from another
-origin opens none (role and budget edits, catalog outputs: unit tests).
+origin opens none (role and budget edits, catalog outputs: unit tests). The status page shows the
+portal's own Flux Kustomization Ready and main's vm-smoke and Edge check, linked; the portal reads
+Flux objects in flux-system but no Secret there.
 The browser is a hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user.
 The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
 stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json); the GitHub one
@@ -157,6 +159,24 @@ s.denial("the GitHub App's private key, its JWT and the installation token never
          control=got_rows == want_rows and len(shown) == 5,
          blocked=bool(key_lines) and not any(any(l in x for l in key_lines) or "ghs_" in x or jwt_head in x for x in shown),
          control_why="the PRs page has no data from GitHub")
+
+# ---------------------------------------------------------------- status
+st = br.get("user", f"https://{HUB}/status") if step == "home" else None
+sbody = st.body if st else ""
+own = cells(sbody, "flux-kustomization-hub-portal")
+edge_run = next(r for r in load("e2e", "gh-runs-edge-check.json")["workflow_runs"] if r["conclusion"] != "skipped")
+listed = (st is not None and st.st == 200 and own[:3] == ["Kustomization", "hub-portal", "True"] and own[3] not in ("", "-")
+          and cells(sbody, "ci-vm-smoke")[:3] == ["vm-smoke", "success", "e2emain"]
+          and cells(sbody, "ci-edge-check")[:3] == ["Edge check", "success", edge_run["head_sha"][:7]]
+          and f'<a href="{edge_run["html_url"]}">Edge check</a>' in sbody)
+s.check("the status page shows the portal's own Flux Kustomization Ready with its applied revision, and main's "
+        "vm-smoke and the last Edge check that ran, each linked", listed,
+        f"{st.brief() if st else 'no session'}; hub-portal {own}, vm-smoke {cells(sbody, 'ci-vm-smoke')}, "
+        f"edge {cells(sbody, 'ci-edge-check')}")
+rc_ks, _ = s.k("--as", SA, "-n", "flux-system", "get", "kustomizations.kustomize.toolkit.fluxcd.io", "-o", "name")
+rc_sec, out = s.k("--as", SA, "-n", "flux-system", "get", "secrets", "-o", "name")
+s.denial("the portal's identity lists Flux Kustomizations but can't read a Secret in flux-system", control=rc_ks == 0,
+         blocked=rc_sec != 0 and "forbidden" in out.lower(), why=out[-200:])
 
 # ---------------------------------------------------------------- change forms open PRs
 def writes():

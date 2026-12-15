@@ -401,6 +401,40 @@ spec:
             self.assertIsNone(server.catalog_file(snap, kind, name), (kind, name))
 
 
+KS = {"metadata": {"name": "hub-portal"}, "status": {"lastAppliedRevision": "main@sha1:abc", "conditions": [
+    {"type": "Ready", "status": "True", "message": "Applied revision: main@sha1:abc"}]}}
+HR = {"metadata": {"name": "kagent"}, "status": {"history": [{"chartName": "kagent", "chartVersion": "0.7.2", "status": "failed"},
+                                                             {"chartName": "kagent", "chartVersion": "0.7.1", "status": "deployed"}],
+                                                 "conditions": [{"type": "Ready", "status": "False",
+                                                                 "message": "upgrade <failed>"}]}}
+
+
+class Status(unittest.TestCase):
+    def test_flux_rows_have_ready_message_and_applied_revision_not_ready_first(self):
+        rows = server.flux_rows({"Kustomization": [KS, {"metadata": {"name": "new"}}], "HelmRelease": [HR]})
+        self.assertEqual(rows, [
+            {"kind": "HelmRelease", "name": "kagent", "ready": "False", "message": "upgrade <failed>",
+             "revision": "kagent@0.7.1"},
+            {"kind": "Kustomization", "name": "new", "ready": "Unknown", "message": "", "revision": "-"},
+            {"kind": "Kustomization", "name": "hub-portal", "ready": "True",
+             "message": "Applied revision: main@sha1:abc", "revision": "main@sha1:abc"}])
+
+    def test_ci_results_take_mains_vm_smoke_and_the_last_edge_check_that_ran(self):
+        combined = {"sha": "abcdef0123", "statuses": [{"context": "ci", "state": "failure"},
+                                                       {"context": "vm-smoke", "state": "success", "description": "ok"}]}
+        runs = [{"conclusion": "skipped", "html_url": "u1", "head_sha": "1111111aa"},
+                {"conclusion": "failure", "status": "completed", "html_url": "u2", "head_sha": "2222222bb"}]
+        smoke, edge = server.ci_results(combined, runs)
+        self.assertEqual(smoke, {"name": "vm-smoke", "result": "success", "commit": "abcdef0", "detail": "ok",
+                                 "url": f"https://github.com/{server.REPO}/commit/abcdef0123"})
+        self.assertEqual(edge, {"name": "Edge check", "result": "failure", "commit": "2222222", "detail": "",
+                                "url": "u2"})
+        smoke, edge = server.ci_results({"sha": "abc", "statuses": []}, [{"conclusion": None, "status": "in_progress",
+                                                                          "html_url": "u", "head_sha": "x"}])
+        self.assertEqual((smoke["result"], edge["result"]), ("not reported", "in_progress"))
+        self.assertEqual(server.ci_results({"sha": "abc"}, [])[1]["result"], "no run")
+
+
 class Pages(unittest.TestCase):
     def render(self, template, **ctx):
         return server.templates.get_template(template).render(user="owner@lab", **ctx)
@@ -492,6 +526,16 @@ class Pages(unittest.TestCase):
         self.assertIn('<a href="https://x/blob/abcdef123">abcdef1 on GitHub</a>', html)
         self.assertIn('<pre><code class="language-yaml">  - {roles: [&lt;a&gt;]}</code></pre></td><td>roles: Who may call it.</td>',
                       html)
+
+    def test_status_page_links_checks_and_lists_flux_objects(self):
+        ci = server.ci_results({"sha": "abcdef0123", "statuses": [{"context": "vm-smoke", "state": "error"}]},
+                               [{"conclusion": "success", "html_url": "https://x/runs/9", "head_sha": "abcdef0123"}])
+        html = self.render("status.html", flux=server.flux_rows({"HelmRelease": [HR]}), ci=ci, error="")
+        self.assertIn('<tr id="ci-vm-smoke"><td><a href="https://github.com/', html)
+        self.assertIn('<span class="badge bad">error</span>', html)
+        self.assertIn('<tr id="ci-edge-check"><td><a href="https://x/runs/9">Edge check</a>', html)
+        self.assertIn('<tr id="flux-helmrelease-kagent"><td>HelmRelease</td>', html)
+        self.assertIn("upgrade &lt;failed&gt;", html)
 
     def test_markup_is_escaped(self):
         html = self.render("agents.html", agents=[{"name": "<x>", "tools": [], "budget": []}], limits=[])

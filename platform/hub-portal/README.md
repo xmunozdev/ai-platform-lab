@@ -16,7 +16,10 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `/models` each model alias's failover chain (provider, model, eviction, the file's notes) and
   price from `models.yaml` on main, `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
-  `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
+  `check`, `e2e`, `guard`, `/prs/<n>` one of them with its changed files and diff, and `/status`
+  every Flux Kustomization and HelmRelease in `flux-system` (Ready, Flux's message, applied
+  revision; not Ready first) with main's latest `vm-smoke` status and the last Edge check run that
+  wasn't skipped, each linked.
 - Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
   `catalog/agents/<name>.md`) and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
@@ -33,7 +36,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
 - PRs: GitHub App `lab-hub-portal-xmunoz` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the
-  PR pages, read contents for `/users`, `/models` and the explained files, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
+  PR pages, read contents for `/users`, `/models` and the explained files, read commit statuses and actions
+  for `/status`, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
   tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
   Automerge merges a green portal PR like a `claude/` one; guarded paths wait for `human-approved`.
 - Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so
@@ -49,7 +53,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - Catalog: `manifests/catalog.json`, written by `catalog/mcp.py` (never by hand); a change rolls
   the pod.
 - RBAC: get/list Agents and ModelConfigs in `agents`, get `lab-gateway-agent-budget` in
-  `platform`. Nothing else, no writes.
+  `platform`, get/list Flux Kustomizations and HelmReleases in `flux-system` (no Secrets). Nothing
+  else, no writes.
 - Network: ingress only from the public-gateway proxy; egress Keycloak, the API server (6443) and
   public :443 (Grafana Cloud, GitHub). No Kubernetes write.
 - e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secrets (the App key is made
@@ -86,7 +91,8 @@ policy token `glc_…` with scope `metrics:read`; a stack service-account token 
 "invalid token"). Read per request: no restart.
 `hub-portal-github` (optional; without it `/prs` says so), keys `app-id`, `installation-id`,
 `private-key` (the App's PEM). The forms need the App's Contents and Pull requests permissions at
-write (else GitHub answers 422 and the form says "GitHub request failed"). Rotate: new key on the App page, replace the Secret, delete the old key.
+write (else GitHub answers 422 and the form says "GitHub request failed"); `/status` needs Commit
+statuses and Actions at read. Rotate: new key on the App page, replace the Secret, delete the old key.
 
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless
