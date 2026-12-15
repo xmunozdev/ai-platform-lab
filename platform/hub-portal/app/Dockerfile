@@ -10,7 +10,11 @@ RUN pip install --no-cache-dir --no-deps --root-user-action=ignore -r requiremen
 # Pico.css 2.1.1 (MIT), classless build, pinned by checksum; served from the image, no CDN.
 ADD --checksum=sha256:61207a40ffc02a42d1e50143651c121beab70ed413c934c1ff84fa263ba436b0 \
     https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.classless.min.css static/pico.css
-RUN chmod 644 static/pico.css
+# highlight.js 11.11.1 (BSD-3-Clause), common languages (YAML, JSON, diff, Markdown), pinned likewise.
+ADD --checksum=sha256:c4a399dd6f488bc97a3546e3476747b3e714c99c57b9473154c6fb8d259b9381 \
+    https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js static/highlight.min.js
+COPY platform/hub-portal/app/static/ static/
+RUN chmod 644 static/*
 COPY platform/hub-portal/app/*.py ./
 # The catalog generator the tool-role form runs (with the validation CI runs).
 COPY catalog/mcp.py ./

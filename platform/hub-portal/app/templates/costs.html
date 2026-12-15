@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Costs{% endblock %}
 {% block main %}
-<h1>Costs</h1>
-<p>Model tokens at the gateway per caller and model alias, priced from the price table in Git
-({{ currency }} per 1M tokens). A user is their pseudonymous id (resolve it in Keycloak).</p>
-{% if error %}<p id="costs-error"><strong>{{ error }}</strong></p>{% endif %}
-<table>
+<div class="page-head"><h1>Costs</h1>
+  <p>Model tokens at the gateway per caller and model alias, priced from the price table in Git
+  ({{ currency }} per 1M tokens). A user is their pseudonymous id (resolve it in Keycloak).</p></div>
+{% if error %}<p class="notice" id="costs-error"><strong>{{ error }}</strong></p>{% endif %}
+<div class="stats">{% for w in windows %}
+  <div class="stat"><b>{{ "%.4f"|format(totals[w].cost) }}</b><span>{{ currency }}, last {{ w }}{% if totals[w].unpriced %} (+ unpriced){% endif %}</span></div>{% endfor %}
+</div>
+<div class="table-wrap"><table>
   <thead>
     <tr><th rowspan="2">Caller</th><th rowspan="2">Model alias</th>
       {% for w in windows %}<th colspan="3">Last {{ w }}</th>{% endfor %}</tr>
@@ -23,5 +26,5 @@
     <tr><th colspan="2">Total (priced)</th>
       {% for w in windows %}<td colspan="3" id="total-{{ w }}">{{ "%.4f"|format(totals[w].cost) }}{% if totals[w].unpriced %} + no price for {{ totals[w].unpriced|join(", ") }}{% endif %}</td>{% endfor %}</tr>
   </tfoot>
-</table>
+</table></div>
 {% endblock %}

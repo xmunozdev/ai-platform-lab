@@ -1,15 +1,16 @@
 {% extends "base.html" %}
+{% from "_ui.html" import badge %}
 {% block title %}PR{% if pr %} #{{ pr.number }}{% endif %}{% endblock %}
 {% block main %}
-{% if error %}<p id="pr-error"><strong>{{ error }}</strong></p>{% endif %}
+{% if error %}<p class="notice" id="pr-error"><strong>{{ error }}</strong></p>{% endif %}
 {% if pr %}
-<h1>#{{ pr.number }} {{ pr.title }}</h1>
-<p id="pr-meta">{{ pr.state }} · portal user {{ pr.user }} ·
-  {% for c in checks %}{{ c }}: {{ pr.checks[c] }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<div class="page-head"><h1>#{{ pr.number }} {{ pr.title }}</h1></div>
+<p id="pr-meta">{{ badge(pr.state) }} · portal user {{ pr.user }} ·
+  {% for c in checks %}{{ c }} {{ badge(pr.checks[c]) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
 {% for f in files %}
 <article id="file-{{ loop.index }}">
   <header><code>{{ f.filename }}</code> · {{ f.status }} · +{{ f.additions }} −{{ f.deletions }}</header>
-  {% if f.patch %}<pre><code>{{ f.patch }}</code></pre>{% else %}<p>No text diff.</p>{% endif %}
+  {% if f.patch %}<pre><code class="language-diff">{{ f.patch }}</code></pre>{% else %}<p>No text diff.</p>{% endif %}
 </article>
 {% else %}
 <p>No changed files.</p>
