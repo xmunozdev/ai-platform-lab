@@ -5,14 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · Hub portal</title>
   <link rel="stylesheet" href="/static/pico.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/highlight.min.js" defer></script>
+  <script src="/static/app.js"></script>
 </head>
 <body>
-  <header>
-    <nav>
-      <ul><li><strong>Hub portal</strong></li></ul>
-      <ul><li><a href="/">Agents</a></li><li><a href="/users">Users</a></li><li><a href="/mcp">MCP servers</a></li><li><a href="/costs">Costs</a></li><li><a href="/prs">PRs</a></li><li><small>{{ user }}</small></li></ul>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="/">Hub portal<small>AI platform lab</small></a>
+    <nav aria-label="Sections">
+      <ul>
+      {% for href, label in sections %}
+        <li><a href="{{ href }}"{% if href == active %} aria-current="page"{% endif %}>{{ label }}</a></li>
+      {% endfor %}
+      </ul>
     </nav>
-  </header>
+    <div class="who">Signed in as<br><small>{{ user }}</small>
+      <button type="button" id="theme-toggle" class="secondary outline" aria-label="Switch light or dark theme">Light / dark</button></div>
+  </aside>
   <main>{% block main %}{% endblock %}</main>
   <footer><small>Forms open PRs: changes go through Git (ADR 0029).</small></footer>
 </body>

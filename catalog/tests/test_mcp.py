@@ -28,7 +28,7 @@ class McpCatalogTests(unittest.TestCase):
         for d in ("catalog/mcp", "catalog/agents", "catalog/prompts", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests",
                   "platform/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
-        for f in ("catalog/README.md", mcp.INVENTORY):
+        for f in ("catalog/README.md", mcp.INVENTORY, mcp.SCHEMA):
             shutil.copy(ROOT / f, self.tmp / f)
 
     def edit(self, rel, old, new):
@@ -56,6 +56,21 @@ class McpCatalogTests(unittest.TestCase):
         self.edit("catalog/mcp/contoso-hr.yaml", "roles: [hr, finance]", "roles: [hr]")
         self.assertIn(f"{mcp.MANIFESTS}/tool-allowlist.yaml", mcp.stale(self.tmp))
         self.assertIn(mcp.PORTAL, mcp.stale(self.tmp))
+
+    def test_rejects_a_field_without_a_description(self):
+        # Control: the documented catalog loads.
+        mcp.load_all(self.tmp)
+        mcp.load_inventory(self.tmp)
+        self.rejects("field tools.note has no description in catalog/schema.yaml",
+                     new=TOOL.replace("agents: [", "note: x, agents: ["))
+        self.edit("catalog/inventory.yaml", "    risk: minimal\n", "    risk: minimal\n    retired: false\n")
+        with self.assertRaisesRegex(mcp.CatalogError, "field retired has no description"):
+            mcp.load_inventory(self.tmp)
+
+    def test_rejects_an_agent_front_matter_field_without_a_description(self):
+        self.edit("catalog/agents/contoso-coder.md", "mode: primary\n", "mode: primary\ncolor: blue\n")
+        with self.assertRaisesRegex(mcp.CatalogError, "contoso-coder.md: field color has no description"):
+            mcp.load_inventory(self.tmp)
 
     def test_rejects_tool_without_role(self):
         self.rejects("contoso-hr.yaml: tool get_my_absences: no role", new=TOOL.replace("[employee]", "[]"))

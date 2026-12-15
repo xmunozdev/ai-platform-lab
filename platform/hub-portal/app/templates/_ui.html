@@ -1,0 +1,8 @@
+{# Shared bits: a state as a coloured badge. #}
+{% macro badge(value) -%}
+{%- set v = (value | string) -%}
+{%- set kind = "ok" if v in ("True", "success", "allow", "merged", "Ready", "read") else
+               "bad" if v in ("False", "failure", "deny", "cancelled", "timed_out", "action_required") else
+               "warn" if v in ("Unknown", "in_progress", "queued", "pending", "open") else "" -%}
+<span class="badge {{ kind }}">{{ v }}</span>
+{%- endmacro %}

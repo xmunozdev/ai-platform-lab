@@ -1,29 +1,67 @@
 {% extends "base.html" %}
+{% from "_ui.html" import badge %}
 {% block title %}Users{% endblock %}
 {% block main %}
-<h1>Users</h1>
-<p>Daily model tokens per user at the gateway, one bucket per user shared by OpenCode and the web chat.</p>
+<div class="page-head"><h1>Users</h1>
+  <p>Realm <code>contoso</code>'s users and machine identities (from the realm file on main) with their roles,
+  and their daily model token budget at the gateway: one bucket per user, shared by OpenCode and the web chat.</p></div>
+{% if error %}<p class="notice" id="users-error"><strong>{{ error }}</strong></p>{% endif %}
+<div class="stats">
+  <div class="stat"><b>{{ people | length }}</b><span>people</span></div>
+  <div class="stat"><b>{{ machines | length }}</b><span>machine identities</span></div>
+  <div class="stat"><b>{{ default if default else "-" }}</b><span>default daily tokens</span></div>
+  <div class="stat"><b>{{ overrides | length }}</b><span>overrides</span></div>
+</div>
+<h2>People</h2>
+<div class="table-wrap"><table id="people">
+  <thead><tr><th>User</th><th>Roles</th><th>Daily model tokens</th></tr></thead>
+  <tbody>
+  {% for u in people %}
+    <tr id="person-{{ u.name }}"><td>{{ u.name }}</td><td>{% for r in u.roles %}<span class="badge">{{ r }}</span> {% endfor %}</td>
+      <td>{{ u.budget if u.budget else "-" }} {% if u.override %}<span class="badge warn">override</span>{% else %}<span class="badge">default</span>{% endif %}</td></tr>
+  {% else %}
+    <tr><td colspan="3">No users read.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<h2>Machine identities</h2>
+<p>A Keycloak client's own user: an agent's or CI's identity. An <code>agent-*</code> role gets the agents' budget.</p>
+<div class="table-wrap"><table id="machines">
+  <thead><tr><th>Client</th><th>Roles</th><th>Daily model tokens</th></tr></thead>
+  <tbody>
+  {% for u in machines %}
+    <tr id="machine-{{ u.name }}"><td><code>{{ u.name }}</code></td><td>{% for r in u.roles %}<span class="badge">{{ r }}</span> {% endfor %}</td>
+      <td>{{ u.budget if u.budget else "-" }}</td></tr>
+  {% else %}
+    <tr><td colspan="3">None.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<h2>Budgets</h2>
 {% if default %}
+<article>
 <form method="post" action="/user-budgets" id="user-default">
   <label>Default, for every user without an override
     <input type="number" name="tokens" min="1" step="1" value="{{ default }}" required></label>
   <button type="submit">Open a PR</button>
 </form>
-<table>
-  <thead><tr><th>User</th><th>Daily model tokens</th><th></th></tr></thead>
+</article>
+<div class="table-wrap"><table>
+  <thead><tr><th>Override</th><th>Daily model tokens</th><th></th></tr></thead>
   <tbody>
   {% for u, day in overrides %}
     <tr id="user-{{ u }}"><td>{{ u }}</td><td>
-      <form method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
+      <form class="inline" method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
         <input type="number" name="tokens" min="1" step="1" value="{{ day }}" required>
         <button type="submit">Open a PR</button></form></td><td>
-      <form method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
+      <form class="inline" method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
         <input type="hidden" name="remove" value="1"><button type="submit" class="secondary">Remove: back to the default</button></form></td></tr>
   {% else %}
     <tr><td colspan="3">No overrides: every user has the default.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
+<article>
 <form method="post" action="/user-budgets" id="user-add">
   <label>Override for a user (realm contoso username)
     <input type="text" name="user" required></label>
@@ -31,6 +69,7 @@
     <input type="number" name="tokens" min="1" step="1" required></label>
   <button type="submit">Open a PR</button>
 </form>
+</article>
 {% else %}
 <p>The gateway's budget policy has no users' budget.</p>
 {% endif %}

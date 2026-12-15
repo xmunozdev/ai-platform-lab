@@ -5,7 +5,6 @@
 {% if pr %}
 <p id="opened">Opened <a href="/prs/{{ pr }}">PR {{ pr }}</a>, changing {% for f in files %}<code>{{ f }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. It deploys once its checks pass, it merges and Flux applies it.</p>
 {% else %}
-<p id="refused">{{ error }}</p>
+<p class="notice" id="refused">{{ error }}</p>
 {% endif %}
-<p><a href="/">Agents</a> · <a href="/users">Users</a> · <a href="/mcp">MCP servers</a> · <a href="/prs">PRs</a></p>
 {% endblock %}

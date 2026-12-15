@@ -1,20 +1,26 @@
 {% extends "base.html" %}
 {% block title %}MCP servers{% endblock %}
 {% block main %}
-<h1>MCP servers</h1>
+<div class="page-head"><h1>MCP servers</h1>
+  <p>The catalog's servers behind <code>/mcp</code>: each tool and the realm roles the gateway lets call it.</p></div>
 {% for s in servers %}
 <article id="server-{{ s.target }}">
-  <header><strong>{{ s.title }}</strong> (<code>{{ s.target }}</code>) · {{ s.description }}</header>
-  <p>Owner {{ s.owner }} · tier {{ s.tier }} · data class {{ s.dataClass }} · auth {{ s.auth }}</p>
-  <table>
+  <header><strong>{{ s.title }}</strong> <code>{{ s.target }}</code> <span class="badge">{{ s.tier }}</span>
+    <span class="badge {{ 'bad' if s.dataClass in ('confidential', 'restricted') else 'warn' if s.dataClass == 'internal' else 'ok' }}">{{ s.dataClass }}</span></header>
+  <p>{{ s.description }}</p>
+  <dl class="fields">
+    <dt>Owner</dt><dd>{{ s.owner }}</dd>
+    <dt>Auth</dt><dd>{{ s.auth }}</dd>
+  </dl>
+  <div class="table-wrap"><table>
     <thead><tr><th>Tool</th><th>Roles</th><th>Agents</th><th>Add a role (opens a PR)</th></tr></thead>
     <tbody>
     {% for t in s.tools %}
       <tr><td><code>{{ t.name }}</code></td><td>{{ t.roles | join(", ") }}</td><td>{{ t.agents | join(", ") or "-" }}</td>
-        <td><form method="post" action="/tools/{{ t.name | urlencode }}/roles"><input name="role" placeholder="realm role" required aria-label="role for {{ t.name }}"> <button type="submit">Open a PR</button></form></td></tr>
+        <td><form class="inline" method="post" action="/tools/{{ t.name | urlencode }}/roles"><input name="role" placeholder="realm role" required aria-label="role for {{ t.name }}"> <button type="submit">Open a PR</button></form></td></tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </article>
 {% endfor %}
 {% endblock %}

@@ -184,6 +184,23 @@ s.check("the users page lists the users' default daily budget and Luis's overrid
         users is not None and users.st == 200 and 'id="user-default"' in users.body and 'value="20000"' in users.body
         and re.search(r'id="user-luis">.*?value="40000"', users.body, re.S) is not None,
         users.brief() if users else "no session")
+with open(os.path.join(ROOT, "platform", "keycloak", "manifests", "realms", "contoso.json")) as f:
+    marta = next(u for u in json.load(f)["users"] if u["username"] == "marta")
+listed = users is not None and all(f'<span class="badge">{r}</span>' in (re.search(
+    r'<tr id="person-marta">(.*?)</tr>', users.body, re.S) or [None, ""])[1] for r in marta["realmRoles"])
+s.check("the users page lists Marta with her realm roles (employee, developer) from the realm file on main", listed,
+        users.brief() if users else "no session")
+s.denial("the users page shows none of Marta's other realm fields: no email, name or password",
+         control=listed, blocked=users is not None and not any(
+             str(v) in users.body for v in (marta["email"], marta["firstName"], marta["lastName"],
+                                            marta["credentials"][0]["value"])))
+models = br.get("user", f"https://{HUB}/models") if step == "home" else None
+fast = (re.search(r'<article id="alias-fast">(.*?)</article>', models.body, re.S) or [None, ""])[1] if models else ""
+fp = prices["fast"]
+s.check("the models page lists the fast alias's failover chain, each with its provider, and its price",
+        models is not None and models.st == 200 and f'in {fp["input"]} · out {fp["output"]}' in fast
+        and len(re.findall(r'<li id="alias-fast-\d+">.*?<span class="badge">\w+</span>', fast, re.S)) >= 2,
+        models.brief() if models else "no session")
 before = len(writes())
 r = post("/user-budgets", "user=luis&tokens=48000")
 new = writes()[before:]
