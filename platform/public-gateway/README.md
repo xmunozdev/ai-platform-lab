@@ -16,7 +16,8 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
   `lab-gateway` listener `eval` (8081), which admits only CI's eval identities. The proxy's
   egress reaches listeners `http` and `eval` only.
 - k3s ServiceLB binds host ports ahead of ufw: "only one LoadBalancer" is the control. The
-  Edge check workflow probes it from the internet after each deploy.
+  Edge check workflow probes it from the internet after each deploy (ports, auth.lab and api.lab
+  routes and denials, the certificate for every `dnsNames` entry).
 - Flux uses `wait: false` + health checks (proxy Deployment is created by the controller).
 - e2e: Pebble as ACME and a CoreDNS override so both names resolve to the node.
 

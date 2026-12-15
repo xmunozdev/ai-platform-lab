@@ -60,8 +60,7 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         env:
           AUTH: auth.lab.xmunoz.dev
-          CODE: code.lab.xmunoz.dev
-          HUB: hub.lab.xmunoz.dev
+          API: api.lab.xmunoz.dev
         run: |
           fail=0
           err() { echo "::error::$*"; fail=1; }
@@ -80,13 +79,30 @@ jobs:
           [[ "$c" == 401 ]] && echo "ok https://$AUTH/admin/realms/master without a token -> 401" || err "https://$AUTH/admin/realms/master without a token -> $c, want 401."
           c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$AUTH/realms/lab-admin/.well-known/openid-configuration" || true)"
           [[ "$c" == 200 ]] && echo "ok lab-admin discovery -> 200" || err "lab-admin discovery -> $c, want 200."
-          # Valid for every public name: in date, with all SANs, and served for each SNI. The chain is
-          # verified once the Certificate names letsencrypt-prod (staging isn't publicly trusted).
-          # Match the issuerRef line only: the file's comments mention letsencrypt-prod too.
-          prod=false; grep -Eq '^ *issuerRef:.*name: letsencrypt-prod\b' platform/public-gateway/manifests/certificate.yaml && prod=true
-          for h in "$AUTH" "$CODE" "$HUB"; do
+          # The model and tool API: no token or a token from another issuer -> 401; nothing else routed.
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$API/v1/models" || true)"
+          [[ "$c" == 401 ]] && echo "ok https://$API/v1/models without a token -> 401" || err "https://$API/v1/models without a token -> $c, want 401."
+          # Signed for real, with a throwaway key, by an issuer the gateway doesn't trust.
+          b64() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /tmp/edge-key.pem 2>/dev/null
+          unsigned="$(printf '{"alg":"RS256","typ":"JWT","kid":"edge-check"}' | b64).$(printf '{"iss":"https://issuer.invalid/realms/contoso","sub":"edge-check","azp":"lab-cli","exp":%s}' "$(($(date +%s) + 600))" | b64)"
+          forged="$unsigned.$(printf '%s' "$unsigned" | openssl dgst -sha256 -sign /tmp/edge-key.pem | b64)"
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $forged" "https://$API/v1/models" || true)"
+          [[ "$c" == 401 ]] && echo "ok https://$API/v1/models with another issuer's token -> 401" || err "https://$API/v1/models with another issuer's token -> $c, want 401."
+          c="$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$API/admin/" || true)"
+          [[ "$c" == 404 ]] && echo "ok https://$API/admin/ -> 404" || err "https://$API/admin/ -> $c, want 404 (unrouted)."
+          # Valid for every name the Certificate lists: in date, with all SANs, and served for each SNI.
+          # The chain is verified once the Certificate names letsencrypt-prod (staging isn't publicly
+          # trusted). Match the issuerRef line only: the file's comments mention letsencrypt-prod too.
+          # dnsNames must stay one flow-style line (`dnsNames: [a, b]`); the guard below fails otherwise.
+          cert=platform/public-gateway/manifests/certificate.yaml
+          prod=false; grep -Eq '^ *issuerRef:.*name: letsencrypt-prod\b' "$cert" && prod=true
+          read -ra names <<<"$(sed -n 's/^ *dnsNames: *\[\(.*\)\].*/\1/p' "$cert" | tr ',' ' ')"
+          [[ " ${names[*]} " == *" $AUTH "* && " ${names[*]} " == *" $API "* ]] || err "cannot read dnsNames from $cert: '${names[*]}'"
+          for h in "${names[@]}"; do
             crt="$(openssl s_client -connect "$HOST:443" -servername "$h" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer -checkend 0 2>&1 || true)"
-            if [[ "$crt" == *"DNS:$AUTH"* && "$crt" == *"DNS:$CODE"* && "$crt" == *"DNS:$HUB"* && "$crt" == *"Let's Encrypt"* && "$crt" == *"will not expire"* ]]; then
+            sans=true; for n in "${names[@]}"; do [[ "$crt" == *"DNS:$n"* ]] || sans=false; done
+            if $sans && [[ "$crt" == *"Let's Encrypt"* && "$crt" == *"will not expire"* ]]; then
               echo "ok certificate for $h: $(grep -m1 issuer <<<"$crt")"
             else err "certificate for $h: $crt"; fi
             if $prod; then
