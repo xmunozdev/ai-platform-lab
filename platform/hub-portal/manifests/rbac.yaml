@@ -1,5 +1,6 @@
 # The portal reads; it never writes (ADR 0029: changes go through PRs). get/list on kagent's
-# Agents and ModelConfigs in agents, and get on the one agent-budget policy in platform.
+# Agents and ModelConfigs in agents, get on the one agent-budget policy in platform, and get/list
+# on Flux's Kustomizations and HelmReleases in flux-system (no Secrets).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: hub-portal-read, namespace: agents}
@@ -26,5 +27,22 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: hub-portal-read, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: hub-portal-read}
+subjects: [{kind: ServiceAccount, name: hub-portal, namespace: portal}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: hub-portal-read, namespace: flux-system}
+rules:
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    verbs: [get, list]
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: hub-portal-read, namespace: flux-system}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: hub-portal-read}
 subjects: [{kind: ServiceAccount, name: hub-portal, namespace: portal}]

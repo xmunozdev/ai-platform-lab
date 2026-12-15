@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_ui.html" import badge %}
+{% block title %}Status{% endblock %}
+{% block main %}
+<div class="page-head"><h1>Status</h1>
+  <p>What Flux applied on the VM, and the last checks of <code>main</code>: <code>vm-smoke</code> (Flux Ready at
+  the commit) and the Edge check (what the internet sees).</p></div>
+{% if error %}<p class="notice" id="status-error"><strong>{{ error }}</strong></p>{% endif %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Check</th><th>Result</th><th>Commit</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for c in ci %}
+    <tr id="ci-{{ c.name|lower|replace(' ', '-') }}"><td><a href="{{ c.url }}">{{ c.name }}</a></td><td>{{ badge(c.result) }}</td>
+      <td><code>{{ c.commit or "-" }}</code></td><td>{{ c.detail }}</td></tr>
+  {% else %}
+    <tr><td colspan="4">No check results.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<h2>Flux</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Kind</th><th>Name</th><th>Ready</th><th>Applied revision</th><th>Message</th></tr></thead>
+  <tbody>
+  {% for f in flux %}
+    <tr id="flux-{{ f.kind|lower }}-{{ f.name }}"><td>{{ f.kind }}</td><td><code>{{ f.name }}</code></td><td>{{ badge(f.ready) }}</td>
+      <td><code>{{ f.revision }}</code></td><td>{{ f.message }}</td></tr>
+  {% else %}
+    <tr><td colspan="5">No Flux objects.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}
