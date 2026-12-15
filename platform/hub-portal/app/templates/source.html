@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · file{% endblock %}
+{% block main %}
+<div class="page-head"><h1>{{ name }}</h1>
+  <p>The catalog's file for this {{ "MCP server" if kind == "mcp" else "agent" }} on main, with what each line means:
+  the pinned kagent CRDs' field description, else <code>catalog/schema.yaml</code>, else the line's comment.
+  <a href="{{ '/mcp' if kind == 'mcp' else '/' }}">Back</a></p></div>
+{% if error %}<p class="notice" id="source-error"><strong>{{ error }}</strong></p>{% endif %}
+{% if file %}
+<p id="source-file"><code>{{ file.path }}</code> at <a href="{{ file.url }}">{{ file.commit[:7] }} on GitHub</a></p>
+<div class="table-wrap"><table class="source">
+  <thead><tr><th>#</th><th>Line</th><th>Meaning</th></tr></thead>
+  <tbody>
+  {% for line, why in lines %}
+    <tr id="L{{ loop.index }}"><td class="ln">{{ loop.index }}</td><td><pre><code class="language-yaml">{{ line }}</code></pre></td><td>{{ why }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+{% endblock %}

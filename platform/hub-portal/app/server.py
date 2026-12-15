@@ -36,6 +36,7 @@ from starlette.templating import Jinja2Templates
 import yaml
 
 import changes
+import explain
 
 HERE = pathlib.Path(__file__).parent
 CATALOG = pathlib.Path(os.environ.get("PORTAL_CATALOG", "/catalog/catalog.json"))
@@ -127,7 +128,7 @@ def agents(cat, items, models, limits):
         inv = cat["agents"].get(name, {})
         rows.append({"name": name, **{k: inv.get(k, "-") for k in INVENTORY_FIELDS},
                      "ready": condition(a, "Ready"), "model": (mc.get("spec") or {}).get("model", "-"),
-                     "tools": [t["name"] for t in tools],
+                     "tools": [t["name"] for t in tools], "catalogued": name in cat["agents"],
                      "identity": f"own (role {', '.join(roles)})" if roles else "the caller's",
                      "budget": limits if roles else []})
     return rows
@@ -200,7 +201,7 @@ def gh_request(path, token, method="GET", body=None):
 
 READ = {"pull_requests": "read", "checks": "read"}  # the PRs pages
 WRITE = {"contents": "write", "pull_requests": "write"}  # the forms: a branch, a commit, a PR
-CONTENTS = {"contents": "read"}  # pages that show files of main (users, models)
+CONTENTS = {"contents": "read"}  # pages that show files of main (users, models, catalog files)
 _tokens = {}  # permissions -> (token, renew after)
 _token_lock = threading.Lock()
 
@@ -484,6 +485,51 @@ def models_page(request):
     return page(request, "models.html", aliases=rows or [], error=error, currency=prices.get("currency", ""))
 
 
+FIELD_DOCS = json.loads((HERE / "field-docs.json").read_text())  # the pinned kagent CRDs' fields (explain.py)
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def catalog_file(snap, kind, name):
+    """(path, schema section, front matter?) of the file the catalog names for an agent or an MCP
+    server on main; None for anything else."""
+    if not NAME.match(name):
+        return None
+    if kind == "mcp":
+        for path in sorted(p for p in snap.blobs if re.fullmatch(r"catalog/mcp/[a-z0-9-]+\.yaml", p)):
+            if (yaml.safe_load(snap.read(path)) or {}).get("target") == name:
+                return path, "mcp", False
+        return None
+    entry = ((yaml.safe_load(snap.read("catalog/inventory.yaml")) or {}).get("agents") or {}).get(name)
+    if entry is None:
+        return None
+    path = entry.get("manifest") or f"catalog/agents/{name}.md"
+    if path not in snap.blobs:
+        return None
+    return (path, "agent", True) if path.endswith(".md") else (path, None, False)  # a manifest: its CRDs explain it
+
+
+def source_page(request):
+    kind, name = request.url.path.split("/")[1], request.path_params["name"]
+    conf = github_conf()
+    if conf is None:
+        return page(request, "source.html", file=None, error="GitHub isn't configured: Secret hub-portal-github is "
+                    "missing (README).", kind=kind, name=name)
+    try:
+        snap = Snapshot(installation_token(conf, CONTENTS))
+        found = catalog_file(snap, kind, name)
+        if found is None:
+            raise HTTPException(404)
+        path, section, front = found
+        schema = (yaml.safe_load(snap.read(changes.mcp.SCHEMA)) or {}).get(section) or {}
+        lines = explain.explain(snap.read(path), {} if front else FIELD_DOCS, schema, front)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError, changes.Refused) as e:
+        forget_token(e)
+        return page(request, "source.html", file=None, kind=kind, name=name,
+                    error=f"Reading main failed ({getattr(e, 'code', type(e).__name__)}).")
+    return page(request, "source.html", kind=kind, name=name, error="", lines=lines,
+                file={"path": path, "commit": snap.commit, "url": f"https://github.com/{REPO}/blob/{snap.commit}/{path}"})
+
+
 def mcp_page(request):
     return page(request, "mcp.html", servers=catalog()["servers"])
 
@@ -622,6 +668,7 @@ def healthz(request):
 app = Starlette(routes=[
     Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/models", models_page),
     Route("/costs", costs_page),
+    Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),

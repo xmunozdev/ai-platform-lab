@@ -17,6 +17,12 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   price from `models.yaml` on main, `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
   `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
+- Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
+  `catalog/agents/<name>.md`) and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
+  main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
+  (`app/field-docs.json`), else its `catalog/schema.yaml` entry, else its comment. Any other name: 404.
+  After a kagent-crds bump, regenerate (the tooling self-tests fail while it's stale):
+  `scripts/render.sh platform/kagent-crds vm | python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/hub-portal/app/field-docs.json`
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
   `platform/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
   line, and one condition block per override on a realm-contoso user's username, added above the

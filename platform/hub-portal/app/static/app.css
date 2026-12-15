@@ -92,3 +92,10 @@ pre code { padding: 0; background: none; }
 .hljs-number, .hljs-literal, .hljs-bullet, .hljs-symbol { color: var(--portal-code-num); }
 .hljs-addition { color: var(--portal-code-add); }
 .hljs-deletion { color: var(--portal-code-del); }
+
+/* A catalog file, line by line: code left, its meaning right. */
+table.source td { vertical-align: top; padding-block: 0.1rem; }
+table.source td.ln { color: var(--pico-muted-color); text-align: right; width: 3rem; }
+table.source pre { margin: 0; padding: 0; background: none; white-space: pre-wrap; }
+table.source pre code { padding: 0; background: none; }
+.file-link { margin-inline-start: 0.5rem; font-size: 0.85em; }

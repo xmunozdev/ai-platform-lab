@@ -15,7 +15,7 @@ ADD --checksum=sha256:c4a399dd6f488bc97a3546e3476747b3e714c99c57b9473154c6fb8d25
     https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js static/highlight.min.js
 COPY platform/hub-portal/app/static/ static/
 RUN chmod 644 static/*
-COPY platform/hub-portal/app/*.py ./
+COPY platform/hub-portal/app/*.py platform/hub-portal/app/field-docs.json ./
 # The catalog generator the tool-role form runs (with the validation CI runs).
 COPY catalog/mcp.py ./
 COPY platform/hub-portal/app/templates/ templates/

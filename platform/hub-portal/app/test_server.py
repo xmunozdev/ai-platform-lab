@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 import changes
+import explain
 import server
 
 CAT = {"servers": [{"target": "atlassian", "title": "Atlassian Rovo", "description": "Jira", "owner": "it",
@@ -334,9 +335,75 @@ class OpenPR(unittest.TestCase):
             self.assertFalse(server.same_origin(req(**h)))
 
 
+class Explain(unittest.TestCase):
+    CRDS = """apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+spec:
+  names: {kind: Agent}
+  versions:
+    - name: v1alpha1
+      storage: false
+      schema: {openAPIV3Schema: {properties: {spec: {description: Old.}}}}
+    - name: v1alpha2
+      storage: true
+      schema:
+        openAPIV3Schema:
+          properties:
+            kind: {description: "Kind is a string value. More text."}
+            spec:
+              description: |-
+                AgentSpec is the spec.
+
+                Second paragraph.
+              properties:
+                tools:
+                  type: array
+                  items: {properties: {toolNames: {description: The names of the tools., type: array}}}
+"""
+
+    def test_field_docs_take_the_storage_version_and_the_first_sentence(self):
+        docs = explain.field_docs(self.CRDS, ["Agent"])
+        self.assertEqual(docs, {"Agent": {"kind": "Kind is a string value.", "spec": "AgentSpec is the spec.",
+                                          "spec.tools.toolNames": "The names of the tools."}})
+        self.assertEqual(explain.field_docs(self.CRDS, ["ModelConfig"]), {})
+
+    def test_each_line_gets_the_crd_then_the_schema_then_its_comment(self):
+        docs = explain.field_docs(self.CRDS, ["Agent"])
+        text = ("# header\nkind: Agent\nspec:\n  tools:\n    - toolNames:\n        - a  # first tool\n"
+                "  prompt: |\n    hello: world\n---\nkind: Other\nspec: x  # mine\n")
+        got = explain.explain(text, docs, {"spec.tools": "Schema says."})
+        self.assertEqual([w for _, w in got], [
+            "", "Kind is a string value.", "AgentSpec is the spec.", "Schema says.", "The names of the tools.",
+            "An item of toolNames", explain.NONE, "", "Next document", explain.NONE, "mine"])
+
+    def test_inline_maps_explain_each_key_and_front_matter_stops_at_its_end(self):
+        got = explain.explain("tools:\n  - {name: x, roles: [a]}\n", {}, {"tools.name": "N.", "tools.roles": "R."})
+        self.assertEqual(got[1][1], "name: N.; roles: R.")
+        md = explain.explain("---\nmodel: m\n---\nPrompt # not yaml\n", {}, {"model": "M."}, front_matter=True)
+        self.assertEqual([w for _, w in md][1:], ["M.", "End of the front matter", ""])
+
+    def test_only_files_the_catalog_names_are_shown(self):
+        class Snap:
+            blobs = {"catalog/mcp/hr.yaml": 0, "catalog/inventory.yaml": 0, "catalog/agents/helper.md": 0,
+                     "platform/x/agent.yaml": 0, "catalog/secret.yaml": 0}
+            texts = {"catalog/mcp/hr.yaml": "target: contoso-hr\n",
+                     "catalog/inventory.yaml": "agents:\n  helper: {}\n  digest: {manifest: platform/x/agent.yaml}\n"
+                                               "  gone: {manifest: platform/y.yaml}\n"}
+
+            def read(self, path):
+                return self.texts[path]
+        snap = Snap()
+        self.assertEqual(server.catalog_file(snap, "mcp", "contoso-hr"), ("catalog/mcp/hr.yaml", "mcp", False))
+        self.assertEqual(server.catalog_file(snap, "agents", "helper"), ("catalog/agents/helper.md", "agent", True))
+        self.assertEqual(server.catalog_file(snap, "agents", "digest"), ("platform/x/agent.yaml", None, False))
+        for kind, name in (("mcp", "secret"), ("mcp", "hr"), ("agents", "gone"), ("agents", "nobody"),
+                           ("mcp", "../secret"), ("agents", "Helper")):
+            self.assertIsNone(server.catalog_file(snap, kind, name), (kind, name))
+
+
 class Pages(unittest.TestCase):
-    def render(self, name, **ctx):
-        return server.templates.get_template(name).render(user="owner@lab", **ctx)
+    def render(self, template, **ctx):
+        return server.templates.get_template(template).render(user="owner@lab", **ctx)
 
     def test_agents_page_lists_tools_ai_act_fields_and_budget(self):
         limits = server.budget(POLICY)
@@ -417,6 +484,14 @@ class Pages(unittest.TestCase):
         self.assertIn('id="price-fast">in 0.075 · out 0.3<', html)
         self.assertIn('<li id="alias-fast-1"><strong>groq-a</strong>', html)
         self.assertIn('id="price-coder">no price<', html)
+
+    def test_source_page_shows_each_line_with_its_meaning_and_the_commit_link(self):
+        lines = explain.explain("tools:\n  - {roles: [<a>]}\n", {}, {"tools.roles": "Who may call it."})
+        html = self.render("source.html", kind="mcp", name="hr", error="", lines=lines,
+                           file={"path": "catalog/mcp/hr.yaml", "commit": "abcdef123", "url": "https://x/blob/abcdef123"})
+        self.assertIn('<a href="https://x/blob/abcdef123">abcdef1 on GitHub</a>', html)
+        self.assertIn('<pre><code class="language-yaml">  - {roles: [&lt;a&gt;]}</code></pre></td><td>roles: Who may call it.</td>',
+                      html)
 
     def test_markup_is_escaped(self):
         html = self.render("agents.html", agents=[{"name": "<x>", "tools": [], "budget": []}], limits=[])

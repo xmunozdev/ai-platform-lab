@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Hub portal at hub.lab (ADR 0029): only a lab-admin login (password + TOTP) gets a page; the
 owner sees the cluster's Agents with their model alias and the gateway's agent budget, and the MCP
-catalog by role (an agent's tools and identity: unit tests in the image build); a realm-contoso token or a forged X-Forwarded-Email gets the login, never a page;
+catalog by role (an agent's tools and identity: unit tests in the image build), and a catalog file
+from main with each line explained (any file the catalog doesn't name: 404); a realm-contoso token or a forged X-Forwarded-Email gets the login, never a page;
 the portal's ServiceAccount reads but can't change anything; only the public edge reaches the pod,
 and the pod reaches public :443 only, never a private IP.
 The costs page prices Grafana's token usage per caller and model alias from the price table, shows
@@ -59,6 +60,20 @@ mcp = br.get("user", f"https://{HUB}/mcp") if step == "home" else None
 absent = [t for t, r in roles.items() if mcp is None or f"<td><code>{t}</code></td><td>{', '.join(r)}</td>" not in mcp.body]
 s.check("the MCP page lists every catalog tool with the roles allowed to call it", roles and not absent,
         f"missing {absent[:5]}" if mcp else "no session")
+
+# ---------------------------------------------------------------- catalog files, explained
+with open(os.path.join(ROOT, "catalog", "schema.yaml")) as f:
+    roles_doc = html.escape(re.search(r"^  tools\.roles: (.*)$", f.read(), re.M)[1], quote=False)
+hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
+shown = (hr is not None and hr.st == 200 and "<code>catalog/mcp/contoso-hr.yaml</code>" in hr.body
+         and re.search(r"roles: \[employee\].*?<td>[^<]*roles: " + re.escape(roles_doc), hr.body, re.S) is not None)
+s.check("contoso-hr's catalog file shows from main with each line explained: its roles with their description",
+        shown, hr.brief() if hr else "no session")
+outside = [br.get("user", f"https://{HUB}{p}") for p in ("/mcp/agent-budget/source", "/agents/nobody/source")] \
+    if step == "home" else []
+s.denial("a file the catalog doesn't name can't be shown: 404", control=shown,
+         blocked=outside and all(r is not None and r.st == 404 for r in outside),
+         why=f"{[r.brief() if r else None for r in outside]}")
 
 # ---------------------------------------------------------------- costs
 def load(*path):

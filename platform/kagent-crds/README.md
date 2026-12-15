@@ -7,6 +7,7 @@ before the controller and before anything that uses them. Deps: `infra/k3s`.
   watch when the kind is missing). A post-renderer adds `helm.sh/resource-policy: keep`.
 
 **Never** `helm uninstall kagent-crds` (deletes every Agent and ModelConfig). Upgrade with
-`platform/kagent` (same version), after reading that version's docs; run e2e.
+`platform/kagent` (same version), after reading that version's docs, and regenerate the hub portal's
+`field-docs.json` (platform/hub-portal/README.md); run e2e.
 
 Docs: https://kagent.dev/docs/kagent/introduction/installation (helm, 0.10.x).
