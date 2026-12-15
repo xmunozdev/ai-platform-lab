@@ -19,7 +19,10 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `check`, `e2e`, `guard`, `/prs/<n>` one of them with its changed files and diff, and `/status`
   every Flux Kustomization and HelmRelease in `flux-system` (Ready, Flux's message, applied
   revision; not Ready first) with main's latest `vm-smoke` status and the last Edge check run that
-  wasn't skipped, each linked.
+  wasn't skipped, each linked, and `/activity` the last 100 gateway calls of the audit records
+  (ADR 0036, last 14 days: time, agent, user `sub`, tool or model alias, allow/deny), filtered by
+  agent, `sub` and decision (exact values, in the server's LogQL query), linked to the Agent
+  activity dashboard (`GRAFANA_UI`).
 - Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
   `catalog/agents/<name>.md`) and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
@@ -50,6 +53,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   a user's pseudonymous `sub` or `unknown` (listener chat); `platform/<alias>`. Prices:
   `manifests/prices.json` (USD per 1M input/output tokens per alias); an alias missing there shows
   "no price", never 0.
+- Activity: `{service_name="lab-gateway"} | agent="…" | sub="…" | decision="…"` on Grafana Cloud
+  Logs' `query_range` (limit 100, backward), from the server only, like the costs query.
 - Catalog: `manifests/catalog.json`, written by `catalog/mcp.py` (never by hand); a change rolls
   the pod.
 - RBAC: get/list Agents and ModelConfigs in `agents`, get `lab-gateway-agent-budget` in
@@ -87,8 +92,10 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 `cookie-secret` (32 bytes). After rotation: restart the Deployment.
 `hub-portal-grafana` (optional; without it `/costs` says so), keys `url` (the stack's Prometheus
 query endpoint, ending `/api/prom`), `username` (its instance ID), `password` (a Cloud access
-policy token `glc_…` with scope `metrics:read`; a stack service-account token `glsa_…` gets
-"invalid token"). Read per request: no restart.
+policy token `glc_…` with scopes `metrics:read` and `logs:read`; a stack service-account token
+`glsa_…` gets "invalid token"), `logs_url` (the stack's Loki URL, `https://logs-prod-….grafana.net`)
+and `logs_username` (its Loki user; without the logs keys `/activity` names the missing ones). Read
+per request: no restart.
 `hub-portal-github` (optional; without it `/prs` says so), keys `app-id`, `installation-id`,
 `private-key` (the App's PEM). The forms need the App's Contents and Pull requests permissions at
 write (else GitHub answers 422 and the form says "GitHub request failed"); `/status` needs Commit
