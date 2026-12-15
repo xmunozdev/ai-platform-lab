@@ -46,7 +46,7 @@ OVERRIDE = re.compile(
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files catalog/mcp.py reads (plus the kagent manifests the inventory names).
-CATALOG_GLOBS = ("catalog/mcp/*.yaml", "catalog/agents/*.md", "catalog/skills/*/SKILL.md", "catalog/inventory.yaml",
+CATALOG_GLOBS = ("catalog/mcp/*.yaml", "catalog/agents/*.md", "catalog/skills/*/SKILL.md", "catalog/inventory.yaml", mcp.SCHEMA,
                  "catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 
 

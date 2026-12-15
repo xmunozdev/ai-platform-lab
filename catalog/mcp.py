@@ -38,6 +38,7 @@ RISKS = ["minimal", "limited", "high"]
 OVERSIGHT = ["human-in-the-loop", "human-on-the-loop", "none"]
 AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
 REVIEW_DAYS = 180
+SCHEMA = "catalog/schema.yaml"  # one description per field of the catalog's files
 PORTAL = "platform/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
 INVENTORY = "catalog/inventory.yaml"  # owner and tier of every agent and skill (not in their own files:
 # OpenCode 1.19.5 sends unknown agent keys to the provider as model options)
@@ -66,7 +67,28 @@ def inline_credentials(node, path=""):
         yield path
 
 
-def load(path):
+def fields(node, prefix=""):
+    """Dotted paths of every mapping key in node; a list's items share its path (tools.name)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            here = f"{prefix}.{k}" if prefix else str(k)
+            yield here
+            yield from fields(v, here)
+    elif isinstance(node, list):
+        for v in node:
+            yield from fields(v, prefix)
+
+
+def undocumented(root, section, node, where):
+    """Raise CatalogError for a field of node that catalog/schema.yaml doesn't describe."""
+    path = root / SCHEMA
+    docs = ((yaml.safe_load(path.read_text()) if path.is_file() else None) or {}).get(section) or {}
+    missing = sorted({f for f in fields(node) if not str(docs.get(f) or "").strip()})
+    if missing:
+        raise CatalogError(f"{where}: field {', '.join(missing)} has no description in {SCHEMA} ({section}:)")
+
+
+def load(path, root=ROOT):
     """One catalog file -> validated dict. Raises CatalogError naming the file (and tool)."""
     rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
     def err(msg, tool=None):
@@ -77,6 +99,7 @@ def load(path):
     bad = sorted(inline_credentials(s))
     if bad:
         raise err(f"inline credential at {', '.join(bad)}: reference a Secret by name (auth.secret)")
+    undocumented(root, "mcp", s, rel)
     if set(s) - KEYS or KEYS - set(s):
         raise err(f"keys must be exactly {sorted(KEYS)}; extra {sorted(set(s) - KEYS)}, missing {sorted(KEYS - set(s))}")
     for k in ("target", "title", "description", "owner"):
@@ -124,7 +147,7 @@ def load(path):
 def load_all(root=ROOT):
     servers, seen, targets = [], {}, {}
     for f in sorted((root / "catalog/mcp").glob("*.yaml")):
-        s = load(f)
+        s = load(f, root)
         s["file"] = f.name
         if s["target"] in targets:
             raise CatalogError(f"catalog/mcp/{f.name}: target {s['target']!r} also in {targets[s['target']]}")
@@ -234,6 +257,7 @@ def load_inventory(root=ROOT):
             raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name} has no catalog file")
         keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
         for name, e in entries.items():
+            undocumented(root, "inventory", e, f"{INVENTORY}: {kind[:-1]} {name}")
             if not isinstance(e, dict) or set(e) - {"manifest", "hosted"} != keys:
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys))}")
             if not isinstance(e["owner"], str) or not e["owner"].strip():
@@ -252,6 +276,8 @@ def load_inventory(root=ROOT):
             if "manifest" in e and kagent_agent(root, e["manifest"], name) is None:
                 raise CatalogError(f"{INVENTORY}: agent {name}: no kagent Agent {name} in {e['manifest']}")
         data[kind] = entries
+    for f in sorted((root / "catalog/agents").glob("*.md")):
+        undocumented(root, "agent", frontmatter(f), f"catalog/agents/{f.name}")
     return data
 
 

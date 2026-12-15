@@ -1,0 +1,38 @@
+# One line per field of the catalog's files: what it means. catalog/mcp.py rejects a field that
+# isn't here, so a new field arrives with its description. A list's items share its path (tools.name is every tool's name).
+mcp:  # catalog/mcp/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR 0027)
+  target: Name of the server's target on the gateway's lab-mcp backend; unique across servers.
+  title: Human-readable name of the server, shown in the portal and the catalog table.
+  description: What the server offers, in one sentence.
+  owner: Team that owns the server and answers for its tools.
+  tier: internal (we run it) or external (a vendor runs it).
+  dataClass: Highest class of data its tools return (public, internal, confidential, restricted); an agent's class is the highest of its servers'.
+  url: Where the gateway reaches the server (http(s)://host[:port]/path), never with credentials.
+  auth: How the gateway authenticates to the server - obo, secret, or none (public data only).
+  auth.obo: On-behalf-of - the gateway exchanges the caller's token for one meant for the server.
+  auth.obo.audience: Keycloak client the exchanged token is issued for (its aud).
+  auth.secret: A static credential the gateway sends, from a Kubernetes Secret named here (never inline).
+  auth.secret.name: Name of that Secret, made by the owner.
+  auth.secret.key: Key in that Secret holding the credential.
+  tenantBinding: true pins every call to the lab's Atlassian site (cloudId set by the gateway); false skips it.
+  tools: The server's tools the gateway lets through; any other tool is refused.
+  tools.name: Tool name as the server exposes it; unique across all servers.
+  tools.access: read - only read tools are allowed (ADR 0003).
+  tools.roles: Realm-contoso roles allowed to call the tool; the gateway refuses everyone else.
+  tools.agents: Agents that enable the tool (their prompts and toolNames); access is still checked by role.
+agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
+  description: What the agent does, shown in OpenCode's agent list.
+  mode: primary - a top-level agent the user picks (not a subagent).
+  model: Model OpenCode sends to lab-gateway; lab/<agent> is the hosted agent's own gateway model.
+inventory:  # an agent's or skill's entry in catalog/inventory.yaml
+  owner: Team that owns the agent or skill.
+  tier: internal (ours) or external (a vendor's).
+  purpose: What the agent is for, as in an AI system register.
+  risk: AI Act-style risk level - minimal, limited or high.
+  oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
+  reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
+  manifest: File holding the agent's kagent Agent (a kagent agent has no catalog file).
+  hosted: Makes it a hosted agent on lab-gateway (ADR 0035); catalog/hosted.py writes its Deployment, model and client.
+  hosted.model: lab-gateway model alias the hosted agent calls.
+  hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
+  hosted.role: Realm role a user needs to talk to the hosted agent; others get 403.
