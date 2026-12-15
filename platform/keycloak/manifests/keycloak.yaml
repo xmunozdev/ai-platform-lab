@@ -101,6 +101,17 @@ spec:
             # Fills ${JIRA_DIGEST_AGENT_CLIENT_SECRET} (client jira-digest-agent) in realms/contoso.json.
             - name: JIRA_DIGEST_AGENT_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: jira-digest-agent-client, key: client-secret}}
+            # Fill identity provider github's ${...} config in realms/contoso.json (a GitHub App:
+            # users link their GitHub account; Keycloak stores its token for contoso-coder).
+            - name: GITHUB_IDP_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: keycloak-github-idp, key: client-id}}
+            - name: GITHUB_IDP_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-github-idp, key: client-secret}}
+            - {name: GITHUB_BASE_URL, value: "https://github.com"}
+            - {name: GITHUB_API_URL, value: "https://api.github.com"}
+            # Identity Brokering API V2: a stored IdP token is readable only by a confidential client
+            # allowed that provider (client attributes external.token.*), never by the user's own token.
+            - {name: KC_FEATURES, value: "identity-brokering-api:v2"}
             # Fills ${HUB_PORTAL_CLIENT_SECRET} (client hub-portal) in realms/lab-admin.json.
             - name: HUB_PORTAL_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: keycloak-hub-portal, key: client-secret}}

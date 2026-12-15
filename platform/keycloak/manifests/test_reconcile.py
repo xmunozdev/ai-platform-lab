@@ -14,6 +14,7 @@ class Fake:
         self.roles = {"employee": {"name": "employee", "description": ""}, "default-roles-contoso": {"name": "default-roles-contoso"}}
         self.clients, self.mappers, self.scope, self.sa_roles, self.writes = {}, {}, {}, {}, []
         self.users_touched = False
+        self.providers = {}
 
     def add_client(self, rep, mappers=()):
         cid = "id-" + rep["clientId"]
@@ -25,6 +26,11 @@ class Fake:
     def __call__(self, method, path, body=None, ok=None):
         self.writes.append((method, path)) if method != "GET" else None
         parts = path.split("?")[0].strip("/").split("/")
+        if parts[0] == "identity-provider":  # /identity-provider/instances[/<alias>]
+            if method == "GET":
+                return self.providers.get(parts[2])
+            self.providers[body["alias"]] = body
+            return None
         if parts[0] == "users" and "role-mappings" not in path:
             self.users_touched = True
         if parts[0] == "roles":
@@ -124,6 +130,33 @@ class Reconcile(unittest.TestCase):
         del os.environ["APP_SECRET"]
         with self.assertRaises(reconcile.Failed):
             reconcile.reconcile(REALM, self.kc)
+
+
+class Providers(unittest.TestCase):
+    PROVIDER = {"alias": "github", "providerId": "github", "storeToken": True, "linkOnly": True,
+                "config": {"clientId": "${GH_ID}", "clientSecret": "${GH_SECRET}", "githubJsonFormat": "true"}}
+
+    def setUp(self):
+        os.environ.update(GH_ID="app-id", GH_SECRET="app-secret")
+        self.addCleanup(lambda: [os.environ.pop(k, None) for k in ("GH_ID", "GH_SECRET")])
+        self.kc = Fake()
+
+    def test_provider_is_created_then_put_back_with_its_secrets_filled(self):
+        realm = {"realm": "contoso", "identityProviders": [self.PROVIDER]}
+        reconcile.reconcile(realm, self.kc)
+        self.assertEqual(self.kc.providers["github"]["config"]["clientSecret"], "app-secret")
+        self.kc.providers["github"] = {**self.kc.providers["github"], "storeToken": False, "internalId": "x",
+                                       "config": {"clientSecret": "drift", "guiOrder": "1"}}
+        reconcile.reconcile(realm, self.kc)
+        live = self.kc.providers["github"]
+        self.assertEqual((live["storeToken"], live["internalId"], live["config"]["clientId"],
+                          live["config"]["clientSecret"], live["config"]["guiOrder"]), (True, "x", "app-id", "app-secret", "1"))
+        self.assertFalse(self.kc.users_touched)
+
+    def test_an_unset_provider_secret_fails_the_run(self):
+        del os.environ["GH_SECRET"]
+        with self.assertRaises(reconcile.Failed):
+            reconcile.reconcile({"realm": "contoso", "identityProviders": [self.PROVIDER]}, self.kc)
 
 
 class RealmFile(unittest.TestCase):

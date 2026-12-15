@@ -1,4 +1,5 @@
-# e2e: source OCIRepository `lab` (the pushed tree); everything else as on the VM.
+# e2e: source OCIRepository `lab` (the pushed tree); identity provider github points at the e2e
+# GitHub stand-in (e2e/github-stand-in.yaml) instead of github.com; everything else as on the VM.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -11,3 +12,32 @@ patches:
       - op: replace
         path: /spec/sourceRef/kind
         value: OCIRepository
+      - op: add
+        path: /spec/patches
+        value:
+          - target: {kind: Deployment, name: keycloak}
+            patch: |-
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: {name: keycloak}
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: keycloak
+                        env:
+                          - {name: GITHUB_BASE_URL, value: "http://github-stand-in.identity.svc.cluster.local:8080"}
+                          - {name: GITHUB_API_URL, value: "http://github-stand-in.identity.svc.cluster.local:8080"}
+          - target: {kind: Job, name: keycloak-realm-contoso}
+            patch: |-
+              apiVersion: batch/v1
+              kind: Job
+              metadata: {name: keycloak-realm-contoso}
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: reconcile
+                        env:
+                          - {name: GITHUB_BASE_URL, value: "http://github-stand-in.identity.svc.cluster.local:8080"}
+                          - {name: GITHUB_API_URL, value: "http://github-stand-in.identity.svc.cluster.local:8080"}

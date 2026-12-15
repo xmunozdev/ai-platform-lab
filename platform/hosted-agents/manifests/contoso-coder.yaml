@@ -3,6 +3,8 @@
 # /v1/chat/completions on :8080 that acts as the caller. It exchanges the caller's aud contoso-coder
 # token at Keycloak (its confidential client contoso-coder, Secret contoso-coder-client) for their aud
 # lab-gateway token, and calls model coder and /mcp on lab-gateway's listener http with it.
+# With the same client it fetches the caller's stored github token (Keycloak's brokering API V2)
+# for the run, or answers LINK_ANSWER when there is none.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: contoso-coder, namespace: agents}
@@ -43,6 +45,8 @@ spec:
             - {name: AGENT_MODEL, value: coder}
             - {name: MAX_TOOL_CALLS, value: "6"}
             - {name: REQUIRED_ROLE, value: developer}
+            - {name: LINKED_ACCOUNT, value: github}
+            - {name: LINK_ANSWER, value: "Link GitHub: https://auth.lab.xmunoz.dev/realms/contoso/account/account-security/linked-accounts"}
             - name: CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: contoso-coder-client, key: client-secret}}
           ports: [{name: http, containerPort: 8080}]

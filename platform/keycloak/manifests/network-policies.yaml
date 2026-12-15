@@ -17,7 +17,8 @@ spec:
 # Keycloak: from the node (NodePort 30081 via the SSH tunnel arrives from cni0, 10.42.0.1, as for
 # lab-gateway) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
 # proxy, oauth2-proxy, the agentgateway controller and lab-gateway proxy, contoso-hr, the
-# jira-digest token proxy, the hub portal); egress to its Postgres only.
+# jira-digest token proxy, the hub portal); egress to its Postgres and, for identity provider github
+# (token and user endpoints on github.com, api.github.com), public addresses on 443.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: keycloak}
@@ -37,6 +38,11 @@ spec:
     - to:
         - podSelector: {matchLabels: {app: keycloak-postgres}}
       ports: [{port: 5432, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]
 ---
 # Keycloak clients in identity (the smoke probe): may send to Keycloak only. Clients in other
 # namespaces ship their own egress rule with their component.

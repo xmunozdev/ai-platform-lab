@@ -26,3 +26,26 @@ spec:
       ports: [{port: 8080, protocol: TCP}]
     - to: [{podSelector: {matchLabels: {app: keycloak-postgres}}}]
       ports: [{port: 5432, protocol: TCP}]
+---
+# The GitHub stand-in (github-stand-in.yaml) in place of github.com: Keycloak may call it, nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: github-stand-in}
+spec:
+  podSelector:
+    matchLabels: {app: github-stand-in}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: keycloak}}}]
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: keycloak-to-github-stand-in}
+spec:
+  podSelector:
+    matchLabels: {app: keycloak}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: github-stand-in}}}]
+      ports: [{port: 8080, protocol: TCP}]
