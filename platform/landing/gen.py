@@ -77,7 +77,7 @@ def who(access):
 
 def page(root=ROOT):
     sites, (users, roles) = load_sites(root), people(root)
-    tools = mcp.tools(mcp.load_all(root))
+    tools = mcp.own_tools(mcp.load_all(root))
     e = html.escape
     rows = "\n".join(
         f'<tr><td><a href="{e(s["url"])}">{e(s["name"])}</a><br><small>{e(urlsplit(s["url"]).hostname or "Grafana Cloud")}'

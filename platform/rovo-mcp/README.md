@@ -1,7 +1,7 @@
 # rovo-mcp
 
 `lab-gateway`'s `/mcp` (listeners `http` and `eval`, contoso JWT required): one MCP endpoint federating
-Atlassian Rovo, our `contoso-hr` and our `web-search`. Config only, no pods. Clients hold no
+Atlassian Rovo, our `contoso-hr`, GitHub (as the user) and our `web-search`. Config only, no pods. Clients hold no
 credential for any (MCP gateway, like APIM with a Key Vault credential for a SaaS and OBO for our
 API; ADRs 0019, 0020, 0025). Deps: `agentgateway`, `observability`, `keycloak`, `contoso-hr`,
 `web-search`.
@@ -15,6 +15,7 @@ marked blocks here.
 - `manifests/mcp.yaml`: `AgentgatewayBackend lab-mcp` → `mcp.atlassian.com/v2/mcp`;
   HTTPRoute `/mcp`. Backend auth **overwrites** `Authorization` with Secret `atlassian-mcp`
   (no prefix, so `Basic …` is sent as-is). Target `contoso-hr` → `contoso-hr.tools:8080/mcp`;
+  `github` → `api.githubcopilot.com/mcp/readonly` (GitHub's read-only MCP server);
   `web-search` → `web-search.tools:8080/mcp` with no credential (`auth: none`).
   `prefixMode: Never` keeps the servers' tool names (unique across targets). `FailOpen`: a
   target that is down only hides its tools.
@@ -22,14 +23,20 @@ marked blocks here.
   Keycloak as `lab-gateway-exchange`; contoso-hr gets only the `aud: contoso-hr` token. The
   subject is `jwt.rawToken.unredacted()`: the JWT policy strips the header, and `preserveToken`
   would leak the user's token to model providers. Proxy egress to Keycloak lives here too.
+- `manifests/linked-accounts.yaml`: GitHub gets the caller's own GitHub token. contoso-coder
+  sends it on `/mcp` in `x-github-token`; v1.8.1 copies client headers to every target, so the
+  route's traffic policy moves it into request metadata and removes the header first, and only
+  the `github` target's backend policy sets it as `Authorization: Bearer`. Without one, GitHub
+  answers 401 and FailOpen hides its tools.
 - Backend credentials are applied per request: a stateful session never carries another
   route's (upstream advisory GHSA-gghm-86rw-mm23).
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
-  ten read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
-  `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `agent-jira-digest` (an agent's
+  the read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
+  `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `developer` with `azp`
+  `contoso-coder` → the six GitHub tools (only the agent holds the token); `agent-jira-digest` (an agent's
   client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. A hosted agent's token
   (`azp` = its client) gets only the tools whose catalog entry lists it (`contoso-coder`: the web
-  tools), whatever the user's roles; a tool without `agents` is refused to every hosted agent. The
+  and GitHub tools), whatever the user's roles; a tool without `agents` is refused to every hosted agent. The
   azp clause has no `has(jwt.azp)` guard on purpose: no `azp` fails the rule (closed). Filters
   `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and

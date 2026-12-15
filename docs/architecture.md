@@ -73,7 +73,7 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged) and web-search; 11 read tools | MCP gateway, PEP |
+| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only) and web-search; 16 read tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `api.lab`, `lab.xmunoz.dev` (+ `auth.lab/eval`) | Front Door / App Gateway |
@@ -82,7 +82,7 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs; agent activity dashboard in Git), metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools only, fetches the user's linked GitHub token per run): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped, a tool-call cap per agent | Foundry Agent Service with OBO |
+| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web and GitHub read tools, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped, a tool-call cap per agent | Foundry Agent Service with OBO |
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
@@ -224,3 +224,5 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
   outside `contoso-assistant` (the hosted agent, which uses only `web_search`/`web_fetch` on `/mcp`).
 - Catalog → OpenCode sync: `arctl configure` doesn't list OpenCode (P7).
 - Do Atlassian Free plans support space-level restrictions?
+- contoso-coder holds the user's GitHub data and outbound web tools in one run: prompt injection
+  could exfiltrate through `web_fetch`/`web_search` (accepted risk, hosted-agents Gotchas).

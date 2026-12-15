@@ -13,12 +13,15 @@ figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee 
 no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
-contoso-coder (role developer, web tools only): Marta without a linked GitHub gets "Link GitHub: …" and
+contoso-coder (role developer, web and GitHub tools): Marta without a linked GitHub gets "Link GitHub: …" and
 no tool call; she links GitHub through Keycloak (the e2e stand-in plays GitHub; the smoke plays its
 consent page); then her web_search question is answered from the tool; contoso-coder's client gets her
 stored GitHub token from Keycloak while contoso-assistant's is refused; the token is in no agent or
 Keycloak log; Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
-while hers exchanged by contoso-assistant can (the gateway's azp rule)."""
+while hers exchanged by contoso-assistant can (the gateway's azp rule). GitHub tools: her "open PRs"
+question is answered by the GitHub stand-in as martagh (her token reached it); her GitHub token reaches
+no other target (the Rovo stand-in counts any that does); her own lab-gateway token lists and calls no
+GitHub tool."""
 import html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -37,7 +40,8 @@ client = s.probe("platform", "smoke-ca-client", {"lab.ai/gateway-client": "true"
 evalpod = s.probe("platform", "smoke-ca-eval", {"gateway.networking.k8s.io/gateway-name": "public-gateway",
                                                 "smoke-role": "contoso-assistant-eval"}, image=s.CURL)
 br = Browser(s, "smoke-ca-node")  # Marta links GitHub through the public sign-in
-s.ready(gw, outsider, client, evalpod)
+direct = s.probe("platform", "smoke-ca-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # rovo-mcp e2e/: the stand-in
+s.ready(gw, outsider, client, evalpod, direct)
 ct = Contoso(s, "ca")
 if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
                            secret_env("CA", "keycloak-contoso-assistant", "client-secret"),
@@ -143,6 +147,9 @@ LINK = f"Link GitHub: https://{AUTH}/realms/contoso/account/account-security/lin
 marta_id = ((ct.adm("GET", "/users?username=marta&exact=true") or [{}])[0]).get("id", "")
 unlink = lambda: ct.adm("DELETE", f"/users/{marta_id}/federated-identity/github") if marta_id else None
 unlink()  # a rerun's leftover link
+# Requests that carried a GitHub token to the Rovo stand-in so far (a reused cluster keeps counts).
+leaks = lambda: jload(s.curl(direct, "http://rovo-mcp-mock.platform.svc:8080/leaks", timeout=5)[1], None)
+leaks_before = leaks()
 s.on_exit(unlink)
 code, answer, called = coder("marta", "Use web_search for: kubernetes release")
 s.check("Marta without a linked GitHub asking contoso-coder gets the 'Link GitHub' answer and no tool call",
@@ -216,19 +223,22 @@ def agent_token(agent, var):
     return (jload(out, {}) or {}).get("access_token", "")
 
 
-def mcp_tool(token, tool):
-    """The last JSON-RPC message of initialize + tools/call on lab-gateway's /mcp, as text."""
+def mcp_tool(token, tool="", github="", args=None):
+    """The last JSON-RPC message of initialize + tools/call (tools/list without a tool) on lab-gateway's
+    /mcp, as text; github, if set, goes on every request in header x-github-token, as the agent sends it."""
+    call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool, "arguments": args or {}}} if tool \
+        else {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}
     _, out = s.sh(client, 'u="$1"; a="authorization: Bearer $2"; h="accept: application/json, text/event-stream"; '
-                          'sid="$(curl -sS -m 10 -D - -o /dev/null -H "$a" -H "$h" -H "content-type: application/json" '
+                          'g="x-lab-smoke: 1"; [ -n "$4" ] && g="x-github-token: $4"; '
+                          'sid="$(curl -sS -m 10 -D - -o /dev/null -H "$a" -H "$h" -H "$g" -H "content-type: application/json" '
                           '-d \'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
                           '"capabilities":{},"clientInfo":{"name":"lab-smoke","version":"0"}}}\' "$u" '
                           '| tr -d "\r" | sed -n "s/^[Mm]cp-[Ss]ession-[Ii]d: //p")"; '
-                          'curl -sS -m 10 -H "$a" -H "$h" -H "mcp-session-id: $sid" -H "content-type: application/json" '
+                          'curl -sS -m 10 -H "$a" -H "$h" -H "$g" -H "mcp-session-id: $sid" -H "content-type: application/json" '
                           '-d \'{"jsonrpc":"2.0","method":"notifications/initialized"}\' "$u" >/dev/null; '
-                          'curl -sS -m 30 -H "$a" -H "$h" -H "mcp-session-id: $sid" -H "content-type: application/json" '
-                          '-d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":3,\\"method\\":\\"tools/call\\",'
-                          '\\"params\\":{\\"name\\":\\"$3\\",\\"arguments\\":{}}}" "$u"',
-                   GW.replace("/v1", "/mcp"), token, tool, timeout=90)
+                          'curl -sS -m 30 -H "$a" -H "$h" -H "$g" -H "mcp-session-id: $sid" -H "content-type: application/json" '
+                          '-d "$3" "$u"',
+                   GW.replace("/v1", "/mcp"), token, json.dumps(call), github, timeout=90)
     return out
 
 
@@ -236,13 +246,31 @@ via_ca = mcp_tool(agent_token("contoso-assistant", "CA"), "get_my_absences")
 s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
         rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
 cc_tok = agent_token("contoso-coder", "CC")
-web = mcp_tool(cc_tok, "web_search")
+web = mcp_tool(cc_tok, "web_search", args={"query": "kubernetes release"})
 cc_ok = s.check("at /mcp, Marta's token exchanged by contoso-coder (azp contoso-coder) calls web_search",
                 jwt_claims(cc_tok).get("azp") == "contoso-coder" and "untrusted web content" in web,
                 f"azp {jwt_claims(cc_tok).get('azp')!r}: {web[-160:]}")
 via_cc = mcp_tool(cc_tok, "get_my_absences")
 s.denial("at /mcp, the same contoso-coder token can't call get_my_absences (unknown resource, no HR rows)",
          control=cc_ok, blocked=rows(via_cc) == "none" and "unknown resource" in via_cc, why=via_cc[-160:])
+
+# GitHub tools (catalog/mcp/github.yaml): the agent sends Marta's GitHub token on /mcp only; the gateway
+# gives it to the github target alone, as Authorization (the stand-in answers as the token's login).
+code, answer, called = coder("marta", "Use search_pull_requests for: is:pr is:open")
+prs = s.check("Marta (GitHub linked) asking contoso-coder for her open PRs gets them from GitHub as martagh",
+              code == 200 and called == "search_pull_requests" and f"as {GH_LOGIN}:" in str(answer),
+              f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+listed = mcp_tool(agent_token("contoso-coder", "CC"), github=GH_TOKEN)
+leaks_after = leaks()
+s.denial("Marta's GitHub token, sent on /mcp by her runs and a tools/list, reaches no other MCP target (Rovo stand-in)",
+         control=prs and "search_pull_requests" in listed and leaks_before is not None,
+         blocked=leaks_after == leaks_before, why=f"requests carrying it, per target: {leaks_before} → {leaks_after}")
+own = ct.mint("marta")
+own_list, own_call = mcp_tool(own, github=GH_TOKEN), mcp_tool(own, "search_pull_requests", GH_TOKEN)
+s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub token, gets no GitHub tool listed or called",
+         control="search_pull_requests" in listed and '"tools"' in own_list,
+         blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,
+         why=f"azp {jwt_claims(own).get('azp')!r}: {own_call[-160:]}")
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

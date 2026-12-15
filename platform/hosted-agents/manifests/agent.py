@@ -4,8 +4,9 @@ AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_ROLE (option
 user needs (else 403, read from the token Keycloak's exchange returns). LINKED_ACCOUNT (optional) is
 a realm identity provider: after the exchange the agent fetches the user's stored token for it
 (Keycloak's Identity Brokering API V2, POST /broker/<alias>/token with its own client and the
-user's aud AGENT_NAME token) and holds it for the run only; no link or an expired token → the
-answer LINK_ANSWER, with no model or tool call.
+user's aud AGENT_NAME token) and holds it for the run only: it goes to lab-gateway's /mcp in header
+x-<LINKED_ACCOUNT>-token (the gateway sends it to that provider's MCP target alone), never to the
+model; no link or an expired token → the answer LINK_ANSWER, with no model or tool call.
 
 Each request carries the signed-in user's access token issued for this agent (`aud: <AGENT_NAME>`).
 The agent exchanges it at Keycloak (RFC 8693, its own confidential client AGENT_NAME) for the
@@ -163,10 +164,11 @@ def sse_or_json(text):
 
 
 class Mcp:
-    """One /mcp session on lab-gateway with the user's token."""
+    """One /mcp session on lab-gateway with the user's token (and their linked account's, if any)."""
 
-    def __init__(self, token, post=http):
+    def __init__(self, token, post=http, account=""):
         self.token, self.post, self.sid, self.n = token, post, "", 0
+        self.extra = {f"x-{LINKED_ACCOUNT}-token": account} if account else {}
 
     def rpc(self, method, params=None, notify=False):
         body = {"jsonrpc": "2.0", "method": method, **({"params": params} if params is not None else {})}
@@ -174,7 +176,7 @@ class Mcp:
             self.n += 1
             body["id"] = self.n
         h = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
-             "Accept": "application/json, text/event-stream"}
+             "Accept": "application/json, text/event-stream", **self.extra}
         if self.sid:
             h["Mcp-Session-Id"] = self.sid
         code, headers, text = self.post(GATEWAY + "/mcp", json.dumps(body).encode(), h, 60)
@@ -246,13 +248,13 @@ def run(user_token, messages, catalog, secret, post=http, started=None, calling=
     streamed answer's progress; name as in TOOLS_HEADER)."""
     prompt, allowed = catalog
     token = exchange(user_token, secret, post)
-    # Held in memory for this run only, never logged or sent to the model; no tool uses it yet.
+    # Held in memory for this run only: sent on /mcp, never logged or sent to the model.
     account = linked_token(user_token, secret, post) if LINKED_ACCOUNT else ""
     if started:
         started()
     if account is None:
         return LINK_ANSWER, [], {}
-    mcp = Mcp(token, post)
+    mcp = Mcp(token, post, account or "")
     tools = function_tools(mcp.start(), allowed)
     names = {t["function"]["name"] for t in tools}
     convo, calls, usage = conversation(messages, prompt), [], {}

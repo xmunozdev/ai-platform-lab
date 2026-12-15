@@ -10,10 +10,10 @@
    "tier": "internal"
   },
   "contoso-coder": {
-   "dataClass": "public",
+   "dataClass": "internal",
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
-   "purpose": "Coding help for developers, with public web search and page reading only",
+   "purpose": "Coding help for developers, with public web research and the user's own GitHub (read-only)",
    "reviewed": "2026-12-14",
    "risk": "limited",
    "tier": "internal"
@@ -133,6 +133,77 @@
      "roles": [
       "hr",
       "finance"
+     ]
+    }
+   ]
+  },
+  {
+   "auth": "the user's linked github token",
+   "dataClass": "internal",
+   "description": "The signed-in user's repositories, pull requests and issues, as that user (read-only)",
+   "owner": "ai-platform",
+   "target": "github",
+   "tier": "external",
+   "title": "GitHub",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "get_me",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "search_pull_requests",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "pull_request_read",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "list_issues",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "search_repositories",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "get_file_contents",
+     "roles": [
+      "developer"
      ]
     }
    ]
