@@ -228,7 +228,7 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
         "users": [{"username": "luis"}, {"username": "marta"},
                   {"username": "service-account-helper", "serviceAccountClientId": "helper"}]}),
     "platform/agentgateway/manifests/agent-budget.yaml": "# a bucket\n" + BUCKET_LINE,
-    **{f"platform/rovo-mcp/manifests/{f}.yaml": M for f in ("mcp", "tool-allowlist", "tenant-binding", "token-exchange")},
+    **{f"platform/rovo-mcp/manifests/{f}.yaml": M for f in ("mcp", "tool-allowlist", "tenant-binding", "token-exchange", "linked-accounts")},
 }
 
 
