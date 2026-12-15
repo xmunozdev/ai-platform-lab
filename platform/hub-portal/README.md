@@ -31,9 +31,9 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR. A post whose
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
-- PRs: GitHub App `lab-hub-portal` (this repo only). The app signs a 10 min RS256 JWT with the key
+- PRs: GitHub App `lab-hub-portal-xmunoz` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the
-  PR pages, read contents for `/users` and `/models`, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
+  PR pages, read contents for `/users`, `/models` and the explained files, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
   tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
   Automerge merges a green portal PR like a `claude/` one; guarded paths wait for `human-approved`.
 - Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so
