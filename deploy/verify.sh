@@ -125,14 +125,36 @@ for e in json.load(sys.stdin).get("status", {}).get("inventory", {}).get("entrie
         if r.stdout: ns.add(r.stdout)
 print(" ".join(x for x in sys.argv[2].split() if x in ns))' "$KUBE_CONTEXT" "$INSPECT_NS" || true
 }
+# The lab namespaces to inspect for not-Ready list $1, each once: those of up to 3 Kustomizations,
+# real failures before ones only waiting on a dependency (a failure leaves its dependents waiting,
+# and they would hide it), then failed HelmReleases' own and target namespaces (no cap: the
+# lab namespaces are few).
+report_namespaces() {
+  local ks hr ns
+  {
+    awk -F: '/^Kustomization\/flux-system\// {n = $1; sub(/.*\//, "", n)
+      if (/dependency .* is not ready/) w[++nw] = n; else if (c++ < 3) print n}
+      END {for (i = 1; i <= nw && c < 3; i++) {print w[i]; c++}}' <<<"$1" |
+      while read -r ks; do namespaces_of "$ks"; done
+    awk -F: '/^HelmRelease\// {split($1, p, "/"); print p[2], p[3]}' <<<"$1" |
+      while read -r ns hr; do
+        echo "$ns"; k -n "$ns" get helmrelease "$hr" -o jsonpath='{.spec.targetNamespace}' 2>/dev/null || true; echo
+      done
+  } | tr ' ' '\n' | awk -v lab="$INSPECT_NS" 'BEGIN {split(lab, l, " "); for (i in l) ok[l[i]] = 1} ok[$1] && !seen[$1]++'
+}
 # A read-only view of one namespace, as lab-inspector (never Secrets).
 inspect() {
   local ns="$1" ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
   echo "== pods ($ns)"; "${ki[@]}" get pods -o wide 2>&1
   echo; echo "== warning events ($ns)"
   "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | tail -30
-  "${ki[@]}" get pods --no-headers 2>/dev/null |
-    awk '{split($2, r, "/")} $3 == "Completed" {next} ($3 != "Running" || r[1] != r[2]) && n++ < 5 {print $1}' |
+  # Up to 5 pods: the 2 newest failed ones first (a failed Job's pod is often the cause), then any
+  # other pod not Running and ready.
+  { "${ki[@]}" get pods --field-selector=status.phase=Failed --sort-by=.metadata.creationTimestamp \
+      --no-headers -o custom-columns=:metadata.name 2>/dev/null | awk '{l[NR] = $0} END {for (i = NR; i > 0 && i > NR - 2; i--) print l[i]}' || true
+    "${ki[@]}" get pods --no-headers 2>/dev/null |
+      awk '{split($2, r, "/")} $3 == "Completed" {next} $3 != "Running" || r[1] != r[2] {print $1}' || true
+  } | awk 'NF && !seen[$1]++ && n++ < 5' |
     while read -r pod; do
       echo; echo "== describe $pod"; "${ki[@]}" describe pod "$pod" 2>&1 | awk '/^Containers:/ {f = 1} f && n++ < 80'
       echo; echo "== logs $pod (last 60 lines per container)"
@@ -175,11 +197,10 @@ if [[ -n "$nr" ]]; then
   {
     echo "The VM verify agent (deploy/verify.sh) found Flux not Ready at \`$rev\` after ${waited}s."
     echo; echo "### Flux objects not Ready"; echo '```'; echo "$nr"; echo '```'
-    while read -r ks; do
-      for ns in $(namespaces_of "$ks"); do echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'; done
-    done < <(awk -F: '/^Kustomization\/flux-system\// && n++ < 3 {sub(/.*\//, "", $1); print $1}' <<<"$nr")
+    for ns in $(report_namespaces "$nr"); do echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'; done
   } >"$work/body.md"
-  fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(head -1 <<<"$nr" | cut -d: -f1)" "$work/body.md" || exit 1
+  first="$(awk '!/dependency .* is not ready/ {print; exit}' <<<"$nr")" # the failure, not a wait
+  fail "Flux not Ready at ${sha:0:7} after ${waited}s: $(cut -d: -f1 <<<"${first:-$nr}" | awk 'NR == 1')" "$work/body.md" || exit 1
   done_with
   exit 0
 fi
