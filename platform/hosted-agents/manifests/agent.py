@@ -144,11 +144,13 @@ def linked_token(subject_token, secret, post=http):
     d = d if isinstance(d, dict) else {}
     if code == 200 and d.get("access_token"):
         return d["access_token"]
-    if code == 400 and d.get("error") in ("invalid_request", "token_expired", "not_linked"):
+    # Keycloak 26.8: not linked → invalid_request "User not associated to identity provider"; no
+    # stored token → token_expired. Any other 400 is a setup fault, not the user's to fix.
+    if code == 400 and (d.get("error") == "token_expired" or "not associated" in str(d.get("error_description"))):
         return None
     if code == 400 and d.get("error") == "invalid_token":
         raise Refused("token refused by the brokering API")
-    raise Upstream(f"brokering API answered {code} {str(d.get('error', ''))[:40]}")
+    raise Upstream(f"brokering API answered {code} {str(d.get('error', ''))[:40]}: {str(d.get('error_description', ''))[:80]}")
 
 
 def sse_or_json(text):

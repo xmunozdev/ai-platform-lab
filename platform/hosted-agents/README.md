@@ -6,7 +6,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 `developer`, web tools only). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
-  `hosted: {model, maxToolCalls, role?}` (`catalog/inventory.yaml`), its tools' `agents:` in
+  `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in
   `catalog/mcp/`, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
   `manifests/kustomization.yaml` and its client in Keycloak's `contoso.json`, env, e2e Secret and
   `check-secrets.sh` (`check.sh` fails if stale). The owner creates its two Secrets (below).

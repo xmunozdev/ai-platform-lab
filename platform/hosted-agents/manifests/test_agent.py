@@ -160,11 +160,13 @@ class Linked(unittest.TestCase):
             self.assertEqual(f.model_calls, 0)
             self.assertFalse([s for s in f.seen if s[0].endswith("/mcp")])
 
-    def test_a_client_keycloak_does_not_allow_fails_the_run(self):
-        f, post = self.fake(403, {"error": "invalid_client", "error_description": "Client not allowed"})
-        with self.assertRaises(agent.Upstream):
-            self.run_agent(post)
-        self.assertEqual(f.model_calls, 0)
+    def test_a_client_keycloak_does_not_allow_or_a_setup_fault_fails_the_run(self):
+        for code, body in ((403, {"error": "invalid_client", "error_description": "Client not allowed"}),
+                           (400, {"error": "invalid_request", "error_description": "Invalid identity provider"})):
+            f, post = self.fake(code, body)
+            with self.assertRaises(agent.Upstream):
+                self.run_agent(post)
+            self.assertEqual(f.model_calls, 0)
 
     def test_the_link_answer_streams_and_the_token_is_never_logged(self):
         import contextlib, io
@@ -176,7 +178,7 @@ class Linked(unittest.TestCase):
             h.do_POST()
             h.log_request(200)
         self.assertNotIn("GH-TOKEN", err.getvalue() + h.wfile.getvalue().decode())
-        _, post = self.fake(400, {"error": "invalid_request"})
+        _, post = self.fake(400, {"error": "token_expired"})
         h = Http.handler(self, json.dumps({"stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode(),
                          jwt("contoso-assistant"), post)
         h.do_POST()

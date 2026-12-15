@@ -188,9 +188,12 @@ code, d = broker_token("contoso-coder", "CC", cc_user)
 got = d.get("access_token") == GH_TOKEN  # compared here, never printed
 gh_ok = s.check("contoso-coder's client asking Keycloak with Marta's contoso-coder token gets her GitHub token",
                 code == 200 and got, f"HTTP {code}, {'the stored token' if got else 'not the stored token'}, error {d.get('error')!r}")
-code, d = broker_token("contoso-assistant", "CA", cc_user)
-s.denial("contoso-assistant's client asking Keycloak for the same GitHub token is refused", control=gh_ok,
-         blocked=code == 403 and "access_token" not in d, why=f"HTTP {code}, error {d.get('error')!r}")
+# The token contoso-assistant holds for Marta (aud contoso-assistant): only its client's settings refuse it.
+ca_user = ct.exchange(ct.mint("marta"), audience="contoso-assistant")[1].get("access_token", "")
+code, d = broker_token("contoso-assistant", "CA", ca_user)
+s.denial("contoso-assistant's client asking Keycloak for Marta's GitHub token, with her contoso-assistant token, is refused",
+         control=gh_ok, blocked=code == 403 and d.get("error") == "invalid_client" and "access_token" not in d,
+         why=f"HTTP {code}, error {d.get('error')!r}")
 code, answer, called = coder("marta", "Use web_search for: kubernetes release")
 marta_coder = s.check("Marta (developer, GitHub linked) asking contoso-coder to use web_search gets an answer from its result",
                       code == 200 and called == "web_search" and "untrusted web content" in str(answer),
@@ -200,8 +203,8 @@ s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_
 logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
                                                                                     "-c", "keycloak", "--tail=-1")
 s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after runs that fetched it",
-        marta_coder and bool(logs) and GH_TOKEN not in logs and GH_TOKEN[:20] not in logs,
-        "the token was logged" if GH_TOKEN[:20] in logs else "no linked run or no logs to read")
+        marta_coder and bool(logs) and "ghu-e2e-fake-" not in logs,
+        "a stand-in token was logged" if "ghu-e2e-fake-" in logs else "no linked run or no logs to read")
 
 
 def agent_token(agent, var):

@@ -18,7 +18,7 @@ spec:
 # lab-gateway) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
 # proxy, oauth2-proxy, the agentgateway controller and lab-gateway proxy, contoso-hr, the
 # jira-digest token proxy, the hub portal); egress to its Postgres and, for identity provider github
-# (token and user endpoints on github.com, api.github.com), public addresses on 443.
+# (token and user endpoints on github.com, api.github.com: its only expected destination), public addresses on 443.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: keycloak}
