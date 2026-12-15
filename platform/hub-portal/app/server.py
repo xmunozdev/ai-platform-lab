@@ -33,6 +33,8 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
+import yaml
+
 import changes
 
 HERE = pathlib.Path(__file__).parent
@@ -55,7 +57,14 @@ CHECKS = ("check", "e2e", "guard")
 RECENT = 14 * 86400  # merged PRs stay listed this long
 BUDGET = "/apis/agentgateway.dev/v1alpha1/namespaces/platform/agentgatewaypolicies/lab-gateway-agent-budget"
 
+REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their realm roles
+MODELS_FILE = "platform/agentgateway/manifests/models.yaml"  # model aliases and their failover chains
+MACHINE = "service-account-"  # Keycloak's username prefix of a client's (machine) identity
+SECTIONS = (("/", "Agents"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),
+            ("/costs", "Costs"), ("/prs", "PRs"))
+
 templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.globals["sections"] = SECTIONS
 
 
 def kube(path):
@@ -191,6 +200,7 @@ def gh_request(path, token, method="GET", body=None):
 
 READ = {"pull_requests": "read", "checks": "read"}  # the PRs pages
 WRITE = {"contents": "write", "pull_requests": "write"}  # the forms: a branch, a commit, a PR
+CONTENTS = {"contents": "read"}  # pages that show files of main (users, models)
 _tokens = {}  # permissions -> (token, renew after)
 _token_lock = threading.Lock()
 
@@ -339,8 +349,14 @@ def totals(rows):
     return out
 
 
+def section(path):
+    """The sidebar entry a path belongs to (/prs/7 -> /prs)."""
+    return max((h for h, _ in SECTIONS if path == h or path.startswith(h.rstrip("/") + "/")), key=len, default="/")
+
+
 def page(request, name, status_code=200, **ctx):
-    return templates.TemplateResponse(request, name, {"user": request.headers.get("x-forwarded-email", ""), **ctx},
+    return templates.TemplateResponse(request, name, {"user": request.headers.get("x-forwarded-email", ""),
+                                                      "active": section(request.url.path), **ctx},
                                       status_code=status_code)
 
 
@@ -372,6 +388,79 @@ def user_budgets(policy):
     return default, sorted(overrides)
 
 
+def realm_users(realm, default, overrides, agent_daily):
+    """(people, machines) of the realm file: username, realm roles and daily model token budget
+    (a person's override, else the default; an agent identity's bucket). Nothing else of a user
+    (no email, name or credential) leaves this function."""
+    over = dict(overrides)
+    people, machines = [], []
+    for u in sorted(realm.get("users") or [], key=lambda u: u.get("username", "")):
+        name, roles = u.get("username", ""), sorted(u.get("realmRoles") or [])
+        if name.startswith(MACHINE):
+            agent = any(r.startswith("agent-") for r in roles)
+            machines.append({"name": name.removeprefix(MACHINE), "roles": roles,
+                             "budget": agent_daily if agent and agent_daily else None})
+        else:
+            people.append({"name": name, "roles": roles, "budget": over.get(name, default),
+                           "override": name in over})
+    return people, machines
+
+
+def leading_comment(chunk):
+    """The last paragraph of the comment a YAML document starts with, as text (a bare `#` line ends
+    a paragraph: what comes before it is about the whole section, not this document)."""
+    lines = []
+    for line in chunk.strip("\n").splitlines():
+        if not line.startswith("#"):
+            break
+        lines = lines + [line.lstrip("#").strip()] if line.strip() != "#" else []
+    return " ".join(lines)
+
+
+def models(text, prices):
+    """Model aliases of models.yaml: each alias's failover chain (provider, provider model, how long
+    a failing model sits out, the file's notes on it) and its price per 1M tokens (None: no price)."""
+    docs = {}
+    for i, chunk in enumerate(re.split(r"^---\s*$", text, flags=re.M)):
+        d = yaml.safe_load(chunk)
+        if isinstance(d, dict) and d.get("kind") == "AgentgatewayModel":  # the first comment is the file's header
+            docs[d["metadata"]["name"]] = (d.get("spec") or {}, leading_comment(chunk) if i else "")
+    out = []
+    for name, (spec, notes) in docs.items():
+        targets = (((spec.get("virtualModel") or {}).get("failover") or {}).get("targets")) or []
+        if not targets:
+            continue
+        chain = []
+        for t in sorted(targets, key=lambda t: t.get("priority", 0)):
+            ref = (t.get("modelRef") or {}).get("name", "")
+            m, why = docs.get(ref, ({}, ""))
+            ev = (((m.get("policies") or {}).get("health") or {}).get("eviction") or {})
+            chain.append({"name": ref, "provider": m.get("provider", "-"), "model": (m.get("match") or {}).get("model", "-"),
+                          "evicted": ev.get("duration", "-"), "notes": why})
+        out.append({"name": name, "chain": chain, "notes": notes, "price": prices.get(name)})
+    return sorted(out, key=lambda a: a["name"])
+
+
+def main_files(parse, *paths):
+    """parse({path: text}) of these files on main, read with a contents-only token; (None, error) if
+    GitHub isn't reachable or a file doesn't parse."""
+    conf = github_conf()
+    if conf is None:
+        return None, "GitHub isn't configured: Secret hub-portal-github is missing (README)."
+    try:
+        snap = Snapshot(installation_token(conf, CONTENTS))
+        texts = {p: snap.read(p) for p in paths}
+    except changes.Refused as e:
+        return None, f"Not on main: {e}."
+    except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
+        forget_token(e)
+        return None, f"GitHub request failed ({getattr(e, 'code', type(e).__name__)})."
+    try:
+        return parse(texts), ""
+    except (ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as e:
+        return None, f"{', '.join(paths)} on main doesn't parse ({type(e).__name__})."
+
+
 def agents_page(request):
     models = {m["metadata"]["name"]: m for m in (kube(KAGENT + "/modelconfigs") or {}).get("items", [])}
     policy = kube(BUDGET)
@@ -381,8 +470,18 @@ def agents_page(request):
 
 
 def users_page(request):
-    default, overrides = user_budgets(kube(BUDGET))
-    return page(request, "users.html", default=default, overrides=overrides)
+    policy = kube(BUDGET)
+    default, overrides = user_budgets(policy)
+    users, error = main_files(lambda f: realm_users(json.loads(f[REALM]), default, overrides, daily_tokens(policy)), REALM)
+    people, machines = users or ([], [])
+    return page(request, "users.html", default=default, overrides=overrides, people=people, machines=machines,
+                error=error)
+
+
+def models_page(request):
+    prices = json.loads(PRICES.read_text())
+    rows, error = main_files(lambda f: models(f[MODELS_FILE], prices.get("aliases", {})), MODELS_FILE)
+    return page(request, "models.html", aliases=rows or [], error=error, currency=prices.get("currency", ""))
 
 
 def mcp_page(request):
@@ -521,7 +620,8 @@ def healthz(request):
 
 
 app = Starlette(routes=[
-    Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/costs", costs_page),
+    Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/models", models_page),
+    Route("/costs", costs_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),

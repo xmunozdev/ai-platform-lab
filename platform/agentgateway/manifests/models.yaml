@@ -173,6 +173,7 @@ spec:
 # Aliases: public virtual models, each a failover chain. The lowest priority serves while
 # it is healthy; the next one takes over only when every target of the current one is evicted.
 # The retry policy (retry.yaml) re-sends the request that hit the 429, so the client gets 200.
+#
 # No Groq tier for coder: Groq's free 8K tokens/min is too small for OpenCode's prompts.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel

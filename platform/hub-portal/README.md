@@ -7,9 +7,14 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - One pod: oauth2-proxy v7.15.6 (realm `lab-admin`, client `hub-portal`, PKCE S256, host-only
   `__Host-` cookie) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
-- App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 fetched at build by checksum (`app/`).
+- App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 and highlight.js 11.11.1 fetched at build by
+  checksum, plus `app/static/app.css` (sidebar layout, cards, badges, light/dark toggle) and `app.js`.
   Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools and inventory fields: purpose,
-  owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` the users' daily model token budget (default and per-user overrides), `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
+  owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
+  contoso's people and machine identities with their realm roles (username and roles only, from the
+  realm file on main) and the users' daily model token budget (default and per-user overrides),
+  `/models` each model alias's failover chain (provider, model, eviction, the file's notes) and
+  price from `models.yaml` on main, `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
   `check`, `e2e`, `guard`, and `/prs/<n>` one of them with its changed files and diff.
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
@@ -22,7 +27,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
 - PRs: GitHub App `lab-hub-portal` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the
-  pages, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
+  PR pages, read contents for `/users` and `/models`, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
   tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
   Automerge merges a green portal PR like a `claude/` one; guarded paths wait for `human-approved`.
 - Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so

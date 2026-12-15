@@ -7,6 +7,7 @@ import base64, glob, hashlib, json, os, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 FILES = ("catalog/**/*", "platform/rovo-mcp/manifests/*.yaml", "platform/hub-portal/manifests/catalog.json",
          "platform/jira-digest/manifests/agent.yaml", "platform/agentgateway/manifests/agent-budget.yaml",
+         "platform/agentgateway/manifests/models.yaml",
          "platform/keycloak/manifests/realms/contoso.json")
 out, tree = sys.argv[1], []
 for path in sorted({p for g in FILES for p in glob.glob(g, root_dir=ROOT, recursive=True)}):
