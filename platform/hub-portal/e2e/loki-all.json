@@ -1,0 +1,8 @@
+{"status": "success", "data": {"resultType": "streams", "result": [
+  {"stream": {"service_name": "lab-gateway", "agent": "contoso-assistant", "sub": "0e2e0000-0000-4000-8000-00000000ma47",
+              "tool": "getJiraIssue", "decision": "allow", "http_response_status_code": "200"},
+   "values": [["1765880000000000000", "{}"]]},
+  {"stream": {"service_name": "lab-gateway", "agent": "jira-digest-agent", "sub": "0e2e0000-0000-4000-8000-0000000000sa",
+              "agw_ai_original_model": "fast", "decision": "deny", "http_response_status_code": "429"},
+   "values": [["1765890000000000000", "{}"]]}
+]}}

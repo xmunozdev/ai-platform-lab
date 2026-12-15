@@ -9,4 +9,5 @@ configMapGenerator:
   - name: api-mock
     namespace: portal
     files: [api-mock.conf, prom-1d.json, prom-7d.json, gh-pulls.json, gh-pull-201.json, gh-files-201.json,
-            gh-checks-sha201.json, gh-checks-sha202.json, gh-status-main.json, gh-runs-edge-check.json]
+            gh-checks-sha201.json, gh-checks-sha202.json, gh-status-main.json, gh-runs-edge-check.json,
+            loki-all.json, loki-deny.json]

@@ -1,7 +1,7 @@
-# API stand-ins (e2e only), one nginx (api-mock.conf): Grafana Cloud's Prometheus API on 8080
-# (prom-1d.json, prom-7d.json) and GitHub's on 8081 (gh-*.json, main's files from ConfigMap
-# api-mock-repo). The smoke checks the costs, PRs and status pages against these fixed answers, and the
-# forms against the writes it logs.
+# API stand-ins (e2e only), one nginx (api-mock.conf): Grafana Cloud's Prometheus and Loki APIs on
+# 8080 (prom-*.json, loki-*.json) and GitHub's on 8081 (gh-*.json, main's files from ConfigMap
+# api-mock-repo). The smoke checks the costs, activity, PRs and status pages against these fixed
+# answers, and the forms against the writes it logs.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: api-mock, namespace: portal, labels: {app: api-mock}}
