@@ -360,6 +360,13 @@ if lpout="$(python3 -m unittest discover -s platform/landing -p 'test_*.py' 2>&1
   pass "landing page ($(grep -o 'Ran [0-9]* tests' <<<"$lpout"))"
 else fail "landing page" "$lpout"; fi
 
+# --- platform/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
+if fd="$(scripts/render.sh platform/kagent-crds vm 2>/dev/null |
+  python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer)" &&
+  [[ -n "$fd" ]] && diff -q <(echo "$fd") platform/hub-portal/app/field-docs.json >/dev/null; then
+  pass "hub-portal field-docs.json matches the pinned kagent CRDs"
+else fail "hub-portal field-docs.json matches the pinned kagent CRDs" "regenerate it (platform/hub-portal/README.md)"; fi
+
 # --- platform/hosted-agents: token exchange, catalog prompt and tools only, tool-call cap ---
 if caout="$(python3 -m unittest discover -s platform/hosted-agents/manifests -p 'test_*.py' 2>&1)"; then
   pass "hosted agent runtime ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"

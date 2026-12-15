@@ -6,6 +6,7 @@
 {% for s in servers %}
 <article id="server-{{ s.target }}">
   <header><strong>{{ s.title }}</strong> <code>{{ s.target }}</code> <span class="badge">{{ s.tier }}</span>
+    <a href="/mcp/{{ s.target | urlencode }}/source" class="file-link">File, explained</a>
     <span class="badge {{ 'bad' if s.dataClass in ('confidential', 'restricted') else 'warn' if s.dataClass == 'internal' else 'ok' }}">{{ s.dataClass }}</span></header>
   <p>{{ s.description }}</p>
   <dl class="fields">

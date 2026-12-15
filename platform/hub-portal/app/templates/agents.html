@@ -23,7 +23,8 @@
 <div class="cards">
 {% for a in agents %}
 <article id="agent-{{ a.name }}">
-  <header><strong>{{ a.name }}</strong> {{ badge(a.ready) }} <span class="badge">{{ a.tier }}</span></header>
+  <header><strong>{{ a.name }}</strong> {{ badge(a.ready) }} <span class="badge">{{ a.tier }}</span>
+    {% if a.catalogued %}<a href="/agents/{{ a.name | urlencode }}/source" class="file-link">File, explained</a>{% endif %}</header>
   <dl class="fields">
     <dt>Purpose</dt><dd>{{ a.purpose }}</dd>
     <dt>Owner · tier</dt><dd>{{ a.owner }} · {{ a.tier }}</dd>
