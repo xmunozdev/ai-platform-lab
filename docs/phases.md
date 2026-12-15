@@ -72,10 +72,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
 Channels stay OpenCode + web chat; one tenant (Contoso). Limits already leave < 1.5 GB headroom:
 make room before 14 and 15 add pods.
-- **12 Audit trail** — every model and `/mcp` call becomes one record: user `sub`, agent `azp`,
-  model or tool, allow/deny, status, time; never prompts, arguments or results. Gateway access
-  logs → OTel collector → Grafana Cloud logs, a dashboard "what did agent X do as user Y".
-  No new pod.
+- **12 Audit trail** (ADR 0036) — every model and `/mcp` call becomes one record: user `sub`,
+  agent `azp`, model or tool, allow/deny, status, time; never prompts, arguments or results.
+  Gateway access logs → OTel collector → Grafana Cloud logs (free-tier retention, ~14 days), a
+  dashboard in Git "what did agent X do as user Y". No new pod.
   *Verify:* Marta's contoso-coder `web_search` shows one allow record with her `sub` and azp
   `contoso-coder`; Ana's refused call shows a deny; no record holds prompt text.
 - **13 Guardrails** — agentgateway prompt guards on the model backends (1.8: regex built-ins and
