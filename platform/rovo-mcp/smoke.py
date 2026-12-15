@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """/mcp on lab-gateway (ADRs 0019, 0020, 0025): one MCP endpoint federating the Rovo stand-in,
-contoso-hr and web-search. The gateway injects the Rovo credential (a client's Authorization never
+contoso-hr and web-search (GitHub's tools are contoso-coder's: platform/hosted-agents). The gateway injects the Rovo credential (a client's Authorization never
 reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
 and tools/call follow the read-only allowlist and the caller's roles (platform-admin lists every
 person's tool); contoso-hr gets an exchanged token (it rejects the gateway token) and its outage

@@ -1,5 +1,5 @@
-# e2e: source OCIRepository `lab` (the pushed tree), and the Rovo target pointed at the stand-in
-# (plain HTTP on 8080). Path, credential and prefix mode stay exactly as on the VM.
+# e2e: source OCIRepository `lab` (the pushed tree), and the Rovo and GitHub targets pointed at
+# the stand-in (plain HTTP on 8080, e2e/mock.js). Path, credential and prefix mode stay exactly as on the VM.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -20,3 +20,7 @@ patches:
               - {op: replace, path: /spec/mcp/targets/0/static/host, value: rovo-mcp-mock.platform.svc.cluster.local}
               - {op: replace, path: /spec/mcp/targets/0/static/port, value: 8080}
               - {op: remove, path: /spec/mcp/targets/0/static/policies/tls}
+              - {op: test, path: /spec/mcp/targets/2/name, value: github}
+              - {op: replace, path: /spec/mcp/targets/2/static/host, value: rovo-mcp-mock.platform.svc.cluster.local}
+              - {op: replace, path: /spec/mcp/targets/2/static/port, value: 8080}
+              - {op: remove, path: /spec/mcp/targets/2/static/policies}

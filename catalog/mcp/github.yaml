@@ -1,0 +1,21 @@
+# GitHub's MCP server (SaaS, read-only endpoint), behind lab-gateway's /mcp. No credential of its
+# own: the caller's GitHub token, which only a hosted agent with linkedAccount github can fetch from
+# Keycloak, reaches this target alone (linked-accounts.yaml). Edit this file, then run
+# `python3 catalog/mcp.py`.
+target: github
+title: GitHub
+description: The signed-in user's repositories, pull requests and issues, as that user (read-only)
+owner: ai-platform
+tier: external
+dataClass: internal
+url: https://api.githubcopilot.com/mcp/readonly
+auth:
+  linkedAccount: github
+tenantBinding: false
+tools:
+  - {name: get_me, access: read, roles: [developer], agents: [contoso-coder]}
+  - {name: search_pull_requests, access: read, roles: [developer], agents: [contoso-coder]}
+  - {name: pull_request_read, access: read, roles: [developer], agents: [contoso-coder]}
+  - {name: list_issues, access: read, roles: [developer], agents: [contoso-coder]}
+  - {name: search_repositories, access: read, roles: [developer], agents: [contoso-coder]}
+  - {name: get_file_contents, access: read, roles: [developer], agents: [contoso-coder]}

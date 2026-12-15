@@ -41,6 +41,9 @@
       "lastName": "Garcia",
       "enabled": true,
       "realmRoles": ["hr", "employee"],
+      "clientRoles": {
+        "account": ["manage-account"]
+      },
       "credentials": [{"type": "password", "value": "${CONTOSO_ANA_PASSWORD}", "temporary": false}]
     },
     {
@@ -51,6 +54,9 @@
       "lastName": "Martinez",
       "enabled": true,
       "realmRoles": ["finance", "employee", "manager"],
+      "clientRoles": {
+        "account": ["manage-account"]
+      },
       "credentials": [{"type": "password", "value": "${CONTOSO_LUIS_PASSWORD}", "temporary": false}]
     },
     {
@@ -61,6 +67,9 @@
       "lastName": "Lopez",
       "enabled": true,
       "realmRoles": ["employee", "developer"],
+      "clientRoles": {
+        "account": ["manage-account"]
+      },
       "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
     },
     {
@@ -71,6 +80,9 @@
       "lastName": "Admin",
       "enabled": true,
       "realmRoles": ["employee", "manager", "hr", "finance", "platform-admin", "developer"],
+      "clientRoles": {
+        "account": ["manage-account"]
+      },
       "credentials": [{"type": "password", "value": "${CONTOSO_PLATFORM_ADMIN_PASSWORD}", "temporary": false}]
     },
     {

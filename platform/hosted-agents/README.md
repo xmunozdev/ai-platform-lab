@@ -3,7 +3,7 @@
 Hosted agents (ADRs 0032, 0035): one runtime, one Deployment and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
 Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
-`developer`, web tools only). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
+`developer`, web and GitHub read tools as the user). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in
@@ -33,6 +33,10 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
+- Accepted risk (owner decision): contoso-coder reads the user's private GitHub data and also has
+  `web_search`/`web_fetch`. An instruction planted in an issue, PR, file or web page could make the
+  model put private content in a search query or fetch URL. Only the prompt defends; the GitHub
+  token itself never reaches the model.
 - The VM's realm isn't re-imported: the reconcile Job applies a new client, but the owner makes its
   Secrets first (Keycloak won't start without `keycloak-<agent>`).
 - Via `lab-gateway` a non-streamed run must answer within 30 s, else 504 (streams aren't cut).

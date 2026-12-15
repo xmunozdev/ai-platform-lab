@@ -22,7 +22,7 @@ agents:
   contoso-coder:
     owner: ai-platform
     tier: internal
-    purpose: Coding help for developers, with public web search and page reading only
+    purpose: Coding help for developers, with public web research and the user's own GitHub (read-only)
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-14

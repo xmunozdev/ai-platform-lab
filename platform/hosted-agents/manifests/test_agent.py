@@ -151,6 +151,9 @@ class Linked(unittest.TestCase):
         self.assertEqual(headers["Authorization"], "Basic " + base64.b64encode(b"contoso-assistant:SECRET").decode())
         self.assertEqual(form, "token=" + jwt("contoso-assistant").replace("=", "%3D"))
         self.assertNotIn("GH-TOKEN", json.dumps(f.last_model))  # never reaches the model
+        mcp = [h for u, h, _ in f.seen if u.endswith("/mcp")]
+        self.assertTrue(mcp and all(h.get("x-github-token") == "GH-TOKEN" for h in mcp))
+        self.assertFalse([h for u, h, _ in f.seen if u.endswith("/chat/completions") and "x-github-token" in h])
 
     def test_no_link_or_expired_token_gives_the_link_answer_and_no_model_or_tool_call(self):
         for body in ({"error": "invalid_request", "error_description": "User not associated to identity provider"},

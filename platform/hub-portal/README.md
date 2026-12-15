@@ -76,6 +76,8 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 ## Gotchas
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/mcp.py`: keep its
   fixtures inline, never read other repo files.
+- A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's
+  fixture list, or the image build (and e2e) fails.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).

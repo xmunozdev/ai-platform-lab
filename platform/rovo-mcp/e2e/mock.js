@@ -16,7 +16,13 @@
 //  - searchJiraIssuesUsingJql whose jql says "project = <KEY>" and "status != Done": those issues of
 //    the fake Contoso data (data/fake-contoso/jira.json, mounted by install.sh) as JSON text;
 //  - tools/call whose arguments contain "UNAVAILABLE": HTTP 503 (still counted), so smoke can
-//    prove the gateway doesn't retry a tool call.
+//    prove the gateway doesn't retry a tool call;
+//  - every request that carries a GitHub token (header x-github-token, or "ghu-" in Authorization)
+//    is counted (shared dict `leaks`, key "rovo"); GET /leaks returns the counts.
+// github: the GitHub MCP stand-in on /mcp/readonly (the github target, flux/e2e). 401 unless
+// Authorization is "Bearer ghu-e2e-fake-<login>", the token platform/keycloak's GitHub stand-in
+// issues; tools/call answers "mock github <tool> as <login>: …", so a smoke sees whose token
+// arrived. A request still carrying header x-github-token counts as leaks "github".
 import fs from 'fs';
 
 var TOOLS = [
@@ -44,7 +50,13 @@ function send(r, code, obj) {
 }
 function result(r, id, res) { send(r, 200, {jsonrpc: '2.0', id: id, result: res}); }
 function error(r, id, code, msg) { send(r, 200, {jsonrpc: '2.0', id: id, error: {code: code, message: msg}}); }
+function leaked(r, key) {
+  if (r.headersIn['x-github-token'] !== undefined || /ghu-/.test(r.headersIn.Authorization || '')) {
+    ngx.shared.leaks.incr(key, 1, 0);
+  }
+}
 function mcp(r) {
+  leaked(r, 'rovo');
   var want = process.env.ATLASSIAN_AUTH;
   if (!want || r.headersIn.Authorization !== want) {
     return send(r, 401, {error: 'mock: Authorization is not the atlassian-mcp Secret value'});
@@ -78,6 +90,44 @@ function mcp(r) {
       return error(r, req.id, -32601, 'mock: method not found ' + req.method);
   }
 }
+var GITHUB = ['get_me', 'search_pull_requests', 'pull_request_read', 'list_issues',
+  'search_repositories', 'get_file_contents'].map(function (n) {
+  return {name: n, description: 'GitHub ' + n + ' (read).',
+    inputSchema: {type: 'object', properties: {query: {type: 'string'}}, required: n === 'get_me' ? [] : ['query']}};
+});
+function github(r) {
+  if (r.headersIn['x-github-token'] !== undefined) ngx.shared.leaks.incr('github', 1, 0);
+  var m = (r.headersIn.Authorization || '').match(/^Bearer ghu-e2e-fake-([a-z0-9-]+)$/);
+  if (!m) return send(r, 401, {message: 'Bad credentials'});
+  if (r.method === 'DELETE') return r.return(200);
+  if (r.method !== 'POST') return r.return(405);
+  var req;
+  try { req = JSON.parse(r.requestText || ''); } catch (e) { return send(r, 400, {error: 'mock: body is not JSON'}); }
+  var p = req.params || {};
+  if (req.id === undefined) return r.return(202);
+  switch (req.method) {
+    case 'initialize':
+      r.headersOut['Mcp-Session-Id'] = 'github-mock-' + Date.now();
+      return result(r, req.id, {protocolVersion: p.protocolVersion || '2025-06-18',
+        capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'github-mcp-mock', version: '0.0.1'}});
+    case 'ping':
+      return result(r, req.id, {});
+    case 'tools/list':
+      return result(r, req.id, {tools: GITHUB});
+    case 'tools/call':
+      var prs = [{number: 7, title: 'Fix flaky test', state: 'open', user: {login: m[1]}}];
+      return result(r, req.id, {content: [{type: 'text', text: 'mock github ' + p.name + ' as ' + m[1] + ': ' +
+        JSON.stringify(prs)}], isError: false});
+    default:
+      return error(r, req.id, -32601, 'mock: method not found ' + req.method);
+  }
+}
+// GET /leaks: {"rovo"|"github": <requests that carried a GitHub token where none belongs>}.
+function leaks(r) {
+  var out = {};
+  ngx.shared.leaks.keys().forEach(function (k) { out[k] = ngx.shared.leaks.get(k); });
+  send(r, 200, out);
+}
 // "project = X AND status != Done" over the fake data: [{key, summary, status}] as JSON, else null.
 function openIssues(jql) {
   var project = jql.match(/project\s*=\s*(\w+)/), notDone = /status\s*!=\s*Done/i.test(jql);
@@ -99,4 +149,4 @@ function cloudids(r) {
   ngx.shared.cloudids.keys().forEach(function (k) { out[k] = ngx.shared.cloudids.get(k); });
   send(r, 200, out);
 }
-export default {mcp, calls, cloudids};
+export default {mcp, calls, cloudids, github, leaks};
