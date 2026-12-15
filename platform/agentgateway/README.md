@@ -72,6 +72,11 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   policy still says Accepted. Spans are metadata only (ADR 0014); the one added attribute is
   `enduser.pseudo.id: jwt.sub` (Keycloak user UUID, listener `http` only; resolve it in the
   Keycloak console).
+- **Audit records** (ADR 0036, `accessLog` in `tracing.yaml`): one OTLP log record per call to the
+  collector → Grafana Cloud Logs, with `sub`, `agent` (`azp`), `tool`, `agw.ai.original_model`
+  (alias), `decision`, status and trace ID; `error`/`mcp.error.message` are removed (they echo
+  arguments). `decision` is `deny` on a 401/403 or a gateway refusal (`proxy.error.reason`): an
+  `/mcp` allowlist refusal is HTTP 200 with a JSON-RPC error but reason `Authorization`.
 - `gen_ai.request.model` on spans/metrics is the provider model; the alias is
   `agw.ai.original_model` (spans) / `backend` (metrics).
 - Metrics on 15020 (`lab-gateway-metrics` Service), scraped by the collector; drop rules keep

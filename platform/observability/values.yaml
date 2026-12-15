@@ -1,7 +1,7 @@
 # OpenTelemetry collector, chart opentelemetry-collector 0.178.2.
 # Keys checked against `helm show values` for 0.178.2. `config` is deep-merged with the chart's
-# defaults, so the defaults we don't want (Jaeger/Zipkin receivers, the debug exporter, the logs
-# pipeline) are removed with null. Lists replace the defaults (the self-scrape job included).
+# defaults, so the defaults we don't want (Jaeger/Zipkin receivers, the debug exporter) are
+# removed with null. Lists replace the defaults (the self-scrape job included).
 mode: deployment
 replicaCount: 1
 revisionHistoryLimit: 3
@@ -102,7 +102,7 @@ config:
       spike_limit_percentage: null
   exporters:
     debug: null
-    # Appends /v1/traces and /v1/metrics to the endpoint from the Secret.
+    # Appends /v1/traces, /v1/metrics and /v1/logs to the endpoint from the Secret.
     otlp_http/grafana:
       endpoint: ${env:GRAFANA_OTLP_ENDPOINT}
       auth:
@@ -110,7 +110,11 @@ config:
   service:
     extensions: [health_check, basicauth/grafana]
     pipelines:
-      logs: null # metadata-only traces and metrics, no logs (ADR 0014)
+      # Only the gateway's audit records (ADR 0036), metadata only like the traces (ADR 0014).
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_http/grafana]
       traces:
         receivers: [otlp]
         processors: [memory_limiter, batch]
