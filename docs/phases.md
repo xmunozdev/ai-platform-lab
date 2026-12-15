@@ -67,3 +67,43 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   never merges. agentgateway 1.8.x first.
   *Verify:* on `code.lab`, Marta asks contoso-coder to fix a file → a `coder/` PR under her GitHub
   name; a merge request is refused; contoso-assistant gets no GitHub tools.
+
+## Later
+Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
+Channels stay OpenCode + web chat; one tenant (Contoso). Limits already leave < 1.5 GB headroom:
+make room before 14 and 15 add pods.
+- **12 Audit trail** — every model and `/mcp` call becomes one record: user `sub`, agent `azp`,
+  model or tool, allow/deny, status, time; never prompts, arguments or results. Gateway access
+  logs → OTel collector → Grafana Cloud logs, a dashboard "what did agent X do as user Y".
+  No new pod.
+  *Verify:* Marta's contoso-coder `web_search` shows one allow record with her `sub` and azp
+  `contoso-coder`; Ana's refused call shows a deny; no record holds prompt text.
+- **13 Guardrails** — agentgateway prompt guards on the model backends (1.8: regex built-ins and
+  a webhook, request and response): personal data (card, email, phone) masked or rejected both
+  ways; a small injection-guard webhook flags instructions hidden in tool results (web pages,
+  documents) before they reach the model. Guards are policy in Git, per model alias.
+  *Verify:* a fake card number in a prompt never reaches the model; a fetched page that says
+  "ignore your instructions" is flagged and the agent makes no further tool call; a normal turn
+  passes.
+- **14 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
+  allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
+  `embed`, one Postgres with pgvector shared with 15 (a database each). Search filters by the
+  caller's roles before ranking; answers cite the document.
+  *Verify:* Marta's search finds a manager-only policy; Ana's same query does not; the answer
+  names its source.
+- **15 Memory** — `memory` MCP server (`remember`, `recall`, `forget_me`), rows keyed by the
+  token's `sub`, written and read only as the user through `/mcp`; entries expire; hosted agents
+  load the user's memories at the start of a chat.
+  *Verify:* a preference Marta states is recalled in a new chat from OpenCode and the web chat;
+  Ana recalls nothing of Marta's; after `forget_me`, Marta recalls nothing.
+- **16 Feedback loop** — a rating on any answer (web chat thumbs, `lab feedback` in OpenCode),
+  stored with the turn under the user's `sub` for 30 days; a laptop job turns low-rated turns
+  into golden-set candidates the owner accepts by PR; quality per agent next to cost in Grafana.
+  *Verify:* a thumbs-down in either touchpoint appears as a candidate; another user cannot read
+  it; an accepted candidate runs in the CI eval gate.
+- **17 Orchestrator and human hand-off** — model `contoso` routes a request to the right hosted
+  agent by the user's roles and intent, passing the conversation; tools marked
+  `approval: required` in the catalog park the call until a different person with the right role
+  approves; the agent tells the user it is waiting.
+  *Verify:* Marta's coding request reaches contoso-coder, Ana's does not; Ana's parked action runs
+  only after her manager approves; Ana cannot approve her own.
