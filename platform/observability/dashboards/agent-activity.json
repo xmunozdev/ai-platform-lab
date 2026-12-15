@@ -1,0 +1,239 @@
+{
+  "title": "Agent activity",
+  "uid": "lab-agent-activity",
+  "tags": [
+    "lab",
+    "audit"
+  ],
+  "editable": true,
+  "description": "What did agent X do as user Y: lab-gateway's audit records (one per model or /mcp call, metadata only). Filters are regexes; sub is the Keycloak user UUID, agent the token's client (azp).",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "datasource",
+        "label": "Logs",
+        "query": "loki",
+        "current": {}
+      },
+      {
+        "type": "textbox",
+        "name": "agent",
+        "label": "Agent (azp)",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "description": "The token's Keycloak client, e.g. contoso-assistant or jira-digest-agent (regex, whole value)."
+      },
+      {
+        "type": "textbox",
+        "name": "sub",
+        "label": "User (sub)",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "description": "Keycloak user UUID (regex)."
+      },
+      {
+        "type": "textbox",
+        "name": "tool",
+        "label": "Tool",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "description": "MCP tool name (regex); empty for model calls."
+      },
+      {
+        "type": "custom",
+        "name": "decision",
+        "label": "Decision",
+        "query": "allow,deny",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Calls over time",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "description": "Gateway calls (model and /mcp) matching the filters, by decision.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (decision) (count_over_time({service_name=\"lab-gateway\"} | agent=~\"$agent\" | sub=~\"$sub\" | tool=~\"$tool\" | decision=~\"$decision\" [$__auto]))",
+          "queryType": "range",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Refusals",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "description": "deny records (401/403, or a gateway refusal such as the /mcp tool allowlist), by agent, tool and status. Ignores the decision filter.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (agent, tool, http_response_status_code) (count_over_time({service_name=\"lab-gateway\"} | agent=~\"$agent\" | sub=~\"$sub\" | tool=~\"$tool\" | decision=\"deny\" [$__auto]))",
+          "queryType": "range",
+          "legendFormat": "{{agent}} {{tool}} {{http_response_status_code}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Top tools per agent",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "description": "MCP tool calls per agent over the dashboard's time range (model calls have no tool).",
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Value",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(20, sum by (agent, tool) (count_over_time({service_name=\"lab-gateway\"} | agent=~\"$agent\" | sub=~\"$sub\" | tool=~\"$tool\" | decision=~\"$decision\" | tool!=\"\" [$__range])))",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "logs",
+      "title": "Records",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "description": "The matching audit records; the trace ID opens the call in Tempo.",
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "wrapLogMessage": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "expr": "{service_name=\"lab-gateway\"} | agent=~\"$agent\" | sub=~\"$sub\" | tool=~\"$tool\" | decision=~\"$decision\"",
+          "queryType": "range"
+        }
+      ]
+    }
+  ]
+}

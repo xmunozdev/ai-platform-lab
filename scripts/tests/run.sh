@@ -460,6 +460,16 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
 ) && pass "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't" ||
   fail "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't"
 
+# --- dashboard_fields.py: a dashboard field the access log stops emitting fails the check ---
+cp platform/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"
+python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing-same.yaml" >/dev/null &&
+  pass "dashboard_fields: a copy of the policy passes (control)" || fail "dashboard_fields: a copy of the policy passes (control)"
+sed 's/- name: decision$/- name: verdict/' platform/agentgateway/manifests/tracing.yaml >"$tmp/tracing.yaml"
+out="$(python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing.yaml")"
+grep -q "queries \`decision\`" <<<"$out" &&
+  pass "dashboard_fields: an attribute renamed in the policy fails the check" ||
+  fail "dashboard_fields: an attribute renamed in the policy fails the check" "$out"
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
