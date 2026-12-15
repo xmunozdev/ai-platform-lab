@@ -2,8 +2,9 @@
 # span, exported over OTLP gRPC to the collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: v1.8.1 adds prompt or response
 # text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
-# pseudonymous id. Two default attributes can carry upstream or client text, so they are removed
-# (below; the rovo-mcp smoke proves it).
+# pseudonymous id. Two default attributes can carry upstream or client text, and v1.8.1's standard
+# attribute agentgateway.user is the token's email (coalesce(jwt.email, jwt.sub, …)), so those
+# are removed (below; the rovo-mcp smoke proves it).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-tracing}
@@ -23,7 +24,7 @@ spec:
         # listener `chat` there is no `jwt`, the CEL fails and v1.8.1 leaves the pair out.
         add:
           - {name: enduser.pseudo.id, expression: jwt.sub}
-        remove: [mcp.error.message, mcp.resource.uri]
+        remove: [mcp.error.message, mcp.resource.uri, agentgateway.user]
     # Labels on every proxy metric (v1.8.1 can't scope them to one metric; the collector keeps
     # series bounded), for the hub portal's token costs per caller and alias:
     # - caller: an agent token's `agent-*` role (e.g. agent-jira-digest), else the token's
@@ -43,7 +44,7 @@ spec:
     # v1.8.1's default fields (method, path, status, route, `gen_ai.tool.name`, `agw.ai.original_model`
     # = the model alias, token counts, trace context) minus the ones that can carry text: `error`
     # and `mcp.error.message` (error messages, which can echo arguments), `mcp.resource.uri` and
-    # `url.query` (client-chosen). Never add llm.prompt, llm.completion, mcp.tool.arguments/result,
+    # `url.query` (client-chosen), and `agentgateway.user` (the token's email). Never add llm.prompt, llm.completion, mcp.tool.arguments/result,
     # proxy.error.message or name/email claims. Added: `sub` (pseudonymous user), `agent` (the
     # token's client), `tool`, and `decision`: `deny` for a 401/403 or a gateway refusal (JWT,
     # authorization incl. the /mcp tool allowlist, whose JSON-RPC error is an HTTP 200, rate limit,
@@ -62,4 +63,4 @@ spec:
               expression: >-
                 response.code in [401, 403] || (has(proxy.error) && proxy.error.reason in
                 ["JwtAuth", "Authorization", "ExtAuth", "RateLimit", "Guardrail"]) ? "deny" : "allow"
-          remove: [error, mcp.error.message, mcp.resource.uri, url.query]
+          remove: [error, mcp.error.message, mcp.resource.uri, url.query, agentgateway.user]
