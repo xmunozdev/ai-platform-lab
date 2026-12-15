@@ -435,6 +435,63 @@ class Status(unittest.TestCase):
         self.assertEqual(server.ci_results({"sha": "abc"}, [])[1]["result"], "no run")
 
 
+STREAMS = [
+    {"stream": {"service_name": "lab-gateway", "agent": "contoso-assistant", "sub": "u-marta", "tool": "getJiraIssue",
+                "decision": "allow", "http_response_status_code": "200"},
+     "values": [["1765800000000000000", "line"], ["1765700000000000000", "line"]]},
+    {"stream": {"service_name": "lab-gateway"},
+     "values": [["1765900000000000000", "line", {"structuredMetadata": {
+         "agent": "jira-digest-agent", "sub": "u-sa", "agw_ai_original_model": "fast", "decision": "deny"}}]]}]
+
+
+class Activity(unittest.TestCase):
+    def test_records_newest_first_with_tool_or_model_and_decision(self):
+        rows = server.audit_records(STREAMS)
+        self.assertEqual([(r["agent"], r["sub"], r["kind"], r["what"], r["decision"]) for r in rows], [
+            ("jira-digest-agent", "u-sa", "model", "fast", "deny"),
+            ("contoso-assistant", "u-marta", "tool", "getJiraIssue", "allow"),
+            ("contoso-assistant", "u-marta", "tool", "getJiraIssue", "allow")])
+        self.assertEqual(rows[0]["time"], "2025-12-16 15:46:40")
+        self.assertEqual(len(server.audit_records([{"stream": {}, "values": [[str(i), "x"] for i in range(150)]}])), 100)
+
+    def test_filters_become_exact_matches_and_anything_else_is_refused(self):
+        f = server.audit_filters({"agent": "contoso-assistant", "decision": "deny", "sub": ""})
+        self.assertEqual(server.audit_query(f), '{service_name="lab-gateway"} | agent="contoso-assistant" | decision="deny"')
+        self.assertIn("var-agent=contoso-assistant&var-decision=deny", server.dashboard_url(f))
+        for bad in ({"agent": 'x" | sub=~".*'}, {"sub": "a b"}, {"decision": "maybe"}, {"agent": "x" * 129}):
+            with self.assertRaises(changes.Refused):
+                server.audit_filters(bad)
+
+    def test_the_query_runs_with_the_logs_credentials_and_missing_keys_are_named(self):
+        import tempfile, pathlib, unittest.mock as mock
+        with tempfile.TemporaryDirectory() as d:
+            old, server.GRAFANA = server.GRAFANA, pathlib.Path(d)
+            try:
+                (pathlib.Path(d) / "password").write_text("tok")
+                self.assertEqual(server.logs_conf(), (None, None, ["logs_url", "logs_username"]))
+                (pathlib.Path(d) / "logs_url").write_text("https://logs.example/\n")
+                (pathlib.Path(d) / "logs_username").write_text("42")
+                url, auth, missing = server.logs_conf()
+                self.assertEqual((url, missing), ("https://logs.example", []))
+                self.assertEqual(base64.b64decode(auth.split()[1]).decode(), "42:tok")
+            finally:
+                server.GRAFANA = old
+        seen = {}
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, *a): return b'{"data": {"result": []}}'
+
+        def fake_open(req, timeout):
+            seen.update(url=req.full_url, auth=req.get_header("Authorization"))
+            return Resp()
+        with mock.patch.object(server.NO_REDIRECT, "open", fake_open):
+            self.assertEqual(server.loki("https://l", "Basic x", '{a="b"}', now=1000000), [])
+        self.assertTrue(seen["url"].startswith("https://l/loki/api/v1/query_range?query=%7Ba%3D%22b%22%7D&limit=100"))
+        self.assertEqual(seen["auth"], "Basic x")
+
+
 class Pages(unittest.TestCase):
     def render(self, template, **ctx):
         return server.templates.get_template(template).render(user="owner@lab", **ctx)
@@ -536,6 +593,16 @@ class Pages(unittest.TestCase):
         self.assertIn('<tr id="ci-edge-check"><td><a href="https://x/runs/9">Edge check</a>', html)
         self.assertIn('<tr id="flux-helmrelease-kagent"><td>HelmRelease</td>', html)
         self.assertIn("upgrade &lt;failed&gt;", html)
+
+    def test_activity_page_lists_records_filters_and_the_dashboard_link(self):
+        f = server.audit_filters({"decision": "deny"})
+        html = self.render("activity.html", rows=server.audit_records(STREAMS), filters=f, error="",
+                           dashboard=server.dashboard_url(f))
+        self.assertIn('<tr id="call-1"><td>2025-12-16 15:46:40</td><td>jira-digest-agent</td>', html)
+        self.assertIn('<span class="badge bad">deny</span>', html)
+        self.assertIn('tool <code>getJiraIssue</code>', html)
+        self.assertIn('<option value="deny" selected>', html)
+        self.assertIn('/d/lab-agent-activity?var-decision=deny', html)
 
     def test_markup_is_escaped(self):
         html = self.render("agents.html", agents=[{"name": "<x>", "tools": [], "budget": []}], limits=[])

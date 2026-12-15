@@ -72,6 +72,7 @@ dl.fields dd { margin: 0; overflow-wrap: anywhere; }
 .notice { padding: .75rem 1rem; border-left: 4px solid var(--portal-warn); background: var(--portal-warn-bg); border-radius: var(--pico-border-radius); }
 form.inline { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 0; }
 form.inline input { width: auto; flex: 1 1 8rem; margin: 0; }
+form.inline select { width: auto; margin: 0; }
 form.inline button { width: auto; margin: 0; padding: .35rem .75rem; }
 
 /* Badges: state at a glance. */

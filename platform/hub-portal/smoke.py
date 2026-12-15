@@ -7,6 +7,8 @@ the portal's ServiceAccount reads but can't change anything; only the public edg
 and the pod reaches public :443 only, never a private IP.
 The costs page prices Grafana's token usage per caller and model alias from the price table, shows
 "no price" for an alias missing from it, and never sends the Grafana read token to the browser.
+The activity page shows the gateway's audit records from Grafana Cloud Logs (Marta's allowed call
+as allow, a decision filter run on the server) and never sends the logs credential to the browser.
 The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
 key and tokens stay on the server. A budget form post opens one PR with one file and the portal
 user; so does a user's budget override; an unknown role, an unknown username or a post from another
@@ -15,8 +17,8 @@ portal's own Flux Kustomization Ready and main's vm-smoke and Edge check, linked
 Flux objects in flux-system but no Secret there.
 The browser is a hostNetwork curl pod on the public path; the login uses a throwaway lab-admin user.
 The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
-stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/gh-*.json); the GitHub one
-serves this checkout's files as main and logs the writes it gets."""
+stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/loki-*.json, e2e/gh-*.json);
+the GitHub one serves this checkout's files as main and logs the writes it gets."""
 import base64, html, json, os, re, secrets, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import AUTH, HUB, Browser, Contoso, Smoke
@@ -129,6 +131,33 @@ s.denial("the Grafana read token never reaches the browser (headers or body of a
          control=bool(priced) and not wrong and len(seen) == 3,
          blocked=bool(sec["password"]) and not any(sec["password"] in x or basic in x for x in seen),
          control_why="the costs page has no data from Grafana")
+
+# ---------------------------------------------------------------- activity (audit records)
+def calls(body):
+    """[(agent, sub, tool or model, decision)] of the activity page's rows."""
+    rows = [cells(body, f"call-{i}") for i in range(1, len(re.findall(r'<tr id="call-\d+">', body)) + 1)]
+    return [(c[1], c[2], c[3], c[4]) for c in rows if len(c) >= 5]
+
+
+marta_call = next(x["stream"] for x in load("e2e", "loki-all.json")["data"]["result"] if x["stream"].get("tool"))
+denied = [(x["stream"]["agent"], x["stream"]["sub"], f"model {x['stream']['agw_ai_original_model']}", "deny")
+          for x in load("e2e", "loki-deny.json")["data"]["result"]]
+act = br.get("user", f"https://{HUB}/activity") if step == "home" else None
+only_deny = br.get("user", f"https://{HUB}/activity?decision=deny") if step == "home" else None
+shown_calls = calls(act.body) if act else []
+marta_row = (marta_call["agent"], marta_call["sub"], f"tool {marta_call['tool']}", "allow")
+s.check("the activity page shows Marta's allowed tool call from the gateway's audit records as allow, linked to the "
+        "Agent activity dashboard, and filtering on deny shows only denied calls",
+        act is not None and act.st == 200 and marta_row in shown_calls
+        and re.search(r'<a id="dashboard" href="https://[^"]+/d/lab-agent-activity"', act.body) and only_deny is not None and calls(only_deny.body) == denied,
+        f"{act.brief() if act else 'no session'}; rows {shown_calls}, deny {calls(only_deny.body) if only_deny else None}")
+logs_user = s.secret("portal", "hub-portal-grafana", "logs_username")
+logs_basic = base64.b64encode(f"{logs_user}:{sec['password']}".encode()).decode()
+s.denial("the Grafana Logs credential never reaches the browser (headers or body of the activity page)",
+         control=marta_row in shown_calls,
+         blocked=bool(sec["password"]) and act is not None and only_deny is not None
+         and not any(sec["password"] in x or logs_basic in x for x in (act.raw, only_deny.raw)),
+         control_why="the activity page has no records from Grafana Logs")
 
 # ---------------------------------------------------------------- portal PRs
 pulls = load("e2e", "gh-pulls.json")
