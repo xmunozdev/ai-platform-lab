@@ -57,7 +57,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `lab-admin`): agents, MCP servers and tools, costs per agent/user/model (Grafana Cloud, price
   table in Git), the portal's PRs with checks and changed files; forms open `portal/` PRs through
   a GitHub App, automerged when green. No Kubernetes write. A public home at `lab.xmunoz.dev`
-  lists every site and who can open it, generated from Git.
+  lists every site and who can open it, generated from Git. Next: a sidebar layout with dark
+  mode; agent and MCP server files from `main` explained line by line (CRD and catalog field
+  docs); users with roles; models (aliases, failover, quotas, prices); status (Flux, `vm-smoke`,
+  Edge check); recent activity from the audit records.
   *Verify:* changing an agent's budget in the portal opens a PR, it merges, Flux applies it and the
   portal shows the new budget; a non-owner gets no page.
 - **11 Coding agent** — hosted agents share one runtime (an agent is a catalog entry; each gets its
