@@ -6,7 +6,7 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 ## Realms (`manifests/realms/`, imported at first boot)
 
 Realm `contoso` then follows Git: Job `keycloak-realm-contoso` (`manifests/reconcile.py`) applies its
-realm roles and clients (settings, `${…}` secrets, protocol mappers, scope mappings, service-account
+realm roles, identity providers and clients (settings, `${…}` secrets, protocol mappers, scope mappings, service-account
 roles) whenever the file or script changes. It never touches users, passwords, TOTP or linked
 accounts, never deletes a client or role, and leaves clients not in the file alone. Console edits to
 a client in the file are overwritten on the next run (delete the Job to re-run it now).
@@ -31,6 +31,10 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   Confidential `eval-ci-employee` (role `employee`) and `eval-ci-hr` (`employee`, `hr`): CI's
   eval identities, client credentials only, `aud: lab-gateway, lab-gateway-exchange`, token 5
   min. No secret in Git: Keycloak generates it; the owner copies it to GitHub (ADR 0030).
+  Identity provider `github` (a GitHub App), link-only: a user links GitHub in the Account Console
+  (Linked accounts) and Keycloak stores its token. Identity Brokering API V2 (`KC_FEATURES`): only a
+  confidential client with attributes `external.token.enabled`/`external.token.idp` (`contoso-coder`,
+  via `catalog/hosted.py`) may read it, with that user's token issued to it (like APIM's credential manager).
 - **Revocation lag:** the gateway validates tokens offline, so a removed role still works until
   the user's access token expires (≤ 5 min; contoso-hr's exchanged token is cached as long).
   The next token (refresh or login) carries the new roles. Faster: end the user's SSO session
@@ -62,6 +66,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   console lacks it (Job `PUT realms/master: HTTP 401`). Add it to `lab-bootstrap` as a Default
   client scope (or a `client_scope_client` row in Postgres), restart Keycloak, delete the Job.
 - `KC_BOOTSTRAP_ADMIN_*` (user and client) apply only when master is created (first boot, e2e).
+- Brokering API V2 never refreshes a stored token: GitHub App user tokens ("Expire user authorization
+  tokens") stop working after 8 h and Keycloak still returns them; a new link (or turning expiry off) fixes it.
+  Linking fails for a GitHub user with a private email unless the App reads "Email addresses".
 - A form field sent twice: Keycloak reads the first (a smoke's wrong password replaces, never appends).
 - New users get default actions even when created with that credential (Configure OTP): clear them.
 
@@ -78,5 +85,6 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 | `jira-digest-agent-client` | `client-secret` (the agent's client secret) |
 | `keycloak-hub-portal` | `client-secret` (= `portal/hub-portal-oauth` `client-secret`) |
 | `keycloak-bootstrap-client` | `client-id`, `client-secret` (master client, service account role `admin`) |
+| `keycloak-github-idp` | `client-id`, `client-secret` (the GitHub App of identity provider `github`) |
 
 Docs: keycloak.org/server/hostname · /importExport · /all-config · /securing-apps/token-exchange

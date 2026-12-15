@@ -1,7 +1,11 @@
 """The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
 One Deployment per agent (catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
 AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_ROLE (optional) the realm role a
-user needs (else 403, read from the token Keycloak's exchange returns).
+user needs (else 403, read from the token Keycloak's exchange returns). LINKED_ACCOUNT (optional) is
+a realm identity provider: after the exchange the agent fetches the user's stored token for it
+(Keycloak's Identity Brokering API V2, POST /broker/<alias>/token with its own client and the
+user's aud AGENT_NAME token) and holds it for the run only; no link or an expired token → the
+answer LINK_ANSWER, with no model or tool call.
 
 Each request carries the signed-in user's access token issued for this agent (`aud: <AGENT_NAME>`).
 The agent exchanges it at Keycloak (RFC 8693, its own confidential client AGENT_NAME) for the
@@ -41,6 +45,9 @@ CLIENT_ID = os.environ["AGENT_NAME"]
 MODEL = os.environ.get("AGENT_MODEL", "coder")
 MAX_TOOL_CALLS = int(os.environ.get("MAX_TOOL_CALLS", "8"))
 REQUIRED_ROLE = os.environ.get("REQUIRED_ROLE", "")
+LINKED_ACCOUNT = os.environ.get("LINKED_ACCOUNT", "")
+LINK_ANSWER = os.environ.get("LINK_ANSWER", f"Link {LINKED_ACCOUNT} in your Keycloak account.")
+BROKER_URL = TOKEN_URL.replace("/protocol/openid-connect/token", f"/broker/{LINKED_ACCOUNT}/token")
 MAX_BODY = 1 << 20
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
@@ -121,6 +128,29 @@ def exchange(subject_token, secret, post=http):
     if REQUIRED_ROLE and REQUIRED_ROLE not in (claims(tok).get("realm_access") or {}).get("roles", []):
         raise Forbidden(f"role {REQUIRED_ROLE} is required")
     return tok
+
+
+def linked_token(subject_token, secret, post=http):
+    """The user's stored LINKED_ACCOUNT token, or None when Keycloak has none to give (not linked,
+    or the stored token expired). Keycloak refuses any client not allowed that provider (403)."""
+    form = urllib.parse.urlencode({"token": subject_token}).encode()
+    basic = base64.b64encode(f"{CLIENT_ID}:{secret}".encode()).decode()
+    code, _, text = post(BROKER_URL, form, {"Content-Type": "application/x-www-form-urlencoded",
+                                            "Accept": "application/json", "Authorization": "Basic " + basic}, 30)
+    try:
+        d = json.loads(text)
+    except ValueError:
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    if code == 200 and d.get("access_token"):
+        return d["access_token"]
+    # Keycloak 26.8: not linked → invalid_request "User not associated to identity provider"; no
+    # stored token → token_expired. Any other 400 is a setup fault, not the user's to fix.
+    if code == 400 and (d.get("error") == "token_expired" or "not associated" in str(d.get("error_description"))):
+        return None
+    if code == 400 and d.get("error") == "invalid_token":
+        raise Refused("token refused by the brokering API")
+    raise Upstream(f"brokering API answered {code} {str(d.get('error', ''))[:40]}: {str(d.get('error_description', ''))[:80]}")
 
 
 def sse_or_json(text):
@@ -216,8 +246,12 @@ def run(user_token, messages, catalog, secret, post=http, started=None, calling=
     streamed answer's progress; name as in TOOLS_HEADER)."""
     prompt, allowed = catalog
     token = exchange(user_token, secret, post)
+    # Held in memory for this run only, never logged or sent to the model; no tool uses it yet.
+    account = linked_token(user_token, secret, post) if LINKED_ACCOUNT else ""
     if started:
         started()
+    if account is None:
+        return LINK_ANSWER, [], {}
     mcp = Mcp(token, post)
     tools = function_tools(mcp.start(), allowed)
     names = {t["function"]["name"] for t in tools}

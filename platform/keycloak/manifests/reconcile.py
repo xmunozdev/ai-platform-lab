@@ -1,15 +1,16 @@
-"""Reconciles realm contoso's clients and roles with realms/contoso.json, after --import-realm.
+"""Reconciles realm contoso's clients, roles and identity providers with realms/contoso.json, after --import-realm.
 
 --import-realm skips a realm that exists, so this applies the file's realm roles (created, and
 their description), clients (created, or updated in place: settings, secret, attributes),
 each client's protocol mappers, its realm-role scope mappings and its service account's realm
-roles (missing ones added, extra ones among the file's realm roles removed). Never users,
-passwords, credentials, sessions or linked accounts; never deletes a client or a role. Clients
+roles (missing ones added, extra ones among the file's realm roles removed), and its identity
+providers (created, or updated in place: settings and config). Never users,
+passwords, credentials, sessions or linked accounts; never deletes a client, role or provider. Clients
 that aren't in the file (the owner's, a smoke's) are left alone.
 
 Signs in to realm master as client lab-bootstrap (client credentials). A client's `${VAR}`
-secret is filled from the environment; an unset one fails the run (a literal "${...}" would be
-a secret known from Git). Logs names and counts only, never tokens or secrets. Standard library.
+secret and a provider's `${VAR}` config values are filled from the environment; an unset one
+fails the run (a literal "${...}" would be a secret known from Git). Logs names and counts only, never tokens or secrets. Standard library.
 """
 
 import json
@@ -86,6 +87,30 @@ def fill_secret(client):
     return {**client, "secret": value}
 
 
+def fill_config(provider):
+    """The identity provider with its `${VAR}` config values filled from the environment."""
+    config = {}
+    for k, v in (provider.get("config") or {}).items():
+        m = VAR.match(str(v))
+        if m and not os.environ.get(m.group(1)):
+            raise Failed(f"identity provider {provider['alias']}: ${{{m.group(1)}}} is not set")
+        config[k] = os.environ[m.group(1)] if m else v
+    return {**provider, "config": config}
+
+
+def sync_providers(realm, adm):
+    for p in realm.get("identityProviders", []):
+        p = fill_config(p)
+        path = "/identity-provider/instances/" + urllib.parse.quote(p["alias"])
+        cur = adm("GET", path, ok=(200, 404))
+        if cur is None:
+            adm("POST", "/identity-provider/instances", p)
+            print(f"identity provider {p['alias']}: created")
+        else:
+            adm("PUT", path, {**cur, **p, "config": {**(cur.get("config") or {}), **p["config"]}})
+            print(f"identity provider {p['alias']}: updated")
+
+
 def sync_roles(adm, roles, have, want, add_path, label):
     """Make `have` (role representations) hold `want` (names), touching only the file's realm roles."""
     names = {r["name"] for r in have}
@@ -115,6 +140,7 @@ def reconcile(realm, adm):
             adm("PUT", "/roles/" + urllib.parse.quote(r["name"]), {**live[r["name"]], **want})
             print(f"role {r['name']}: updated")
 
+    sync_providers(realm, adm)
     scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}
     accounts = {u["serviceAccountClientId"]: u.get("realmRoles", []) for u in realm.get("users", [])
                 if u.get("serviceAccountClientId")}
@@ -171,7 +197,7 @@ def main():
     except Failed as e:
         print(f"realm {realm['realm']}: {e}")
         return 1
-    print(f"realm {realm['realm']}: clients and roles match the file")
+    print(f"realm {realm['realm']}: clients, roles and identity providers match the file")
     return 0
 
 

@@ -93,7 +93,7 @@ s.denial("Keycloak rejects an unlabelled pod whose egress allows it", control=kc
          blocked=not s.tcp(ctl, "keycloak", 8080), control_why="a labelled client can't reach Keycloak")
 s.denial("Postgres rejects a pod other than Keycloak whose egress allows it", control=pg_ok and tgt_ok,
          blocked=not s.tcp(ctl, "keycloak-postgres", 5432), control_why="Keycloak can't reach Postgres")
-s.denial("Keycloak reaches nothing but Postgres (an open in-cluster target is unreachable)", control=tgt_ok and pg_ok,
+s.denial("Keycloak reaches no in-cluster pod but Postgres (an open target on 443 is unreachable)", control=tgt_ok and pg_ok,
          blocked=not ktcp(tip, 443), control_why="the target isn't reachable from the control pod")
 s.denial("an unlabelled probe can't reach Keycloak or Postgres", control=kc_ok and pg_ok,
          blocked=not s.tcp(none, "keycloak", 8080) and not s.tcp(none, "keycloak-postgres", 5432))

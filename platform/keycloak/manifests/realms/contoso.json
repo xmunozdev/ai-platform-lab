@@ -284,7 +284,9 @@
         "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
         "access.token.lifespan": "300",
         "oauth2.device.authorization.grant.enabled": "false",
-        "oidc.ciba.grant.enabled": "false"
+        "oidc.ciba.grant.enabled": "false",
+        "external.token.enabled": "false",
+        "external.token.idp": ""
       },
       "protocolMappers": [
         {
@@ -479,7 +481,9 @@
         "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
         "access.token.lifespan": "300",
         "oauth2.device.authorization.grant.enabled": "false",
-        "oidc.ciba.grant.enabled": "false"
+        "oidc.ciba.grant.enabled": "false",
+        "external.token.enabled": "true",
+        "external.token.idp": "github"
       },
       "protocolMappers": [
         {
@@ -516,5 +520,29 @@
     {"client": "eval-ci-employee", "roles": ["employee"]},
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
     {"client": "contoso-coder", "roles": ["employee", "developer"]}
+  ],
+  "identityProviders": [
+    {
+      "alias": "github",
+      "displayName": "GitHub",
+      "providerId": "github",
+      "enabled": true,
+      "linkOnly": true,
+      "hideOnLogin": true,
+      "trustEmail": false,
+      "storeToken": true,
+      "addReadTokenRoleOnCreate": false,
+      "authenticateByDefault": false,
+      "firstBrokerLoginFlowAlias": "first broker login",
+      "config": {
+        "clientId": "${GITHUB_IDP_CLIENT_ID}",
+        "clientSecret": "${GITHUB_IDP_CLIENT_SECRET}",
+        "baseUrl": "${GITHUB_BASE_URL}",
+        "apiUrl": "${GITHUB_API_URL}",
+        "githubJsonFormat": "true",
+        "syncMode": "LEGACY",
+        "storeTokenInSession": "false"
+      }
+    }
   ]
 }

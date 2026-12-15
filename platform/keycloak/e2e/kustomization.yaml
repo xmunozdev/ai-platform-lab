@@ -1,5 +1,5 @@
-# e2e only: the fake Secrets and the smoke helpers, applied before manifests/.
+# e2e only: the fake Secrets, the smoke helpers and the GitHub stand-in, applied before manifests/
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: identity
-resources: [secrets.yaml, network-policies.yaml]
+resources: [secrets.yaml, network-policies.yaml, github-stand-in.yaml]

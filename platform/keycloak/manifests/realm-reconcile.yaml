@@ -1,6 +1,6 @@
 # Realm contoso from Git after the first import: --import-realm skips a realm that exists, so
 # reconcile.py applies realms/contoso.json's clients (settings, secret, protocol mappers, scope
-# mappings, service-account roles) and realm roles through the admin API. Never users, passwords,
+# mappings, service-account roles), realm roles and identity providers through the admin API. Never users, passwords,
 # TOTP or linked accounts; never deletes a client or role (README "Realms").
 # - Python (standard library) in the pinned base image, no image of our own; a JVM (kcadm)
 #   doesn't fit the identity memory quota.
@@ -55,6 +55,13 @@ spec:
               valueFrom: {secretKeyRef: {name: keycloak-open-webui, key: client-secret}}
             - name: JIRA_DIGEST_AGENT_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: jira-digest-agent-client, key: client-secret}}
+            # Identity provider github's ${...} config (as in keycloak.yaml).
+            - name: GITHUB_IDP_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: keycloak-github-idp, key: client-id}}
+            - name: GITHUB_IDP_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: keycloak-github-idp, key: client-secret}}
+            - {name: GITHUB_BASE_URL, value: "https://github.com"}
+            - {name: GITHUB_API_URL, value: "https://api.github.com"}
           volumeMounts:
             - {name: app, mountPath: /app, readOnly: true}
             - {name: realms, mountPath: /realms, readOnly: true}

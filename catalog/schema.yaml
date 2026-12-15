@@ -36,3 +36,4 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   hosted.model: lab-gateway model alias the hosted agent calls.
   hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
   hosted.role: Realm role a user needs to talk to the hosted agent; others get 403.
+  hosted.linkedAccount: Realm identity provider (alias) whose stored token the hosted agent fetches for each run; no link gives a link answer.

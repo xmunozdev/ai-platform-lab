@@ -78,11 +78,11 @@ flowchart LR
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `api.lab`, `lab.xmunoz.dev` (+ `auth.lab/eval`) | Front Door / App Gateway |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
-| `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
+| `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles; users link GitHub, whose token Keycloak stores for `contoso-coder` only) | Entra ID (+ APIM credential manager) |
 | `platform/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs; agent activity dashboard in Git), metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped, a tool-call cap per agent | Foundry Agent Service with OBO |
+| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools only, fetches the user's linked GitHub token per run): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped, a tool-call cap per agent | Foundry Agent Service with OBO |
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
@@ -141,7 +141,7 @@ flowchart LR
   (TOTP, brute-force lockout; ADR 0033). A fallback gateway path and Keycloak's Service are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80),
-  cert-manager, Flux source-controller (+ :22).
+  Keycloak (GitHub, identity provider `github`), cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
   `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`,
   `lab.ai/gateway-web-client`, `lab.ai/gateway-mcp-client`, `lab.ai/otel-client`.

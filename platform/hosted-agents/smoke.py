@@ -13,12 +13,16 @@ figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee 
 no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
-contoso-coder (role developer, web tools only): Marta's web_search question is answered from the tool;
-Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
+contoso-coder (role developer, web tools only): Marta without a linked GitHub gets "Link GitHub: …" and
+no tool call; she links GitHub through Keycloak (the e2e stand-in plays GitHub; the smoke plays its
+consent page); then her web_search question is answered from the tool; contoso-coder's client gets her
+stored GitHub token from Keycloak while contoso-assistant's is refused; the token is in no agent or
+Keycloak log; Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
 while hers exchanged by contoso-assistant can (the gateway's azp rule)."""
-import json, os, re, sys
+import html, json, os, re, sys
+from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import Contoso, Smoke, jload, jwt_claims, secret_env
+from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 
@@ -32,12 +36,14 @@ outsider = s.probe("agents", "smoke-ca-outsider", {"smoke-role": "contoso-assist
 client = s.probe("platform", "smoke-ca-client", {"lab.ai/gateway-client": "true"}, image=s.CURL)
 evalpod = s.probe("platform", "smoke-ca-eval", {"gateway.networking.k8s.io/gateway-name": "public-gateway",
                                                 "smoke-role": "contoso-assistant-eval"}, image=s.CURL)
+br = Browser(s, "smoke-ca-node")  # Marta links GitHub through the public sign-in
 s.ready(gw, outsider, client, evalpod)
 ct = Contoso(s, "ca")
 if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
                            secret_env("CA", "keycloak-contoso-assistant", "client-secret"),
                            secret_env("CC", "keycloak-contoso-coder", "client-secret")]):
     s.bad("Marta's tokens", "couldn't create the smoke's copy of lab-cli")
+br_ok = br.start()
 
 
 def ask(token, question, timeout=90, pod=gw, url=URL, tools=False, model="contoso-assistant"):
@@ -127,14 +133,78 @@ else:
             f"HTTP {code}, first byte {first:.1f} s, total {total:.1f} s, {out.count('[DONE]')} [DONE] "
             f"({'control: the non-streamed run was cut' if cut else 'control failed: the run may be under 30 s'}): {said[:120]}")
 
-# ---------------------------------------------------------------- contoso-coder: role developer, web tools only
+# ---------------------------------------------------------------- contoso-coder: Marta's GitHub token
+# Identity provider github stores the token a user gets when linking GitHub. The e2e stand-in
+# (platform/keycloak/e2e) plays GitHub's server side and answers code <login> with GH_TOKEN.
 coder = lambda user, q: ask(ct.mint(user), q, pod=client, url=GW + "/chat/completions", tools=True, model="contoso-coder")
+GH_LOGIN = "martagh"
+GH_TOKEN = "ghu-e2e-fake-" + GH_LOGIN
+LINK = f"Link GitHub: https://{AUTH}/realms/contoso/account/account-security/linked-accounts"
+marta_id = ((ct.adm("GET", "/users?username=marta&exact=true") or [{}])[0]).get("id", "")
+unlink = lambda: ct.adm("DELETE", f"/users/{marta_id}/federated-identity/github") if marta_id else None
+unlink()  # a rerun's leftover link
+s.on_exit(unlink)
 code, answer, called = coder("marta", "Use web_search for: kubernetes release")
-marta_coder = s.check("Marta (developer) asking contoso-coder to use web_search gets an answer from its result",
+s.check("Marta without a linked GitHub asking contoso-coder gets the 'Link GitHub' answer and no tool call",
+        code == 200 and answer == LINK and not called, f"HTTP {code}, tools {called!r}: {str(answer)[:160]}")
+
+
+def link_github():
+    """Marta links GitHub with Keycloak's idp_link action (the Account Console's Link), the smoke
+    playing GitHub's consent page; the last answer's brief."""
+    br.new_jar("gh")
+    r = br.follow("gh", br.get("gh", f"https://{AUTH}/realms/contoso/protocol/openid-connect/auth?client_id=account-console"
+                                     f"&redirect_uri=https%3A%2F%2F{AUTH}%2Frealms%2Fcontoso%2Faccount%2F&response_type=code"
+                                     "&scope=openid&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+                                     "&code_challenge_method=S256&kc_action=idp_link:github"))  # nothing is redeemed
+    r = br.follow("gh", br.submit("gh", "password", r, username="marta",
+                                  password=s.secret("identity", "keycloak-contoso-users", "marta")))
+    act = re.search(r'action="(https://' + re.escape(AUTH) + r'/[^"]+)"', r.body)
+    if not act or "kc-continue" not in r.body:
+        return "no link confirmation: " + r.brief()
+    r = br.get("gh", "--data-urlencode", "continue=", html.unescape(act.group(1)))
+    if "/login/oauth/authorize" not in r.loc or "state" not in r.query:
+        return "no redirect to GitHub: " + r.brief()
+    return br.follow("gh", br.get("gh", f"https://{AUTH}/realms/contoso/broker/github/endpoint?code={GH_LOGIN}"
+                                        f"&state={quote(r.query['state'])}")).brief()
+
+
+step = link_github() if br_ok and marta_id else "no browser or no user marta"
+links = {f.get("identityProvider"): f.get("userName") for f in ct.adm("GET", f"/users/{marta_id}/federated-identity") or []}
+s.check("Marta links GitHub from her account (Keycloak signs in at the GitHub stand-in and stores its token)",
+        links.get("github") == GH_LOGIN, f"links {links}, last step {step}")
+
+
+def broker_token(client, var, token):
+    """Keycloak's brokering API V2 asked by client (secret in $var) with the user's token: (status, JSON)."""
+    out = ct._sh('curl -sS -m 30 -w "\n%{http_code}" -u "$1:$(printenv "$2")" -H "accept: application/json" '
+                 '--data-urlencode "token=$3" "$KC/realms/contoso/broker/github/token"', client, var, token)
+    body, _, code = out.rpartition("\n")
+    return (int(code) if code.strip().isdigit() else 0), (jload(body, {}) or {})
+
+
+cc_user = ct.exchange(ct.mint("marta"), audience="contoso-coder")[1].get("access_token", "")
+code, d = broker_token("contoso-coder", "CC", cc_user)
+got = d.get("access_token") == GH_TOKEN  # compared here, never printed
+gh_ok = s.check("contoso-coder's client asking Keycloak with Marta's contoso-coder token gets her GitHub token",
+                code == 200 and got, f"HTTP {code}, {'the stored token' if got else 'not the stored token'}, error {d.get('error')!r}")
+# The token contoso-assistant holds for Marta (aud contoso-assistant): only its client's settings refuse it.
+ca_user = ct.exchange(ct.mint("marta"), audience="contoso-assistant")[1].get("access_token", "")
+code, d = broker_token("contoso-assistant", "CA", ca_user)
+s.denial("contoso-assistant's client asking Keycloak for Marta's GitHub token, with her contoso-assistant token, is refused",
+         control=gh_ok, blocked=code == 403 and d.get("error") == "invalid_client" and "access_token" not in d,
+         why=f"HTTP {code}, error {d.get('error')!r}")
+code, answer, called = coder("marta", "Use web_search for: kubernetes release")
+marta_coder = s.check("Marta (developer, GitHub linked) asking contoso-coder to use web_search gets an answer from its result",
                       code == 200 and called == "web_search" and "untrusted web content" in str(answer),
                       f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
 code, _, _ = coder("ana", "Use web_search for: kubernetes release")
 s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
+logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
+                                                                                    "-c", "keycloak", "--tail=-1")
+s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after runs that fetched it",
+        marta_coder and bool(logs) and "ghu-e2e-fake-" not in logs,
+        "a stand-in token was logged" if "ghu-e2e-fake-" in logs else "no linked run or no logs to read")
 
 
 def agent_token(agent, var):

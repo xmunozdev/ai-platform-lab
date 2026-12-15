@@ -121,6 +121,73 @@ class Run(unittest.TestCase):
             agent.run(jwt("contoso-assistant"), [], CATALOG, "S", Fake(kc=500))
 
 
+class Linked(unittest.TestCase):
+    """LINKED_ACCOUNT: the user's stored provider token from Keycloak's brokering API, per run."""
+
+    def setUp(self):
+        for k in ("LINKED_ACCOUNT", "BROKER_URL", "LINK_ANSWER"):
+            self.addCleanup(setattr, agent, k, getattr(agent, k))
+        agent.LINKED_ACCOUNT, agent.LINK_ANSWER = "github", "Link GitHub: https://auth.example/account"
+        agent.BROKER_URL = agent.TOKEN_URL.replace("/protocol/openid-connect/token", "/broker/github/token")
+
+    def fake(self, code, body):
+        f = Fake()
+
+        def post(url, data, headers, timeout):
+            if url == agent.BROKER_URL:
+                f.seen.append((url, headers, data.decode()))
+                return code, {}, json.dumps(body)
+            return f(url, data, headers, timeout)
+        return f, post
+
+    def run_agent(self, post):
+        return agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "hi"}], CATALOG, "SECRET", post)
+
+    def test_a_linked_user_runs_and_the_agent_asks_with_its_own_client_and_the_user_token(self):
+        f, post = self.fake(200, {"access_token": "GH-TOKEN", "token_type": "bearer"})
+        text, calls, _ = self.run_agent(post)
+        self.assertTrue(text.startswith("answer:"), text)
+        url, headers, form = next(s for s in f.seen if s[0] == agent.BROKER_URL)
+        self.assertEqual(headers["Authorization"], "Basic " + base64.b64encode(b"contoso-assistant:SECRET").decode())
+        self.assertEqual(form, "token=" + jwt("contoso-assistant").replace("=", "%3D"))
+        self.assertNotIn("GH-TOKEN", json.dumps(f.last_model))  # never reaches the model
+
+    def test_no_link_or_expired_token_gives_the_link_answer_and_no_model_or_tool_call(self):
+        for body in ({"error": "invalid_request", "error_description": "User not associated to identity provider"},
+                     {"error": "token_expired", "error_description": "linked token is expired"}):
+            f, post = self.fake(400, body)
+            self.assertEqual(self.run_agent(post), ("Link GitHub: https://auth.example/account", [], {}))
+            self.assertEqual(f.model_calls, 0)
+            self.assertFalse([s for s in f.seen if s[0].endswith("/mcp")])
+
+    def test_a_client_keycloak_does_not_allow_or_a_setup_fault_fails_the_run(self):
+        for code, body in ((403, {"error": "invalid_client", "error_description": "Client not allowed"}),
+                           (400, {"error": "invalid_request", "error_description": "Invalid identity provider"})):
+            f, post = self.fake(code, body)
+            with self.assertRaises(agent.Upstream):
+                self.run_agent(post)
+            self.assertEqual(f.model_calls, 0)
+
+    def test_the_link_answer_streams_and_the_token_is_never_logged(self):
+        import contextlib, io
+        f, post = self.fake(200, {"access_token": "GH-TOKEN"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            h = Http.handler(self, json.dumps({"messages": [{"role": "user", "content": "hi"}]}).encode(),
+                             jwt("contoso-assistant"), post)
+            h.do_POST()
+            h.log_request(200)
+        self.assertNotIn("GH-TOKEN", err.getvalue() + h.wfile.getvalue().decode())
+        _, post = self.fake(400, {"error": "token_expired"})
+        h = Http.handler(self, json.dumps({"stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode(),
+                         jwt("contoso-assistant"), post)
+        h.do_POST()
+        out = h.wfile.getvalue()
+        self.assertTrue(out.startswith(b"HTTP/1.1 200 "))
+        self.assertIn(b"Link GitHub: https://auth.example/account", out)
+        self.assertIn(b"data: [DONE]", out)
+
+
 class Http(unittest.TestCase):
     """One request through Handler: the body's tools and system message never reach the model."""
 

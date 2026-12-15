@@ -78,6 +78,8 @@ class HostedAgentsTests(unittest.TestCase):
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         clients = {c["clientId"]: c for c in realm["clients"]}
         self.assertEqual(clients["hr-helper"]["secret"], "${HR_HELPER_CLIENT_SECRET}")
+        self.assertEqual(clients["hr-helper"]["attributes"]["external.token.enabled"], "false")
+        self.assertNotIn("LINKED_ACCOUNT", env)
         self.assertIn("audience hr-helper", [m["name"] for m in clients["lab-gateway-exchange"]["protocolMappers"]])
         self.assertIn("hr-helper", [m["client"] for m in realm["scopeMappings"]])
         self.assertEqual(clients["contoso-assistant"],
@@ -88,6 +90,20 @@ class HostedAgentsTests(unittest.TestCase):
                           ("platform/keycloak/e2e/secrets.yaml", "fake-hr-helper-secret-e2e")):
             self.assertIn(want, (self.tmp / rel).read_text(), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
+
+    def test_linked_account_allows_only_that_agents_client_its_stored_tokens(self):
+        self.add_agent(ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: github}"))
+        self.generate()
+        dep = next(d for d in yaml.safe_load_all((self.tmp / hosted.COMPONENT / "hr-helper.yaml").read_text())
+                   if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") for e in dep["env"]}
+        self.assertEqual(env["LINKED_ACCOUNT"], "github")
+        self.assertEqual(env["LINK_ANSWER"], "Link GitHub: " + hosted.LINKED_ACCOUNTS_URL)
+        attrs = {c["clientId"]: c["attributes"] for c in json.loads((self.tmp / hosted.REALM).read_text())["clients"]
+                 if "external.token.enabled" in c.get("attributes", {})}
+        self.assertEqual((attrs["hr-helper"]["external.token.enabled"], attrs["hr-helper"]["external.token.idp"]),
+                         ("true", "github"))
+        self.assertEqual(attrs["contoso-assistant"]["external.token.enabled"], "false")
 
     def test_removed_agent_keeps_its_client_secret(self):
         # Its client stays in the realm, so Keycloak and the reconcile Job still need its secret.
@@ -120,6 +136,8 @@ class HostedAgentsTests(unittest.TestCase):
         for entry, prompt, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), True, "maxToolCalls"),
                                     (ENTRY.replace("model: fast, ", ""), True, "model and maxToolCalls"),
                                     (ENTRY.replace("model: fast", "model: contoso-assistant"), True, "not one of"),
+                                    (ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: gitlab}"), True,
+                                     "not an identity provider"),
                                     (ENTRY, False, "no catalog/prompts/hr-helper.md")):
             with self.subTest(want=want):
                 self.setUp()
