@@ -80,6 +80,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   remediation, drift detection on, values from a generated ConfigMap with
   `substitute: disabled`).
 - Namespaces, CRDs, PVCs: `kustomize.toolkit.fluxcd.io/prune: disabled`.
-- e2e overlay patches only the source (`OCIRepository lab`) and chart registry; differences
-  from the VM go there.
+- e2e overlay changes only the source kind (`OCIRepository lab`), plus `spec.patches` for chart
+  mirrors, stand-in endpoints and the e2e issuer; differences from the VM go there.
+- No object of a listed component's `e2e/` (stand-ins, fake Secrets, smoke helpers) may be in
+  the VM build: `flux_check.py` fails on one.
 - To remove a component's objects, empty its path (`resources: []`), don't delete the folder.

@@ -35,8 +35,13 @@ case "$*" in
   *"--kubeconfig"*"describe pod"*) [[ -f "$FAKE/big" ]] && { echo Containers:; seq 1 100000; } || echo "fake-inspect: $*" ;;
   *"get gitrepository lab"*) echo "main@sha1:$(cat "$FAKE/sha") $(cat "$FAKE/digest") http://source-controller.flux-system.svc.cluster.local./artifact/lab.tar.gz" ;;
   *"get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases"*) cat "$FAKE/flux.json" ;;
-  *"get kustomization "*) echo '{"status":{"inventory":{"entries":[{"id":"platform_b_apps_Deployment","v":"v1"},{"id":"kube-system_x_apps_Deployment","v":"v1"}]}}}' ;;
-  *"--kubeconfig"*"get pods --no-headers"*) echo "b-1 0/1 CrashLoopBackOff 3 1m" ;;
+  *"get kustomization "*) ks="$*"; ks="${ks##*get kustomization }"; ks="${ks%% *}"
+    if [[ -f "$FAKE/ns-$ks" ]]; then echo "{\"status\":{\"inventory\":{\"entries\":[{\"id\":\"$(cat "$FAKE/ns-$ks")_d_apps_Deployment\"}]}}}"
+    else echo '{"status":{"inventory":{"entries":[{"id":"platform_b_apps_Deployment","v":"v1"},{"id":"kube-system_x_apps_Deployment","v":"v1"}]}}}'; fi ;;
+  *"get helmrelease "*"targetNamespace"*) echo cert-manager ;;
+  *"--kubeconfig"*"status.phase=Failed"*) [[ ! -f "$FAKE/many" ]] || echo job-x-1 ;;
+  *"--kubeconfig"*"get pods --no-headers"*) echo "b-1 0/1 CrashLoopBackOff 3 1m"
+    [[ -f "$FAKE/many" ]] && { for i in 2 3 4 5 6; do echo "b-$i 0/1 CrashLoopBackOff 3 1m"; done; echo "job-x-1 0/1 Error 0 1m"; } ;;
   *"--kubeconfig"*) echo "fake-inspect: $*" ;;
   *) echo "fake kubectl: unexpected $*" >&2; exit 1 ;;
 esac
@@ -55,6 +60,19 @@ print(json.dumps({"items": [{"kind": "Kustomization", "metadata": {"name": "b", 
              "conditions": [{"type": "Ready", "status": sys.argv[1], "message": sys.argv[2]}]}}]}))' \
     "$1" "${2:-Applied}" "$(cat "$FAKE/sha")" >"$FAKE/flux.json"
 }
+# flux_many <Kind/ns/name=message> ...: not-Ready objects at main@sha1:$(cat $FAKE/sha).
+flux_many() {
+  python3 -c 'import json, sys
+items = []
+for a in sys.argv[2:]:
+    ref, msg = a.split("=", 1); kind, ns, name = ref.split("/")
+    items.append({"kind": kind, "metadata": {"name": name, "namespace": ns, "generation": 1},
+      "spec": {"sourceRef": {"kind": "GitRepository", "name": "lab"}} if kind == "Kustomization" else {},
+      "status": {"observedGeneration": 1, "lastAppliedRevision": "main@sha1:" + sys.argv[1],
+                 "conditions": [{"type": "Ready", "status": "False", "message": msg}]}})
+print(json.dumps({"items": items}))' "$(cat "$FAKE/sha")" "$@" >"$FAKE/flux.json"
+}
+inspected() { grep '^POST /repos/o/r/issues' "$FAKE/api.log" | grep -oE 'Inspect: [a-z-]+' | cut -d' ' -f2 | tr '\n' ' '; }
 
 # --- stub GitHub API (+ the artifact): logs "METHOD path body" per request to $FAKE/api.log
 cat >"$tmp/stub.py" <<'EOF'
@@ -164,13 +182,13 @@ run env; rc=$?
 wait "$holder"
 [[ $rc == 0 && ! -s "$FAKE/api.log" && ! -s "$FAKE/kubectl.log" ]] && pass "at most one run at a time (lock)" || fail "lock" "rc=$rc $(calls)"
 
-# 8. kubectl warnings on stderr don't count as not-Ready objects.
+# 7. kubectl warnings on stderr don't count as not-Ready objects.
 echo $sha2 >"$FAKE/sha"; flux_json True; touch "$FAKE/warn"; rm -f "$tmp/home/state"
 run env; rc=$?
 [[ $rc == 0 && "$(states)" == "pending success " ]] &&
   pass "a kubectl warning on stderr doesn't block success" || fail "kubectl stderr warning blocks success" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
 
-# 9. Under systemd (SIGPIPE ignored), a long describe cut to 80 lines still reports.
+# 8. Under systemd (SIGPIPE ignored), a long describe cut to 80 lines still reports.
 echo $sha3 >"$FAKE/sha"; flux_json False "health check failed"; touch "$FAKE/big"
 run bash -c 'trap "" PIPE; exec "$@"' _ env VERIFY_READY_TIMEOUT=0; rc=$?
 body="$(grep '^POST /repos/o/r/issues' "$FAKE/api.log" | cut -d' ' -f3-)"
@@ -178,7 +196,34 @@ body="$(grep '^POST /repos/o/r/issues' "$FAKE/api.log" | cut -d' ' -f3-)"
   pass "SIGPIPE ignored: the report is cut to 80 lines and posted" || fail "SIGPIPE ignored: report posted" "rc=$rc $(states) $(tail -2 "$FAKE/out")"
 rm -f "$FAKE/warn" "$FAKE/big"
 
-# 7. The token never reaches a command line or the output.
+# 9. A real failure is inspected before the components only waiting on it, whatever its name.
+wait_msg() { echo "dependency 'flux-system/$1' is not ready"; }
+for p in a-wait:tools b-wait:agents c-wait:observability z-real:identity; do echo "${p#*:}" >"$FAKE/ns-${p%%:*}"; done
+echo $sha4 >"$FAKE/sha"; rm -f "$tmp/home/state"
+flux_many "Kustomization/flux-system/a-wait=$(wait_msg z-real)" "Kustomization/flux-system/b-wait=$(wait_msg z-real)" \
+  "Kustomization/flux-system/c-wait=$(wait_msg z-real)" "Kustomization/flux-system/z-real=Job/identity/realm-import failed"
+run env VERIFY_READY_TIMEOUT=0; rc=$?
+[[ $rc == 0 && "$(inspected)" == "identity tools agents " ]] && grep -q '"description": "Flux not Ready at 4444444 after [0-9]*s: Kustomization/flux-system/z-real' "$FAKE/api.log" &&
+  pass "a real failure is inspected and named before the dependency waits" || fail "real failure first" "rc=$rc inspected=$(inspected) $(tail -2 "$FAKE/out")"
+# Control: only dependency waits keep the API's (alphabetical) order.
+echo $sha1 >"$FAKE/sha"; rm -f "$tmp/home/state"
+flux_many "Kustomization/flux-system/a-wait=$(wait_msg x)" "Kustomization/flux-system/b-wait=$(wait_msg x)" "Kustomization/flux-system/c-wait=$(wait_msg x)"
+run env VERIFY_READY_TIMEOUT=0; rc=$?
+[[ $rc == 0 && "$(inspected)" == "tools agents observability " ]] &&
+  pass "only dependency waits: inspected in the API's order (control)" || fail "dependency waits in order" "rc=$rc inspected=$(inspected)"
+
+# 10. A failed HelmRelease's own and target namespaces are inspected; a failed Job pod's logs are
+# kept even when 5 other pods are not Running.
+echo $sha2 >"$FAKE/sha"; rm -f "$tmp/home/state"; touch "$FAKE/many"
+flux_many "HelmRelease/platform/x=install retries exhausted"
+run env VERIFY_READY_TIMEOUT=0; rc=$?
+body="$(grep '^POST /repos/o/r/issues' "$FAKE/api.log" | cut -d' ' -f3-)"
+[[ $rc == 0 && "$(inspected)" == "platform cert-manager " && "$body" == *"== logs job-x-1"* ]] &&
+  pass "a failed HelmRelease's namespaces and a failed Job pod's logs are in the report" ||
+  fail "failed HelmRelease and Job pod" "rc=$rc inspected=$(inspected) $(tail -2 "$FAKE/out")"
+rm -f "$FAKE/many" "$FAKE"/ns-*
+
+# 11. The token never reaches a command line or the output.
 grep -q fake-token "$FAKE/out" && fail "token not in the output" || pass "token not in the output"
 # shellcheck disable=SC2016 # literal text of deploy/verify.sh
 grep -q -- '-K - "$GITHUB_API$2" <<<"header = ' deploy/verify.sh &&
