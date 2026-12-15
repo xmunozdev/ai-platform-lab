@@ -1,10 +1,16 @@
 # e2e only: the Jaeger stand-in stores traces only, so metrics go to a `debug` exporter
-# (one summary line per batch); smoke reads its sent counter. Everything else is values.yaml.
+# (one summary line per batch; smoke reads its sent counter) and logs (the gateway's audit
+# records) to a detailed one, which the rovo-mcp smoke reads from the collector's log.
+# Everything else is values.yaml.
 config:
   exporters:
     debug:
       verbosity: basic
+    debug/logs:
+      verbosity: detailed
   service:
     pipelines:
       metrics:
         exporters: [debug]
+      logs:
+        exporters: [debug/logs]

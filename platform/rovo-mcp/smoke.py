@@ -7,7 +7,8 @@ person's tool); contoso-hr gets an exchanged token (it rejects the gateway token
 doesn't take Rovo down; a revoked role is
 gone after a token refresh; the unattended jira-digest agent's own client-credentials token gets
 only its two Jira tools; MCP spans carry the tool and the caller's pseudonymous id, never
-arguments, results, credentials or the user's name. A Kustomization without the site config
+arguments, results, credentials or the user's name; every call leaves one metadata-only audit
+record (allow or deny, the allowlist's refusals included). A Kustomization without the site config
 applies nothing."""
 import json, os, re, secrets, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -236,6 +237,62 @@ s.denial("the jira-digest agent's getConfluenceContent is denied at the gateway"
          control_why="Marta (employee) didn't get a result")
 s.denial("a wrong jira-digest agent secret gets no token", control=bool(agent),
          blocked=not agent_token(secrets.token_hex(12)), control_why="the right secret got no token")
+
+# ---------------------------------------------------------------- audit records (ADR 0036)
+# The gateway's access log, one OTLP record per call; e2e prints them with the collector's debug exporter.
+SEL = "app.kubernetes.io/name=opentelemetry-collector,app.kubernetes.io/instance=otel-collector"
+
+
+def records(tid):
+    """[(attributes, raw text)] of the audit records of trace tid in the collector's log."""
+    out = s.out("-n", O, "logs", "-l", SEL, "--since=30m", "--tail=-1", timeout=60)
+    blocks = [b.split("\nFlags:")[0] for b in out.split("LogRecord #")[1:]]
+    return [(dict(re.findall(r"^\s+-> ([\w./-]+): \w+\((.*)\)$", b, re.M)), b) for b in blocks if f"Trace ID: {tid}\n" in b]
+
+
+def traced(tid=None):
+    tid = tid or secrets.token_hex(16)
+    return tid, ("-H", f"traceparent: 00-{tid}-{secrets.token_hex(8)}-01")
+
+
+def audited(tool, token, tid=None):
+    """The audit records of one tools/call (only the call carries the traceparent)."""
+    tid, tp = traced(tid)
+    run(tool, {}, token=token, headers=tp)
+    return [r for r, _ in wait_until(lambda: records(tid), 30, step=3) or []]
+
+
+one = lambda recs, **want: len(recs) == 1 and all(recs[0].get(k) == v for k, v in want.items())
+marta = audited("get_my_absences", ct.token())
+mine_ok = s.check("Marta's allowed contoso-hr call is one allow record with her sub, client and tool",
+                  one(marta, decision="allow", sub=claims.get("sub"), agent=claims.get("azp"), tool="get_my_absences",
+                      **{"http.response.status_code": "200"}), str(marta)[:300])
+a_claims = jwt_claims(ana)
+a_ok = next(iter(sorted(want["ana"])), "")
+a_no = next(iter(sorted(set(ROLES) - want["ana"])), "createJiraIssue")
+a_rec, a_den = audited(a_ok, ana), audited(a_no, ana)
+s.denial(f"Ana's {a_no}, refused by the allowlist (a JSON-RPC error on HTTP 200), is one deny record",
+         control=one(a_rec, decision="allow", sub=a_claims.get("sub"), tool=a_ok),
+         blocked=one(a_den, decision="deny", sub=a_claims.get("sub")) and a_no in (a_den[0].get("tool"), a_den[0].get("gen_ai.tool.name")),
+         why=str(a_den)[:300], control_why=f"her allowed {a_ok} left no allow record: {str(a_rec)[:200]}")
+tid5, tp = traced()
+post(URL, "", call("get_my_absences", {}), token="", headers=tp)
+anon = [r for r, _ in wait_until(lambda: records(tid5), 30, step=3) or []]
+s.denial("a /mcp call without a token is one deny record with status 401", control=mine_ok,
+         blocked=one(anon, decision="deny", **{"http.response.status_code": "401"}), why=str(anon)[:300])
+# A model call with a prompt canary, plus the traced tool calls above (argument canary, echoed error).
+pcan, tid6 = "CANARY-PROMPT-4713", secrets.token_hex(16)
+s.sh(c, 'u="$1"; shift; curl -sS -m 70 -H "content-type: application/json" "$@" --data-binary @- "$u"',
+     f"http://lab-gateway.{P}.svc/v1/chat/completions", "-H", f"authorization: Bearer {ct.token()}", *traced(tid6)[1],
+     input=json.dumps({"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": f"Reply: ok {pcan}"}]}), timeout=90)
+model = wait_until(lambda: records(tid6), 30, step=3) or []
+read = {t: records(t) for t in [tid6] + ([tid, tid2] if called else [])}
+raw = "".join(b for recs in read.values() for _, b in recs).lower()
+s.denial("no audit record holds the prompt, the tool arguments, an error message or the user's name or email",
+         control=one([r for r, _ in model], decision="allow", **{"agw.ai.original_model": "fast"}) and len(pii) >= 2
+         and called and all(len(v) == 1 for v in read.values()),
+         blocked=bool(raw) and not [x for x in [pcan, canary, "CANARY-ERR-4712", "auth-ok", *pii] if x.lower() in raw],
+         why="found", control_why=f"a traced call left no single record: {[(k[:6], len(v)) for k, v in read.items()]} {str(model)[:160]}")
 
 # Revocation lags by the access token's lifetime: a refresh re-reads the roles.
 g = ct.grant("ana")

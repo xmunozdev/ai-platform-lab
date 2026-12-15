@@ -79,7 +79,7 @@ flowchart LR
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `api.lab`, `lab.xmunoz.dev` (+ `auth.lab/eval`) | Front Door / App Gateway |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles) | Entra ID |
-| `platform/observability` | OTel collector → Grafana Cloud, metadata only | Azure Monitor / App Insights |
+| `platform/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs), metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
 | `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped, a tool-call cap per agent | Foundry Agent Service with OBO |

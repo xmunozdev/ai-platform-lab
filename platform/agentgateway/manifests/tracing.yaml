@@ -1,4 +1,4 @@
-# Traces and the metrics' caller labels (ADR 0014). Traces: every request on lab-gateway gets a
+# Traces, audit records and the metrics' caller labels (ADRs 0014, 0036). Traces: every request on lab-gateway gets a
 # span, exported over OTLP gRPC to the collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: v1.8.1 adds prompt or response
 # text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
@@ -38,3 +38,28 @@ spec:
               has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r.startsWith("agent-"))
               ? jwt.realm_access.roles.filter(r, r.startsWith("agent-"))[0] : jwt.sub
           - {name: alias, expression: backend.name}
+    # Audit records (ADR 0036): one OTLP log record per call on every listener, to the collector
+    # (same ReferenceGrant as tracing), which exports them to Grafana Cloud Logs. The record keeps
+    # v1.8.1's default fields (method, path, status, route, `gen_ai.tool.name`, `agw.ai.original_model`
+    # = the model alias, token counts, trace context) minus the ones that can carry text: `error`
+    # and `mcp.error.message` (error messages, which can echo arguments), `mcp.resource.uri` and
+    # `url.query` (client-chosen). Never add llm.prompt, llm.completion, mcp.tool.arguments/result,
+    # proxy.error.message or name/email claims. Added: `sub` (pseudonymous user), `agent` (the
+    # token's client), `tool`, and `decision`: `deny` for a 401/403 or a gateway refusal (JWT,
+    # authorization incl. the /mcp tool allowlist, whose JSON-RPC error is an HTTP 200, rate limit,
+    # guardrail; proxy.error.reason tells it apart from an upstream tool error), else `allow`.
+    # A pair whose CEL fails (no `jwt` on listener chat or before auth) is left out.
+    accessLog:
+      otlp:
+        backendRef: {name: otel-collector, namespace: observability, port: 4317}
+        protocol: GRPC
+        attributes:
+          add:
+            - {name: sub, expression: jwt.sub}
+            - {name: agent, expression: jwt.azp}
+            - {name: tool, expression: mcp.tool.name}
+            - name: decision
+              expression: >-
+                response.code in [401, 403] || (has(proxy.error) && proxy.error.reason in
+                ["JwtAuth", "Authorization", "ExtAuth", "RateLimit", "Guardrail"]) ? "deny" : "allow"
+          remove: [error, mcp.error.message, mcp.resource.uri, url.query]
