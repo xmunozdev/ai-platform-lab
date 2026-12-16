@@ -14,5 +14,23 @@
     "create_pull_request",
     "web_search",
     "web_fetch"
-  ]
+  ],
+  "servers": {
+    "github": [
+      "get_me",
+      "search_pull_requests",
+      "pull_request_read",
+      "list_issues",
+      "search_repositories",
+      "get_file_contents",
+      "create_branch",
+      "create_or_update_file",
+      "push_files",
+      "create_pull_request"
+    ],
+    "web-search": [
+      "web_search",
+      "web_fetch"
+    ]
+  }
 }

@@ -28,7 +28,8 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   `catalog/mcp/*.yaml` entry lists it), offered only where `/mcp` lists them for the user. The
   caller's tools and results are dropped; its system text (ADR 0038, an Open WebUI project's
   instructions) follows the prompt as capped, fenced user preferences that can't change rules, tools or
-  citations. A run ends after `maxToolCalls` with
+  citations. `agent_tools: {"<mcp server>": false}` in the request (the catalog's `target`) drops that server's
+  tools for the run; true, unknown servers and other shapes change nothing, so a request only narrows. A run ends after `maxToolCalls` with
   "Stopped: …"; `X-Agent-Tools` lists the tools the model asked for.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;

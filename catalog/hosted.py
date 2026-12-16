@@ -101,10 +101,12 @@ def env_var(name):
 
 
 def catalog(root, name):
-    tools = [t["name"] for t in mcp.tools(mcp.load_all(root)) if name in t.get("agents", [])]
+    servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in mcp.load_all(root)}
+    servers = {k: v for k, v in servers.items() if v}
     return json.dumps({"_generated": "by catalog/hosted.py from catalog/: edit those, then run it",
                        "prompt": chat_prompt.prompt(root / f"catalog/prompts/{name}.md", root / "catalog/skills"),
-                       "tools": tools}, indent=2, ensure_ascii=False) + "\n"
+                       "tools": [t for v in servers.values() for t in v], "servers": servers},
+                      indent=2, ensure_ascii=False) + "\n"
 
 
 def manifest(name, h, root=ROOT):
