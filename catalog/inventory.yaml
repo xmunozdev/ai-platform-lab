@@ -22,11 +22,11 @@ agents:
   contoso-coder:
     owner: ai-platform
     tier: internal
-    purpose: Coding help for developers, with public web research and the user's own GitHub (read-only)
+    purpose: Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-14
-    hosted: {model: coder, maxToolCalls: 6, role: developer, linkedAccount: github}
+    hosted: {model: coder, maxToolCalls: 10, role: developer, linkedAccount: github}
   jira-digest:
     owner: ai-platform
     tier: internal

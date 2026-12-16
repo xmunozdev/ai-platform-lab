@@ -21,7 +21,9 @@ Keycloak log; Ana (no developer) gets 403; at /mcp, Marta's token exchanged by c
 while hers exchanged by contoso-assistant can (the gateway's azp rule). GitHub tools: her "open PRs"
 question is answered by the GitHub stand-in as martagh (her token reached it); her GitHub token reaches
 no other target (the Rovo stand-in counts any that does); her own lab-gateway token lists and calls no
-GitHub tool."""
+GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
+neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
+gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR."""
 import html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -214,9 +216,9 @@ s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after
         "a stand-in token was logged" if "ghu-e2e-fake-" in logs else "no linked run or no logs to read")
 
 
-def agent_token(agent, var):
-    """Marta's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent)."""
-    sub_tok = ct.exchange(ct.mint("marta"), audience=agent)[1].get("access_token", "")
+def agent_token(agent, var, user="marta"):
+    """The user's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent)."""
+    sub_tok = ct.exchange(ct.mint(user), audience=agent)[1].get("access_token", "")
     out = ct._sh('curl -sS -m 30 -u "$1:$(printenv "$2")" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
                  '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$3" '
                  '"$KC/realms/contoso/protocol/openid-connect/token"', agent, var, sub_tok)
@@ -271,6 +273,47 @@ s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub t
          control="search_pull_requests" in listed and '"tools"' in own_list,
          blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,
          why=f"azp {jwt_claims(own).get('azp')!r}: {own_call[-160:]}")
+
+# GitHub writes: contoso-coder's token only, only to coder/ branches; merge is never offered.
+MOCK = "http://rovo-mcp-mock.platform.svc:8080"
+calls = lambda: jload(s.curl(direct, MOCK + "/calls", timeout=5)[1], {}) or {}
+repo = {"owner": GH_LOGIN, "repo": "demo"}
+pr_args = {**repo, "title": "Fix README typo", "head": "coder/fix-typo", "base": "main"}
+cc_w = agent_token("contoso-coder", "CC")
+reached = lambda tool, a, b: b.get(f"github:{tool}", 0) - a.get(f"github:{tool}", 0)
+before = calls()
+branch = mcp_tool(cc_w, "create_branch", GH_TOKEN, {**repo, "branch": "coder/fix-typo", "from_branch": "main"})
+commit = mcp_tool(cc_w, "create_or_update_file", GH_TOKEN, {**repo, "path": "README.md", "content": "Fixed",
+                                                            "message": "Fix typo", "branch": "coder/fix-typo"})
+pr = mcp_tool(cc_w, "create_pull_request", GH_TOKEN, pr_args)
+after = calls()
+flow = {t: reached(t, before, after) for t in ("create_branch", "create_or_update_file", "create_pull_request")}
+opened = s.check("Marta's contoso-coder token creates coder/fix-typo, commits to it and opens a PR into main (GitHub stand-in, as martagh)",
+                 all(n == 1 for n in flow.values()) and f"as {GH_LOGIN}: opened PR 8 from coder/fix-typo into main" in pr,
+                 f"reached GitHub {flow}: {pr[-120:]}")
+cc_list = mcp_tool(cc_w, github=GH_TOKEN)
+merge = mcp_tool(cc_w, "merge_pull_request", GH_TOKEN, {**repo, "pullNumber": "8"})
+to_main = mcp_tool(cc_w, "create_or_update_file", GH_TOKEN,
+                   {**repo, "path": "README.md", "content": "x", "message": "fix", "branch": "main"})
+workflow = mcp_tool(cc_w, "push_files", GH_TOKEN, {**repo, "branch": "coder/fix-typo", "message": "ci",
+                                                   "files": [{"path": ".github/workflows/x.yml", "content": "on: push"}]})
+last = calls()
+s.denial("the same token gets no merge_pull_request listed, and calling it is refused before GitHub",
+         control=opened and '"create_pull_request"' in cc_list,
+         blocked='"merge_pull_request"' not in cc_list and "unknown resource" in merge and reached("merge_pull_request", after, last) == 0,
+         why=f"reached GitHub {reached('merge_pull_request', after, last)}x: {merge[-160:]}")
+s.denial("its create_or_update_file to branch main is refused at the gateway (coder/ branches only)",
+         control=opened, blocked="branches starting with coder/" in to_main and reached("create_or_update_file", after, last) == 0,
+         why=f"reached GitHub {reached('create_or_update_file', after, last)}x: {to_main[-160:]}")
+s.denial("its push_files of a workflow (.github/) to coder/fix-typo is refused at the gateway",
+         control=opened, blocked="under .github/ are not allowed" in workflow and reached("push_files", after, last) == 0,
+         why=f"reached GitHub {reached('push_files', after, last)}x: {workflow[-160:]}")
+others = {"contoso-assistant": agent_token("contoso-assistant", "CA"), "own lab-gateway": ct.mint("marta"),
+          "Ana's contoso-coder": agent_token("contoso-coder", "CC", user="ana")}
+tried = {k: mcp_tool(t, "create_pull_request", GH_TOKEN, pr_args) for k, t in others.items()}
+s.denial("create_pull_request with Marta's contoso-assistant or own token, or Ana's (no developer) contoso-coder token, is refused",
+         control=opened, blocked=all("opened PR" not in v and "unknown resource" in v for v in tried.values()),
+         why="; ".join(f"{k}: {v[-80:]}" for k, v in tried.items()))
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

@@ -3,7 +3,7 @@
 Hosted agents (ADRs 0032, 0035): one runtime, one Deployment and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
 Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
-`developer`, web and GitHub read tools as the user). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
+`developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in

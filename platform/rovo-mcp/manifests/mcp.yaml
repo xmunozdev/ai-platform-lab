@@ -45,7 +45,7 @@ spec:
         static:
           host: api.githubcopilot.com
           port: 443
-          path: /mcp/readonly
+          path: /mcp/
           protocol: StreamableHTTP
           policies:
             tls: {}

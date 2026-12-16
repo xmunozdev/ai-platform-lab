@@ -303,7 +303,7 @@ class Changes(unittest.TestCase):
             with self.assertRaisesRegex(changes.Refused, why):
                 changes.role_change(self.repo.get, set(self.repo), tool, role)
         self.repo["catalog/mcp/rovo.yaml"] = self.repo["catalog/mcp/rovo.yaml"].replace("access: read", "access: write")
-        with self.assertRaisesRegex(changes.Refused, "write tool"):
+        with self.assertRaisesRegex(changes.Refused, "access write: only"):
             changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr")
 
 

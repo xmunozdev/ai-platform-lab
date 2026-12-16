@@ -15,7 +15,7 @@ marked blocks here.
 - `manifests/mcp.yaml`: `AgentgatewayBackend lab-mcp` → `mcp.atlassian.com/v2/mcp`;
   HTTPRoute `/mcp`. Backend auth **overwrites** `Authorization` with Secret `atlassian-mcp`
   (no prefix, so `Basic …` is sent as-is). Target `contoso-hr` → `contoso-hr.tools:8080/mcp`;
-  `github` → `api.githubcopilot.com/mcp/readonly` (GitHub's read-only MCP server);
+  `github` → `api.githubcopilot.com/mcp/` (GitHub's MCP server; the allowlist hides all but ten tools);
   `web-search` → `web-search.tools:8080/mcp` with no credential (`auth: none`).
   `prefixMode: Never` keeps the servers' tool names (unique across targets). `FailOpen`: a
   target that is down only hides its tools.
@@ -31,17 +31,19 @@ marked blocks here.
 - Backend credentials are applied per request: a stateful session never carries another
   route's (upstream advisory GHSA-gghm-86rw-mm23).
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
-  the read tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
+  the tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `developer` with `azp`
-  `contoso-coder` → the six GitHub tools (only the agent holds the token); `agent-jira-digest` (an agent's
+  `contoso-coder` → six GitHub read and four write tools (only the agent holds the token); `agent-jira-digest` (an agent's
   client-credentials token) → `searchJiraIssuesUsingJql`, `getJiraIssue`. A hosted agent's token
   (`azp` = its client) gets only the tools whose catalog entry lists it (`contoso-coder`: the web
   and GitHub tools), whatever the user's roles; a tool without `agents` is refused to every hosted agent. The
   azp clause has no `has(jwt.azp)` guard on purpose: no `azp` fails the rule (closed). Filters
   `tools/list`; other calls
   get JSON-RPC error "unknown resource" and never reach a target. Rovo's token scopes and
-  contoso-hr's row filter are the second layer. `check-allowlist.sh` requires a role on every
-  rule and rejects write verbs (runs before install).
+  contoso-hr's row filter are the second layer. GitHub writes (ADR 0037): the first guardrail in
+  `tenant-binding.yaml` rejects a write tool whose branch (`head` for a PR) doesn't start with
+  `coder/`; merge, delete and settings tools are never allowed. `check-allowlist.sh` requires a role on
+  every rule and rejects write verbs except those four, each only in an agent-only rule (runs before install).
 - `manifests/tenant-binding.yaml`: MCP guardrails set `arguments.cloudId` from Flux
   `${cloudId}` (ConfigMap `flux-system/lab-settings`) and hide it from schemas. Only the
   **first** guardrails policy per backend is used: add processors here.

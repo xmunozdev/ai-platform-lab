@@ -78,6 +78,8 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
   fixtures inline, never read other repo files.
 - A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
+- That test also asserts `catalog/mcp.py`'s refusal messages: after changing mcp.py, run it in a temp dir
+  holding `app/*` and `catalog/mcp.py` (`python -m unittest test_server`); `check.sh` doesn't.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).

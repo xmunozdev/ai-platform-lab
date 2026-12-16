@@ -18,7 +18,7 @@ mcp:  # catalog/mcp/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR
   tenantBinding: true pins every call to the lab's Atlassian site (cloudId set by the gateway); false skips it.
   tools: The server's tools the gateway lets through; any other tool is refused.
   tools.name: Tool name as the server exposes it; unique across all servers.
-  tools.access: read - only read tools are allowed (ADR 0003).
+  tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037).
   tools.roles: Realm-contoso roles allowed to call the tool; the gateway refuses everyone else.
   tools.agents: Agents that enable the tool (their prompts and toolNames); access is still checked by role.
 agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
