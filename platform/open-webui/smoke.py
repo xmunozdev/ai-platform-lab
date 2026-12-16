@@ -9,8 +9,10 @@ searching turn shows its step and a web_search entry (listener http's answer has
 WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended the agent
 calls no tool; the chat offers only the hosted agents (a bare alias is refused); risky features and
 built-in web search are off; chat history
-survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
-web chat (Ana spends through contoso-assistant), and role platform-admin has none and is Open WebUI's admin; listener web takes only
+survives a pod replacement; Marta's private Projects (a folder with instructions and a file): her project chat answers from the
+file's text and her instructions reach the agent, a chat outside it doesn't, a file over 10 MB is refused, her folder and
+file survive the pod replacement, and neither Ana nor platform-admin (no Open WebUI admin) can read them; one daily token budget per user spans OpenCode's listener and the
+web chat (Ana spends through contoso-assistant), and role platform-admin has none; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -157,6 +159,64 @@ s.denial("Marta's chat on the bare alias fast is refused; the same chat on conto
          control_why=f"contoso-assistant: {code} '{reply[:120]}'")
 
 
+# ---------------------------------------------------------------- Projects (private folders)
+NOTE = "Project note: the VPN pilot codename is KESTREL-7731."
+PREF = "Answer in Spanish."
+bearer = lambda tok: ["-H", f"Authorization: Bearer {tok}"]
+
+
+def upload(tok, name, text="", megabytes=0):
+    """(status, file id) of an upload of one text file by the chat client (a `megabytes` of 'a' if set)."""
+    s.sh(chat, 'if [ "$3" -gt 0 ]; then head -c "$(($3 * 1048576))" /dev/zero | tr "\\0" a > "/tmp/$1"; else printf "%s" "$2" > "/tmp/$1"; fi',
+         name, text, str(megabytes))
+    code, out = s.curl(chat, OW + "/api/v1/files/?process=true&process_in_background=false", *bearer(tok), "-F", f"file=@/tmp/{name}", timeout=120)
+    d = jload(out, {})
+    return code, (d.get("id", "") if isinstance(d, dict) else "")
+
+
+proj = {"folder": "", "file": ""}
+if signed_in:
+    fcode, fid = upload(token, "smoke-ow-note.txt", NOTE)
+    code, d = api("POST", "/api/v1/folders/", token, json.dumps({"name": "smoke-ow-project"}))
+    proj["folder"] = d.get("id", "") if isinstance(d, dict) and code == 200 else ""
+    if proj["folder"] and fcode == 200 and fid:
+        proj["file"] = fid
+        api("POST", f"/api/v1/folders/{proj['folder']}/update", token, json.dumps(
+            {"data": {"system_prompt": PREF, "files": [{"type": "file", "id": fid, "name": "smoke-ow-note.txt"}]}}))
+    s.on_exit(lambda: [api("DELETE", f"/api/v1/folders/{proj['folder']}", token) if proj["folder"] else None,
+                       api("DELETE", f"/api/v1/files/{proj['file']}", token) if proj["file"] else None])
+
+
+def project_chat(folder, message="What is the VPN pilot codename?"):
+    """(status, answer) of a chat turn on contoso-assistant in a saved chat inside `folder` (none: outside any)."""
+    code, d = api("POST", "/api/v1/chats/new", token, json.dumps(
+        {"chat": {"title": "smoke-ow-project", "messages": []}, **({"folder_id": folder} if folder else {})}))
+    cid = d.get("id", "") if isinstance(d, dict) else ""
+    if code != 200 or not cid:
+        return code, f"no chat: {str(d)[:100]}"
+    chats.append(cid)
+    code, d = api("POST", "/api/chat/completions", token, json.dumps(
+        {"model": "contoso-assistant", "stream": False, "chat_id": cid, "messages": [{"role": "user", "content": message}]}))
+    return code, (((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "") if isinstance(d, dict) else str(d)[:120]
+
+
+if not proj["file"]:
+    s.skip("Marta's project chat answers from the project's file", "control: the project or its file couldn't be created")
+    in_project = False
+else:
+    code, inside = project_chat(proj["folder"])
+    code0, outside = project_chat("")
+    in_project = s.check("Marta's chat in her project gets the project's file text and her instructions reach the agent; the same chat outside it gets neither",
+                         code == 200 and "KESTREL-7731" in inside and f"(preferences: {PREF})" in inside
+                         and code0 == 200 and "KESTREL" not in outside and "preferences" not in outside,
+                         f"inside {code}: {inside[-160:]}; outside {code0}: {outside[-160:]}")
+big = upload(token, "smoke-ow-big.txt", megabytes=11) if signed_in else (0, "")
+if big[1]:
+    api("DELETE", f"/api/v1/files/{big[1]}", token)
+s.denial("a file over 10 MB is refused by Open WebUI; the project's small file was accepted", control=bool(proj["file"]),
+         blocked=big[0] == 413 and not big[1], why=f"upload answered {big[0]}")
+
+
 def turn(title, message="What are my absences?"):
     """A chat turn as the signed-in user through the edge on model contoso-assistant: the hosted agent
     calls /mcp and model coder (the e2e mock calls the tool named in the message). Returns (saved
@@ -248,6 +308,12 @@ else:
     code, lst = api("GET", "/api/v1/chats/", token)
     s.check("a chat is still listed after its pod is replaced",
             code == 200 and isinstance(lst, list) and cid in [c.get("id") for c in lst], f"{code} {str(lst)[:120]}")
+    if proj["file"]:
+        fc, fd = api("GET", f"/api/v1/folders/{proj['folder']}", token)
+        cc_, cd = api("GET", f"/api/v1/files/{proj['file']}/data/content", token)
+        s.check("Marta's project, its instructions and its file are still there after the pod is replaced",
+                fc == 200 and (fd.get("data") or {}).get("system_prompt") == PREF and cc_ == 200 and NOTE in str(cd),
+                f"folder {fc}, file {cc_}: {str(fd)[:100]} {str(cd)[:100]}")
 
 # ---------------------------------------------------------------- network
 def ptcp(app, host, port):
@@ -337,11 +403,18 @@ s.denial("the web chat refuses Ana's model calls too (one budget per user across
          control=bool(ana and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(ana) == (False, True),
          control_why="Marta's web chat failed (or a sign-in failed)")
 
-# ---------------------------------------------------------------- platform-admin: admin, no budget
+# ---------------------------------------------------------------- platform-admin: a plain user with no budget
 pa = signin("platform-admin")
 pa_role = (api("GET", "/api/v1/auths/", pa)[1] or {}).get("role") if pa else None
-s.denial("Open WebUI admin is role platform-admin's: platform-admin signed in at code.lab is admin, Marta a user",
-         control=pa_role == "admin", blocked=signed_in, control_why=f"platform-admin's role: {pa_role}")
+reads = lambda tok: (api("GET", f"/api/v1/folders/{proj['folder']}", tok)[0], api("GET", f"/api/v1/files/{proj['file']}/data/content", tok)[0])
+mine = reads(token) if proj["file"] else (0, 0)
+# Sharing is off: granting Ana access is refused, and her reads stay refused.
+share = api("POST", f"/api/v1/folders/{proj['folder']}/access/update", token, json.dumps(
+    {"access_grants": [{"principal_type": "user", "principal_id": "*", "permission": "read"}]}))[0] if proj["file"] else 0
+s.denial("Marta's project and its file are private: Ana's and platform-admin's reads (platform-admin is a plain user, not an Open WebUI admin) get 404",
+         control=mine == (200, 200) and bool(ana and pa), blocked=pa_role == "user" and share != 200 and reads(ana) == (404, 404) and reads(pa) == (404, 404),
+         why=f"platform-admin's role {pa_role}, sharing {share}, Ana {reads(ana) if ana else None}, platform-admin {reads(pa) if pa else None}",
+         control_why=f"Marta's own reads {mine} or a sign-in failed")
 # Past the users' daily budget (20000 in e2e) in one call; Ana, past hers above, is refused.
 # platform-admin's contoso token for listener http (the web chat has no alias to spend on).
 pa_cli = ct_ok and (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '

@@ -51,8 +51,8 @@ spec:
             - {name: ENABLE_PERSISTENT_CONFIG, value: "false"}
             # Auth (ADR 0031): code.lab reaches Open WebUI directly; the user signs in to realm contoso
             # (client open-webui, PKCE). No password sign-in or sign-up, no trusted header
-            # (X-Forwarded-Email is ignored). Roles come from the ID token's `roles`: platform-admin -> admin,
-            # employee -> user, the rest pending.
+            # (X-Forwarded-Email is ignored). Roles come from the ID token's `roles`: employee -> user,
+            # the rest pending; nobody is admin (see OAUTH_ADMIN_ROLES).
             - {name: WEBUI_ADMIN_EMAIL, value: owner@lab.xmunoz.dev}
             - {name: WEBUI_ADMIN_NAME, value: Owner}
             - {name: DEFAULT_USER_ROLE, value: pending}
@@ -71,7 +71,9 @@ spec:
             - {name: ENABLE_OAUTH_ROLE_MANAGEMENT, value: "true"}
             - {name: OAUTH_ROLES_CLAIM, value: roles}
             - {name: OAUTH_ALLOWED_ROLES, value: employee}
-            - {name: OAUTH_ADMIN_ROLES, value: platform-admin}
+            # No role maps to admin: an Open WebUI admin reads every user's folders and files (admin
+            # checks that ENABLE_ADMIN_CHAT_ACCESS doesn't cover), and config is env-only anyway.
+            - {name: OAUTH_ADMIN_ROLES, value: ""}
             - {name: ENABLE_SIGNUP, value: "false"}
             - {name: ENABLE_LOGIN_FORM, value: "false"}
             # The login form setting only hides the form; this refuses /api/v1/auths/signin (403).
@@ -122,7 +124,19 @@ spec:
             - {name: ANONYMIZED_TELEMETRY, value: "false"}
             # No built-in web search: the hosted agent searches with web_search/web_fetch, as the user.
             - {name: ENABLE_WEB_SEARCH, value: "false"}
+            # Projects (folders with instructions and files), private to their owner: a file's text goes
+            # into the user message whole (no embeddings, no vector DB); the folder's instructions reach
+            # the agent as a system message. Folder files are only added in `legacy` function-calling mode
+            # (the default `native` leaves them to built-in tools, which are off).
             - {name: BYPASS_EMBEDDING_AND_RETRIEVAL, value: "true"}
+            # A project turn with files would otherwise first ask the model for search queries.
+            - {name: ENABLE_RETRIEVAL_QUERY_GENERATION, value: "false"}
+            - {name: DEFAULT_MODEL_PARAMS, value: '{"function_calling": "legacy"}'}
+            - {name: RAG_FILE_MAX_SIZE, value: "10"}
+            - {name: RAG_FILE_MAX_COUNT, value: "10"}
+            - {name: FOLDER_MAX_FILE_COUNT, value: "10"}
+            - {name: ENABLE_ADMIN_CHAT_ACCESS, value: "false"}
+            - {name: USER_PERMISSIONS_FOLDERS_ALLOW_SHARING, value: "false"}
           resources:
             requests: {cpu: 100m, memory: 384Mi}
             limits: {cpu: "1", memory: 640Mi}

@@ -17,7 +17,7 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   ends). No users in Git: the owner creates theirs with email `owner@lab.xmunoz.dev`, verified.
 - **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, developer;
   manager of Marta), `marta` (employee, developer), `platform-admin` (the four + `developer` + role
-  `platform-admin`: Open WebUI admin, no model budget). `developer` may use `contoso-coder` and lab-gateway's raw aliases.
+  `platform-admin`: no model budget). `developer` may use `contoso-coder` and lab-gateway's raw aliases.
   Public client `lab-cli` (PKCE S256, loopback redirect, `aud: lab-gateway,
   lab-gateway-exchange`, the four roles + `platform-admin`, `developer`). Token 5 min, SSO idle
   30 min / max 10 h.

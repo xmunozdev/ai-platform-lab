@@ -16,7 +16,7 @@ sites:
     url: https://code.lab.xmunoz.dev/
     about: >-
       Open WebUI: the hosted agents (contoso-assistant; contoso-coder for developers), with
-      the MCP tools of the signed-in user's roles. Role platform-admin is the chat's admin.
+      the MCP tools of the signed-in user's roles, and private Projects (instructions and files).
     enterprise: Copilot Chat / an internal ChatGPT
     access: {roles: [employee]}
   - name: Model API and MCP
