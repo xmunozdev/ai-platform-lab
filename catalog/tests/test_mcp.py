@@ -16,6 +16,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("catalog_mcp", ROOT / "catalog" / "mcp.py")
 mcp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mcp)
+import sys
+sys.path.insert(0, str(ROOT / "catalog"))
+import chat_prompt  # noqa: E402
 HR = (ROOT / "catalog/mcp/contoso-hr.yaml").read_text()
 TOOL = "  - {name: get_my_absences, access: read, roles: [employee]}\n"
 
@@ -49,7 +52,7 @@ class McpCatalogTests(unittest.TestCase):
     def test_hand_edit_is_stale(self):
         self.assertEqual(mcp.stale(self.tmp), [])
         self.edit(f"{mcp.MANIFESTS}/tool-allowlist.yaml", '"hr", "finance"', '"hr", "finance", "employee"')
-        self.edit("catalog/README.md", "`cite-sources`, `web-research` |", "`cite-sources` |")
+        self.edit("catalog/README.md", "`cite-sources`, `web-research`, `absence-summary` |", "`cite-sources` |")
         self.assertEqual(mcp.stale(self.tmp), [f"{mcp.MANIFESTS}/tool-allowlist.yaml", "catalog/README.md"])
 
     def test_catalog_edit_without_rerun_is_stale(self):
@@ -207,8 +210,8 @@ class McpCatalogTests(unittest.TestCase):
                          {k: v for k, v in before.items() if k != "get_salary_bands"})
 
     def test_an_unknown_server_or_tool_in_an_agents_tools_is_rejected(self):
-        self.inventory_rejects("tools: 'contoso-hrr': no server 'contoso-hrr'", "tools: [atlassian, contoso-hr,",
-                               "tools: [atlassian, contoso-hrr,")
+        self.inventory_rejects("tools: 'contoso-hrr:get_team_absences': no server 'contoso-hrr'", "tools: [atlassian, contoso-hr:get_team_absences,",
+                               "tools: [atlassian, contoso-hrr:get_team_absences,")
         self.setUp()
         self.inventory_rejects("tools: 'github:get_meh': server github has no tool 'get_meh'", "tools: [github, web-search]",
                                "tools: [github:get_meh, web-search]")
@@ -217,16 +220,56 @@ class McpCatalogTests(unittest.TestCase):
         self.inventory_rejects("tool get_me: auth linkedAccount needs an agent", "tools: [github, web-search]",
                                "tools: [github:create_branch, web-search]")
 
-    def test_agent_skills_come_from_its_prompt(self):
-        self.assertEqual(mcp.agent_skills(self.tmp, "contoso-assistant"), ["cite-sources", "web-research"])
-        self.edit("catalog/prompts/contoso-assistant.md", "load the `web-research` skill and follow it", "search")
+    def add_skill(self, tools, name="team-view"):
+        d = self.tmp / "catalog/skills" / name
+        d.mkdir()
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Team view\ntools: {tools}\n---\nSummarise the team.\n")
+        self.edit(mcp.INVENTORY, "skills:\n  cite-sources", f"skills:\n  {name}: {{owner: hr-platform, tier: internal}}\n  cite-sources")
+
+    def test_agent_skills_come_from_the_inventory(self):
+        self.assertEqual(mcp.agent_skills(self.tmp, "contoso-assistant"), ["cite-sources", "web-research", "absence-summary"])
+        self.edit(mcp.INVENTORY, "skills: [cite-sources, web-research, absence-summary]", "skills: [cite-sources]")
         self.assertEqual(mcp.agent_skills(self.tmp, "contoso-assistant"), ["cite-sources"])
         self.assertIn("catalog/README.md", mcp.stale(self.tmp))
+
+    def test_a_skill_added_with_files_gives_its_text_and_tools_to_the_agents_listing_it(self):
+        self.add_skill("[contoso-hr:get_team_absences]")
+        self.edit(mcp.INVENTORY, "skills: [web-research]", "skills: [web-research, team-view]")
+        granted = {t["name"]: t["agents"] for t in mcp.tools(mcp.load_all(self.tmp))}
+        self.assertEqual(granted["get_team_absences"], ["contoso-assistant", "contoso-coder"])
+        self.assertEqual(granted["get_salary_bands"], ["contoso-assistant"])
+        self.assertIn("Summarise the team.", chat_prompt.prompt("contoso-coder", self.tmp))
+        self.assertNotIn("Summarise the team.", chat_prompt.prompt("contoso-assistant", self.tmp))
+
+    def test_a_skill_no_agent_lists_brings_no_tools(self):
+        self.add_skill("[contoso-hr:get_team_absences]")
+        granted = {t["name"]: t["agents"] for t in mcp.tools(mcp.load_all(self.tmp))}
+        self.assertNotIn("contoso-coder", granted["get_team_absences"])
+
+    def test_a_skill_tool_the_agent_can_never_carry_is_rejected(self):
+        self.add_skill("[github:get_me]")  # role developer; contoso-assistant has none, contoso-coder has it
+        self.edit(mcp.INVENTORY, "skills: [cite-sources, web-research, absence-summary]",
+                  "skills: [cite-sources, web-research, absence-summary, team-view]")
+        with self.assertRaises(mcp.CatalogError) as e:
+            mcp.load_all(self.tmp)
+        self.assertIn("agent contoso-assistant: skill team-view: tool get_me needs developer", str(e.exception))
+
+    def test_a_skill_naming_an_unknown_tool_or_listed_by_a_kagent_agent_is_rejected(self):
+        self.add_skill("[contoso-hr:nope]")
+        self.edit(mcp.INVENTORY, "skills: [web-research]", "skills: [web-research, team-view]")
+        with self.assertRaises(mcp.CatalogError) as e:
+            mcp.load_all(self.tmp)
+        self.assertIn("server contoso-hr has no tool 'nope'", str(e.exception))
+        self.setUp()
+        self.inventory_rejects("agent jira-digest: skills need a hosted agent",
+                               "    risk: minimal\n", "    risk: minimal\n    skills: [cite-sources]\n")
 
     def test_agent_data_class_follows_its_tools(self):
         servers = mcp.load_all(self.tmp)
         self.assertEqual(mcp.data_class(servers, "contoso-assistant"), "confidential")  # contoso-hr
-        self.edit(mcp.INVENTORY, "tools: [atlassian, contoso-hr, web-search]", "tools: [atlassian, web-search]")
+        self.edit(mcp.INVENTORY, "tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search]",
+                  "tools: [atlassian, web-search]")
+        self.edit(mcp.INVENTORY, "skills: [cite-sources, web-research, absence-summary]", "skills: [cite-sources, web-research]")
         self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant"), "internal")
         self.assertRegex(mcp.outputs(mcp.load_all(self.tmp), self.tmp)["catalog/README.md"],
                          r"\| \[`contoso-assistant`\].* \| internal \| `lab/contoso-assistant` \|")

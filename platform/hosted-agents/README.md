@@ -29,7 +29,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   Keycloak (brokering API V2, its own client + the user's `aud: <agent>` token) for the user's stored
   token and holds it for the run; none (not linked, expired) → the answer "Link GitHub: <Account
   Console URL>" with no model or tool call. Other agents' clients are refused (403).
-- Prompt and tools: `manifests/<agent>.json` (prompt with its skills inlined; the tools whose
+- Prompt and tools: `manifests/<agent>.json` (prompt with the text of the skills it lists; those skills' tools are among its tools; the tools whose
   `catalog/mcp/*.yaml` entry lists it), offered only where `/mcp` lists them for the user. The
   caller's tools and results are dropped; its system text (ADR 0038, an Open WebUI project's
   instructions) follows the prompt as capped, fenced user preferences that can't change rules, tools or

@@ -24,12 +24,17 @@ agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
   description: What the agent does, shown in OpenCode's agent list.
   mode: primary - a top-level agent the user picks (not a subagent).
   model: Model OpenCode sends to lab-gateway; lab/<agent> is the hosted agent's own gateway model.
+skill:  # front matter of catalog/skills/<name>/SKILL.md, whose text goes into the prompt of every agent that lists it
+  name: The skill's name, as agents list it in the inventory.
+  description: When to use the skill, in one line.
+  tools: The tools it needs, each a server's `target` or `<target>:<tool>`; every agent that lists the skill gets them, and must be able to carry a role that may call each.
 inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   owner: Team that owns the agent or skill.
   tier: internal (ours) or external (a vendor's).
   purpose: What the agent is for, as in an AI system register.
   risk: AI Act-style risk level - minimal, limited or high.
   tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by role.
+  skills: The skills it uses (in catalog/skills); their text is added to its prompt and their tools to its tools (hosted agents only).
   oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
   reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
   manifest: File holding the agent's kagent Agent (a kagent agent has no catalog file).

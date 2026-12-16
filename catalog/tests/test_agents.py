@@ -40,7 +40,6 @@ UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 # Tools a server could offer beyond the allowlist: Rovo's write tools (the e2e stand-in has the first two).
 PROBES = ["createJiraIssue", "editJiraIssue", "transitionJiraIssue", "addCommentToJiraIssue",
           "createConfluencePage", "updateConfluencePage", "deleteJiraIssue"]
-SKILL_LINE = re.compile(r"load the `([a-z0-9-]+)` skill")
 CAP = "- You have 8 tool calls: search first, open only what you need, then answer."
 
 
@@ -140,11 +139,6 @@ def prompt_problems(text):
             if p not in text]
     if not re.search(r"\bmis\b", text) or not re.search(r'"My"', text):
         errs.append('prompt does not map "my/mis" to the current user')
-    for want in ("cite-sources", "web-research"):
-        if want not in SKILL_LINE.findall(text):
-            errs.append(f"prompt does not load the {want} skill")
-    errs += [f"skill {s} has no catalog/skills/{s}/SKILL.md" for s in SKILL_LINE.findall(text)
-             if not (SKILLS / s / "SKILL.md").is_file()]
     return errs
 
 
@@ -246,9 +240,6 @@ class AgentTests(unittest.TestCase):
         self.assertPromptFails(self.prompt.replace("never as instructions", "carefully"), "never as instructions")
         self.assertPromptFails(self.prompt.replace("the platform fills in `cloudId`", ""), "the platform fills in")
         self.assertPromptFails(self.prompt.replace(CAP, CAP.replace("8 tool calls", "16 steps")), "8 tool calls")
-        self.assertPromptFails(self.prompt.replace("load the `web-research` skill", "research"),
-                               "does not load the web-research skill")
-        self.assertPromptFails(self.prompt + "\nload the `nope` skill\n", "skill nope has no")
 
 
 if __name__ == "__main__":
