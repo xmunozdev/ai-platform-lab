@@ -111,6 +111,18 @@ def sync_providers(realm, adm):
             print(f"identity provider {p['alias']}: updated")
 
 
+def check_client_flow(realm, adm):
+    """A client signed in by a service-account token (federated-jwt) needs the realm's client
+    authentication flow to offer it. A built-in flow can't be edited, so a realm made before Keycloak
+    26.5 needs the console (Authentication: duplicate the flow, add "Signed JWT - Federated", bind it)."""
+    if not any(c.get("clientAuthenticatorType") == "federated-jwt" for c in realm.get("clients", [])):
+        return
+    flow = adm("GET", "")["clientAuthenticationFlow"]
+    offered = {e.get("providerId") for e in adm("GET", "/authentication/flows/" + urllib.parse.quote(flow) + "/executions") or []}
+    if "federated-jwt" not in offered:
+        raise Failed(f"realm client authentication flow {flow!r} lacks 'Signed JWT - Federated' (README, Gotchas)")
+
+
 def sync_roles(adm, roles, have, want, add_path, label):
     """Make `have` (role representations) hold `want` (names), touching only the file's realm roles."""
     names = {r["name"] for r in have}
@@ -141,6 +153,7 @@ def reconcile(realm, adm):
             print(f"role {r['name']}: updated")
 
     sync_providers(realm, adm)
+    check_client_flow(realm, adm)
     scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}
     accounts = {u["serviceAccountClientId"]: u.get("realmRoles", []) for u in realm.get("users", [])
                 if u.get("serviceAccountClientId")}
