@@ -28,6 +28,8 @@ marked blocks here.
   route's traffic policy moves it into request metadata and removes the header first, and only
   the `github` target's backend policy sets it as `Authorization: Bearer`. Without one, GitHub
   answers 401 and FailOpen hides its tools.
+- Real use (VM: Open WebUI, OpenCode) reads Jira/Confluence only from Atlassian Cloud; the
+  `data/fake-contoso` mock exists only in `e2e/` for CI (`flux_check.py`: no e2e object on the VM).
 - Backend credentials are applied per request: a stateful session never carries another
   route's (upstream advisory GHSA-gghm-86rw-mm23).
 - `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
