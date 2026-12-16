@@ -1,5 +1,6 @@
 # Model aliases (ADR 0012). Clients ask for a capability (coder, fast, judge); the proxy
-# maps it to a failover chain of concrete provider models. Concrete models are Internal: requests
+# maps it to a failover chain of concrete provider models. The aliases aren't on listener web: the
+# Contoso chat offers only the hosted agents (a bare alias there → 404 model_not_found). Concrete models are Internal: requests
 # naming them directly get 404 model_not_found, like any unknown model. Attached to lab-gateway,
 # they are served at /v1/chat/completions and /v1/models (no HTTPRoute). match.model is the
 # provider's model ID. Keys: Secrets llm-<provider> (owner), key Authorization (the default;
@@ -183,7 +184,6 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:
@@ -199,7 +199,6 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:
@@ -216,7 +215,6 @@ spec:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
     - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: chat}
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
   virtualModel:
     failover:
       targets:
