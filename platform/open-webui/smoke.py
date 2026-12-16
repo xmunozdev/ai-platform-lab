@@ -13,7 +13,9 @@ survives a pod replacement; Marta's private Projects (a folder with instructions
 file's text and her instructions reach the agent, a chat outside it doesn't, a file over 10 MB is refused, her folder and
 file survive the pod replacement, and neither Ana nor platform-admin (no Open WebUI admin) can read them; one daily token budget per user spans OpenCode's listener and the
 web chat (Ana spends through contoso-assistant), and role platform-admin has none; listener web takes only
-Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
+Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet.
+Each hosted agent shows one On/Off menu per MCP server it uses (kept after the pod is replaced); Marta's chat with Contoso HR
+Off answers "my absences" without a get_my_absences call, the default On calls it."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, secret_env, wait_until
@@ -144,10 +146,12 @@ s.check("the chat offers only the hosted agents (default contoso-assistant): no 
         and cfg.get("default_models") == "contoso-assistant", f"{code} '{ids}', default {(cfg or {}).get('default_models')}")
 
 
-def say(tok, model, message="Reply with one word: ok"):
-    """(HTTP status, answer) of a non-streamed chat through Open WebUI's API."""
+def say(tok, model, message="Reply with one word: ok", controls=None):
+    """(HTTP status, answer) of a non-streamed chat through Open WebUI's API; controls: the menu choices
+    ({"<server>": "off"}) the chat picked for the model."""
     code, d = api("POST", "/api/chat/completions", tok, json.dumps(
-        {"model": model, "stream": False, "messages": [{"role": "user", "content": message}]}))
+        {"model": model, "stream": False, "messages": [{"role": "user", "content": message}],
+         **({"params": {"model_controls": {model: controls}}} if controls else {})}))
     return code, (((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "") if isinstance(d, dict) else str(d)[:120]
 
 
@@ -157,6 +161,30 @@ bare = say(token, "fast")
 s.denial("Marta's chat on the bare alias fast is refused; the same chat on contoso-assistant answers",
          control=chatted, blocked=bare[0] != 200 or not bare[1].startswith("mock "), why=f"{bare[0]} '{bare[1][:120]}'",
          control_why=f"contoso-assistant: {code} '{reply[:120]}'")
+
+
+# ---------------------------------------------------------------- MCP server menus
+def menus(models, model):
+    """The On/Off menus (one per MCP server) Open WebUI offers on a model."""
+    m = next((x for x in models.get("data", []) if x.get("id") == model), {}) if isinstance(models, dict) else {}
+    return sorted((((m.get("info") or {}).get("params") or {}).get("model_controls") or {}))
+
+
+code, models = api("GET", "/api/models", token)
+want = {"contoso-assistant": ["atlassian", "contoso-hr", "web-search"], "contoso-coder": ["github", "web-search"]}
+s.check("the chat shows one menu per MCP server on each hosted agent: Jira/Confluence, HR and web search; GitHub also on contoso-coder",
+        code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
+hr_q = "Use get_my_absences."
+abs_rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"
+t_menu = time.time()
+_, hr_off = say(token, "contoso-assistant", hr_q, {"contoso-hr": "off"})
+_, hr_on = say(token, "contoso-assistant", hr_q)
+hr_calls = wait_until(lambda: [a for a in mcp_calls(t_menu) if a.get("gen_ai.tool.name") == "get_my_absences"], 45, step=3) or []
+s.denial("Marta's chat with Contoso HR Off answers without calling get_my_absences; with the default On it is called",
+         control=abs_rows(hr_on) == "ABS-1 ABS-2 ABS-3" and len(hr_calls) >= 1,
+         blocked=abs_rows(hr_off) == "none" and len(hr_calls) == 1,
+         why=f"Off: rows {abs_rows(hr_off)} '{hr_off[-80:]}'; {len(hr_calls)} get_my_absences calls for both chats",
+         control_why=f"On: rows {abs_rows(hr_on)} '{hr_on[-80:]}', {len(hr_calls)} calls")
 
 
 # ---------------------------------------------------------------- Projects (private folders)
@@ -308,6 +336,9 @@ else:
     code, lst = api("GET", "/api/v1/chats/", token)
     s.check("a chat is still listed after its pod is replaced",
             code == 200 and isinstance(lst, list) and cid in [c.get("id") for c in lst], f"{code} {str(lst)[:120]}")
+    code, models = api("GET", "/api/models", token)
+    s.check("the menus are still on the hosted agents after the pod is replaced",
+            code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
     if proj["file"]:
         fc, fd = api("GET", f"/api/v1/folders/{proj['folder']}", token)
         cc_, cd = api("GET", f"/api/v1/files/{proj['file']}/data/content", token)

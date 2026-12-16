@@ -53,7 +53,7 @@
    "owner": "it-collaboration",
    "target": "atlassian",
    "tier": "external",
-   "title": "Atlassian Rovo",
+   "title": "Jira/Confluence",
    "tools": [
     {
      "access": "read",

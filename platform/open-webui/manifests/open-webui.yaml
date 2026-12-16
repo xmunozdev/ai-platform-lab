@@ -41,7 +41,8 @@ spec:
           # The admin (WEBUI_ADMIN_EMAIL) is created at the first start only and can't sign in (random
           # password, no login form). It exists so that the first contoso user isn't the only user,
           # whom Open WebUI makes admin.
-          command: [bash, -c, 'WEBUI_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64)" exec bash start.sh']
+          # seed.py writes the per-server menus (table `model`) once Open WebUI is up, each start.
+          command: [bash, -c, 'python3 /seed/seed.py & WEBUI_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64)" exec bash start.sh']
           ports: [{name: http, containerPort: 8080}]
           env:
             - {name: HOME, value: /tmp}
@@ -149,11 +150,13 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /app/backend/data}
             - {name: tmp, mountPath: /tmp}
+            - {name: seed, mountPath: /seed, readOnly: true}
             # start-up copies the frontend's static files here
             - {name: static, mountPath: /app/backend/open_webui/static}
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: open-webui-data}}
         - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: seed, configMap: {name: open-webui-models}}
         - {name: static, emptyDir: {sizeLimit: 32Mi}}
 ---
 apiVersion: v1

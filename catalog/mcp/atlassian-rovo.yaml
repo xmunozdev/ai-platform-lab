@@ -1,7 +1,7 @@
 # Atlassian Rovo MCP (SaaS), behind lab-gateway's /mcp (ADR 0019, 0020). Read-only API token held
 # by the gateway; clients never see it. Edit this file, then run `python3 catalog/mcp.py`.
 target: atlassian
-title: Atlassian Rovo
+title: Jira/Confluence
 description: Jira issues and Confluence pages of the Contoso Iberia site
 owner: it-collaboration
 tier: external
