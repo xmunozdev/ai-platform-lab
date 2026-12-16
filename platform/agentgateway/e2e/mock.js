@@ -20,6 +20,7 @@
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus " (system: <first 40
 //  chars of a leading system message>)" if there is one, plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
+//  plus " (preferences: <first 60 chars of the user_preferences block>)" if a later system message has one,
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
 //  With tools and a last user text saying "use <tool>" (an offered tool): a tool call "mock-call-1"
@@ -159,6 +160,9 @@ function reply_openai(r) {
   var saw = JSON.stringify(req.tools || []).indexOf('exclusiveMinimum') >= 0 ? ' saw exclusiveMinimum' : '';
   if (prev) saw += ' (assistant said: ' + (prev.content || '') + ', tool_calls: ' + (prev.tool_calls || []).length + ')';
   if (msgs[0] && msgs[0].role === 'system') saw += ' (system: ' + String(msgs[0].content).slice(0, 40) + ')';
+  var pref = msgs.slice(1).map(function (x) { return x && x.role === 'system' && String(x.content).match(/<user_preferences>\n([\s\S]*?)\n<\/user_preferences>/); })
+    .filter(Boolean)[0];
+  if (pref) saw += ' (preferences: ' + pref[1].slice(0, 60) + ')';
   var spend = last.role === 'user' && text(last.content).match(/\bspend (\d+) tokens\b/);
   answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop', spend ? parseInt(spend[1], 10) : 5);
 }
