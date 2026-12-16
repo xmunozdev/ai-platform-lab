@@ -15,9 +15,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   Client `hub-portal` (hub.lab's oauth2-proxy), confidential, PKCE S256 required. SSO idle
   30 min / max 10 h: the real cap on a hub.lab session (oauth2-proxy's refresh fails once it
   ends). No users in Git: the owner creates theirs with email `owner@lab.xmunoz.dev`, verified.
-- **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, manager of
-  Marta), `marta` (employee, developer), `platform-admin` (the four + `developer` + role
-  `platform-admin`: Open WebUI admin, no model budget). `developer` may use `contoso-coder`.
+- **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, developer;
+  manager of Marta), `marta` (employee, developer), `platform-admin` (the four + `developer` + role
+  `platform-admin`: Open WebUI admin, no model budget). `developer` may use `contoso-coder` and lab-gateway's raw aliases.
   Public client `lab-cli` (PKCE S256, loopback redirect, `aud: lab-gateway,
   lab-gateway-exchange`, the four roles + `platform-admin`, `developer`). Token 5 min, SSO idle
   30 min / max 10 h.

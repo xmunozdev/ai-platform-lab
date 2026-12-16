@@ -10,7 +10,7 @@ WebUI can't connect to listener http (/mcp), the agent can; with her contoso ses
 calls no tool; the chat offers only the hosted agents (a bare alias is refused); risky features and
 built-in web search are off; chat history
 survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
-web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
+web chat (Ana spends through contoso-assistant), and role platform-admin has none and is Open WebUI's admin; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -308,11 +308,15 @@ def signin(user):
     return next((c.split(";")[0].split("=", 1)[1] for c in br.get(user, r.loc).cookies if c.startswith("token=")), "")
 
 
-def gw_http(tok, message):
-    """Status of a model call on lab-gateway's listener http (OpenCode's path), from a gateway client."""
-    body = json.dumps({"model": "fast", "messages": [{"role": "user", "content": message}]})
-    return s.curl(gwc, f"http://lab-gateway.{P}.svc.cluster.local/v1/chat/completions", "-o", "/dev/null", "-X", "POST",
-                  "-H", f"Authorization: Bearer {tok}", "-H", "content-type: application/json", "-d", body, timeout=60)[0]
+def gw_http(tok, message, model="contoso-assistant"):
+    """(status, reply) of a model call on lab-gateway's listener http (OpenCode's path), from a gateway client."""
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": message}]})
+    code, out = s.curl(gwc, f"http://lab-gateway.{P}.svc.cluster.local/v1/chat/completions", "-X", "POST",
+                       "-H", f"Authorization: Bearer {tok}", "-H", "content-type: application/json", "-d", body, timeout=60)
+    try:
+        return code, (jload(out, {}) or {})["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        return code, ""
 
 
 def web_chat(tok):
@@ -321,10 +325,12 @@ def web_chat(tok):
     return code == 200 and reply.startswith("mock "), code == 429 or "rate limit" in reply.lower() or " 429" in reply
 
 
-# Ana spends her whole day (the e2e budget is 20000) through OpenCode's listener in one call.
-ana, marta, ana_cli = signin("ana"), signin("marta"), ct_ok and ct.mint("ana")
-spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens") == 200
-after = gw_http(ana_cli, "ok") if spent else 0
+# Ana (no developer role: no raw alias) spends her whole day (the e2e budget is 20000) through
+# contoso-assistant on OpenCode's listener.
+ana_cli = ct_ok and ct.mint("ana")
+ana, marta = signin("ana"), signin("marta")
+spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens")[0] == 200
+after = gw_http(ana_cli, "ok")[0] if spent else 0
 s.check("Ana past her daily token budget on listener http (OpenCode's path): her next model call there gets 429",
         spent and after == 429, f"spent={spent}, then {after}")
 s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
@@ -341,7 +347,7 @@ s.denial("Open WebUI admin is role platform-admin's: platform-admin signed in at
 pa_cli = ct_ok and (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
                                  'username=platform-admin --data-urlencode "password=$PA" '
                                  '"$KC/realms/contoso/protocol/openid-connect/token"', f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
-pa_spent = bool(pa and pa_cli) and gw_http(pa_cli, "spend 30000 tokens") == 200
+pa_spent = bool(pa and pa_cli) and gw_http(pa_cli, "spend 30000 tokens", "fast")[0] == 200
 pa_after = web_chat(pa) if pa_spent else (False, False)
 ana_now = web_chat(ana) if ana else (False, False)
 s.check("platform-admin past the users' daily token budget still gets model answers (Ana past hers gets 429)",

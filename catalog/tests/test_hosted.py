@@ -20,7 +20,7 @@ spec.loader.exec_module(hosted)
 mcp = sys.modules["mcp"]
 KEYCLOAK = ["platform/keycloak/manifests/realms", "platform/keycloak/manifests/keycloak.yaml",
             "platform/keycloak/manifests/realm-reconcile.yaml", "platform/keycloak/check-secrets.sh",
-            "platform/keycloak/e2e/secrets.yaml", "platform/jira-digest/manifests"]
+            "platform/keycloak/e2e/secrets.yaml", "platform/jira-digest/manifests", hosted.MODELS]
 ENTRY = """  hr-helper:
     owner: hr-platform
     tier: internal
@@ -90,6 +90,17 @@ class HostedAgentsTests(unittest.TestCase):
                           ("platform/keycloak/e2e/secrets.yaml", "fake-hr-helper-secret-e2e")):
             self.assertIn(want, (self.tmp / rel).read_text(), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
+
+    def test_agents_own_calls_may_use_the_aliases(self):
+        self.add_agent()
+        self.generate()
+        rules = [m["spec"]["policies"]["authorization"]["policy"]["matchExpressions"]
+                 for m in yaml.safe_load_all((self.tmp / hosted.MODELS).read_text()) if "provider" in m["spec"]]
+        self.assertEqual(len(rules), 6)
+        for r in rules:
+            self.assertIn('"contoso-assistant", "contoso-coder", "hr-helper", "eval-ci-employee"', r[0])
+        self.write(hosted.MODELS, (ROOT / hosted.MODELS).read_text())
+        self.assertEqual(hosted.stale(self.tmp), [hosted.MODELS])
 
     def test_linked_account_allows_only_that_agents_client_its_stored_tokens(self):
         self.add_agent(ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: github}"))

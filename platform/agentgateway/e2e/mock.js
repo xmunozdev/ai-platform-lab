@@ -28,7 +28,8 @@
 //  the last user text also says "again and again", the same tool call again as "mock-call-<n+1>"
 //  (an agent that never stops calling tools). If that text says "in parallel" too, each such turn
 //  carries two calls ("…-<n>a"/"…-<n>b"), unless the request sets parallel_tool_calls: false.
-//  A last user text "spend <n> tokens" reports usage of n tokens (a budget test), else 5.
+//  A last user text "spend <n> tokens" reports usage of n tokens (a budget test), else 5; gemini: on
+//  its text reply, so a hosted agent's run spends it once, on its last round.
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s; a request whose
 //  text says "pause <n> seconds" (n ≤ 25) gets each reply after n s (a slow step, under the 30 s timeout).
 function err(r, code, msg) {
@@ -104,8 +105,13 @@ function reply_gemini(r) {
     if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
     reply = [{text: text}];
   }
+  // A text reply (an agent's last round) whose last user text says "spend <n> tokens" reports n tokens.
+  var said_last = contents.filter(function (c) { return (c.parts || []).some(function (p) { return p.text; }) && c.role === 'user'; }).pop();
+  var spend = reply[0].text !== undefined && said_last && said_last.parts.map(function (p) { return p.text || ''; }).join(' ')
+    .match(/\bspend (\d+) tokens\b/);
+  var n = spend ? parseInt(spend[1], 10) : 5;
   var out = JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
-    usageMetadata: {promptTokenCount: 3, candidatesTokenCount: 2, totalTokenCount: 5}, modelVersion: m});
+    usageMetadata: {promptTokenCount: n - 2, candidatesTokenCount: 2, totalTokenCount: n}, modelVersion: m});
   if (r.uri.indexOf(':streamGenerateContent') >= 0) {
     r.headersOut['Content-Type'] = 'text/event-stream';
     return r.return(200, 'data: ' + out + '\r\n\r\n');

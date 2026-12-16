@@ -441,6 +441,10 @@ rose = [m for m in t1 if t1[m] > t0.get(m, 0)]
 want = PROVIDER_MODEL.get(content(d).removeprefix("mock "), "")
 s.check("after one coder request the proxy's request and token-usage series rise for the model that served it",
         code == 200 and req[1] > req[0] and want in rose, f"{code} requests {req}, rose {rose}, want {want}")
+# The aliases are for builders: Marta (developer) was served above; Ana (hr, employee) is not.
+ana_code = chat("coder", token=ct.mint("ana"), tries=1)[0]
+s.denial("Ana (no developer, platform-admin or agent-* role) gets 403 on alias coder; Marta (developer) is served",
+         control=code == 200, blocked=ana_code == 403, why=f"HTTP {ana_code}", control_why=f"Marta's coder call: {code}")
 # Token usage is labelled with who called and through which alias (the hub portal's costs).
 agent = jload(ct._sh('curl -sS -m 30 -u "jira-digest-agent:$JD" -d grant_type=client_credentials '
                      '"$KC/realms/contoso/protocol/openid-connect/token"'), {}) or {}

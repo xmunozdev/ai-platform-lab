@@ -40,6 +40,9 @@ EXCHANGE_CLIENT = "lab-gateway-exchange"
 ROLES = ["employee", "hr", "finance", "manager"]  # what an agent's exchanged user token may carry
 WIDTH = 110  # contoso.json: lists and list items this short stay on one line
 ALIASES = {"coder", "fast", "judge"}  # lab-gateway's aliases (platform/agentgateway/manifests/models.yaml)
+MODELS = "platform/agentgateway/manifests/models.yaml"  # each concrete model's rule on who may use the aliases
+EVAL_CLIENTS = ["eval-ci-employee", "eval-ci-hr"]  # CI's eval identities (platform/agentgateway/manifests/eval.yaml)
+BUILDER_ROLES = ["developer", "platform-admin"]
 HOSTED_CLIENT = re.compile(r"^Hosted (\S+) agent, on-behalf-of token exchange")
 CAP_LINE = re.compile(r"You have (\d+) tool calls")
 # Where a user links an account (Account Console, realm contoso).
@@ -338,11 +341,24 @@ def blocks(names):
     return {"env": env, "check": check, "e2e": e2e}
 
 
+def alias_rule(names):
+    """The CEL rule on lab-gateway's concrete models: who may call the aliases."""
+    q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"
+    return ["- >-",
+            "  !has(jwt.iss)",
+            f"  || (has(jwt.azp) && jwt.azp in {q(names + EVAL_CLIENTS)})",
+            "  || (has(jwt.realm_access) && jwt.realm_access.roles.exists(r,",
+            f"  r in {q(BUILDER_ROLES)} || r.startsWith(\"agent-\")))"]
+
+
 def replace_block(text, lines, where):
-    m = re.search(rf"^([ \t]*)# {re.escape(BEGIN)}[^\n]*\n(.*?)^[ \t]*# {re.escape(END)}", text, re.M | re.S)
-    if not m:
+    """Every '# BEGIN' … '# END' block in text holds lines, at the markers' indent."""
+    pat = re.compile(rf"^([ \t]*)# {re.escape(BEGIN)}[^\n]*\n(.*?)^[ \t]*# {re.escape(END)}", re.M | re.S)
+    if not pat.search(text):
         raise mcp.CatalogError(f"{where}: no '# {BEGIN}' … '# {END}' markers")
-    return text[:m.start(2)] + "".join((m.group(1) + line).rstrip() + "\n" for line in lines) + text[m.end(2):]
+    return pat.sub(lambda m: m.group(0)[:m.start(2) - m.start(0)]
+                   + "".join((m.group(1) + line).rstrip() + "\n" for line in lines)
+                   + m.group(0)[m.end(2) - m.start(0):], text)
 
 
 def outputs(root=ROOT):
@@ -357,6 +373,7 @@ def outputs(root=ROOT):
     for kind, lines in blocks(names + [n for n in realm_agents(realm_text) if n not in hosted]).items():
         for p in BLOCKS[kind]:
             out[p] = replace_block((root / p).read_text(), lines, p)
+    out[MODELS] = replace_block((root / MODELS).read_text(), alias_rule(names), MODELS)
     return out
 
 
