@@ -65,11 +65,22 @@ class Agents(unittest.TestCase):
                          [("contoso-assistant", "hosted"), ("contoso-coder", "hosted"), ("jira-digest", "kagent")])
         a, c = rows[0], rows[1]
         self.assertEqual((a["model"], a["tools"], a["skills"], a["maxToolCalls"], a["role"], a["ready"]),
-                         ("coder", ["getJiraIssue", "searchConfluence"], ["cite-sources"], 8, "", None))
+                         ("coder", ["getJiraIssue", "searchConfluence"], ["cite-sources"], 8, "", "Unknown"))
         self.assertEqual(a["surfaces"], [("Contoso chat", "model contoso-assistant"),
                                          ("OpenCode", "lab/contoso-assistant")])
         self.assertEqual((c["role"], c["linkedAccount"], c["tools"]), ("developer", "github", []))
         self.assertNotIn("b", a["budget"])  # the user's budget, not the agents'
+
+    def test_hosted_agent_state_comes_from_its_deployment(self):
+        up = {"spec": {"replicas": 1}, "status": {"readyReplicas": 1, "conditions": [{"type": "Available", "status": "True"}]}}
+        down = {"spec": {"replicas": 1}, "status": {"conditions": [{"type": "Available", "status": "False"}]}}
+        rows = {r["name"]: r for r in server.agents(HOSTED, [], {}, [], {"contoso-assistant": up, "contoso-coder": down})}
+        self.assertEqual((rows["contoso-assistant"]["ready"], rows["contoso-assistant"]["rollout"]), ("True", "1/1 ready"))
+        self.assertEqual((rows["contoso-coder"]["ready"], rows["contoso-coder"]["rollout"]), ("False", "0/1 ready"))
+        rows = {r["name"]: r for r in server.agents(HOSTED, [], {}, [], {})}
+        self.assertEqual(rows["contoso-coder"]["ready"], "not deployed")
+        rows = {r["name"]: r for r in server.agents(HOSTED, [], {}, [], None)}
+        self.assertEqual(rows["contoso-coder"]["ready"], "Unknown")  # Deployments unreadable
 
 
 PRICES = {"fast": {"input": 0.075, "output": 0.30}, "coder": {"input": 0.30, "output": 2.50}}
@@ -525,8 +536,11 @@ class Pages(unittest.TestCase):
             self.assertIn(want, html)
 
     def test_agents_page_shows_hosted_agents_with_where_and_who(self):
-        html = self.render("agents.html", agents=server.agents(HOSTED, [], {}, []), limits=[], daily=None)
-        for want in ('id="agent-contoso-assistant"', 'id="agent-contoso-coder"', '<span class="badge hosted">hosted</span>',
+        up = {"spec": {"replicas": 1}, "status": {"readyReplicas": 1, "conditions": [{"type": "Available", "status": "True"}]}}
+        html = self.render("agents.html", agents=server.agents(HOSTED, [], {}, [], {"contoso-assistant": up}), limits=[],
+                           daily=None)
+        for want in ('<span class="badge ok">True</span> <span class="badge hosted">hosted</span>', "<dd>1/1 ready</dd>",
+                     '>not deployed</span>', "<dd>no Deployment in agents</dd>", 'id="agent-contoso-assistant"', 'id="agent-contoso-coder"', '<span class="badge hosted">hosted</span>',
                      "OpenCode: <code>lab/contoso-coder</code>", "Contoso chat: <code>model contoso-assistant</code>",
                      "role <code>developer</code> (others get 403)", "every signed-in employee",
                      "the user's <code>github</code> token", "<code>cite-sources</code>", "at most 10",

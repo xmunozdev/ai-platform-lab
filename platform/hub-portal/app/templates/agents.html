@@ -8,7 +8,7 @@
 <div class="stats">
   <div class="stat"><b>{{ agents | length }}</b><span>agents</span></div>
   <div class="stat"><b>{{ agents | selectattr("kind", "equalto", "hosted") | list | length }}</b><span>hosted (chat and OpenCode)</span></div>
-  <div class="stat"><b>{{ agents | selectattr("ready", "equalto", "True") | list | length }}</b><span>kagent ready</span></div>
+  <div class="stat"><b>{{ agents | selectattr("ready", "equalto", "True") | list | length }}</b><span>ready</span></div>
   <div class="stat"><b>{{ agents | sum(attribute="tools", start=[]) | unique | list | length }}</b><span>tools enabled</span></div>
 </div>
 <article>
@@ -25,7 +25,7 @@
 <div class="cards">
 {% for a in agents %}
 <article id="agent-{{ a.name }}">
-  <header><strong>{{ a.name }}</strong> {% if a.kind == "hosted" %}<span class="badge hosted">hosted</span>{% else %}{{ badge(a.ready) }} <span class="badge">kagent</span>{% endif %} <span class="badge">{{ a.tier }}</span>
+  <header><strong>{{ a.name }}</strong> {{ badge(a.ready) }} {% if a.kind == "hosted" %}<span class="badge hosted">hosted</span>{% else %}<span class="badge">kagent</span>{% endif %} <span class="badge">{{ a.tier }}</span>
     {% if a.catalogued %}<a href="/agents/{{ a.name | urlencode }}/source" class="file-link">File, explained</a>{% endif %}</header>
   <dl class="fields">
     <dt>Purpose</dt><dd>{{ a.purpose }}</dd>
@@ -33,6 +33,7 @@
     <dt>Risk · oversight</dt><dd>{{ a.risk }} · {{ a.oversight }}</dd>
     <dt>Reviewed</dt><dd>{{ a.reviewed }}</dd>
     {% if a.kind == "hosted" %}
+    <dt>Live state</dt><dd>{{ a.rollout }}</dd>
     <dt>Use it in</dt><dd>{% for where, what in a.surfaces %}{{ where }}: <code>{{ what }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</dd>
     <dt>Who can use it</dt><dd>{% if a.role %}role <code>{{ a.role }}</code> (others get 403){% else %}every signed-in employee{% endif %}</dd>
     {% endif %}

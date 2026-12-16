@@ -56,7 +56,11 @@ want = ['id="agent-smoke-hub-agent"', "<dd>fast</dd>", "MCP requests per minute"
         "<dt>Purpose</dt>", "<dt>Risk · oversight</dt>", "<dt>Reviewed</dt>",
         'id="agent-contoso-assistant"', "OpenCode: <code>lab/contoso-coder</code>"]
 missing = [w for w in want if page is None or w not in page.body]
-s.check("a lab-admin user logs in (password + TOTP) and sees the catalog's hosted agents with where to use them, "
+live = page is not None and re.search(r'id="agent-contoso-assistant".*?<dt>Live state</dt><dd>(\d+/\d+ ready|no Deployment in agents)</dd>',
+                                      page.body, re.S)
+missing += [] if live else ["contoso-assistant's live state (Deployments readable)"]
+s.check("a lab-admin user logs in (password + TOTP) and sees the catalog's hosted agents with their live state and "
+        "where to use them, "
         "and the cluster's Agent with its model alias, its "
         "inventory fields (purpose, risk, oversight, reviewed) and the gateway's live agent budget", step == "home" and not missing,
         f"stopped after '{step}', missing {missing}")
@@ -311,6 +315,10 @@ s.check("a forged X-Forwarded-Email doesn't change who the portal shows as signe
 rc_get, _ = s.k("--as", SA, "-n", "agents", "get", "agent", "smoke-hub-agent", "-o", "name")
 rc_del, out = s.k("--as", SA, "-n", "agents", "delete", "agent", "smoke-hub-agent", "--dry-run=server")
 s.denial("the portal's ServiceAccount can read Agents but not delete one", control=rc_get == 0,
+         blocked=rc_del != 0 and "forbidden" in out.lower(), why=out[-200:])
+rc_list, _ = s.k("--as", SA, "-n", "agents", "get", "deployments", "-o", "name")
+rc_del, out = s.k("--as", SA, "-n", "agents", "delete", "deployment", "contoso-assistant", "--dry-run=server")
+s.denial("the portal's ServiceAccount can list the agents' Deployments but not delete one", control=rc_list == 0,
          blocked=rc_del != 0 and "forbidden" in out.lower(), why=out[-200:])
 up = s.tcp(edge, "hub-portal.portal.svc.cluster.local", 4180)
 s.denial("only the public-gateway proxy reaches the portal: its ingress rejects a pod whose egress allows it",
