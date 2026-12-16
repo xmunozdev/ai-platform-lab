@@ -105,9 +105,10 @@ function reply_gemini(r) {
     if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
     reply = [{text: text}];
   }
-  // A text reply (an agent's last round) to a user text "spend <n> tokens" reports n tokens.
-  var spend = reply[0].text !== undefined && JSON.stringify(contents.filter(function (c) { return c.role === 'user'; })
-    .map(function (c) { return (c.parts || []).map(function (p) { return p.text || ''; }); })).match(/\bspend (\d+) tokens\b/);
+  // A text reply (an agent's last round) whose last user text says "spend <n> tokens" reports n tokens.
+  var said_last = contents.filter(function (c) { return (c.parts || []).some(function (p) { return p.text; }) && c.role === 'user'; }).pop();
+  var spend = reply[0].text !== undefined && said_last && said_last.parts.map(function (p) { return p.text || ''; }).join(' ')
+    .match(/\bspend (\d+) tokens\b/);
   var n = spend ? parseInt(spend[1], 10) : 5;
   var out = JSON.stringify({candidates: [{content: {role: 'model', parts: reply}, finishReason: 'STOP', index: 0}],
     usageMetadata: {promptTokenCount: n - 2, candidatesTokenCount: 2, totalTokenCount: n}, modelVersion: m});

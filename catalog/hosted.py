@@ -345,7 +345,7 @@ def alias_rule(names):
     """The CEL rule on lab-gateway's concrete models: who may call the aliases."""
     q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"
     return ["- >-",
-            "  !has(jwt.sub)",
+            "  !has(jwt.iss)",
             f"  || (has(jwt.azp) && jwt.azp in {q(names + EVAL_CLIENTS)})",
             "  || (has(jwt.realm_access) && jwt.realm_access.roles.exists(r,",
             f"  r in {q(BUILDER_ROLES)} || r.startsWith(\"agent-\")))"]

@@ -209,6 +209,10 @@ marta_coder = s.check("Marta (developer, GitHub linked) asking contoso-coder to 
                       f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
 code, _, _ = coder("ana", "Use web_search for: kubernetes release")
 s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
+# Ana may not call a raw alias (platform/agentgateway's smoke), but the agent's own coder call for her is allowed.
+code, answer = ask(ct.mint("ana"), "Reply with one word: ok", pod=client, url=GW + "/chat/completions")[:2]
+s.check("Ana's contoso-assistant call on listener http answers (its coder call, azp the agent, is allowed)",
+        code == 200 and "mock " in str(answer), f"HTTP {code}: {str(answer)[-160:]}")
 logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
                                                                                     "-c", "keycloak", "--tail=-1")
 s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after runs that fetched it",

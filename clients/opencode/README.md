@@ -12,6 +12,9 @@ Pinned version: `VERSION`.
 | `judge` | evals |
 | `contoso-assistant` | the hosted agent (prompt, tools, 8 tool calls); agent `contoso-assistant` uses it |
 
+The aliases are for builders (role `developer` or `platform-admin`); anyone else gets 403 and picks
+`lab/contoso-assistant` (and sets `small_model` to it, or titles fail).
+
 **MCP `lab-tools`** = the gateway's `/mcp` (`oauth: false`). Denied for every agent
 (`"lab-tools_*": "deny"`), so no agent carries the schemas; `contoso-assistant` calls the tools
 inside the hosted agent, as the signed-in user. `catalog/tests` enforces this.

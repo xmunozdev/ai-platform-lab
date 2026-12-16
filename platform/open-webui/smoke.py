@@ -9,9 +9,8 @@ searching turn shows its step and a web_search entry (listener http's answer has
 WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended the agent
 calls no tool; the chat offers only the hosted agents (a bare alias is refused); risky features and
 built-in web search are off; chat history
-survives a pod replacement; on listener http the raw aliases serve developers, not Ana, whose
-contoso-assistant call (and the agent's own coder call) answers; one daily token budget per user
-spans OpenCode's listener and the web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
+survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
+web chat (Ana spends through contoso-assistant), and role platform-admin has none and is Open WebUI's admin; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -326,18 +325,9 @@ def web_chat(tok):
     return code == 200 and reply.startswith("mock "), code == 429 or "rate limit" in reply.lower() or " 429" in reply
 
 
-# ---------------------------------------------------------------- raw aliases: builders only
-# OpenCode's lab-cli tokens: Marta has role developer, Ana doesn't.
-ana_cli, marta_cli = (ct.mint("ana"), ct.mint("marta")) if ct_ok else ("", "")
-builder = bool(marta_cli) and (lambda c: c[0] == 200 and c[1].startswith("mock "))(gw_http(marta_cli, "ok", "coder"))
-s.denial("Ana (no developer role) gets 403 on the raw alias coder on listener http; Marta (developer) is served",
-         control=builder, blocked=bool(ana_cli) and gw_http(ana_cli, "ok", "coder")[0] == 403,
-         control_why="Marta's coder call wasn't served")
-via = gw_http(ana_cli, "ok") if ana_cli else (0, "")
-s.check("Ana's contoso-assistant call on listener http answers: the agent's own coder call is allowed",
-        via[0] == 200 and "mock " in via[1], str(via)[:160])
-
-# Ana spends her whole day (the e2e budget is 20000) through contoso-assistant on OpenCode's listener.
+# Ana (no developer role: no raw alias) spends her whole day (the e2e budget is 20000) through
+# contoso-assistant on OpenCode's listener.
+ana_cli = ct_ok and ct.mint("ana")
 ana, marta = signin("ana"), signin("marta")
 spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens")[0] == 200
 after = gw_http(ana_cli, "ok")[0] if spent else 0
