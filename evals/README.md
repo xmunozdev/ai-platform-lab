@@ -76,4 +76,4 @@ python3 evals/judge/calibrate.py   # agreement overall and per model, each disag
 ```
 
 Set `"label": "pass"|"fail"` on every row first (calibrate exits 2 otherwise). capture refuses to
-overwrite labels without `--force`.
+overwrite labels without `--force`; `capture.py --retry` asks again only rows with an agent error.

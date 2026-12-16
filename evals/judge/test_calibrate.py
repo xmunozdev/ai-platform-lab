@@ -119,6 +119,31 @@ class Capture(unittest.TestCase):
         self.assertEqual((data["laptop-request-1"]["answer"], data["laptop-request-1"]["note"]),
                          ("", "agent error: HTTP 429: rate limited"))
 
+    def test_retry_asks_only_failed_rows_and_keeps_the_rest(self):
+        self.capture()
+        Gateway.answers = GOOD
+        Gateway.calls = []
+        kept = '{"id": "kept-1", "question": "q", "reference": "r", "answer": "a", "label": "pass", "note": ""}\n'
+        self.out.write_text(kept + self.out.read_text())
+        r = self.capture("--retry")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.chats()), 2)  # laptop-request-1 and -2 only
+        data = {d["id"]: d for d in map(json.loads, self.out.read_text().splitlines())}
+        self.assertEqual(len(data), 31)
+        self.assertEqual(data["kept-1"]["label"], "pass")
+        self.assertEqual(data["laptop-request-1"]["note"], "")
+        self.assertTrue(data["laptop-request-1"]["answer"])
+        self.assertNotIn("agent error", r.stdout)
+
+    def test_retry_reports_rows_still_failing(self):
+        self.capture()
+        r = self.capture("--retry")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("2 with an agent error: --retry", r.stdout)
+
+    def chats(self):
+        return [c for c in Gateway.calls if c[0] == "POST"]
+
     def test_does_not_overwrite_labels(self):
         self.out.write_text('{"id": "x", "label": "pass"}\n')
         r = self.capture()
