@@ -39,7 +39,7 @@ mapfile -t names < <(grep -oE 'mcp\.tool\.namein\[[^]]*\]' <<<"$expr" | grep -oE
 dups="$(printf '%s\n' "${names[@]}" | sort | uniq -d)"
 [[ -z "$dups" ]] || die "listed twice: $dups"
 bad="$(printf '%s\n' "${names[@]}" | grep -iE "$WRITE" | grep -vE "$WRITE_OK" || true)"
-[[ -z "$bad" ]] || die "write tools in the read-only allowlist: $(tr '\n' ' ' <<<"$bad")"
+[[ -z "$bad" ]] || die "write tools outside ADR 0037's four in the allowlist: $(tr '\n' ' ' <<<"$bad")"
 # Each rule (split at its `- |-`) that names a WRITE_OK tool names only those and requires an agent.
 while read -r one; do
   [[ -n "$one" ]] || continue

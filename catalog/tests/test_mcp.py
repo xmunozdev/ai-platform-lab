@@ -131,6 +131,7 @@ class McpCatalogTests(unittest.TestCase):
         self.assertIn("reject: writes go only to branches starting with coder/", guard)
         self.assertIn("mcp.params.arguments.head.startsWith('coder/')", guard)  # create_pull_request
         self.assertIn("mcp.params.arguments.branch.startsWith('coder/')", guard)
+        self.assertIn("reject: writes under .github/ are not allowed", guard)
 
 
     def inventory_rejects(self, want, old, new):

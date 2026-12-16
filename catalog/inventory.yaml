@@ -26,7 +26,7 @@ agents:
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-14
-    hosted: {model: coder, maxToolCalls: 6, role: developer, linkedAccount: github}
+    hosted: {model: coder, maxToolCalls: 10, role: developer, linkedAccount: github}
   jira-digest:
     owner: ai-platform
     tier: internal

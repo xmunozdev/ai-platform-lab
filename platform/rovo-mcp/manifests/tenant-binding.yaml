@@ -31,6 +31,13 @@ spec:
                 (mcp.tool.name in ['create_branch', 'create_or_update_file', 'push_files'] && !(has(mcp.params.arguments) && has(mcp.params.arguments.branch) && type(mcp.params.arguments.branch) == string && mcp.params.arguments.branch.startsWith('coder/'))) ||
                 (mcp.tool.name in ['create_pull_request'] && !(has(mcp.params.arguments) && has(mcp.params.arguments.head) && type(mcp.params.arguments.head) == string && mcp.params.arguments.head.startsWith('coder/')))
               reject: writes go only to branches starting with coder/
+          # No write tool writes under .github/ (workflows run with the repo's secrets).
+          - methods: {tools/call: Request}
+            expression:
+              condition: >-
+                (mcp.tool.name == 'create_or_update_file' && mcp.params.arguments.path.matches('^/*[.]github/')) ||
+                (mcp.tool.name == 'push_files' && mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/')))
+              reject: writes under .github/ are not allowed
           # Set cloudId on every call except those servers' tools. v1.8.1 resolves mcp.tool.target
           # only after request guardrails once lab-mcp has two targets, so match by tool name; a
           # new Rovo tool is bound by default.

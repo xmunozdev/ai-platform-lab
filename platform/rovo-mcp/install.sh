@@ -13,7 +13,7 @@ k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
 flux_installed || { echo "rovo-mcp: Flux applies it: install platform/flux first" >&2; exit 1; }
-# The read-only tool allowlist: stop before changing anything if it lists a write tool.
+# The tool allowlist: stop before changing anything if it lists a write tool outside ADR 0037's four.
 ./check-allowlist.sh
 # e2e: the fake Secret, the Rovo stand-in and the fake site first; flux/e2e points the backend's
 # target at the stand-in.

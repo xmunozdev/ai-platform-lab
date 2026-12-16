@@ -51,8 +51,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   Console steps name the realm (top-left dropdown). PKCE is client Settings → Capability config
   → PKCE Method (shown with Standard flow on), not the Advanced tab.
 - A GitHub App user token reaches only what the App is granted and installed on: contoso-coder's
-  GitHub tools need repository Metadata, Contents, Pull requests and Issues (read), and the App
-  installed on the user's repos or orgs. Else GitHub answers empty or 401 (FailOpen hides it).
+  GitHub tools need repository Metadata and Issues (read), Contents and Pull requests (read and
+  write), and the App installed on the user's repos or orgs; each installation must accept a
+  permission change. Never grant Workflows (ADR 0037). Else GitHub answers empty, 401 or 403.
 - A user imported with `realmRoles` gets no default roles: without account `manage-account`
   (`clientRoles` in `contoso.json`) linking GitHub fails `not_allowed`. The VM's existing users
   need it in the console (Users → Role mapping → Assign role → client roles, account).

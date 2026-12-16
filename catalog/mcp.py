@@ -36,6 +36,11 @@ WRITE_VERB = re.compile(r"^(create|edit|update|delete|add|transition|manage|move
 WRITE_TOOLS = {"create_branch": "branch", "create_or_update_file": "branch", "push_files": "branch",
                "create_pull_request": "head"}
 WRITE_BRANCH = "coder/"
+# Write tools' file paths: never under .github/ (a workflow pushed to a coder/ branch would run with
+# the repo's secrets and token, and could push to main itself). The GitHub App has no Workflows
+# permission either (ADR 0037).
+WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
+               "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
 TOOL_KEYS = {"name", "access", "roles", "agents"}
 TIERS = {"internal", "external"}
@@ -150,7 +155,7 @@ def load(path, root=ROOT):
             if n not in WRITE_TOOLS or not linked(s):
                 raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
-            raise err(f"write tool (access {t.get('access')!r}): only read tools are allowed (ADR 0003)", n)
+            raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
         roles = t.get("roles")
         if not roles or not isinstance(roles, list) or not all(isinstance(r, str) and ROLE.match(r) for r in roles):
             raise err("no role: every tool needs roles: [<realm role>, …]", n)
@@ -262,6 +267,14 @@ def guardrails(servers):
                 "- methods: {tools/call: Request}", "  expression:", "    condition: >-",
                 *("      " + line for line in cond.split("\n")),
                 f"    reject: writes go only to branches starting with {WRITE_BRANCH}"]
+        paths = [(t["name"], WRITE_PATHS[t["name"]]) for t in tools(servers) if t["name"] in WRITE_PATHS]
+        if paths:
+            # A missing or malformed argument errors, and a CEL error fails the call closed.
+            cond = " ||\n".join(f"(mcp.tool.name == '{n}' && {c})" for n, c in paths)
+            out += ["# No write tool writes under .github/ (workflows run with the repo's secrets).",
+                    "- methods: {tools/call: Request}", "  expression:", "    condition: >-",
+                    *("      " + line for line in cond.split("\n")),
+                    "    reject: writes under .github/ are not allowed"]
     names = [t["name"] for s in servers if not s["tenantBinding"] for t in s["tools"]]
     return out + ["# Set cloudId on every call except those servers' tools. v1.8.1 resolves mcp.tool.target",
                   "# only after request guardrails once lab-mcp has two targets, so match by tool name; a",
