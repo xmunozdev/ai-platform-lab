@@ -132,21 +132,36 @@ def agents(cat, items, models, limits):
     """One row per kagent Agent: owner, tier and AI Act fields from the catalog ("-" when it has no
     entry), model alias from its ModelConfig,
     tools from the catalog; an agent with an `agent-*` role on its tools has its own identity and
-    the gateway's agent budget."""
+    the gateway's agent budget. Hosted agents of the catalog (`hosted`) come first: each runs as the
+    signed-in user, in the web chat and in OpenCode, on its model alias and the user's budget."""
+    def tools_of(name):
+        return [t for s in cat["servers"] for t in s["tools"] if name in t.get("agents", [])]
+
     rows = []
     for a in sorted(items, key=lambda a: a["metadata"]["name"]):
         name = a["metadata"]["name"]
         decl = (a.get("spec") or {}).get("declarative") or {}
         mc = models.get(decl.get("modelConfig", ""), {})
-        tools = [t for s in cat["servers"] for t in s["tools"] if name in t.get("agents", [])]
+        tools = tools_of(name)
         roles = sorted({r for t in tools for r in t["roles"] if r.startswith("agent-")})
         inv = cat["agents"].get(name, {})
-        rows.append({"name": name, **{k: inv.get(k, "-") for k in INVENTORY_FIELDS},
+        rows.append({"name": name, "kind": "kagent", **{k: inv.get(k, "-") for k in INVENTORY_FIELDS},
                      "ready": condition(a, "Ready"), "model": (mc.get("spec") or {}).get("model", "-"),
                      "tools": [t["name"] for t in tools], "catalogued": name in cat["agents"],
                      "identity": f"own (role {', '.join(roles)})" if roles else "the caller's",
                      "budget": limits if roles else []})
-    return rows
+    for name, inv in sorted(cat["agents"].items()):
+        h = inv.get("hosted")
+        if not h:
+            continue
+        rows.append({"name": name, "kind": "hosted", **{k: inv.get(k, "-") for k in INVENTORY_FIELDS}, "ready": None,
+                     "model": h.get("model", "-"), "tools": [t["name"] for t in tools_of(name)],
+                     "catalogued": True, "skills": h.get("skills", []), "maxToolCalls": h.get("maxToolCalls", "-"),
+                     "role": h.get("role", ""), "linkedAccount": h.get("linkedAccount", ""),
+                     "identity": "the signed-in user's (token exchange)",
+                     "surfaces": [("Contoso chat", f"model {name}"), ("OpenCode", f"lab/{name}")],
+                     "budget": ["the signed-in user's daily model tokens (Users)"]})
+    return sorted(rows, key=lambda r: r["kind"] != "hosted")  # hosted first: the ones people use
 
 
 def grafana():

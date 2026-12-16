@@ -3,10 +3,12 @@
 {% block title %}Agents{% endblock %}
 {% block main %}
 <div class="page-head"><h1>Agents</h1>
-  <p>The cluster's kagent Agents with their catalog entry, model and gateway budget.</p></div>
+  <p>The hosted agents people use in the Contoso chat and OpenCode, and the cluster's kagent Agents, with
+    their catalog entry, model, tools and gateway budget.</p></div>
 <div class="stats">
   <div class="stat"><b>{{ agents | length }}</b><span>agents</span></div>
-  <div class="stat"><b>{{ agents | selectattr("ready", "equalto", "True") | list | length }}</b><span>ready</span></div>
+  <div class="stat"><b>{{ agents | selectattr("kind", "equalto", "hosted") | list | length }}</b><span>hosted (chat and OpenCode)</span></div>
+  <div class="stat"><b>{{ agents | selectattr("ready", "equalto", "True") | list | length }}</b><span>kagent ready</span></div>
   <div class="stat"><b>{{ agents | sum(attribute="tools", start=[]) | unique | list | length }}</b><span>tools enabled</span></div>
 </div>
 <article>
@@ -23,15 +25,24 @@
 <div class="cards">
 {% for a in agents %}
 <article id="agent-{{ a.name }}">
-  <header><strong>{{ a.name }}</strong> {{ badge(a.ready) }} <span class="badge">{{ a.tier }}</span>
+  <header><strong>{{ a.name }}</strong> {% if a.kind == "hosted" %}<span class="badge hosted">hosted</span>{% else %}{{ badge(a.ready) }} <span class="badge">kagent</span>{% endif %} <span class="badge">{{ a.tier }}</span>
     {% if a.catalogued %}<a href="/agents/{{ a.name | urlencode }}/source" class="file-link">File, explained</a>{% endif %}</header>
   <dl class="fields">
     <dt>Purpose</dt><dd>{{ a.purpose }}</dd>
     <dt>Owner · tier</dt><dd>{{ a.owner }} · {{ a.tier }}</dd>
     <dt>Risk · oversight</dt><dd>{{ a.risk }} · {{ a.oversight }}</dd>
     <dt>Reviewed</dt><dd>{{ a.reviewed }}</dd>
+    {% if a.kind == "hosted" %}
+    <dt>Use it in</dt><dd>{% for where, what in a.surfaces %}{{ where }}: <code>{{ what }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</dd>
+    <dt>Who can use it</dt><dd>{% if a.role %}role <code>{{ a.role }}</code> (others get 403){% else %}every signed-in employee{% endif %}</dd>
+    {% endif %}
     <dt>Model alias</dt><dd>{{ a.model }}</dd>
     <dt>Identity</dt><dd>{{ a.identity }}</dd>
+    {% if a.kind == "hosted" %}
+    {% if a.linkedAccount %}<dt>Linked account</dt><dd>the user's <code>{{ a.linkedAccount }}</code> token, fetched from Keycloak per run</dd>{% endif %}
+    <dt>Skills</dt><dd>{% for k in a.skills %}<code>{{ k }}</code> {% else %}none{% endfor %}</dd>
+    <dt>Tool calls per run</dt><dd>at most {{ a.maxToolCalls }}</dd>
+    {% endif %}
     <dt>Tools</dt><dd>{% for t in a.tools %}<code>{{ t }}</code> {% else %}none{% endfor %}</dd>
     <dt>Budget at the gateway</dt><dd>{% for b in a.budget %}{{ b }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}</dd>
   </dl>

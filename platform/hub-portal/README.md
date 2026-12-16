@@ -8,8 +8,11 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `__Host-` cookie) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 and highlight.js 11.11.1 fetched at build by
-  checksum, plus `app/static/app.css` (sidebar layout, cards, badges, light/dark toggle) and `app.js`.
-  Pages: `/` agents (kagent Agents and ModelConfigs, catalog tools and inventory fields: purpose,
+  checksum, plus `app/static/app.css` (sidebar layout, cards, badges, light/dark toggle), `app.js` and
+  `app/static/favicon.svg` (the tab icon).
+  Pages: `/` agents (first the catalog's hosted agents: where to use them, Contoso chat and OpenCode's
+  `lab/<agent>`, required role, model alias, linked account, skills, tool-call cap and tools; then kagent
+  Agents and ModelConfigs; for each, catalog tools and inventory fields: purpose,
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
   contoso's people and machine identities with their realm roles (username and roles only, from the
   realm file on main) and the users' daily model token budget (default and per-user overrides),

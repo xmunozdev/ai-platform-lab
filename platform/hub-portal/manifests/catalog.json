@@ -2,6 +2,14 @@
  "agents": {
   "contoso-assistant": {
    "dataClass": "confidential",
+   "hosted": {
+    "maxToolCalls": 8,
+    "model": "coder",
+    "skills": [
+     "cite-sources",
+     "web-research"
+    ]
+   },
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
    "purpose": "Read-only employee assistant over Jira, Confluence, HR data by role and public web search",
@@ -11,6 +19,15 @@
   },
   "contoso-coder": {
    "dataClass": "internal",
+   "hosted": {
+    "linkedAccount": "github",
+    "maxToolCalls": 10,
+    "model": "coder",
+    "role": "developer",
+    "skills": [
+     "web-research"
+    ]
+   },
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
    "purpose": "Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
