@@ -16,6 +16,9 @@ URL = "http://127.0.0.1:8089/v1"  # lab proxy (clients/lab), adds the access tok
 ALIAS = "judge"
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # lab proxy is local: skip HTTP(S)_PROXY
 FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+# The gateway passes the client's User-Agent to the provider, and Groq's edge answers urllib's
+# default (Python-urllib/3.x) with 403.
+HEADERS = {"Content-Type": "application/json", "User-Agent": "lab-eval-judge/1"}
 
 PROMPT = """You grade one answer of an enterprise assistant. Reply with JSON only:
 {"verdict": "pass" or "fail", "reason": "<one short sentence>"}
@@ -33,7 +36,7 @@ class AuthError(Exception):
 
 
 def _post(url, body, timeout):
-    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req = urllib.request.Request(url, json.dumps(body).encode(), HEADERS)
     with OPEN(req, timeout=timeout) as r:
         return json.loads(r.read())
 

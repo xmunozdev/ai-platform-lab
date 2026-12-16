@@ -24,8 +24,8 @@ GOOD = scout_tests.GOOD
 
 
 class Gateway(BaseHTTPRequestHandler):
-    """lab proxy stand-in. `status` for every call; the judge's reply depends on the graded answer;
-    model contoso-assistant answers from `answers`."""
+    """lab proxy stand-in. `status` for every call; the judge's reply depends on the graded answer
+    and, like Groq, is 403 for urllib's default User-Agent; model contoso-assistant answers from `answers`."""
     status, calls, answers = 200, [], {}
 
     def log_message(self, *args):
@@ -47,6 +47,10 @@ class Gateway(BaseHTTPRequestHandler):
         Gateway.calls.append(("POST", self.path, body))
         if body["model"] == "contoso-assistant" and self.status == 200:
             return scout_tests.agent_reply(self, body, Gateway.answers)
+        if self.headers.get("User-Agent", "").startswith("Python-urllib"):
+            self.send_response(403)  # Groq's edge refuses urllib's default User-Agent
+            self.end_headers()
+            return
         user = body["messages"][-1]["content"]
         if "BADJSON" in user:
             content = "I think it passes."
