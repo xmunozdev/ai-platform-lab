@@ -53,9 +53,11 @@ got = cb.cookie_check(r"__Host-oauth2_proxy(_\d+)?=", 43200) if step == "home" e
 s.check("hub.lab's session cookie is host-only (__Host-, no Domain), Secure, HttpOnly, SameSite=Lax",
         got == "ok", got)
 want = ['id="agent-smoke-hub-agent"', "<dd>fast</dd>", "MCP requests per minute", "model tokens, refilled by",
-        "<dt>Purpose</dt>", "<dt>Risk · oversight</dt>", "<dt>Reviewed</dt>"]
+        "<dt>Purpose</dt>", "<dt>Risk · oversight</dt>", "<dt>Reviewed</dt>",
+        'id="agent-contoso-assistant"', "OpenCode: <code>lab/contoso-coder</code>"]
 missing = [w for w in want if page is None or w not in page.body]
-s.check("a lab-admin user logs in (password + TOTP) and sees the cluster's Agent with its model alias, its "
+s.check("a lab-admin user logs in (password + TOTP) and sees the catalog's hosted agents with where to use them, "
+        "and the cluster's Agent with its model alias, its "
         "inventory fields (purpose, risk, oversight, reviewed) and the gateway's live agent budget", step == "home" and not missing,
         f"stopped after '{step}', missing {missing}")
 roles = json.loads(subprocess.run([sys.executable, os.path.join(ROOT, "catalog", "mcp.py"), "--roles"],

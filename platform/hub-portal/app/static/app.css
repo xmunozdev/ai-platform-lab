@@ -83,6 +83,7 @@ form.inline button { width: auto; margin: 0; padding: .35rem .75rem; }
 .badge.ok { color: var(--portal-ok); background: var(--portal-ok-bg); }
 .badge.bad { color: var(--portal-bad); background: var(--portal-bad-bg); }
 .badge.warn { color: var(--portal-warn); background: var(--portal-warn-bg); }
+.badge.hosted { color: var(--pico-primary-inverse); background: var(--pico-primary-background); }
 
 /* Code: highlight.js tokens, coloured for both themes. */
 pre { padding: 1rem; overflow-x: auto; }

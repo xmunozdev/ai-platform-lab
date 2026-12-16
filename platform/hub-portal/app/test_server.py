@@ -29,6 +29,13 @@ POLICY = {"spec": {"traffic": {"rateLimit": {"conditional": [
 AGENT = {"metadata": {"name": "jira-digest"}, "spec": {"declarative": {"modelConfig": "jira-digest-model"}},
          "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
 MODELS = {"jira-digest-model": {"spec": {"model": "fast"}}}
+HOSTED = {**CAT, "agents": {**CAT["agents"], "contoso-assistant": {
+    "owner": "ai-platform", "tier": "internal", "purpose": "Employee assistant", "risk": "limited",
+    "oversight": "human-in-the-loop", "reviewed": "2026-12-11",
+    "hosted": {"model": "coder", "maxToolCalls": 8, "skills": ["cite-sources"]}}, "contoso-coder": {
+    "owner": "ai-platform", "tier": "internal", "purpose": "Coding help", "risk": "limited",
+    "oversight": "human-in-the-loop", "reviewed": "2026-12-14",
+    "hosted": {"model": "coder", "maxToolCalls": 10, "role": "developer", "linkedAccount": "github", "skills": []}}}}
 
 
 class Budget(unittest.TestCase):
@@ -51,6 +58,18 @@ class Agents(unittest.TestCase):
         [row] = server.agents(CAT, [other], {}, ["b"])
         self.assertEqual((row["identity"], row["budget"], row["model"], row["ready"], row["owner"], row["risk"],
                           row["reviewed"]), ("the caller's", [], "-", "-", "-", "-", "-"))
+
+    def test_hosted_agents_come_first_with_their_model_tools_and_surfaces(self):
+        rows = server.agents(HOSTED, [AGENT], MODELS, ["b"])
+        self.assertEqual([(r["name"], r["kind"]) for r in rows],
+                         [("contoso-assistant", "hosted"), ("contoso-coder", "hosted"), ("jira-digest", "kagent")])
+        a, c = rows[0], rows[1]
+        self.assertEqual((a["model"], a["tools"], a["skills"], a["maxToolCalls"], a["role"], a["ready"]),
+                         ("coder", ["getJiraIssue", "searchConfluence"], ["cite-sources"], 8, "", None))
+        self.assertEqual(a["surfaces"], [("Contoso chat", "model contoso-assistant"),
+                                         ("OpenCode", "lab/contoso-assistant")])
+        self.assertEqual((c["role"], c["linkedAccount"], c["tools"]), ("developer", "github", []))
+        self.assertNotIn("b", a["budget"])  # the user's budget, not the agents'
 
 
 PRICES = {"fast": {"input": 0.075, "output": 0.30}, "coder": {"input": 0.30, "output": 2.50}}
@@ -504,6 +523,20 @@ class Pages(unittest.TestCase):
                      "<dd>minimal · human-on-the-loop</dd>", "<dd>2026-12-10</dd>", "60 MCP requests per minute", "owner@lab",
                      'name="tokens" min="1" step="1" value="200000"'):
             self.assertIn(want, html)
+
+    def test_agents_page_shows_hosted_agents_with_where_and_who(self):
+        html = self.render("agents.html", agents=server.agents(HOSTED, [], {}, []), limits=[], daily=None)
+        for want in ('id="agent-contoso-assistant"', 'id="agent-contoso-coder"', '<span class="badge hosted">hosted</span>',
+                     "OpenCode: <code>lab/contoso-coder</code>", "Contoso chat: <code>model contoso-assistant</code>",
+                     "role <code>developer</code> (others get 403)", "every signed-in employee",
+                     "the user's <code>github</code> token", "<code>cite-sources</code>", "at most 10",
+                     '<a href="/agents/contoso-coder/source"'):
+            self.assertIn(want, html)
+
+    def test_base_page_links_the_favicon(self):
+        html = self.render("agents.html", agents=[], limits=[], daily=None)
+        self.assertIn('<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">', html)
+        self.assertTrue((server.HERE / "static/favicon.svg").is_file())
 
     def test_users_page_lists_the_default_and_each_override(self):
         default, overrides = server.user_budgets(POLICY)

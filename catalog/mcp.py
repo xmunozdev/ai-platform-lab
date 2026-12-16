@@ -454,7 +454,8 @@ def inventory(servers, root=ROOT):
 
 
 def portal(servers, root=ROOT):
-    """The hub portal's view: servers with their tools, agents with their inventory fields."""
+    """The hub portal's view: servers with their tools, agents with their inventory fields; a hosted
+    agent adds `hosted` (model alias, tool-call cap, role, linked account, the skills it loads)."""
     def auth(a):
         return ("none (public)" if a == "none" else f"OBO, aud {a['obo']['audience']}" if "obo" in a
                 else f"the user's linked {a['linkedAccount']} token" if "linkedAccount" in a
@@ -462,7 +463,8 @@ def portal(servers, root=ROOT):
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{k: t.get(k, []) for k in TOOL_KEYS} for t in s["tools"]]} for s in servers],
-            "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n)}
+            "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
+                           **({"hosted": {**e["hosted"], "skills": agent_skills(root, n)}} if "hosted" in e else {})}
                        for n, e in sorted(load_inventory(root)["agents"].items())}}
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
 
