@@ -46,6 +46,7 @@ CATALOG = pathlib.Path(os.environ.get("PORTAL_CATALOG", "/catalog/catalog.json")
 API = os.environ.get("KUBE_API", "https://kubernetes.default.svc")
 SA = pathlib.Path("/var/run/secrets/kubernetes.io/serviceaccount")
 KAGENT = "/apis/kagent.dev/v1alpha2/namespaces/agents"
+DEPLOYMENTS = "/apis/apps/v1/namespaces/agents/deployments"  # the hosted agents' (one per agent)
 PRICES = pathlib.Path(os.environ.get("PORTAL_PRICES", "/prices/prices.json"))
 GRAFANA = pathlib.Path(os.environ.get("PORTAL_GRAFANA", "/grafana"))
 WINDOWS = ("1d", "7d")
@@ -128,12 +129,25 @@ def budget(policy):
 INVENTORY_FIELDS = ("owner", "tier", "purpose", "risk", "oversight", "reviewed")
 
 
-def agents(cat, items, models, limits):
+def rollout(dep):
+    """(Ready "True"|"False"|"Unknown"|"not deployed", detail) of a hosted agent's Deployment: True when
+    every wanted replica is ready and the Deployment is Available; None (no object) is not deployed."""
+    if dep is None:
+        return "not deployed", "no Deployment in agents"
+    st, want = dep.get("status") or {}, (dep.get("spec") or {}).get("replicas", 1)
+    ready = st.get("readyReplicas", 0)
+    available = condition(dep, "Available")
+    state = "True" if want and ready >= want and available == "True" else "False" if available == "False" or ready < want else "Unknown"
+    return state, f"{ready}/{want} ready"
+
+
+def agents(cat, items, models, limits, deployments=None):
     """One row per kagent Agent: owner, tier and AI Act fields from the catalog ("-" when it has no
     entry), model alias from its ModelConfig,
     tools from the catalog; an agent with an `agent-*` role on its tools has its own identity and
     the gateway's agent budget. Hosted agents of the catalog (`hosted`) come first: each runs as the
-    signed-in user, in the web chat and in OpenCode, on its model alias and the user's budget."""
+    signed-in user, in the web chat and in OpenCode, on its model alias and the user's budget; its
+    live state is its Deployment's (`deployments`: name -> object; None when they couldn't be read)."""
     def tools_of(name):
         return [t for s in cat["servers"] for t in s["tools"] if name in t.get("agents", [])]
 
@@ -154,7 +168,9 @@ def agents(cat, items, models, limits):
         h = inv.get("hosted")
         if not h:
             continue
-        rows.append({"name": name, "kind": "hosted", **{k: inv.get(k, "-") for k in INVENTORY_FIELDS}, "ready": None,
+        ready, detail = rollout(deployments.get(name)) if deployments is not None else ("Unknown", "Deployments unreadable")
+        rows.append({"name": name, "kind": "hosted", **{k: inv.get(k, "-") for k in INVENTORY_FIELDS},
+                     "ready": ready, "rollout": detail,
                      "model": h.get("model", "-"), "tools": [t["name"] for t in tools_of(name)],
                      "catalogued": True, "skills": h.get("skills", []), "maxToolCalls": h.get("maxToolCalls", "-"),
                      "role": h.get("role", ""), "linkedAccount": h.get("linkedAccount", ""),
@@ -497,7 +513,11 @@ def agents_page(request):
     models = {m["metadata"]["name"]: m for m in (kube(KAGENT + "/modelconfigs") or {}).get("items", [])}
     policy = kube(BUDGET)
     limits = budget(policy)
-    rows = agents(catalog(), (kube(KAGENT + "/agents") or {}).get("items", []), models, limits)
+    try:
+        deps = {d["metadata"]["name"]: d for d in (kube(DEPLOYMENTS) or {}).get("items", [])}
+    except (OSError, ValueError, KeyError):  # urllib errors are OSErrors: the card says Unknown
+        deps = None
+    rows = agents(catalog(), (kube(KAGENT + "/agents") or {}).get("items", []), models, limits, deps)
     return page(request, "agents.html", agents=rows, limits=limits, daily=daily_tokens(policy))
 
 

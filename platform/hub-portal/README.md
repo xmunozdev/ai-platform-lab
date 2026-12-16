@@ -10,7 +10,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 and highlight.js 11.11.1 fetched at build by
   checksum, plus `app/static/app.css` (sidebar layout, cards, badges, light/dark toggle), `app.js` and
   `app/static/favicon.svg` (the tab icon).
-  Pages: `/` agents (first the catalog's hosted agents: where to use them, Contoso chat and OpenCode's
+  Pages: `/` agents (first the catalog's hosted agents: live state from their Deployment, where to use them, Contoso chat and OpenCode's
   `lab/<agent>`, required role, model alias, linked account, skills, tool-call cap and tools; then kagent
   Agents and ModelConfigs; for each, catalog tools and inventory fields: purpose,
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
@@ -60,7 +60,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   Logs' `query_range` (limit 100, backward), from the server only, like the costs query.
 - Catalog: `manifests/catalog.json`, written by `catalog/mcp.py` (never by hand); a change rolls
   the pod.
-- RBAC: get/list Agents and ModelConfigs in `agents`, get `lab-gateway-agent-budget` in
+- RBAC: get/list Agents, ModelConfigs and Deployments in `agents`, get `lab-gateway-agent-budget` in
   `platform`, get/list Flux Kustomizations and HelmReleases in `flux-system` (no Secrets). Nothing
   else, no writes.
 - Network: ingress only from the public-gateway proxy; egress Keycloak, the API server (6443) and
