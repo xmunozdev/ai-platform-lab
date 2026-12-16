@@ -371,8 +371,8 @@ def section(path):
     return max((h for h, _ in SECTIONS if path == h or path.startswith(h.rstrip("/") + "/")), key=len, default="/")
 
 
-def page(request, name, status_code=200, **ctx):
-    return templates.TemplateResponse(request, name, {"user": request.headers.get("x-forwarded-email", ""),
+def page(request, template, /, status_code=200, **ctx):
+    return templates.TemplateResponse(request, template, {"user": request.headers.get("x-forwarded-email", ""),
                                                       "active": section(request.url.path), **ctx},
                                       status_code=status_code)
 

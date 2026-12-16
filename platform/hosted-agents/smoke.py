@@ -10,7 +10,7 @@ them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses
 non-streamed and answers once streamed (nightly). Ana, not Luis: the agentgateway smoke spends Luis's budget.
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
-no such tool). Run before platform/public-gateway's smoke, which spends eval-ci-employee's budget.
+no such tool). platform/public-gateway's smoke spends eval-ci-employee's budget: e2e refills it within a minute.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
 contoso-coder (role developer, web and GitHub tools): Marta without a linked GitHub gets "Link GitHub: …" and
@@ -27,7 +27,7 @@ gateway; contoso-assistant's token, her own and Ana's (no developer) can't open 
 import html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env
+from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 
@@ -325,9 +325,10 @@ code, answer, called = bands("eval-ci-hr")
 hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-band figures and the answer names get_salary_bands",
              code == 200 and bool(shown(answer)) and called == "get_salary_bands",
              f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
-code, answer, called = bands("eval-ci-employee")
+emp = [(0, "", "")]
+wait_until(lambda: emp.__setitem__(0, bands("eval-ci-employee")) or emp[0][0] != 429, 90, 10)
+code, answer, called = emp[0]
 s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
          blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
-         why=("eval-ci-employee's eval budget is spent: this smoke must run before platform/public-gateway's. "
-              if code == 429 else "") + f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+         why=("eval-ci-employee's eval budget stayed spent for 90 s. " if code == 429 else "") + f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
 s.done()

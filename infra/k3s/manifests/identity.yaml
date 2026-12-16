@@ -21,5 +21,7 @@ spec:
 apiVersion: v1
 kind: ResourceQuota
 metadata: {name: memory, namespace: identity}
+# 1.75Gi: Keycloak, Postgres, a realm Job, an e2e stand-in and one defaulted pod (256Mi) fit;
+# a second Keycloak (rolling update) does not.
 spec:
-  hard: {requests.memory: 1536Mi, limits.memory: 1536Mi, pods: "20"}
+  hard: {requests.memory: 1792Mi, limits.memory: 1792Mi, pods: "20"}
