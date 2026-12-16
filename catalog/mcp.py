@@ -42,7 +42,8 @@ WRITE_BRANCH = "coder/"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "roles", "agents"}
+TOOL_KEYS = {"name", "access", "roles"}
+PORTAL_TOOL_KEYS = TOOL_KEYS | {"agents"}  # the portal also gets the agents that use a tool (from inventory `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -133,9 +134,7 @@ def load(path, root=ROOT):
     elif isinstance(a, dict) and a == {"obo": a.get("obo")} and isinstance(a["obo"], dict) and set(a["obo"]) == {"audience"} and a["obo"]["audience"]:
         pass
     elif isinstance(a, dict) and a == {"linkedAccount": a.get("linkedAccount")} and ROLE.match(str(a["linkedAccount"])):
-        # The caller's own token: only hosted agents fetch it, so every tool must name its agents.
-        if not all(t.get("agents") for t in s["tools"] if isinstance(t, dict)):
-            raise err("auth: linkedAccount needs agents: [...] on every tool (only hosted agents hold the token)")
+        pass  # the caller's own token: only hosted agents fetch it (load_all checks every tool has one)
     elif isinstance(a, dict) and a == {"secret": a.get("secret")} and isinstance(a["secret"], dict) and set(a["secret"]) == {"name", "key"}:
         pass
     else:
@@ -159,9 +158,6 @@ def load(path, root=ROOT):
         roles = t.get("roles")
         if not roles or not isinstance(roles, list) or not all(isinstance(r, str) and ROLE.match(r) for r in roles):
             raise err("no role: every tool needs roles: [<realm role>, …]", n)
-        agents = t.get("agents", [])
-        if not isinstance(agents, list) or not all(isinstance(x, str) and x for x in agents):
-            raise err("agents must be a list of agent names", n)
     return s
 
 
@@ -181,7 +177,35 @@ def load_all(root=ROOT):
         servers.append(s)
     if not servers:
         raise CatalogError("catalog/mcp: no servers")
+    grant_tools(servers, load_inventory(root)["agents"])
     return servers
+
+
+def grant_tools(servers, agents):
+    """Sets each tool's `agents`: the agents whose inventory `tools` name its server or the tool itself
+    (`<target>:<tool>`). An unknown server or tool is an error; a linkedAccount server's tool needs an agent."""
+    by_target = {s["target"]: s for s in servers}
+    for s in servers:
+        for t in s["tools"]:
+            t["agents"] = []
+    for name, e in sorted(agents.items()):
+        for ref in e["tools"]:
+            target, _, tool = ref.partition(":")
+            if target not in by_target:
+                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: no server {target!r} in catalog/mcp "
+                                   f"(servers: {', '.join(sorted(by_target))})")
+            granted = [t for t in by_target[target]["tools"] if not tool or t["name"] == tool]
+            if not granted:
+                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: server {target} has no tool {tool!r}")
+            for t in granted:
+                if name not in t["agents"]:
+                    t["agents"].append(name)
+    for s in servers:
+        if linked(s):
+            bare = [t["name"] for t in s["tools"] if not t["agents"]]
+            if bare:
+                raise CatalogError(f"catalog/mcp/{s['file']}: tool {bare[0]}: auth linkedAccount needs an agent with it in "
+                                   f"{INVENTORY} tools (only hosted agents hold the token)")
 
 
 def tools(servers):
@@ -356,8 +380,11 @@ def load_inventory(root=ROOT):
         keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
         for name, e in entries.items():
             undocumented(root, "inventory", e, f"{INVENTORY}: {kind[:-1]} {name}")
-            if not isinstance(e, dict) or set(e) - {"manifest", "hosted"} != keys:
-                raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys))}")
+            extra = {"manifest", "hosted", "tools"} if kind == "agents" else {"manifest", "hosted"}
+            if not isinstance(e, dict) or set(e) - extra != keys or (kind == "agents" and "tools" not in e):
+                raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys | ({'tools'} if kind == 'agents' else set())))}")
+            if kind == "agents" and not (isinstance(e["tools"], list) and all(isinstance(x, str) and x for x in e["tools"])):
+                raise CatalogError(f"{INVENTORY}: agent {name}: tools must be a list of server targets or <target>:<tool>")
             if not isinstance(e["owner"], str) or not e["owner"].strip():
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: no owner")
             if e["tier"] not in TIERS:
@@ -462,7 +489,7 @@ def portal(servers, root=ROOT):
                 else f"Secret {a['secret']['name']}")
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
-                         "tools": [{k: t.get(k, []) for k in TOOL_KEYS} for t in s["tools"]]} for s in servers],
+                         "tools": [{k: t.get(k, []) for k in PORTAL_TOOL_KEYS} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
                            **({"hosted": {**e["hosted"], "skills": agent_skills(root, n)}} if "hosted" in e else {})}
                        for n, e in sorted(load_inventory(root)["agents"].items())}}

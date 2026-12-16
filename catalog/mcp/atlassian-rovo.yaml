@@ -12,8 +12,8 @@ auth:
 # The gateway sets every call's cloudId from lab-settings (tenant-binding.yaml).
 tenantBinding: true
 tools:
-  - {name: searchJiraIssuesUsingJql, access: read, roles: [employee, agent-jira-digest], agents: [contoso-assistant, jira-digest]}
-  - {name: getJiraIssue, access: read, roles: [employee, agent-jira-digest], agents: [contoso-assistant, jira-digest]}
-  - {name: atlassianUserInfo, access: read, roles: [employee], agents: [contoso-assistant]}
-  - {name: searchConfluence, access: read, roles: [employee], agents: [contoso-assistant]}
-  - {name: getConfluenceContent, access: read, roles: [employee], agents: [contoso-assistant]}
+  - {name: searchJiraIssuesUsingJql, access: read, roles: [employee, agent-jira-digest]}
+  - {name: getJiraIssue, access: read, roles: [employee, agent-jira-digest]}
+  - {name: atlassianUserInfo, access: read, roles: [employee]}
+  - {name: searchConfluence, access: read, roles: [employee]}
+  - {name: getConfluenceContent, access: read, roles: [employee]}

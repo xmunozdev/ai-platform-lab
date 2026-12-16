@@ -26,6 +26,7 @@ ENTRY = """  hr-helper:
     owner: hr-platform
     tier: internal
     purpose: Answers HR policy questions
+    tools: [contoso-hr:get_my_absences]
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-11
@@ -50,8 +51,6 @@ class HostedAgentsTests(unittest.TestCase):
             self.write("catalog/prompts/hr-helper.md", "You answer HR policy questions.\n")
         inv = (self.tmp / mcp.INVENTORY).read_text()
         self.write(mcp.INVENTORY, inv.replace("  jira-digest:\n", entry + "  jira-digest:\n", 1))
-        hr = (self.tmp / "catalog/mcp/contoso-hr.yaml").read_text()
-        self.write("catalog/mcp/contoso-hr.yaml", hr.replace("agents: [contoso-assistant]}", "agents: [contoso-assistant, hr-helper]}", 1))
 
     def generate(self):
         for p, text in hosted.outputs(self.tmp).items():
@@ -124,7 +123,6 @@ class HostedAgentsTests(unittest.TestCase):
         self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
         for f in ("agents/hr-helper.md", "prompts/hr-helper.md"):
             (self.tmp / "catalog" / f).unlink()
-        self.write("catalog/mcp/contoso-hr.yaml", (ROOT / "catalog/mcp/contoso-hr.yaml").read_text())
         for f in ("hr-helper.yaml", "hr-helper.json"):
             (self.tmp / hosted.COMPONENT / f).unlink()
         self.generate()

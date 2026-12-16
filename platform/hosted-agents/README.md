@@ -6,8 +6,8 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
-  `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in
-  `catalog/mcp/`, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
+  `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its `tools` (servers or
+  `<server>:<tool>`) in the same entry, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
   `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json`, env, e2e Secret and
   `check-secrets.sh` (`check.sh` fails if stale). The owner creates its two Secrets (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
