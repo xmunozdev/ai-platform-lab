@@ -28,7 +28,7 @@
       {"name": "finance", "description": "Finance"},
       {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
-      {"name": "platform-admin", "description": "Lab tryout account: Open WebUI admin, no daily model budget"},
+      {"name": "platform-admin", "description": "Lab tryout account: no daily model budget"},
       {"name": "developer", "description": "May use the contoso-coder agent"}
     ]
   },

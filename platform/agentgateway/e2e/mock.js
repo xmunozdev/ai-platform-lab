@@ -21,6 +21,7 @@
 //  chars of a leading system message>)" if there is one, plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  plus " (preferences: <first 60 chars of the user_preferences block>)" if a later system message has one,
+//  plus " (source: <first 60 chars of the first <source> in the last user text>)" (a chat's file context),
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
 //  With tools and a last user text saying "use <tool>" (an offered tool): a tool call "mock-call-1"
@@ -163,6 +164,8 @@ function reply_openai(r) {
   var pref = msgs.slice(1).map(function (x) { return x && x.role === 'system' && String(x.content).match(/<user_preferences>\n([\s\S]*?)\n<\/user_preferences>/); })
     .filter(Boolean)[0];
   if (pref) saw += ' (preferences: ' + pref[1].slice(0, 60) + ')';
+  var src = last.role === 'user' && text(last.content).match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  if (src) saw += ' (source: ' + src[1].slice(0, 60) + ')';
   var spend = last.role === 'user' && text(last.content).match(/\bspend (\d+) tokens\b/);
   answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop', spend ? parseInt(spend[1], 10) : 5);
 }

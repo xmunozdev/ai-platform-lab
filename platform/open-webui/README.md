@@ -7,13 +7,21 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
 - Login: `code.lab` → public-gateway → Open WebUI (route here; ingress admits only the edge and
   `lab.ai/chat-client`), native OIDC to realm `contoso` (client `open-webui`, auto-redirect,
-  PKCE; password only, no 2FA: fake users). `platform-admin` → `admin`, `employee` → `user`, others
-  `pending`. No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
+  PKCE; password only, no 2FA: fake users). `employee` → `user`, others
+  `pending`; nobody is admin (below). No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
   last 10 h; `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
   same identity and traces as OpenCode. The listener serves only the hosted agents, for every user
   (`BYPASS_MODEL_ACCESS_CONTROL`), never a bare alias; default `contoso-assistant` (ADR 0032): it
   holds the prompt and calls `/mcp` (Jira, Confluence, HR, `web_search`/`web_fetch`) as the user.
+- Projects: an Open WebUI folder with instructions and files, private to its owner (folder sharing
+  off). Files go into the user message whole (`BYPASS_EMBEDDING_AND_RETRIEVAL`; no
+  embeddings or vector DB, no search-query model call), 10 MB each (server-enforced), 10 per project (`FOLDER_MAX_FILE_COUNT`, the UI's
+  limit); the instructions reach the agent as user preferences (ADR 0038). `DEFAULT_MODEL_PARAMS` sets
+  `function_calling: legacy`: folder files are only added in that mode. Big projects need embeddings (later): a turn's text above 1 MiB is refused by the agent (413).
+- No admin: v0.13.3 lets any admin read every user's folders and files whatever `ENABLE_ADMIN_CHAT_ACCESS`
+  says (`routers/folders.py`, `routers/files.py`), so `OAUTH_ADMIN_ROLES` is empty and `platform-admin` is
+  a plain user; settings are env-only anyway. A user already `admin` is demoted at the next sign-in.
 - No tools here: no tool server, and no path to `/mcp` (listener `http` :80; NetworkPolicy).
 - Off: built-in tools (`DEFAULT_MODEL_METADATA`), tool servers, code execution, Python
   tools/functions, built-in web search, image gen, memories, background title/tag calls,
