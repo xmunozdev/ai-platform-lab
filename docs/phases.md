@@ -40,6 +40,15 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   status) from the gateway's access logs to Grafana Cloud Logs; dashboard in Git.
 
 ## Next
+- **11a Composable agents** — an agent is a recipe in its catalog file: model, skills, tools and
+  other agents (ADR 0039, amending 0027); a skill brings its instructions and the tools it needs;
+  an agent calls another hosted agent as a tool, as the same user, one level deep. Hosted agents
+  authenticate to Keycloak with their pod's service-account token (federated client
+  authentication), so no agent needs an owner Secret. A builder in the hub portal assembles an
+  agent from catalog parts into one PR the owner approves. Like Wonderful's reusable skills, tools
+  and agents.
+  *Verify:* the builder's hr-helper PR merges and answers with no owner step but the approval;
+  Marta's coding question to contoso-assistant is answered by contoso-coder, Ana's is refused.
 - **11b Design tool (Penpot)** — contoso-coder reads fake Contoso designs (pages, frames, text,
   design tokens) from Penpot's free cloud through our read-only MCP server behind `/mcp`. Penpot
   has no OAuth for third-party apps, so the server holds one service token of a lab-only account,
