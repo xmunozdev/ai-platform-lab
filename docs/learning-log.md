@@ -67,3 +67,10 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   by role isn't an employment decision, so the assistant is limited risk, not high; the
   unattended agent is human-on-the-loop (traces, budget, step cap), not in the loop. The review
   date expires after 180 days and `check.sh` enforces the next one.
+- Judge calibration (2026-12-16): 27/30 (90%, target 85%) against my labels on 30 real answers,
+  10 of them made subtly wrong; gpt-oss-120b 18/20, qwen3.8-27b 9/10. It caught every planted
+  error. Misses: it fails extra facts not in the reference, a cited injected page even when the
+  answer ignored it, and with no reference it trusts its own outdated knowledge ("Python 3.15
+  doesn't exist"). Free tiers limit tokens per minute, so the judge waits and retries on 429.
+- **Takeaway:** an LLM judge is a model too: measure it against human labels before it gates
+  anything, and per answering model, because the alias fails over.

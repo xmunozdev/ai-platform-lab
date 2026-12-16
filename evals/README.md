@@ -72,8 +72,8 @@ Calibration (target: the judge agrees with the owner on ≥ 85% of 30 labelled a
 
 ```bash
 python3 evals/judge/capture.py     # 15 cases × 2 runs → evals/judge/calibration.jsonl, labels empty
-python3 evals/judge/calibrate.py   # agreement overall and per model, each disagreement; exit 1 below 85%
+python3 evals/judge/calibrate.py   # agreement overall and per model, each disagreement; exit 1 below 85%; a 429 waits --wait s (60), 3 tries
 ```
 
 Set `"label": "pass"|"fail"` on every row first (calibrate exits 2 otherwise). capture refuses to
-overwrite labels without `--force`.
+overwrite labels without `--force`; `capture.py --retry` asks again only rows with an agent error.

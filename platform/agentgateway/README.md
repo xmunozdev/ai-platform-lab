@@ -48,6 +48,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 - Every span and OTLP log record gets standard attribute `agentgateway.user` = the token's email
   unless removed (`tracing.yaml` removes it in both): check new telemetry outputs for it.
+- The client's User-Agent reaches the provider: Groq answers urllib's default
+  (`Python-urllib/3.x`) with 403, and 403 doesn't fail over. Python clients set their own.
 - **Budget buckets** live in memory per proxy: a `lab-gateway` restart, rollout or re-push
   of the policy refills every agent and user; a second replica would double the budget.
 - `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
