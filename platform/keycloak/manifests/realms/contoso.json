@@ -53,7 +53,7 @@
       "firstName": "Luis",
       "lastName": "Martinez",
       "enabled": true,
-      "realmRoles": ["finance", "employee", "manager"],
+      "realmRoles": ["finance", "employee", "manager", "developer"],
       "clientRoles": {
         "account": ["manage-account"]
       },
@@ -524,7 +524,7 @@
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
+    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
     {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},

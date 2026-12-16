@@ -38,7 +38,7 @@ s.check("the in-cluster Service answers with the public issuer of lab-admin",
 if not started:
     s.bad("realm contoso issues tokens", "couldn't create the smoke's direct-grant copy of lab-cli")
 else:
-    for user, roles in (("marta", "employee"), ("ana", "employee,hr"), ("luis", "employee,finance,manager")):
+    for user, roles in (("marta", "developer,employee"), ("ana", "employee,hr"), ("luis", "developer,employee,finance,manager")):
         c = jwt_claims(ct.mint(user))
         aud = c.get("aud") if isinstance(c.get("aud"), list) else [c.get("aud")]
         got = (c.get("iss"), "lab-gateway" in aud, c.get("exp", 0) - c.get("iat", 0),
