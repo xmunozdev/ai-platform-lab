@@ -49,9 +49,7 @@ br = Browser(s, "smoke-ca-node")  # Marta links GitHub through the public sign-i
 direct = s.probe("platform", "smoke-ca-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # rovo-mcp e2e/: the stand-in
 s.ready(gw, outsider, client, evalpod, direct)
 ct = Contoso(s, "ca")
-if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
-                           secret_env("CA", "keycloak-contoso-assistant", "client-secret"),
-                           secret_env("CC", "keycloak-contoso-coder", "client-secret")]):
+if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret")]):
     s.bad("Marta's tokens", "couldn't create the smoke's copy of lab-cli")
 br_ok = br.start()
 
@@ -211,22 +209,39 @@ s.check("Marta links GitHub from her account (Keycloak signs in at the GitHub st
         links.get("github") == GH_LOGIN, f"links {links}, last step {step}")
 
 
-def broker_token(client, var, token):
-    """Keycloak's brokering API V2 asked by client (secret in $var) with the user's token: (status, JSON)."""
-    out = ct._sh('curl -sS -m 30 -w "\n%{http_code}" -u "$1:$(printenv "$2")" -H "accept: application/json" '
-                 '--data-urlencode "token=$3" "$KC/realms/contoso/broker/github/token"', client, var, token)
+ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"
+ASSERTION = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+
+
+def pod_token(sa):
+    """The token a pod of service account `sa` in agents mounts for Keycloak (audience: the realm); the
+    smoke asks the API for one with the same audience, so Keycloak sees the pod's own identity."""
+    rc, out = s.k("-n", "agents", "create", "token", sa, "--audience", ISSUER, "--duration", "10m")
+    return out.strip() if rc == 0 else ""
+
+
+def sign_in(client):
+    """curl arguments that sign `client` in at Keycloak with the pod token in $2 (never printed)."""
+    return f'-d client_id={client} -d client_assertion_type={ASSERTION} --data-urlencode "client_assertion=$2"'
+
+
+def broker_token(client, token, sa=None):
+    """Keycloak's brokering API V2 asked by client (signed in by `sa`'s token, its own by default) with
+    the user's token: (status, JSON)."""
+    out = ct._sh(f'curl -sS -m 30 -w "\n%{{http_code}}" {sign_in(client)} -H "accept: application/json" '
+                 '--data-urlencode "token=$1" "$KC/realms/contoso/broker/github/token"', token, pod_token(sa or client))
     body, _, code = out.rpartition("\n")
     return (int(code) if code.strip().isdigit() else 0), (jload(body, {}) or {})
 
 
 cc_user = ct.exchange(ct.mint("marta"), audience="contoso-coder")[1].get("access_token", "")
-code, d = broker_token("contoso-coder", "CC", cc_user)
+code, d = broker_token("contoso-coder", cc_user)
 got = d.get("access_token") == GH_TOKEN  # compared here, never printed
 gh_ok = s.check("contoso-coder's client asking Keycloak with Marta's contoso-coder token gets her GitHub token",
                 code == 200 and got, f"HTTP {code}, {'the stored token' if got else 'not the stored token'}, error {d.get('error')!r}")
 # The token contoso-assistant holds for Marta (aud contoso-assistant): only its client's settings refuse it.
 ca_user = ct.exchange(ct.mint("marta"), audience="contoso-assistant")[1].get("access_token", "")
-code, d = broker_token("contoso-assistant", "CA", ca_user)
+code, d = broker_token("contoso-assistant", ca_user)
 s.denial("contoso-assistant's client asking Keycloak for Marta's GitHub token, with her contoso-assistant token, is refused",
          control=gh_ok, blocked=code == 403 and d.get("error") == "invalid_client" and "access_token" not in d,
          why=f"HTTP {code}, error {d.get('error')!r}")
@@ -247,13 +262,23 @@ s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after
         "a stand-in token was logged" if "ghu-e2e-fake-" in logs else "no linked run or no logs to read")
 
 
-def agent_token(agent, var, user="marta"):
-    """The user's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent)."""
+def agent_token(agent, user="marta", sa=None):
+    """The user's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent),
+    which `sa`'s pod token signs in (the agent's own by default)."""
     sub_tok = ct.exchange(ct.mint(user), audience=agent)[1].get("access_token", "")
-    out = ct._sh('curl -sS -m 30 -u "$1:$(printenv "$2")" -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
-                 '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$3" '
-                 '"$KC/realms/contoso/protocol/openid-connect/token"', agent, var, sub_tok)
+    out = ct._sh(f'curl -sS -m 30 {sign_in(agent)} -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
+                 '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$1" '
+                 '"$KC/realms/contoso/protocol/openid-connect/token"', sub_tok, pod_token(sa or agent))
     return (jload(out, {}) or {}).get("access_token", "")
+
+
+def agent_error(agent, sa):
+    """Keycloak's error for the agent's client signed in by another service account's token."""
+    sub_tok = ct.exchange(ct.mint("marta"), audience=agent)[1].get("access_token", "")
+    out = ct._sh(f'curl -sS -m 30 {sign_in(agent)} -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
+                 '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$1" '
+                 '"$KC/realms/contoso/protocol/openid-connect/token"', sub_tok, pod_token(sa))
+    return (jload(out, {}) or {}).get("error")
 
 
 def mcp_tool(token, tool="", github="", args=None):
@@ -275,10 +300,13 @@ def mcp_tool(token, tool="", github="", args=None):
     return out
 
 
-via_ca = mcp_tool(agent_token("contoso-assistant", "CA"), "get_my_absences")
+ca_tok = agent_token("contoso-assistant")
+via_ca = mcp_tool(ca_tok, "get_my_absences")
 s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
         rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
-cc_tok = agent_token("contoso-coder", "CC")
+s.denial("a pod with contoso-coder's service-account token can't sign in as client contoso-assistant (its own service account's token can)",
+         control=bool(ca_tok), blocked=agent_error("contoso-assistant", "contoso-coder") == "invalid_client")
+cc_tok = agent_token("contoso-coder")
 web = mcp_tool(cc_tok, "web_search", args={"query": "kubernetes release"})
 cc_ok = s.check("at /mcp, Marta's token exchanged by contoso-coder (azp contoso-coder) calls web_search",
                 jwt_claims(cc_tok).get("azp") == "contoso-coder" and "untrusted web content" in web,
@@ -293,7 +321,7 @@ code, answer, called = coder("marta", "Use search_pull_requests for: is:pr is:op
 prs = s.check("Marta (GitHub linked) asking contoso-coder for her open PRs gets them from GitHub as martagh",
               code == 200 and called == "search_pull_requests" and f"as {GH_LOGIN}:" in str(answer),
               f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
-listed = mcp_tool(agent_token("contoso-coder", "CC"), github=GH_TOKEN)
+listed = mcp_tool(agent_token("contoso-coder"), github=GH_TOKEN)
 leaks_after = leaks()
 s.denial("Marta's GitHub token, sent on /mcp by her runs and a tools/list, reaches no other MCP target (Rovo stand-in)",
          control=prs and "search_pull_requests" in listed and leaks_before is not None,
@@ -314,7 +342,7 @@ MOCK = "http://rovo-mcp-mock.platform.svc:8080"
 calls = lambda: jload(s.curl(direct, MOCK + "/calls", timeout=5)[1], {}) or {}
 repo = {"owner": GH_LOGIN, "repo": "demo"}
 pr_args = {**repo, "title": "Fix README typo", "head": "coder/fix-typo", "base": "main"}
-cc_w = agent_token("contoso-coder", "CC")
+cc_w = agent_token("contoso-coder")
 reached = lambda tool, a, b: b.get(f"github:{tool}", 0) - a.get(f"github:{tool}", 0)
 before = calls()
 branch = mcp_tool(cc_w, "create_branch", GH_TOKEN, {**repo, "branch": "coder/fix-typo", "from_branch": "main"})
@@ -343,8 +371,8 @@ s.denial("its create_or_update_file to branch main is refused at the gateway (co
 s.denial("its push_files of a workflow (.github/) to coder/fix-typo is refused at the gateway",
          control=opened, blocked="under .github/ are not allowed" in workflow and reached("push_files", after, last) == 0,
          why=f"reached GitHub {reached('push_files', after, last)}x: {workflow[-160:]}")
-others = {"contoso-assistant": agent_token("contoso-assistant", "CA"), "own lab-gateway": ct.mint("marta"),
-          "Ana's contoso-coder": agent_token("contoso-coder", "CC", user="ana")}
+others = {"contoso-assistant": agent_token("contoso-assistant"), "own lab-gateway": ct.mint("marta"),
+          "Ana's contoso-coder": agent_token("contoso-coder", user="ana")}
 tried = {k: mcp_tool(t, "create_pull_request", GH_TOKEN, pr_args) for k, t in others.items()}
 s.denial("create_pull_request with Marta's contoso-assistant or own token, or Ana's (no developer) contoso-coder token, is refused",
          control=opened, blocked=all("opened PR" not in v and "unknown resource" in v for v in tried.values()),

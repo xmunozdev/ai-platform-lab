@@ -67,9 +67,13 @@ class HostedAgentsTests(unittest.TestCase):
         docs = {(d["kind"], d["metadata"]["name"]): d
                 for d in yaml.safe_load_all((self.tmp / hosted.COMPONENT / "hr-helper.yaml").read_text())}
         dep = docs[("Deployment", "hr-helper")]["spec"]["template"]["spec"]["containers"][0]
-        env = {e["name"]: e.get("value") or e["valueFrom"]["secretKeyRef"]["name"] for e in dep["env"]}
-        self.assertEqual((env["AGENT_NAME"], env["AGENT_MODEL"], env["MAX_TOOL_CALLS"], env["CLIENT_SECRET"]),
-                         ("hr-helper", "fast", "3", "hr-helper-client"))
+        env = {e["name"]: e["value"] for e in dep["env"]}
+        self.assertEqual((env["AGENT_NAME"], env["AGENT_MODEL"], env["MAX_TOOL_CALLS"]), ("hr-helper", "fast", "3"))
+        self.assertNotIn("CLIENT_SECRET", env)
+        pod = docs[("Deployment", "hr-helper")]["spec"]["template"]["spec"]
+        self.assertEqual(pod["volumes"][1]["projected"]["sources"][0]["serviceAccountToken"],
+                         {"audience": hosted.ISSUER, "expirationSeconds": 600, "path": "token"})
+        self.assertEqual(docs[("ServiceAccount", "hr-helper")]["metadata"]["name"], "hr-helper")
         model = docs[("AgentgatewayModel", "hr-helper")]["spec"]
         self.assertEqual(model["policies"]["auth"]["oauthTokenExchange"]["audiences"], ["hr-helper"])
         self.assertIn(("NetworkPolicy", "lab-gateway-to-hr-helper"), docs)
@@ -78,18 +82,19 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertIn("hr-helper.yaml", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         clients = {c["clientId"]: c for c in realm["clients"]}
-        self.assertEqual(clients["hr-helper"]["secret"], "${HR_HELPER_CLIENT_SECRET}")
+        self.assertEqual((clients["hr-helper"]["clientAuthenticatorType"], "secret" in clients["hr-helper"]),
+                         ("federated-jwt", False))
+        self.assertEqual({k: v for k, v in clients["hr-helper"]["attributes"].items() if k.startswith("jwt.")},
+                         {"jwt.credential.issuer": "kubernetes", "jwt.credential.sub": "system:serviceaccount:agents:hr-helper"})
         self.assertEqual(clients["hr-helper"]["attributes"]["external.token.enabled"], "false")
         self.assertNotIn("LINKED_ACCOUNT", env)
         self.assertIn("audience hr-helper", [m["name"] for m in clients["lab-gateway-exchange"]["protocolMappers"]])
         self.assertIn("hr-helper", [m["client"] for m in realm["scopeMappings"]])
         self.assertEqual(clients["contoso-assistant"],
                          next(c for c in before["clients"] if c["clientId"] == "contoso-assistant"))
-        for rel, want in (("platform/keycloak/manifests/keycloak.yaml", "name: HR_HELPER_CLIENT_SECRET"),
-                          ("platform/keycloak/manifests/realm-reconcile.yaml", "name: keycloak-hr-helper"),
-                          ("platform/keycloak/check-secrets.sh", "keycloak-hr-helper:client-secret"),
-                          ("platform/keycloak/e2e/secrets.yaml", "fake-hr-helper-secret-e2e")):
-            self.assertIn(want, (self.tmp / rel).read_text(), rel)
+        for rel in ("platform/keycloak/manifests/keycloak.yaml", "platform/keycloak/manifests/realm-reconcile.yaml",
+                    "platform/keycloak/check-secrets.sh", "platform/keycloak/e2e/secrets.yaml"):
+            self.assertNotIn("hr-helper", (self.tmp / rel).read_text().lower().replace("_", "-"), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
 
     def test_agents_own_calls_may_use_the_aliases(self):
@@ -117,8 +122,8 @@ class HostedAgentsTests(unittest.TestCase):
                          ("true", "github"))
         self.assertEqual(attrs["contoso-assistant"]["external.token.enabled"], "false")
 
-    def test_removed_agent_keeps_its_client_secret(self):
-        # Its client stays in the realm, so Keycloak and the reconcile Job still need its secret.
+    def test_removed_agent_keeps_its_client_in_the_realm(self):
+        # The reconcile Job never deletes a client: the owner does, in the file and in Keycloak.
         self.add_agent()
         self.generate()
         self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
@@ -128,7 +133,7 @@ class HostedAgentsTests(unittest.TestCase):
         for f in ("hr-helper.yaml", "hr-helper.json"):
             (self.tmp / hosted.COMPONENT / f).unlink()
         self.generate()
-        self.assertIn("name: HR_HELPER_CLIENT_SECRET", (self.tmp / "platform/keycloak/manifests/realm-reconcile.yaml").read_text())
+        self.assertIn("hr-helper", [c["clientId"] for c in json.loads((self.tmp / hosted.REALM).read_text())["clients"]])
         self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
 
     def test_prompt_cap_matches_inventory(self):

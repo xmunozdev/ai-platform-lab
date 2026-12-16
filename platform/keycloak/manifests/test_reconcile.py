@@ -15,6 +15,7 @@ class Fake:
         self.clients, self.mappers, self.scope, self.sa_roles, self.writes = {}, {}, {}, {}, []
         self.users_touched = False
         self.providers = {}
+        self.flow = [{"providerId": "client-secret"}, {"providerId": "federated-jwt"}]  # the realm's client authentication flow
 
     def add_client(self, rep, mappers=()):
         cid = "id-" + rep["clientId"]
@@ -26,6 +27,10 @@ class Fake:
     def __call__(self, method, path, body=None, ok=None):
         self.writes.append((method, path)) if method != "GET" else None
         parts = path.split("?")[0].strip("/").split("/")
+        if not path:
+            return {"clientAuthenticationFlow": "clients"}
+        if parts[0] == "authentication":
+            return self.flow
         if parts[0] == "identity-provider":  # /identity-provider/instances[/<alias>]
             if method == "GET":
                 return self.providers.get(parts[2])
@@ -130,6 +135,20 @@ class Reconcile(unittest.TestCase):
         del os.environ["APP_SECRET"]
         with self.assertRaises(reconcile.Failed):
             reconcile.reconcile(REALM, self.kc)
+
+
+class ClientFlow(unittest.TestCase):
+    realm = {"clients": [{"clientId": "agent", "clientAuthenticatorType": "federated-jwt", "attributes": {}}]}
+
+    def test_a_flow_without_signed_jwt_federated_fails_the_run_naming_it(self):
+        kc = Fake()
+        reconcile.reconcile(self.realm, kc)
+        self.assertTrue([c for c in kc.clients.values() if c["clientId"] == "agent"])
+        kc = Fake()
+        kc.flow = [{"providerId": "client-secret"}]
+        with self.assertRaisesRegex(reconcile.Failed, "'clients' lacks 'Signed JWT - Federated'"):
+            reconcile.reconcile(self.realm, kc)
+        self.assertFalse(kc.clients)  # nothing written
 
 
 class Providers(unittest.TestCase):

@@ -1,6 +1,6 @@
 # hosted-agents
 
-Hosted agents (ADRs 0032, 0035, 0038): one runtime, one Deployment and Keycloak client per agent, each an
+Hosted agents (ADRs 0032, 0035, 0038): one runtime, one Deployment, service account and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
 Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
@@ -8,8 +8,8 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in
   `catalog/mcp/`, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
-  `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json`, env, e2e Secret and
-  `check-secrets.sh` (`check.sh` fails if stale). The owner creates its two Secrets (below).
+  `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
+  to Keycloak with its pod's service-account token (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
   `role`, a user without it gets 403 (Open WebUI still lists the model to everyone).
 - Gateway route (model `<agent>`, ns `platform`): listeners `http`, `web` and `eval` (CI's eval
@@ -17,6 +17,11 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   bucket, not `eval.yaml`'s); the proxy exchanges the caller's `lab-gateway` token (client
   `lab-gateway-exchange`) for `aud: <agent>`. Responses report zero `usage`: the budget already
   counted the run's model calls. The web chat (Open WebUI) defaults to `contoso-assistant`.
+- Identity (ADR 0040): the agent's client uses "Signed JWT - Federated" with identity provider `kubernetes` and
+  subject `system:serviceaccount:agents:<agent>`; the pod mounts that service account's token (audience: the
+  realm's issuer, 10 min, renewed by the kubelet) and sends it as `client_assertion` at every Keycloak call. A pod
+  with another service account's token is refused. Accepted risk: these tokens have no reuse protection
+  (anyone holding one can use it until it expires); the NetworkPolicy and the short life are the limit.
 - Hop: the agent exchanges it at Keycloak (its own confidential client) for the user's `aud:
   lab-gateway, lab-gateway-exchange` token, then calls its model and `/mcp` on listener `http`,
   so the gateway's budgets, traces, role rules and contoso-hr exchange see the user.
@@ -40,12 +45,13 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   `web_search`/`web_fetch`. An instruction planted in an issue, PR, file or web page could make the
   model put private content in a search query or fetch URL. Only the prompt defends; the GitHub
   token itself never reaches the model.
-- The VM's realm isn't re-imported: the reconcile Job applies a new client, but the owner makes its
-  Secrets first (Keycloak won't start without `keycloak-<agent>`).
+- The VM's realm isn't re-imported: the reconcile Job applies a new client and the `kubernetes` identity
+  provider. It fails (naming the flow) if the realm's client authentication flow lacks "Signed JWT -
+  Federated": Authentication → duplicate the flow, add that execution (alternative), bind it to Clients.
+- The first deploy after ADR 0040 needs no Secret: the owner deletes `agents/<agent>-client` and
+  `identity/keycloak-<agent>` for each hosted agent (old ones are unused).
 - Via `lab-gateway` a non-streamed run must answer within 30 s, else 504 (streams aren't cut).
   e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
-- Removing an agent keeps its client in `contoso.json` and its secret in Keycloak's env: delete the
-  client there and in Keycloak, run `catalog/hosted.py`, then the owner drops its Secrets.
-
-**Secrets** (owner) per agent: `agents/<agent>-client` (`client-secret`) = `identity/keycloak-<agent>`.
+- Removing an agent keeps its client in `contoso.json` and Keycloak: delete the client there and in
+  Keycloak, then run `catalog/hosted.py`.
 Docs: https://www.keycloak.org/securing-apps/token-exchange (26.8, standard token exchange)

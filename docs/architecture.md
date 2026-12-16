@@ -111,7 +111,7 @@ flowchart LR
 - **Hosted agent (ADR 0032):** client → model `contoso-assistant` on listener `http`, `web` or `eval`
   with the user's `lab-gateway` token → the proxy exchanges it at Keycloak (client
   `lab-gateway-exchange`) and sends only the user's `aud: contoso-assistant` token to the
-  agent → Keycloak exchange (client `contoso-assistant`) → the user's
+  agent → Keycloak exchange (client `contoso-assistant`, signed in by its pod's service-account token) → the user's
   `aud: lab-gateway, lab-gateway-exchange` token → model `coder` and `/mcp` on listener `http`
   (contoso-hr's exchange follows as in OBO). Only the `lab-gateway` proxy reaches the agent.
   `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
