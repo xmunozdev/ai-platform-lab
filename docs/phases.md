@@ -40,6 +40,13 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   status) from the gateway's access logs to Grafana Cloud Logs; dashboard in Git.
 
 ## Next
+- **11b Design tool (Penpot)** — contoso-coder reads fake Contoso designs (pages, frames, text,
+  design tokens) from Penpot's free cloud through our read-only MCP server behind `/mcp`. Penpot
+  has no OAuth for third-party apps, so the server holds one service token of a lab-only account,
+  pinned to one team; the design file is generated from Git. Figma's remote MCP server accepts only
+  allowlisted clients and its free plan allows ~20 file reads a month, so it was not used.
+  *Verify:* Marta's contoso-coder lists and reads "Leave request"; contoso-assistant and her own
+  token get no Penpot tool; another team's file is refused.
 - **13 Guardrails** — agentgateway prompt guards on the model backends (1.8: regex built-ins and
   a webhook, request and response): personal data (card, email, phone) masked or rejected both
   ways; a small injection-guard webhook flags instructions hidden in tool results (web pages,
