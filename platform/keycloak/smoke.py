@@ -140,7 +140,7 @@ else:
              control=restored, blocked=after.get("firstName") == "Smoke-kept" and bool(ct.mint("marta")),
              why=f"first name {after.get('firstName')!r}")
     rlogs = s.out("-n", I, "logs", "-l", "job-name=" + RJOB + "-smoke", "--tail=-1")
-    leaked = [k for k in ("keycloak-gateway-exchange", "keycloak-contoso-assistant", "keycloak-open-webui",
+    leaked = [k for k in ("keycloak-gateway-exchange", "keycloak-open-webui",
                           "jira-digest-agent-client", "keycloak-bootstrap-client") if (v := s.secret(I, k, "client-secret")) and v in rlogs]
     s.check("the reconcile Job's log names what it did and holds no client secret or token",
             "match the file" in rlogs and not leaked and "access_token" not in rlogs, f"leaked {leaked}: {rlogs[-200:]}")

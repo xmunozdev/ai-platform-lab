@@ -282,8 +282,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "bearerOnly": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${CONTOSO_ASSISTANT_CLIENT_SECRET}",
+      "clientAuthenticatorType": "federated-jwt",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -292,6 +291,8 @@
       "redirectUris": [],
       "webOrigins": [],
       "attributes": {
+        "jwt.credential.issuer": "kubernetes",
+        "jwt.credential.sub": "system:serviceaccount:agents:contoso-assistant",
         "standard.token.exchange.enabled": "true",
         "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
         "access.token.lifespan": "300",
@@ -479,8 +480,7 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "bearerOnly": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${CONTOSO_CODER_CLIENT_SECRET}",
+      "clientAuthenticatorType": "federated-jwt",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -489,6 +489,8 @@
       "redirectUris": [],
       "webOrigins": [],
       "attributes": {
+        "jwt.credential.issuer": "kubernetes",
+        "jwt.credential.sub": "system:serviceaccount:agents:contoso-coder",
         "standard.token.exchange.enabled": "true",
         "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
         "access.token.lifespan": "300",
@@ -554,6 +556,16 @@
         "githubJsonFormat": "true",
         "syncMode": "LEGACY",
         "storeTokenInSession": "false"
+      }
+    },
+    {
+      "alias": "kubernetes",
+      "displayName": "Kubernetes",
+      "providerId": "kubernetes",
+      "enabled": true,
+      "hideOnLogin": true,
+      "config": {
+        "issuer": "https://kubernetes.default.svc.cluster.local"
       }
     }
   ]

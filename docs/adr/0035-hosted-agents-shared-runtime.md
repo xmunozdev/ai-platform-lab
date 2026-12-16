@@ -1,6 +1,6 @@
 # ADR 0035: Hosted agents share one runtime, each with its own client
 
-**Status:** Accepted · 2026-12-14 (builds on ADRs 0027, 0032)
+**Status:** Accepted · 2026-12-14 (builds on ADRs 0027, 0032; client authentication amended by ADR 0040)
 
 **Context:** `contoso-assistant` was the only hosted agent, with its code, Deployment, gateway
 model and Keycloak client written by hand. A second agent would copy all of it, and drift.
