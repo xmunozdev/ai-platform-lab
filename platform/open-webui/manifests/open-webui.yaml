@@ -92,7 +92,7 @@ spec:
             - {name: OPENAI_API_KEYS, value: ""}
             - {name: OPENAI_API_CONFIGS, value: '{"0": {"enable": true, "auth_type": "system_oauth"}}'}
             - {name: DEFAULT_MODELS, value: contoso-assistant}
-            # Every signed-in user sees the gateway's aliases (otherwise non-admins see no models).
+            # Every signed-in user sees the listener's models, the hosted agents (otherwise non-admins see none).
             - {name: BYPASS_MODEL_ACCESS_CONTROL, value: "true"}
             # Every model: no built-in tools (knowledge, notes, calendar, chats, time...).
             - {name: DEFAULT_MODEL_METADATA, value: '{"capabilities": {"builtin_tools": false}}'}

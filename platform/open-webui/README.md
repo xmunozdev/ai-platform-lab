@@ -11,10 +11,9 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   `pending`. No password sign-in (`ENABLE_PASSWORD_AUTH=false`) or sign-up; sessions
   last 10 h; `X-Forwarded-Email` is ignored.
 - Models: `lab-gateway` listener `web` :8082 with the user's contoso token (`system_oauth`):
-  same identity and traces as OpenCode. The gateway's models for every user
-  (`BYPASS_MODEL_ACCESS_CONTROL`); default `contoso-assistant`, the hosted agent (ADR 0032): it
+  same identity and traces as OpenCode. The listener serves only the hosted agents, for every user
+  (`BYPASS_MODEL_ACCESS_CONTROL`), never a bare alias; default `contoso-assistant` (ADR 0032): it
   holds the prompt and calls `/mcp` (Jira, Confluence, HR, `web_search`/`web_fetch`) as the user.
-  Listener `web` adds no prompt.
 - No tools here: no tool server, and no path to `/mcp` (listener `http` :80; NetworkPolicy).
 - Off: built-in tools (`DEFAULT_MODEL_METADATA`), tool servers, code execution, Python
   tools/functions, built-in web search, image gen, memories, background title/tag calls,

@@ -7,14 +7,14 @@ sign-up and X-Forwarded-Email get no session; the chat defaults to the hosted co
 whose answer to "my absences" has only Marta's rows and whose /mcp call is traced as Marta; a
 searching turn shows its step and a web_search entry (listener http's answer has neither); Open
 WebUI can't connect to listener http (/mcp), the agent can; with her contoso session ended the agent
-calls no tool; chats reach the gateway's models on listener web with no added prompt, traced as
-Marta; risky features and built-in web search are off; chat history
+calls no tool; the chat offers only the hosted agents (a bare alias is refused); risky features and
+built-in web search are off; chat history
 survives a pod replacement; one daily token budget per user spans OpenCode's listener and the
 web chat, and role platform-admin has none and is Open WebUI's admin; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
-from smoke import CODE, Browser, Contoso, Smoke, jload, wait_until
+from smoke import CODE, Browser, Contoso, Smoke, jload, secret_env, wait_until
 
 A, P = "agents", "platform"
 OW = "http://open-webui:8080"
@@ -36,7 +36,7 @@ web = s.probe(A, "smoke-web", {"smoke-role": "egress-control", "lab.ai/gateway-w
 gwc = s.probe(P, "smoke-ow-gwclient", {"lab.ai/gateway-client": "true"}, image=s.CURL)
 s.ready(chat, none, target, ctl, web, inet, gwc)
 ct = Contoso(s, "ow")
-ct_ok = ct.start()  # mints Marta's valid contoso token for another client (lab-cli)
+ct_ok = ct.start([secret_env("PA", "keycloak-contoso-users", "platform-admin")])  # mints contoso tokens for another client
 br.start()
 
 
@@ -137,21 +137,24 @@ _, cfg = api("GET", "/api/config", token)
 # Every hosted agent (platform/hosted-agents, one <name>.json each) is a model too.
 HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "hosted-agents", "manifests")) if f.endswith(".json")}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
-s.check("the chat offers the gateway's models coder, fast, judge and the hosted agents (default contoso-assistant)",
-        code == 200 and ids == " ".join(sorted({"coder", "fast", "judge"} | HOSTED)) and isinstance(cfg, dict)
+s.check("the chat offers only the hosted agents (default contoso-assistant): no bare alias",
+        code == 200 and ids == " ".join(sorted(HOSTED)) and isinstance(cfg, dict)
         and cfg.get("default_models") == "contoso-assistant", f"{code} '{ids}', default {(cfg or {}).get('default_models')}")
-t0 = time.time()
-code, d = api("POST", "/api/chat/completions", token,
-              '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
-reply = " ".join(((d.get("choices") or [{}])[0].get("message", {}).get("content") or "").split())[:80] if isinstance(d, dict) else ""
-chatted = s.check("a chat on fast through Open WebUI gets the gateway's answer", code == 200 and reply.startswith("mock groq-"),
-                  f"{code} '{reply or str(d)[:120]}'")
-s.check("listener web adds no system message: the model gets the chat's messages only", chatted and "(system:" not in str(d),
-        reply)
-traced = wait_until(lambda: [a.get("enduser.pseudo.id") for a in gateway_spans(t0, 50)
-                               if a.get("agw.ai.original_model") == "fast"], 45, step=3) or []
-s.check("lab-gateway's model span of the chat (alias fast, from Open WebUI) carries Marta's sub",
-        chatted and marta_id and marta_id in traced, f"subs {traced}")
+
+
+def say(tok, model, message="Reply with one word: ok"):
+    """(HTTP status, answer) of a non-streamed chat through Open WebUI's API."""
+    code, d = api("POST", "/api/chat/completions", tok, json.dumps(
+        {"model": model, "stream": False, "messages": [{"role": "user", "content": message}]}))
+    return code, (((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "") if isinstance(d, dict) else str(d)[:120]
+
+
+code, reply = say(token, "contoso-assistant")
+chatted = code == 200 and reply.startswith("mock ")
+bare = say(token, "fast")
+s.denial("Marta's chat on the bare alias fast is refused; the same chat on contoso-assistant answers",
+         control=chatted, blocked=bare[0] != 200 or not bare[1].startswith("mock "), why=f"{bare[0]} '{bare[1][:120]}'",
+         control_why=f"contoso-assistant: {code} '{reply[:120]}'")
 
 
 def turn(title, message="What are my absences?"):
@@ -285,7 +288,7 @@ s.denial("Open WebUI's ingress rejects an unlabelled pod whose egress allows it"
 s.denial("an unlabelled pod can't connect to lab-gateway's listener web", control=s.tcp(web, f"lab-gateway.{P}.svc", 8082),
          blocked=not s.tcp(ctl, f"lab-gateway.{P}.svc", 8082), control_why="the labelled probe can't connect")
 ask = lambda tok: s.curl(web, GWURL + "/chat/completions", "-o", "/dev/null", *(["-H", f"Authorization: Bearer {tok}"] if tok else []),
-                         "-H", "content-type: application/json", "-d", '{"model":"fast","messages":[{"role":"user","content":"ok"}]}')[0]
+                         "-H", "content-type: application/json", "-d", '{"model":"contoso-assistant","messages":[{"role":"user","content":"ok"}]}')[0]
 other_app = ct_ok and ct.token()  # Marta's valid contoso token, issued to another client
 codes = (ask(""), ask(other_app) if other_app else 0)
 s.denial("listener web: no token -> 401, Marta's valid token from another client -> 403", control=chatted and bool(other_app),
@@ -313,10 +316,9 @@ def gw_http(tok, message):
 
 
 def web_chat(tok):
-    """(served, refused by the gateway's rate limit) for a web chat call."""
-    code, d = api("POST", "/api/chat/completions", tok,
-                  '{"model":"fast","stream":false,"messages":[{"role":"user","content":"Reply with one word: ok"}]}')
-    return code == 200 and "mock groq-" in str(d), code == 429 or "rate limit" in str(d).lower()
+    """(served, refused by the gateway's rate limit) for a web chat call on contoso-assistant."""
+    code, reply = say(tok, "contoso-assistant")
+    return code == 200 and reply.startswith("mock "), code == 429 or "rate limit" in reply.lower() or " 429" in reply
 
 
 # Ana spends her whole day (the e2e budget is 20000) through OpenCode's listener in one call.
@@ -335,8 +337,11 @@ pa_role = (api("GET", "/api/v1/auths/", pa)[1] or {}).get("role") if pa else Non
 s.denial("Open WebUI admin is role platform-admin's: platform-admin signed in at code.lab is admin, Marta a user",
          control=pa_role == "admin", blocked=signed_in, control_why=f"platform-admin's role: {pa_role}")
 # Past the users' daily budget (20000 in e2e) in one call; Ana, past hers above, is refused.
-spend = '{"model":"fast","stream":false,"messages":[{"role":"user","content":"spend 30000 tokens"}]}'
-pa_spent = bool(pa) and api("POST", "/api/chat/completions", pa, spend)[0] == 200
+# platform-admin's contoso token for listener http (the web chat has no alias to spend on).
+pa_cli = ct_ok and (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
+                                 'username=platform-admin --data-urlencode "password=$PA" '
+                                 '"$KC/realms/contoso/protocol/openid-connect/token"', f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
+pa_spent = bool(pa and pa_cli) and gw_http(pa_cli, "spend 30000 tokens") == 200
 pa_after = web_chat(pa) if pa_spent else (False, False)
 ana_now = web_chat(ana) if ana else (False, False)
 s.check("platform-admin past the users' daily token budget still gets model answers (Ana past hers gets 429)",
