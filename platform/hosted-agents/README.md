@@ -1,6 +1,6 @@
 # hosted-agents
 
-Hosted agents (ADRs 0032, 0035): one runtime, one Deployment and Keycloak client per agent, each an
+Hosted agents (ADRs 0032, 0035, 0038): one runtime, one Deployment and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
 Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
@@ -26,7 +26,9 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   Console URL>" with no model or tool call. Other agents' clients are refused (403).
 - Prompt and tools: `manifests/<agent>.json` (prompt with its skills inlined; the tools whose
   `catalog/mcp/*.yaml` entry lists it), offered only where `/mcp` lists them for the user. The
-  caller's system messages, tools and results are dropped. A run ends after `maxToolCalls` with
+  caller's tools and results are dropped; its system text (ADR 0038, an Open WebUI project's
+  instructions) follows the prompt as capped, fenced user preferences that can't change rules, tools or
+  citations. A run ends after `maxToolCalls` with
   "Stopped: …"; `X-Agent-Tools` lists the tools the model asked for.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;
