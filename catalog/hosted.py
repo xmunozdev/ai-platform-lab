@@ -37,7 +37,7 @@ NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 EXCHANGE_CLIENT = "lab-gateway-exchange"
 K8S_PROVIDER = "kubernetes"  # the realm's Kubernetes identity provider: who a service-account token is
 ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"  # the realm's issuer: the audience of that token
-ROLES = ["employee", "hr", "finance", "manager"]  # what an agent's exchanged user token may carry
+ROLES = mcp.USER_ROLES  # what an agent's exchanged user token may carry
 WIDTH = 110  # contoso.json: lists and list items this short stay on one line
 ALIASES = {"coder", "fast", "judge"}  # lab-gateway's aliases (platform/agentgateway/manifests/models.yaml)
 MODELS = "platform/agentgateway/manifests/models.yaml"  # each concrete model's rule on who may use the aliases
@@ -106,7 +106,7 @@ def agent_servers(root, name):
 def catalog(root, name):
     servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in agent_servers(root, name)}
     return json.dumps({"_generated": "by catalog/hosted.py from catalog/: edit those, then run it",
-                       "prompt": chat_prompt.prompt(root / f"catalog/prompts/{name}.md", root / "catalog/skills"),
+                       "prompt": chat_prompt.prompt(name, root),
                        "tools": [t for v in servers.values() for t in v], "servers": servers},
                       indent=2, ensure_ascii=False) + "\n"
 

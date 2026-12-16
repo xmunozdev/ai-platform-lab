@@ -17,7 +17,7 @@ contoso-coder (role developer, web and GitHub tools): Marta without a linked Git
 no tool call; she links GitHub through Keycloak (the e2e stand-in plays GitHub; the smoke plays its
 consent page); then her web_search question is answered from the tool; contoso-coder's client gets her
 stored GitHub token from Keycloak while contoso-assistant's is refused; the token is in no agent or
-Keycloak log; Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
+Keycloak log; Marta's "use get_my_absences" there calls no tool (only contoso-assistant lists the skill bringing it); Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
 while hers exchanged by contoso-assistant can (the gateway's azp rule). A chat's own instructions (the caller's system text) follow as
 user preferences: Marta's "answer in Spanish" reaches the model; her instruction to call get_salary_bands
 changes no tool (an HR user's own call, with the same instruction, still gets it). A chat's `agent_tools`
@@ -249,6 +249,10 @@ code, answer, called = coder("marta", "Use web_search for: kubernetes release")
 marta_coder = s.check("Marta (developer, GitHub linked) asking contoso-coder to use web_search gets an answer from its result",
                       code == 200 and called == "web_search" and "untrusted web content" in str(answer),
                       f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+code, answer, called = coder("marta", "Use get_my_absences.")
+s.denial("Marta asking contoso-coder, which lists no absence skill, gets no get_my_absences call (contoso-assistant's absence-summary skill brings it)",
+         control=marta_gw and called0 == "get_my_absences",
+         blocked=code == 200 and "get_my_absences" not in (called or "").split(","), why=f"HTTP {code}, tools {called!r}")
 code, _, _ = coder("ana", "Use web_search for: kubernetes release")
 s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
 # Ana may not call a raw alias (platform/agentgateway's smoke), but the agent's own coder call for her is allowed.

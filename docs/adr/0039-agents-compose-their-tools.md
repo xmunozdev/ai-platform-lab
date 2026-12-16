@@ -13,7 +13,7 @@ front matter (`catalog/agents/*.md` are OpenCode's files, which sends unknown ke
 options; a kagent agent has no such file).
 
 **Consequences:** adding a tool to one agent changes one line and no other agent. An unknown server or tool,
-or a stale generated file, fails `check.sh`. Skills bringing their tools: a later change.
+or a stale generated file, fails `check.sh`. A skill's `tools` (its SKILL.md front matter) go to every agent that lists it in `skills`, with its text in the prompt; a tool the agent can never carry a role for fails `check.sh`.
 
 **Enterprise:** an agent definition in Foundry or Copilot Studio lists its tools; the tool catalog doesn't
 list its consumers.

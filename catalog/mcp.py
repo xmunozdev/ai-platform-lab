@@ -51,6 +51,7 @@ DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's 
 RISKS = ["minimal", "limited", "high"]
 OVERSIGHT = ["human-in-the-loop", "human-on-the-loop", "none"]
 AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
+USER_ROLES = ["employee", "hr", "finance", "manager"]  # what a hosted agent's exchanged user token may carry
 REVIEW_DAYS = 180
 SCHEMA = "catalog/schema.yaml"  # one description per field of the catalog's files
 PORTAL = "platform/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
@@ -177,8 +178,35 @@ def load_all(root=ROOT):
         servers.append(s)
     if not servers:
         raise CatalogError("catalog/mcp: no servers")
-    grant_tools(servers, load_inventory(root)["agents"])
+    inv = load_inventory(root)
+    agents = {n: {**e, "tools": e["tools"] + [r for k in e.get("skills", []) for r in skill_tools(root, k)]}
+              for n, e in inv["agents"].items()}
+    grant_tools(servers, agents)
+    check_skill_roles(servers, inv, root)
     return servers
+
+
+def skill_tools(root, name):
+    """The tools a skill needs (its `tools` front matter, like an agent's inventory `tools`)."""
+    tools = frontmatter(root / f"catalog/skills/{name}/SKILL.md").get("tools", [])
+    if not (isinstance(tools, list) and all(isinstance(x, str) and x for x in tools)):
+        raise CatalogError(f"catalog/skills/{name}/SKILL.md: tools must be a list of server targets or <target>:<tool>")
+    return tools
+
+
+def check_skill_roles(servers, inv, root):
+    """A tool a skill brings that its agent can never call (none of its roles can be carried) is an error."""
+    by_target = {s["target"]: s for s in servers}
+    for name, e in inv["agents"].items():
+        hosted = e.get("hosted") or {}
+        reachable = set(USER_ROLES) | ({hosted["role"]} if hosted.get("role") else set())
+        for skill in e.get("skills", []):
+            for ref in skill_tools(root, skill):
+                target, _, tool = ref.partition(":")
+                for t in by_target[target]["tools"] if target in by_target else []:
+                    if (not tool or t["name"] == tool) and not set(t["roles"]) & reachable:
+                        raise CatalogError(f"{INVENTORY}: agent {name}: skill {skill}: tool {t['name']} needs "
+                                           f"{' or '.join(t['roles'])}, which {name} can never carry")
 
 
 def grant_tools(servers, agents):
@@ -380,11 +408,19 @@ def load_inventory(root=ROOT):
         keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
         for name, e in entries.items():
             undocumented(root, "inventory", e, f"{INVENTORY}: {kind[:-1]} {name}")
-            extra = {"manifest", "hosted", "tools"} if kind == "agents" else {"manifest", "hosted"}
+            extra = {"manifest", "hosted", "tools", "skills"} if kind == "agents" else {"manifest", "hosted"}
             if not isinstance(e, dict) or set(e) - extra != keys or (kind == "agents" and "tools" not in e):
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys | ({'tools'} if kind == 'agents' else set())))}")
             if kind == "agents" and not (isinstance(e["tools"], list) and all(isinstance(x, str) and x for x in e["tools"])):
                 raise CatalogError(f"{INVENTORY}: agent {name}: tools must be a list of server targets or <target>:<tool>")
+            if kind == "agents" and "skills" in e:
+                if not (isinstance(e["skills"], list) and all(isinstance(x, str) for x in e["skills"])):
+                    raise CatalogError(f"{INVENTORY}: agent {name}: skills must be a list of skill names")
+                for k in e["skills"]:
+                    if k not in found["skills"]:
+                        raise CatalogError(f"{INVENTORY}: agent {name}: skill {k!r} has no catalog/skills/{k}/SKILL.md")
+                if e["skills"] and "hosted" not in e:
+                    raise CatalogError(f"{INVENTORY}: agent {name}: skills need a hosted agent (it holds the prompt)")
             if not isinstance(e["owner"], str) or not e["owner"].strip():
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: no owner")
             if e["tier"] not in TIERS:
@@ -403,6 +439,8 @@ def load_inventory(root=ROOT):
         data[kind] = entries
     for f in sorted((root / "catalog/agents").glob("*.md")):
         undocumented(root, "agent", frontmatter(f), f"catalog/agents/{f.name}")
+    for f in sorted((root / "catalog/skills").glob("*/SKILL.md")):
+        undocumented(root, "skill", frontmatter(f), f"catalog/skills/{f.parent.name}/SKILL.md")
     return data
 
 
@@ -423,18 +461,14 @@ def kagent_agent(root, manifest, name):
                  if d and d.get("kind") == "Agent" and d.get("metadata", {}).get("name") == name), None)
 
 
-SKILL_LINE = re.compile(r"load the `([a-z0-9-]+)` skill")
-
-
 def frontmatter(path):
     m = re.match(r"^---\n(.*?)\n---\n", path.read_text(), re.S)
     return (yaml.safe_load(m.group(1)) if m else None) or {}
 
 
 def agent_skills(root, name):
-    """The skills the agent's prompt (catalog/prompts/<name>.md) tells it to load, in order."""
-    path = root / f"catalog/prompts/{name}.md"
-    return list(dict.fromkeys(SKILL_LINE.findall(path.read_text()))) if path.is_file() else []
+    """The skills the agent lists in the inventory, in order."""
+    return list(load_inventory(root)["agents"][name].get("skills", []))
 
 
 def data_class(servers, agent):
