@@ -20,7 +20,9 @@ stored GitHub token from Keycloak while contoso-assistant's is refused; the toke
 Keycloak log; Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
 while hers exchanged by contoso-assistant can (the gateway's azp rule). A chat's own instructions (the caller's system text) follow as
 user preferences: Marta's "answer in Spanish" reaches the model; her instruction to call get_salary_bands
-changes no tool (an HR user's own call, with the same instruction, still gets it). GitHub tools: her "open PRs"
+changes no tool (an HR user's own call, with the same instruction, still gets it). A chat's `agent_tools`
+(through lab-gateway): Marta with contoso-hr off gets an answer and no get_my_absences call; Ana's
+{"github": true} at contoso-assistant offers no GitHub tool. GitHub tools: her "open PRs"
 question is answered by the GitHub stand-in as martagh (her token reached it); her GitHub token reaches
 no other target (the Rovo stand-in counts any that does); her own lab-gateway token lists and calls no
 GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
@@ -54,12 +56,12 @@ if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client
 br_ok = br.start()
 
 
-def ask(token, question, timeout=90, pod=gw, url=URL, tools=False, model="contoso-assistant", system=None):
+def ask(token, question, timeout=90, pod=gw, url=URL, tools=False, model="contoso-assistant", system=None, agent_tools=None):
     """(status, answer text or error[, X-Agent-Tools]) of one chat completion: the agent's Service from the
     gateway's label by default, or lab-gateway's listener http from a gateway client (pod=client, url=GW)."""
     auth = ["-H", f"Authorization: Bearer {token}"] if token else []
     body = json.dumps({"model": model, "messages": ([{"role": "system", "content": system}] if system else [])
-                       + [{"role": "user", "content": question}]})
+                       + [{"role": "user", "content": question}], **({"agent_tools": agent_tools} if agent_tools else {})})
     code, text = s.curl(pod, url, "-D", "-", "-X", "POST", *auth, "-H", "content-type: application/json", "-d", body,
                         timeout=timeout)
     head, _, text = text.replace("\r\n", "\n").rpartition("\n\n") if "\n\n" in text else ("", "", text)
@@ -121,6 +123,7 @@ ids = sorted(m.get("id", "") for m in (jload(d, {}) or {}).get("data", []))
 s.check("lab-gateway's /v1/models lists contoso-assistant", code == 200 and "contoso-assistant" in ids, f"HTTP {code}: {ids}")
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
 code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
+called0 = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True)[2]
 marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only: the gateway exchanged her token",
                    code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3", f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
 s.check("that answer's X-Agent-Tools, through lab-gateway, names the tool the agent called",
@@ -128,6 +131,12 @@ s.check("that answer's X-Agent-Tools, through lab-gateway, names the tool the ag
 code, answer = via("ana")
 s.check("Ana asking the same gets her row (ABS-7), not Marta's", code == 200 and rows(answer) == "ABS-7",
         f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
+# A chat switches an MCP server off through lab-gateway (the extra body field reaches the agent).
+code, answer, called = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True,
+                           agent_tools={"contoso-hr": False})
+s.denial("Marta's chat with contoso-hr switched off gets an answer and no get_my_absences call",
+         control=marta_gw and called0 == "get_my_absences",
+         blocked=code == 200 and bool(answer) and not called, why=f"HTTP {code}, tools {called!r}: {str(answer)[-120:]}")
 s.denial("model contoso-assistant on lab-gateway without a token gets 401", control=marta_gw,
          blocked=ask("", "What are my absences?", pod=client, url=GW + "/chat/completions")[0] == 401)
 s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
@@ -291,6 +300,10 @@ s.denial("Marta's GitHub token, sent on /mcp by her runs and a tools/list, reach
          blocked=leaks_after == leaks_before, why=f"requests carrying it, per target: {leaks_before} → {leaks_after}")
 own = ct.mint("marta")
 own_list, own_call = mcp_tool(own, github=GH_TOKEN), mcp_tool(own, "search_pull_requests", GH_TOKEN)
+code, answer, called = ask(ct.mint("ana"), "Use search_pull_requests for: is:pr is:open", pod=client,
+                           url=GW + "/chat/completions", tools=True, agent_tools={"github": True})
+s.denial("Ana switching github on at contoso-assistant is offered no GitHub tool (a switch never adds)",
+         control=prs, blocked=code == 200 and bool(answer) and not called, why=f"HTTP {code}, tools {called!r}: {str(answer)[-120:]}")
 s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub token, gets no GitHub tool listed or called",
          control="search_pull_requests" in listed and '"tools"' in own_list,
          blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,

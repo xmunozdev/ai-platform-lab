@@ -14,7 +14,9 @@ user's `aud: lab-gateway` token, then runs the tool loop against lab-gateway wit
 model AGENT_MODEL and `/mcp` on listener http. Keycloak validates the
 subject token (signature, expiry, and that this client is in its audience); a token it refuses →
 401. The prompt and the tool list come from the catalog (catalog.json, catalog/hosted.py);
-the caller's tools and tool results are dropped, and its system text (an Open WebUI project's
+the caller's tools and tool results are dropped; `agent_tools: {"<server>": false}` in the request
+drops that MCP server's tools for the run (true or an unknown server changes nothing: a request only
+narrows); its system text (an Open WebUI project's
 instructions) follows the prompt as fenced, capped user preferences that can't change rules, tools
 or citations (the prompt's own rules and the tool list don't depend on them). A run ends after MAX_TOOL_CALLS
 tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
@@ -84,7 +86,7 @@ class Gone(Exception):
 def load_catalog(path):
     with open(path) as f:
         c = json.load(f)
-    return c["prompt"], list(c["tools"])
+    return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}
 
 
 def claims(token):
@@ -267,11 +269,22 @@ def model(token, messages, tools, post=http):
     return d["choices"][0]["message"], d.get("usage") or {}
 
 
-def run(user_token, messages, catalog, secret, post=http, started=None, calling=None, step=None):
+def switched_off(agent_tools, servers):
+    """The tools of the MCP servers a request switches off (`agent_tools: {"<server>": false}`).
+    Only false counts: true, unknown servers and other shapes change nothing, so a request never
+    adds a tool the catalog doesn't give this agent."""
+    if not isinstance(agent_tools, dict):
+        return set()
+    return {t for s, v in agent_tools.items() if v is False for t in servers.get(s, [])}
+
+
+def run(user_token, messages, catalog, secret, post=http, started=None, calling=None, step=None, agent_tools=None):
     """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
     succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
     streamed answer's progress; name as in TOOLS_HEADER)."""
-    prompt, allowed = catalog
+    prompt, allowed, servers = catalog
+    off = switched_off(agent_tools, servers)
+    allowed = [t for t in allowed if t not in off]
     token = exchange(user_token, secret, post)
     # Held in memory for this run only: sent on /mcp, never logged or sent to the model.
     account = linked_token(user_token, secret, post) if LINKED_ACCOUNT else ""
@@ -376,10 +389,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.error(400, "the body is not a JSON object")
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": CLIENT_ID}
         if req.get("stream"):
-            return self.stream(auth[7:].strip(), req.get("messages"), base,
-                               self.headers.get(DISPLAY_HEADER, "") == "web")
+            return self.stream(auth[7:].strip(), req, base, self.headers.get(DISPLAY_HEADER, "") == "web")
         try:
-            text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post)
+            text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.secret, self.post,
+                                     agent_tools=req.get("agent_tools"))
         except Refused as e:
             return self.error(401, str(e))
         except Forbidden as e:
@@ -396,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
                         "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]},
                   extra=tools)
 
-    def stream(self, token, messages, base, web=False):
+    def stream(self, token, req, base, web=False):
         """SSE: headers and a first chunk once the exchange succeeds, a chunk per tool call, then the
         answer and [DONE]. Refused before the headers → 401; a failure after them ends the stream
         with a short error answer. web: status events and tool entries for Open WebUI."""
@@ -425,8 +438,8 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             try:
-                text, calls, usage = run(token, messages, self.catalog, self.secret, self.post,
-                                         started=started, step=after,
+                text, calls, usage = run(token, req.get("messages"), self.catalog, self.secret, self.post,
+                                         started=started, step=after, agent_tools=req.get("agent_tools"),
                                          calling=lambda name, args: event({}, status=(step_title(name, args), False)))
                 self.done(calls, usage)
             except Refused as e:

@@ -8,7 +8,8 @@ import unittest
 os.environ.setdefault("AGENT_NAME", "contoso-assistant")
 import agent  # noqa: E402
 
-CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"])
+CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"],
+           {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]})
 
 
 def jwt(aud):
@@ -101,6 +102,26 @@ class Run(unittest.TestCase):
                 {"role": "user", "content": "Use get_salary_bands."}]
         agent.run(jwt("contoso-assistant"), msgs, CATALOG, "S", f)
         self.assertEqual([t["function"]["name"] for t in f.last_model["tools"]], ["get_my_absences"])
+
+    def test_a_request_switches_servers_off_and_never_on(self):
+        def offered(agent_tools):
+            f = Fake(loops=0, listed=("get_my_absences", "web_search"))
+            agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG, "S", f, agent_tools=agent_tools)
+            return [t["function"]["name"] for t in f.last_model.get("tools", [])]
+        self.assertEqual(offered(None), ["get_my_absences", "web_search"])
+        self.assertEqual(offered({"contoso-hr": False}), ["web_search"])
+        self.assertEqual(offered({"contoso-hr": False, "web-search": False}), [])
+        # true, unknown servers, other shapes and non-boolean values change nothing.
+        for same in ({"contoso-hr": True}, {"github": True}, {"nope": False}, {"contoso-hr": 0}, {"contoso-hr": "false"},
+                     ["contoso-hr"], "contoso-hr", 5):
+            self.assertEqual(offered(same), ["get_my_absences", "web_search"], same)
+
+    def test_a_switched_off_tool_the_model_still_asks_for_is_not_called(self):
+        f = Fake(listed=("get_my_absences", "web_search"))
+        text, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG, "S", f,
+                                   agent_tools={"contoso-hr": False})
+        self.assertEqual(calls, ["other"])
+        self.assertFalse([b for u, _, b in f.seen if '"tools/call"' in b])
 
     def test_stops_after_max_tool_calls(self):
         f = Fake(loops=None)
@@ -347,8 +368,9 @@ class GeneratedCatalog(unittest.TestCase):
         files = sorted(pathlib.Path(__file__).parent.glob("*.json"))
         self.assertTrue(files)
         for f in files:
-            prompt, tools = agent.load_catalog(f)
+            prompt, tools, servers = agent.load_catalog(f)
             self.assertTrue(prompt and tools, f.name)
+            self.assertEqual(sorted(t for v in servers.values() for t in v), sorted(tools), f.name)
 
 
 if __name__ == "__main__":

@@ -12,5 +12,23 @@
     "get_salary_bands",
     "web_search",
     "web_fetch"
-  ]
+  ],
+  "servers": {
+    "atlassian": [
+      "searchJiraIssuesUsingJql",
+      "getJiraIssue",
+      "atlassianUserInfo",
+      "searchConfluence",
+      "getConfluenceContent"
+    ],
+    "contoso-hr": [
+      "get_my_absences",
+      "get_team_absences",
+      "get_salary_bands"
+    ],
+    "web-search": [
+      "web_search",
+      "web_fetch"
+    ]
+  }
 }

@@ -10,7 +10,7 @@ Pinned version: `VERSION`.
 | `coder` | default; use for OpenCode work |
 | `fast` | `small_model` (titles); Groq, 8K tok/min, too small for full OpenCode prompts |
 | `judge` | evals |
-| `contoso-assistant` | the hosted agent (prompt, tools, 8 tool calls); agent `contoso-assistant` uses it |
+| `contoso-assistant` | the hosted agent (prompt, tools, 8 tool calls); agent `contoso-assistant` uses it; `options.agent_tools: {"<mcp server>": false}` switches a server's tools off, never on |
 
 The aliases are for builders (role `developer` or `platform-admin`); anyone else gets 403 and picks
 `lab/contoso-assistant` (and sets `small_model` to it, or titles fail).
