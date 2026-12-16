@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """How often the judge agrees with the owner's labels. Stdlib only.
 
-    python3 evals/judge/calibrate.py [--file calibration.jsonl] [--target 0.85] [--judge-url URL]
+    python3 evals/judge/calibrate.py [--file calibration.jsonl] [--target 0.85] [--judge-url URL] [--wait 60]
 
 Judges every row of calibration.jsonl (capture.py, labelled by the owner) and prints agreement
-overall and per answering model, then each disagreement with the judge's reason. A judge error
+overall and per answering model, then each disagreement with the judge's reason. A 429 (the free
+tiers' tokens per minute) is asked again after --wait seconds, up to 3 times; a judge error then
 counts as a disagreement. Exits 0 at or above --target, 1 below, 2 on bad input: any row without
 a "pass"/"fail" label, or no `lab proxy` session (no model is called then).
 """
@@ -38,6 +39,7 @@ def main(argv=None):
     p.add_argument("--file", type=Path, default=FILE)
     p.add_argument("--target", type=float, default=0.85, help="minimum agreement (default 0.85)")
     p.add_argument("--judge-url", default=judge.URL, help="OpenAI-compatible base URL of lab proxy")
+    p.add_argument("--wait", type=float, default=60, help="seconds before asking again after a 429 (default 60)")
     a = p.parse_args(argv)
 
     try:
@@ -50,7 +52,8 @@ def main(argv=None):
     agree, total, misses = Counter(), Counter(), []
     for r in rows:
         print(f"… {r['id']}", file=sys.stderr, flush=True)
-        verdict, model, reason = judge.grade(r["question"], r["reference"], r["answer"], a.judge_url)
+        verdict, model, reason = judge.grade(r["question"], r["reference"], r["answer"], a.judge_url,
+                                              waits=[a.wait] * 3)
         total[model] += 1
         if verdict == r["label"]:
             agree[model] += 1

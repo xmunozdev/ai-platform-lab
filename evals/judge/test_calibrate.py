@@ -35,7 +35,7 @@ class Calibrate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        Gateway.status, Gateway.calls = 200, []
+        Gateway.status, Gateway.calls, Gateway.busy = 200, [], 0
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
@@ -48,7 +48,7 @@ class Calibrate(unittest.TestCase):
     def calibrate(self, data):
         f = self.root / "calibration.jsonl"
         f.write_text("".join(json.dumps(r) + "\n" for r in data))
-        return subprocess.run([sys.executable, str(HERE / "calibrate.py"), "--file", str(f), "--judge-url", self.url],
+        return subprocess.run([sys.executable, str(HERE / "calibrate.py"), "--file", str(f), "--judge-url", self.url, "--wait", "0"],
                               capture_output=True, text=True, timeout=60)
 
     def chats(self):
@@ -69,6 +69,20 @@ class Calibrate(unittest.TestCase):
         self.assertIn("r1: owner pass, judge fail (groq-gpt-oss-120b): says 24 days; the reference says 23",
                       r.stdout)
         self.assertIn("r0: owner fail, judge pass (groq-gpt-oss-120b): matches the reference", r.stdout)
+
+    def test_rate_limited_judge_is_asked_again(self):
+        Gateway.busy = 3  # three 429s in a row: the third retry is answered
+        r = self.calibrate(rows())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("agreement: 30/30", r.stdout)
+        self.assertIn("judge 429: asking again in 0 s", r.stderr)
+
+    def test_judge_still_rate_limited_after_3_tries_is_an_error(self):
+        Gateway.busy = 4
+        r = self.calibrate(rows())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("agreement: 29/30", r.stdout)
+        self.assertIn("r0: owner pass, judge error (-): judge error: HTTP 429", r.stdout)
 
     def test_unlabelled_row_exits_2_before_any_model_call(self):
         data = rows()
