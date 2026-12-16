@@ -51,7 +51,7 @@ naming the agent, once its `reviewed` date is over 180 days old.
 |---|---|---|---|---|---|
 | [Atlassian Rovo](mcp/atlassian-rovo.yaml) (`atlassian`) | it-collaboration | external | internal | Secret `atlassian-mcp` | `searchJiraIssuesUsingJql`: employee, agent-jira-digest<br>`getJiraIssue`: employee, agent-jira-digest<br>`atlassianUserInfo`: employee<br>`searchConfluence`: employee<br>`getConfluenceContent`: employee |
 | [Contoso HR](mcp/contoso-hr.yaml) (`contoso-hr`) | hr-platform | internal | confidential | OBO, aud `contoso-hr` | `get_my_absences`: employee<br>`get_team_absences`: manager, hr<br>`get_salary_bands`: hr, finance |
-| [GitHub](mcp/github.yaml) (`github`) | ai-platform | external | internal | the user's linked `github` token | `get_me`: developer<br>`search_pull_requests`: developer<br>`pull_request_read`: developer<br>`list_issues`: developer<br>`search_repositories`: developer<br>`get_file_contents`: developer |
+| [GitHub](mcp/github.yaml) (`github`) | ai-platform | external | internal | the user's linked `github` token | `get_me`: developer<br>`search_pull_requests`: developer<br>`pull_request_read`: developer<br>`list_issues`: developer<br>`search_repositories`: developer<br>`get_file_contents`: developer<br>`create_branch`: developer<br>`create_or_update_file`: developer<br>`push_files`: developer<br>`create_pull_request`: developer |
 | [Web search](mcp/web-search.yaml) (`web-search`) | ai-platform | internal | public | none (public) | `web_search`: employee<br>`web_fetch`: employee |
 
 **Agents** (data class: the highest of their MCP servers')
@@ -59,7 +59,7 @@ naming the agent, once its `reviewed` date is over 180 days old.
 | Agent | Purpose | Owner | Tier | Risk | Oversight | Reviewed | Data class | Model | MCP servers | Skills |
 |---|---|---|---|---|---|---|---|---|---|---|
 | [`contoso-assistant`](agents/contoso-assistant.md) | Read-only employee assistant over Jira, Confluence, HR data by role and public web search | ai-platform | internal | limited | human-in-the-loop | 2026-12-11 | confidential | `lab/contoso-assistant` | Atlassian Rovo, Contoso HR, Web search | `cite-sources`, `web-research` |
-| [`contoso-coder`](agents/contoso-coder.md) | Coding help for developers, with public web research and the user's own GitHub (read-only) | ai-platform | internal | limited | human-in-the-loop | 2026-12-14 | internal | `lab/contoso-coder` | GitHub, Web search | `web-research` |
+| [`contoso-coder`](agents/contoso-coder.md) | Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges) | ai-platform | internal | limited | human-in-the-loop | 2026-12-14 | internal | `lab/contoso-coder` | GitHub, Web search | `web-research` |
 | [`jira-digest`](../platform/jira-digest/manifests/agent.yaml) | Unattended answers to Jira questions over A2A, as its own read-only identity | ai-platform | internal | minimal | human-on-the-loop | 2026-12-11 | internal | kagent `jira-digest-model` | Atlassian Rovo | - |
 
 **Skills**

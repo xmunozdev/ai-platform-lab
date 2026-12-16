@@ -78,7 +78,11 @@ class McpCatalogTests(unittest.TestCase):
         self.rejects("contoso-hr.yaml: tool get_my_absences: no role", new=TOOL.replace(" roles: [employee],", ""))
 
     def test_rejects_write_tool(self):
-        self.rejects("contoso-hr.yaml: tool get_my_absences: write tool", new=TOOL.replace("read", "write"))
+        self.rejects("contoso-hr.yaml: tool get_my_absences: access write: only", new=TOOL.replace("read", "write"))
+        self.setUp()
+        # A listed write tool, but not on a linkedAccount server.
+        self.rejects("contoso-hr.yaml: tool create_branch: access write: only",
+                     new=TOOL + TOOL.replace("get_my_absences", "create_branch").replace("read", "write"))
         self.setUp()
         self.rejects("contoso-hr.yaml: tool updateAbsence: write tool",
                      new=TOOL + TOOL.replace("get_my_absences", "updateAbsence"))
@@ -118,8 +122,15 @@ class McpCatalogTests(unittest.TestCase):
         servers = mcp.load_all(ROOT)
         self.assertEqual(["lab-mcp-contoso-hr-exchange"],
                          [l.split("name: ")[1].rstrip("}") for l in mcp.exchanges(servers) if l.startswith("metadata")])
-        self.assertIn("'get_salary_bands'", mcp.unbound(servers)[1])
-        self.assertNotIn("getJiraIssue", mcp.unbound(servers)[1])
+        tenant = "\n".join(mcp.guardrails(servers)).split("# Set cloudId")[1]
+        self.assertIn("'get_salary_bands'", tenant)
+        self.assertNotIn("getJiraIssue", tenant)
+
+    def test_write_tools_are_rejected_off_coder_branches(self):
+        guard = "\n".join(mcp.guardrails(mcp.load_all(ROOT))).split("# Set cloudId")[0]
+        self.assertIn("reject: writes go only to branches starting with coder/", guard)
+        self.assertIn("mcp.params.arguments.head.startsWith('coder/')", guard)  # create_pull_request
+        self.assertIn("mcp.params.arguments.branch.startsWith('coder/')", guard)
 
 
     def inventory_rejects(self, want, old, new):

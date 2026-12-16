@@ -13,7 +13,7 @@
    "dataClass": "internal",
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
-   "purpose": "Coding help for developers, with public web research and the user's own GitHub (read-only)",
+   "purpose": "Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
    "reviewed": "2026-12-14",
    "risk": "limited",
    "tier": "internal"
@@ -140,7 +140,7 @@
   {
    "auth": "the user's linked github token",
    "dataClass": "internal",
-   "description": "The signed-in user's repositories, pull requests and issues, as that user (read-only)",
+   "description": "The signed-in user's repositories, pull requests and issues, as that user; writes only to coder/ branches and opens PRs, never merges",
    "owner": "ai-platform",
    "target": "github",
    "tier": "external",
@@ -202,6 +202,46 @@
       "contoso-coder"
      ],
      "name": "get_file_contents",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "create_branch",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "create_or_update_file",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "push_files",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "create_pull_request",
      "roles": [
       "developer"
      ]

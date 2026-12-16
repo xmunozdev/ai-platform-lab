@@ -51,6 +51,13 @@ spec:
               ] && jwt.realm_access.roles.exists(r, r in ["developer"]) && jwt.azp in ["contoso-coder"]
             - |-
               mcp.tool.name in [
+                "create_branch",
+                "create_or_update_file",
+                "push_files",
+                "create_pull_request"
+              ] && jwt.realm_access.roles.exists(r, r in ["developer"]) && jwt.azp in ["contoso-coder"]
+            - |-
+              mcp.tool.name in [
                 "web_search",
                 "web_fetch"
               ] && jwt.realm_access.roles.exists(r, r in ["employee"])

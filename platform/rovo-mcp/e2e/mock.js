@@ -19,10 +19,13 @@
 //    prove the gateway doesn't retry a tool call;
 //  - every request that carries a GitHub token (header x-github-token, or "ghu-" in Authorization)
 //    is counted (shared dict `leaks`, key "rovo"); GET /leaks returns the counts.
-// github: the GitHub MCP stand-in on /mcp/readonly (the github target, flux/e2e). 401 unless
+// github: the GitHub MCP stand-in on /mcp/ (the github target, flux/e2e). 401 unless
 // Authorization is "Bearer ghu-e2e-fake-<login>", the token platform/keycloak's GitHub stand-in
 // issues; tools/call answers "mock github <tool> as <login>: …", so a smoke sees whose token
-// arrived. A request still carrying header x-github-token counts as leaks "github".
+// arrived (create_pull_request: "opened PR 8 from <head> into <base>"). Like the real server it
+// also offers merge_pull_request and delete_file, which the allowlist must hide. Every tools/call
+// is counted as calls "github:<tool>" (GET /calls). A request still carrying header
+// x-github-token counts as leaks "github".
 import fs from 'fs';
 
 var TOOLS = [
@@ -94,7 +97,14 @@ var GITHUB = ['get_me', 'search_pull_requests', 'pull_request_read', 'list_issue
   'search_repositories', 'get_file_contents'].map(function (n) {
   return {name: n, description: 'GitHub ' + n + ' (read).',
     inputSchema: {type: 'object', properties: {query: {type: 'string'}}, required: n === 'get_me' ? [] : ['query']}};
-});
+}).concat([['create_branch', ['owner', 'repo', 'branch']], ['create_or_update_file', ['owner', 'repo', 'path', 'content', 'message', 'branch']],
+  ['push_files', ['owner', 'repo', 'branch', 'message']], ['create_pull_request', ['owner', 'repo', 'title', 'head', 'base']],
+  ['merge_pull_request', ['owner', 'repo', 'pullNumber']], ['delete_file', ['owner', 'repo', 'path', 'message', 'branch']]
+].map(function (t) {
+  var props = {};
+  t[1].forEach(function (k) { props[k] = {type: 'string'}; });
+  return {name: t[0], description: 'GitHub ' + t[0] + ' (write).', inputSchema: {type: 'object', properties: props, required: t[1]}};
+}));
 function github(r) {
   if (r.headersIn['x-github-token'] !== undefined) ngx.shared.leaks.incr('github', 1, 0);
   var m = (r.headersIn.Authorization || '').match(/^Bearer ghu-e2e-fake-([a-z0-9-]+)$/);
@@ -115,6 +125,12 @@ function github(r) {
     case 'tools/list':
       return result(r, req.id, {tools: GITHUB});
     case 'tools/call':
+      ngx.shared.calls.incr('github:' + p.name, 1, 0);
+      var a = p.arguments || {};
+      if (p.name === 'create_pull_request') {
+        return result(r, req.id, {content: [{type: 'text', text: 'mock github create_pull_request as ' + m[1] +
+          ': opened PR 8 from ' + a.head + ' into ' + a.base}], isError: false});
+      }
       var prs = [{number: 7, title: 'Fix flaky test', state: 'open', user: {login: m[1]}}];
       return result(r, req.id, {content: [{type: 'text', text: 'mock github ' + p.name + ' as ' + m[1] + ': ' +
         JSON.stringify(prs)}], isError: false});
