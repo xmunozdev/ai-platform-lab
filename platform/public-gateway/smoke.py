@@ -192,16 +192,17 @@ else:
              blocked="get_salary_bands" not in emp_list, why=str(sorted(emp_list)),
              control_why=f"hr lists {sorted(hr_list)}, call error {hr_call.get('isError')}, employee lists {sorted(emp_list)}")
 
-# Budgets (e2e: 300 tokens a day each, the mock reports 5 per call): eval-ci-employee spends past
-# its own; eval-ci-hr still gets answers.
-rc, out = s.sh(br.pod, 't="$1"; shift; i=0; while [ $i -lt 70 ]; do i=$((i+1)); curl -sS -m 20 -o /dev/null -w "%{http_code} " '
-               '--cacert /tmp/ca.pem "$@" -H "authorization: Bearer $t"; done', ci["eval-ci-employee"] or "x",
-               *br.res, "-H", "content-type: application/json", "-d",
-               '{"model":"fast","messages":[{"role":"user","content":"Reply with one word: ok"}],"max_tokens":16}',
-               f"{EVAL}/v1/chat/completions", timeout=600)
+# Budgets (e2e: 300 tokens each, refilled by 150 each minute; the mock reports n tokens for
+# "spend n tokens"): eval-ci-employee spends past its own and is refused right after; eval-ci-hr
+# still gets answers.
+rc, out = s.sh(br.pod, 't="$1"; shift; for q in "spend 1000 tokens" "Reply with one word: ok"; do '
+               'curl -sS -m 20 -o /dev/null -w "%{http_code} " --cacert /tmp/ca.pem "$@" -H "authorization: Bearer $t" '
+               '-d "{\\"model\\":\\"fast\\",\\"max_tokens\\":16,\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"$q\\"}]}"; done',
+               ci["eval-ci-employee"] or "x", *br.res, "-H", "content-type: application/json",
+               f"{EVAL}/v1/chat/completions", timeout=120)
 spent = out.split()
 s.denial("an eval identity past its daily token budget gets 429 at auth.lab/eval; the other identity's budget is its own",
-         control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked="429" in spent, why=" ".join(spent[-5:]))
+         control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked=spent[1:] == ["429"], why=" ".join(spent))
 
 # ---------------------------------------------------------------- the admin console and realm master on auth.lab
 con = get(f"https://{AUTH}/admin/master/console/")

@@ -58,7 +58,7 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   need it in the console (Users → Role mapping → Assign role → client roles, account).
 - A new client secret env var is never `optional`: an unset one imports as the literal `${…}`, a
   password known from Git. Its Secret must exist on the VM before the merge (Recreate: else down).
-- Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.5Gi quota):
+- Upgrades migrate the DB (no image rollback). Both Deployments are `Recreate` (1.75Gi quota):
   ~1 min downtime.
 - Root FS stays writable: the stock image re-augments build options at each boot.
 - No `clientScopes` array in realm files (it would drop `realm_access` from tokens).

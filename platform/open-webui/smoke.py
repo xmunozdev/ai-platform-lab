@@ -134,9 +134,11 @@ s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refuse
 # her (refreshed) token.
 code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
+# Every hosted agent (platform/hosted-agents, one <name>.json each) is a model too.
+HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "hosted-agents", "manifests")) if f.endswith(".json")}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
-s.check("the chat offers the gateway's models coder, contoso-assistant, fast, judge (default contoso-assistant)",
-        code == 200 and ids == "coder contoso-assistant fast judge" and isinstance(cfg, dict)
+s.check("the chat offers the gateway's models coder, fast, judge and the hosted agents (default contoso-assistant)",
+        code == 200 and ids == " ".join(sorted({"coder", "fast", "judge"} | HOSTED)) and isinstance(cfg, dict)
         and cfg.get("default_models") == "contoso-assistant", f"{code} '{ids}', default {(cfg or {}).get('default_models')}")
 t0 = time.time()
 code, d = api("POST", "/api/chat/completions", token,
