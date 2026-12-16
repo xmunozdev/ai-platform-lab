@@ -8,7 +8,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 - **Add an agent:** `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its tools' `agents:` in
   `catalog/mcp/`, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
-  `manifests/kustomization.yaml` and its client in Keycloak's `contoso.json`, env, e2e Secret and
+  `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json`, env, e2e Secret and
   `check-secrets.sh` (`check.sh` fails if stale). The owner creates its two Secrets (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
   `role`, a user without it gets 403 (Open WebUI still lists the model to everyone).
