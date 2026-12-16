@@ -20,7 +20,6 @@ mcp:  # catalog/mcp/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR
   tools.name: Tool name as the server exposes it; unique across all servers.
   tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037).
   tools.roles: Realm-contoso roles allowed to call the tool; the gateway refuses everyone else.
-  tools.agents: Agents that enable the tool (their prompts and toolNames); access is still checked by role.
 agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
   description: What the agent does, shown in OpenCode's agent list.
   mode: primary - a top-level agent the user picks (not a subagent).
@@ -30,6 +29,7 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   tier: internal (ours) or external (a vendor's).
   purpose: What the agent is for, as in an AI system register.
   risk: AI Act-style risk level - minimal, limited or high.
+  tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by role.
   oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
   reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
   manifest: File holding the agent's kagent Agent (a kagent agent has no catalog file).

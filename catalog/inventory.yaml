@@ -4,6 +4,8 @@
 # agent or skill has no entry, an entry has no catalog file, or an owner or tier is missing.
 # Tiers: internal (ours), external (a vendor's), as for MCP servers. A kagent agent has no file in
 # catalog/: `manifest` names the file of its Agent, whose toolNames catalog/mcp.py writes.
+# Each agent's `tools` are the tools it may use: a server's `target` (all its tools) or `<target>:<tool>`
+# (one), checked against catalog/mcp/*.yaml; the gateway still checks the caller's roles.
 # Each agent also has AI Act-style register fields: purpose, risk (minimal | limited | high),
 # oversight (human-in-the-loop | human-on-the-loop | none) and reviewed (YYYY-MM-DD, the owner's
 # last review); `catalog/mcp.py --check` (so check.sh) fails once a review is over 180 days old.
@@ -13,6 +15,7 @@
 agents:
   contoso-assistant:
     owner: ai-platform
+    tools: [atlassian, contoso-hr, web-search]
     tier: internal
     purpose: Read-only employee assistant over Jira, Confluence, HR data by role and public web search
     risk: limited
@@ -21,6 +24,7 @@ agents:
     hosted: {model: coder, maxToolCalls: 8}
   contoso-coder:
     owner: ai-platform
+    tools: [github, web-search]
     tier: internal
     purpose: Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)
     risk: limited
@@ -29,6 +33,7 @@ agents:
     hosted: {model: coder, maxToolCalls: 10, role: developer, linkedAccount: github}
   jira-digest:
     owner: ai-platform
+    tools: [atlassian:searchJiraIssuesUsingJql, atlassian:getJiraIssue]
     tier: internal
     manifest: platform/jira-digest/manifests/agent.yaml
     purpose: Unattended answers to Jira questions over A2A, as its own read-only identity

@@ -212,9 +212,9 @@ class GitHub(unittest.TestCase):
 
 SCHEMA = ("mcp:\n" + "".join(f"  {f}: d\n" for f in (
     "target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "auth.secret", "auth.secret.name",
-    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access", "tools.roles", "tools.agents"))
+    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access", "tools.roles"))
     + "agent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
-        "owner", "tier", "purpose", "risk", "oversight", "reviewed")))
+        "owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed")))
 MODELS_YAML = """# The file's header.
 kind: AgentgatewayModel
 metadata: {name: groq-a}
@@ -246,8 +246,8 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
     "catalog/mcp/rovo.yaml": "target: atlassian\ntitle: Rovo\ndescription: Jira\nowner: it\ntier: external\n"
                              "dataClass: internal\nurl: https://mcp.example.com/v2/mcp\n"
                              "auth:\n  secret: {name: rovo, key: authorization}\ntenantBinding: true\ntools:\n"
-                             "  - {name: getJiraIssue, access: read, roles: [employee], agents: [helper]}\n",
-    "catalog/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, risk: minimal,"
+                             "  - {name: getJiraIssue, access: read, roles: [employee]}\n",
+    "catalog/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, tools: [atlassian], risk: minimal,"
                                " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills: {}\n"),
     "catalog/agents/helper.md": "---\nmodel: lab/fast\n---\nHi\n",
     "catalog/schema.yaml": SCHEMA,
@@ -320,7 +320,7 @@ class Changes(unittest.TestCase):
 
     def test_role_on_a_tool_changes_its_catalog_file_and_the_generated_outputs(self):
         files = changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr")
-        self.assertIn("{name: getJiraIssue, access: read, roles: [employee, hr], agents: [helper]}",
+        self.assertIn("{name: getJiraIssue, access: read, roles: [employee, hr]}",
                       files["catalog/mcp/rovo.yaml"])
         self.assertEqual(set(files), {"catalog/mcp/rovo.yaml", "catalog/README.md", changes.mcp.PORTAL,
                                       "platform/rovo-mcp/manifests/tool-allowlist.yaml"})
