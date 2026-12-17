@@ -103,7 +103,7 @@ class HostedAgentsTests(unittest.TestCase):
                  for m in yaml.safe_load_all((self.tmp / hosted.MODELS).read_text()) if "provider" in m["spec"]]
         self.assertEqual(len(rules), 6)
         for r in rules:
-            self.assertIn('"contoso-assistant", "contoso-coder", "hr-helper", "eval-ci-employee"', r[0])
+            self.assertIn('"contoso-assistant", "contoso-coder", "github-issuer", "hr-helper", "eval-ci-employee"', r[0])
         self.write(hosted.MODELS, (ROOT / hosted.MODELS).read_text())
         self.assertEqual(hosted.stale(self.tmp), [hosted.MODELS])
 
