@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Workflows from the catalog (ADR 0042): `catalog/workflows/<name>.yaml` is a trigger and steps that
+the runner (platform/hosted-agents/manifests/workflows/workflow.py) executes as the signed-in user.
+Every workflow is a model `workflow-<name>` on lab-gateway; the one runner Deployment `workflows`
+(namespace agents) serves them all, with its own Keycloak client `workflows` (federated, like a hosted
+agent's). Writes:
+  platform/hosted-agents/manifests/workflows/workflows.yaml  Deployment, Service, NetworkPolicies, gateway models
+  platform/hosted-agents/manifests/workflows/catalog.json    the workflows, as the runner reads them
+  (the runner's client and its role scope: platform/keycloak/manifests/realms/contoso.json, by hosted.py)
+
+    python3 catalog/hosted.py          # rewrites everything generated from the catalog, these too
+    python3 catalog/workflows.py       # checks the workflow files
+
+A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`),
+maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
+  tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
+  agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
+  if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
+Texts may carry {{<id>}}: the result of an earlier step.
+"""
+import json
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "catalog"))
+import mcp  # noqa: E402
+import yaml  # noqa: E402
+
+DIR = "catalog/workflows"
+OUT = "platform/hosted-agents/manifests/workflows"
+RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak client
+PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
+KEYS = {"description", "role", "trigger", "maxSteps", "steps"}
+TRIGGERS = ["chat"]
+NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+ID = re.compile(r"^[a-z][a-z0-9_]*$")
+REF = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
+STEP_KEYS = {"tool": {"id", "tool", "args"}, "agent": {"id", "agent", "ask"}, "if": {"id", "if", "then", "else"}}
+
+
+def fail(file, msg):
+    raise mcp.CatalogError(f"{DIR}/{file}: {msg}")
+
+
+def load(root=ROOT):
+    """{name: workflow} of catalog/workflows/*.yaml, validated against the MCP catalog, the hosted
+    agents and the realm's roles."""
+    # hosted is imported late: it imports this module for the runner's client and files.
+    import hosted
+    servers = mcp.load_all(root)
+    tools = {t["name"] for t in mcp.tools(servers)}
+    agents = set(hosted.agents(root))
+    roles = hosted.realm_roles(root)
+    out = {}
+    for path in sorted((root / DIR).glob("*.yaml")):
+        file, name = path.name, path.stem
+        w = yaml.safe_load(path.read_text())
+        if not NAME.match(name) or len(name) > 40:
+            fail(file, "the name must be lowercase words joined by '-', ≤ 40 chars")
+        if not isinstance(w, dict) or set(w) != KEYS:
+            fail(file, f"needs exactly {', '.join(sorted(KEYS))}")
+        if not isinstance(w["description"], str) or not w["description"].strip():
+            fail(file, "description must be a sentence")
+        if w["role"] not in roles:
+            fail(file, f"role {w['role']!r} is not a realm role in {hosted.REALM}")
+        if w["trigger"] not in TRIGGERS:
+            fail(file, f"unknown trigger {w['trigger']!r} (one of {', '.join(TRIGGERS)})")
+        if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
+            fail(file, "maxSteps must be 1-20")
+        ids = []
+        check_steps(file, w["steps"], ids, tools, agents, top=True)
+        out[name] = w
+    return out
+
+
+def check_steps(file, steps, seen, tools, agents, top=False):
+    if not isinstance(steps, list) or not steps:
+        fail(file, "steps must be a non-empty list")
+    for st in steps:
+        kind = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
+        if len(kind) != 1:
+            fail(file, f"step {st!r}: a step is one of tool, agent or if")
+        kind = kind[0]
+        if set(st) - STEP_KEYS[kind] or not ID.match(str(st.get("id", ""))) or st["id"] in seen:
+            fail(file, f"step {st.get('id')!r}: needs a unique id (lowercase words joined by '_'), and only "
+                       f"{', '.join(sorted(STEP_KEYS[kind]))}")
+        texts = []
+        if kind == "tool":
+            if st["tool"] not in tools:
+                fail(file, f"step {st['id']}: unknown tool {st['tool']!r} (catalog/mcp)")
+            args = st.get("args", {})
+            if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
+                fail(file, f"step {st['id']}: args must map names to text")
+            texts = list(args.values())
+        elif kind == "agent":
+            if st["agent"] not in agents:
+                fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in catalog/inventory.yaml)")
+            if not isinstance(st.get("ask"), str) or not st["ask"].strip():
+                fail(file, f"step {st['id']}: ask must be text")
+            texts = [st["ask"]]
+        else:
+            cond = st["if"]
+            if not top:
+                fail(file, f"step {st['id']}: an if inside an if")
+            if not isinstance(cond, dict) or set(cond) != {"step", "contains"} or cond["step"] not in seen \
+                    or not isinstance(cond["contains"], str):
+                fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
+            if not (isinstance(st.get("then"), list) and st["then"]):
+                fail(file, f"step {st['id']}: if needs a then branch")
+        for ref in (m for t in texts for m in REF.findall(t)):
+            if ref not in seen:
+                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step")
+        seen.append(st["id"])
+        if kind == "if":
+            check_steps(file, st["then"], seen, tools, agents)
+            if "else" in st:
+                check_steps(file, st["else"], seen, tools, agents)
+
+
+def flat(steps):
+    """Every tool and agent step, branches included."""
+    for st in steps:
+        if "if" in st:
+            yield from flat(st["then"] + st.get("else", []))
+        else:
+            yield st
+
+
+def roles(root, w):
+    """The realm roles the runner's token needs for this workflow: the user roles its tools need
+    and its own `role`."""
+    by_name = {t["name"]: t for t in mcp.tools(mcp.load_all(root))}
+    need = {r for st in flat(w["steps"]) if "tool" in st for r in by_name[st["tool"]]["roles"]}
+    return [r for r in mcp.USER_ROLES if r in need] + [w["role"]]
+
+
+def scope(root, loaded):
+    """The runner client's realm role scope: the union over its workflows, user roles first."""
+    need = {r for w in loaded.values() for r in roles(root, w)}
+    return [r for r in mcp.USER_ROLES if r in need] + sorted(need - set(mcp.USER_ROLES))
+
+
+def runtime(loaded):
+    """What the runner reads: each workflow under its model name."""
+    return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
+                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps")}}
+                                     for n, w in loaded.items()}},
+                      indent=2, ensure_ascii=False) + "\n"
+
+
+def outputs(root=ROOT):
+    """Path -> wanted text of the generated files (none without workflows)."""
+    import hosted
+    loaded = load(root)
+    if not loaded:
+        return {}
+    intro = f"""# Workflows (ADR 0042): the runner workflow.py as an OpenAI-style /v1/chat/completions on :8080 that
+# acts as the caller, one model workflow-<name> per catalog/workflows/<name>.yaml. It exchanges the
+# caller's aud {RUNNER} token at Keycloak (its confidential client {RUNNER}, which it signs in to with its pod's
+# service-account token, audience {hosted.ISSUER}: no Secret) for their aud lab-gateway
+# token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http.
+"""
+    names = [PREFIX + n for n in loaded]
+    return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names)
+            .replace("GENERATED by catalog/hosted.py from catalog/inventory.yaml", "GENERATED by catalog/hosted.py from catalog/workflows/"),
+            f"{OUT}/catalog.json": runtime(loaded)}
+
+
+def main():
+    try:
+        load()
+    except mcp.CatalogError as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    main()

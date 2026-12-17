@@ -1,0 +1,22 @@
+{
+  "_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
+  "workflows": {
+    "workflow-team-absences": {
+      "name": "team-absences",
+      "description": "Read the manager's team absences and summarise them",
+      "role": "manager",
+      "maxSteps": 4,
+      "steps": [
+        {
+          "id": "absences",
+          "tool": "get_team_absences"
+        },
+        {
+          "id": "summary",
+          "agent": "contoso-assistant",
+          "ask": "Summarise these absences in two lines: {{absences}}"
+        }
+      ]
+    }
+  }
+}

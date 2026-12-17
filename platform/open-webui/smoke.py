@@ -147,6 +147,7 @@ code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
 # Every hosted agent (platform/hosted-agents, one <name>.json each) is a model too.
 HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "hosted-agents", "manifests")) if f.endswith(".json")}
+HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "catalog", "workflows")) if f.endswith(".yaml")}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
 s.check("the chat offers only the hosted agents (default contoso-assistant): no bare alias",
         code == 200 and ids == " ".join(sorted(HOSTED)) and isinstance(cfg, dict)

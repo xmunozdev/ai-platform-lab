@@ -1,0 +1,91 @@
+"""catalog/workflows.py (ADR 0042): workflow files are checked against the catalog, and what is generated is fresh.
+
+Run: python3 -m unittest discover -s catalog/tests -p 'test_*.py'
+"""
+import importlib.util
+import json
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "catalog"))
+import hosted  # noqa: E402
+import mcp  # noqa: E402
+import workflows  # noqa: E402
+
+GOOD = """description: Team absences
+role: manager
+trigger: chat
+maxSteps: 3
+steps:
+  - id: absences
+    tool: get_team_absences
+  - id: summary
+    agent: contoso-assistant
+    ask: "Summarise {{absences}}"
+"""
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for d in ["catalog", hosted.COMPONENT, "platform/keycloak/manifests/realms", "platform/jira-digest/manifests",
+                  hosted.MODELS, hosted.CHAT_MODELS]:
+            (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
+            (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
+
+    def put(self, text, name="other"):
+        (self.tmp / workflows.DIR / f"{name}.yaml").write_text(text)
+
+    def rejects(self, text, why):
+        self.put(text)
+        with self.assertRaises(mcp.CatalogError) as e:
+            workflows.load(self.tmp)
+        self.assertIn(why, str(e.exception))
+
+    def test_repo_is_fresh(self):
+        self.assertEqual(hosted.stale(ROOT), [], "run python3 catalog/hosted.py")
+
+    def test_a_valid_workflow_is_a_model_with_a_scoped_runner_client(self):
+        self.put(GOOD)
+        for p, text in hosted.outputs(self.tmp).items():
+            (self.tmp / p).write_text(text)
+        self.assertEqual(hosted.stale(self.tmp), [])
+        flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
+        self.assertEqual(sorted(flows), ["workflow-other", "workflow-team-absences"])
+        models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
+                  if d["kind"] == "AgentgatewayModel"]
+        self.assertEqual(models, ["workflow-other", "workflow-team-absences"])
+        realm = json.loads((self.tmp / hosted.REALM).read_text())
+        scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
+        self.assertEqual(scope["roles"], ["hr", "manager"])  # get_team_absences: manager or hr
+
+    def test_unknown_tool_agent_step_or_trigger_fails(self):
+        self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")
+        self.rejects(GOOD.replace("agent: contoso-assistant", "agent: nobody"), "unknown agent 'nobody'")
+        self.rejects(GOOD.replace("    tool: get_team_absences", "    run: rm -rf /"), "one of tool, agent or if")
+        self.rejects(GOOD.replace("trigger: chat", "trigger: cron"), "unknown trigger")
+        self.rejects(GOOD.replace("role: manager", "role: wizard"), "not a realm role")
+
+    def test_a_reference_must_name_an_earlier_step(self):
+        self.rejects(GOOD.replace("{{absences}}", "{{later}}"), "is not an earlier step")
+
+    def test_an_if_needs_an_earlier_step_and_a_then(self):
+        branch = "  - id: gate\n    if: {step: absences, contains: ABS}\n    then: [{id: more, agent: contoso-assistant, ask: hi}]\n"
+        self.put(GOOD + branch)
+        self.assertIn("other", workflows.load(self.tmp))
+        self.rejects(GOOD + branch.replace("step: absences", "step: nope"), "if needs")
+        self.rejects(GOOD + branch.replace("then: [{id: more, agent: contoso-assistant, ask: hi}]", "then: []"), "needs a then branch")
+
+    def test_max_steps_is_bounded(self):
+        self.rejects(GOOD.replace("maxSteps: 3", "maxSteps: 99"), "maxSteps must be 1-20")
+
+
+if __name__ == "__main__":
+    unittest.main()
