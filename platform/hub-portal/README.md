@@ -16,6 +16,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
   contoso's people and machine identities with their realm roles (username and roles only, from the
   realm file on main) and the users' daily model token budget (default and per-user overrides),
+  `/skills` each catalog skill (description, owner, tier, tools, the agents that list it; `/skills/<name>/source` shows its `SKILL.md` like the agents' files),
   `/models` each model alias's failover chain (provider, model, eviction, the file's notes) and
   price from `models.yaml` on main, `/mcp` catalog servers and tools by role, `/costs` tokens and cost per caller and model
   alias over 1 and 7 days, `/prs` open and recently merged (14 days) `portal/` PRs with checks
@@ -27,7 +28,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   agent, `sub` and decision (exact values, in the server's LogQL query), linked to the Agent
   activity dashboard (`GRAFANA_UI`).
 - Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
-  `catalog/agents/<name>.md`) and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
+  `catalog/agents/<name>.md`), `/skills/<name>/source` and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
   (`app/field-docs.json`), else its `catalog/schema.yaml` entry, else its comment. Any other name: 404.
   After a kagent-crds bump, regenerate (the tooling self-tests fail while it's stale):

@@ -41,7 +41,7 @@
     <dt>Identity</dt><dd>{{ a.identity }}</dd>
     {% if a.kind == "hosted" %}
     {% if a.linkedAccount %}<dt>Linked account</dt><dd>the user's <code>{{ a.linkedAccount }}</code> token, fetched from Keycloak per run</dd>{% endif %}
-    <dt>Skills</dt><dd>{% for k in a.skills %}<code>{{ k }}</code> {% else %}none{% endfor %}</dd>
+    <dt>Skills</dt><dd>{% for k in a.skills %}<a href="/skills/{{ k | urlencode }}/source"><code>{{ k }}</code></a> {% else %}none{% endfor %}</dd>
     <dt>Tool calls per run</dt><dd>at most {{ a.maxToolCalls }}</dd>
     {% endif %}
     <dt>Tools</dt><dd>{% for t in a.tools %}<code>{{ t }}</code> {% else %}none{% endfor %}</dd>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hub portal at hub.lab (ADR 0029): only a lab-admin login (password + TOTP) gets a page; the
 owner sees the cluster's Agents with their model alias and the gateway's agent budget, and the MCP
-catalog by role (an agent's tools and identity: unit tests in the image build), and a catalog file
+catalog by role (an agent's tools and identity: unit tests in the image build), a skills page with the agents using each, and a catalog file
 from main with each line explained (any file the catalog doesn't name: 404); a realm-contoso token or a forged X-Forwarded-Email gets the login, never a page;
 the portal's ServiceAccount reads but can't change anything; only the public edge reaches the pod,
 and the pod reaches public :443 only, never a private IP.
@@ -84,6 +84,12 @@ outside = [br.get("user", f"https://{HUB}{p}") for p in ("/mcp/agent-budget/sour
 s.denial("a file the catalog doesn't name can't be shown: 404", control=shown,
          blocked=outside and all(r is not None and r.st == 404 for r in outside),
          why=f"{[r.brief() if r else None for r in outside]}")
+
+skills = br.get("user", f"https://{HUB}/skills") if step == "home" else None
+card = re.search(r'<article id="skill-web-research">(.*?)</article>', skills.body, re.S) if skills and skills.st == 200 else None
+s.check("the skills page lists web-research with the agents that use it (contoso-assistant, contoso-coder)",
+        card is not None and all(f"<code>{a}</code>" in card[1] for a in ("contoso-assistant", "contoso-coder")),
+        skills.brief() if skills else "no session")
 
 # ---------------------------------------------------------------- costs
 def load(*path):

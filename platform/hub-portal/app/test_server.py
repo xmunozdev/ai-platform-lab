@@ -745,6 +745,28 @@ class Pages(unittest.TestCase):
         self.assertIn('<pre><code class="language-yaml">  - {roles: [&lt;a&gt;]}</code></pre></td><td>roles: Who may call it.</td>',
                       html)
 
+    def test_skills_page_lists_each_skill_with_its_tools_and_agents_and_its_source_is_404_unless_listed(self):
+        inv = ("agents:\n  helper: {tools: [], skills: [notes]}\nskills:\n  notes: {owner: hr, tier: internal}\n"
+               "  idle: {owner: ops, tier: external}\n")
+        texts = {server.changes.mcp.INVENTORY: inv,
+                 "catalog/skills/notes/SKILL.md": "---\nname: notes\ndescription: Take <notes>\ntools: [dev:read_code]\n---\nText\n",
+                 "catalog/skills/idle/SKILL.md": "no front matter\n"}
+        rows = server.skill_rows(texts)
+        html = self.render("skills.html", skills=rows, error="")
+        self.assertIn('<article id="skill-notes">', html)
+        self.assertIn("Take &lt;notes&gt;", html)
+        self.assertIn("<dt>Owner</dt><dd>hr</dd>", html)
+        self.assertIn("<code>dev:read_code</code>", html)
+        self.assertIn("<dt>Used by</dt><dd><code>helper</code> </dd>", html)
+        self.assertIn("<dd>no agent</dd>", html)
+
+        class Snap:
+            blobs = {"catalog/skills/notes/SKILL.md": 1, "catalog/skills/other/SKILL.md": 1}
+            read = staticmethod(lambda path: inv)
+        self.assertEqual(server.catalog_file(Snap, "skills", "notes"), ("catalog/skills/notes/SKILL.md", "skill", True))
+        for name in ("other", "idle", "gone", "../x", "Notes"):
+            self.assertIsNone(server.catalog_file(Snap, "skills", name), name)
+
     def test_status_page_links_checks_and_lists_flux_objects(self):
         ci = server.ci_results({"sha": "abcdef0123", "statuses": [{"context": "vm-smoke", "state": "error"}]},
                                [{"conclusion": "success", "html_url": "https://x/runs/9", "head_sha": "abcdef0123"}])

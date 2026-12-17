@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Skills{% endblock %}
+{% block main %}
+<div class="page-head"><h1>Skills</h1>
+  <p>The catalog's reusable skills: their text joins the prompt of every hosted agent that lists them, and their tools join its tools.</p></div>
+{% if error %}<p class="notice" id="skills-error"><strong>{{ error }}</strong></p>{% endif %}
+{% for s in skills %}
+<article id="skill-{{ s.name }}">
+  <header><strong><code>{{ s.name }}</code></strong> <span class="badge">{{ s.tier }}</span>
+    <a href="/skills/{{ s.name | urlencode }}/source" class="file-link">File, explained</a></header>
+  <p>{{ s.description }}</p>
+  <dl class="fields">
+    <dt>Owner</dt><dd>{{ s.owner }}</dd>
+    <dt>Tools</dt><dd>{% for t in s.tools %}<code>{{ t }}</code> {% else %}none{% endfor %}</dd>
+    <dt>Used by</dt><dd>{% for a in s.agents %}<code>{{ a }}</code> {% else %}no agent{% endfor %}</dd>
+  </dl>
+</article>
+{% endfor %}
+{% endblock %}
