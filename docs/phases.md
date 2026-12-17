@@ -56,13 +56,29 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   allowlisted clients and its free plan allows ~20 file reads a month, so it was not used.
   *Verify:* Marta's contoso-coder lists and reads "Leave request"; contoso-assistant and her own
   token get no Penpot tool; another team's file is refused.
-- **13 Guardrails** — agentgateway prompt guards on the model backends (1.8: regex built-ins and
-  a webhook, request and response): personal data (card, email, phone) masked or rejected both
-  ways; a small injection-guard webhook flags instructions hidden in tool results (web pages,
-  documents) before they reach the model. Guards are policy in Git, per model alias.
-  *Verify:* a fake card number in a prompt never reaches the model; a fetched page that says
-  "ignore your instructions" is flagged and the agent makes no further tool call; a normal turn
-  passes.
+- **13 Guardrails** (ADR 0043) — prompt guards on every provider model (agentgateway v1.8.1 has
+  no policies on an alias): cards, IBANs and Spanish DNI/NIE are rejected, phone numbers masked,
+  in prompts and tool results on their way to a provider and in replies (rejected when streamed).
+  A guard webhook in `platform/guardrails` (fail closed) masks personal emails, keeping work
+  addresses, and withholds a tool result that carries a prompt injection (rules in Git), so the
+  run goes on without it. Like APIM + Azure AI Language PII, Prompt Shields, Wonderful's redaction.
+  *Verify:* a card number never reaches the model; a personal email arrives masked and a work
+  email intact; a fetched page that says "ignore your instructions" is withheld and the agent
+  makes no further tool call; a normal turn passes.
+- **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
+  and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
+  One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
+  run as the user (OBO); on a schedule, as the workflow's own Keycloak client and budget; by a
+  Jira Cloud webhook (HMAC-signed, secret made by the owner) at `api.lab/hooks/<name>`, also as
+  its own identity. An approval step parks the run until a different person with the step's role
+  approves through the `workflows` MCP server on `/mcp`; later steps run as the workflow, and the
+  audit names requester and approver. Every run is kept in a run history (hub portal, and each
+  user's own through `/mcp`). A builder in the hub portal adds and orders steps from catalog parts
+  and opens one PR. Like Copilot Studio agent flows, Foundry workflows, Logic Apps.
+  *Verify:* Marta's leave request from chat waits for Luis's approval, then books the absence
+  (contoso-hr `book_absence`, the workflow's role only); Luis cannot approve his own; a nightly
+  Jira digest runs as its own `sub`; a new Jira issue is triaged, an unsigned call is 401; the
+  builder's PR merges and runs with no owner step but the approval.
 
 - **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
   and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).

@@ -60,7 +60,11 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   of the policy refills every agent and user; a second replica would double the budget.
 - `/mcp` (route and backend `lab-mcp`) ships in `platform/rovo-mcp`, not here: a `/mcp` client
   depends on `rovo-mcp` (without it the proxy answers 404).
-
+- **Guardrails** (`promptGuard` on each concrete model, ADR 0043; an alias can't carry one): cards
+  (built-in, Luhn), IBANs and Spanish DNI/NIE (regex) → 422 in prompts, tool results and replies,
+  streamed ones too; phone numbers are masked in requests only. DNI/NIE match uppercase letters, IBANs
+  uppercase country codes. Hosted agents are guarded on their inner `fast`/`coder` calls (the agent
+  answers with an error, not the 422). A false positive rejects the turn.
 - **Failover:** health `!has(response.code) || code >= 500 || code == 429`, evict 30 s
   (growing on repeats). Without `!has(...)` a hung model never evicts. Listener retry: 2
   attempts, 500 ms (a `/mcp` tools/call is sent once: the MCP backend doesn't replay it).
