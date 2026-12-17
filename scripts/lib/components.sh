@@ -71,6 +71,23 @@ changed_components() {
   return 0
 }
 
+# True when the diff against <base> only adds or changes the digest of our own images on the same
+# tag (`image: ghcr.io/xmunozdev/<name>:<tag>[@sha256:…]`, the pin PR after an image push). e2e runs
+# those images built from the tree (`:e2e`), so such a diff changes nothing it deploys.
+pin_only() {
+  [[ -z "$(cd "$LAB_ROOT" && git ls-files --others --exclude-standard)" ]] || return 1
+  (cd "$LAB_ROOT" && git diff --no-renames -U0 "$1"...HEAD) | python3 -c '
+import re, sys
+pin = re.compile(r"^(\s*image: ghcr\.io/xmunozdev/[a-z0-9-]+:[A-Za-z0-9._-]+)(@sha256:[0-9a-f]{64})?\s*$")
+lines = [l for l in sys.stdin.read().splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+old, new = [l[1:] for l in lines if l[0] == "-"], [l[1:] for l in lines if l[0] == "+"]
+ok = bool(new) and len(old) == len(new)
+for o, n in zip(old, new):
+    mo, mn = pin.match(o), pin.match(n)
+    ok = ok and bool(mo and mn and mo.group(1) == mn.group(1) and mn.group(2) and o != n)
+sys.exit(0 if ok else 1)'
+}
+
 # What e2e smoke-tests: `smoke <c>` or `skip <c>` for every component in resolve_order.
 # Mode `all` smokes everything; mode `targets` smokes only the given targets, not their deps.
 smoke_plan() {
