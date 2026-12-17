@@ -96,20 +96,30 @@ def page(root=ROOT):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Platform Lab</title>
 <style>
-:root{{--bg:#fff;--fg:#1d1d1f;--muted:rgb(102 102 102);--line:#e3e3e3;--link:#0b57d0}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#141414;--fg:#eee;--muted:#aaa;--line:rgb(51 51 51);--link:#8ab4f8}}}}
-body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}}
-main{{max-width:1000px;margin:0 auto;padding:24px 16px}}
-h1{{margin:0 0 4px}} p,small{{color:var(--muted)}} a{{color:var(--link)}}
-.wrap{{overflow-x:auto}} table{{border-collapse:collapse;width:100%;margin:8px 0 24px}}
-th,td{{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--line)}}
-code{{font-size:13px;overflow-wrap:anywhere}}
+:root{{--bg:#f6f7fb;--card:#fff;--head:#fbfbfe;--fg:#1d1d2b;--muted:#5b6072;--line:#e6e8f0;--link:#4f46e5;--pill:#eef0ff;--pill-fg:#3730a3}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0f1020;--card:#171831;--head:#1c1d3a;--fg:#e8e9f3;--muted:#a6adbb;--line:#2a2c4d;--link:#a5b4fc;--pill:#262840;--pill-fg:#c7d2fe}}}}
+body{{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 Inter,system-ui,"Segoe UI",sans-serif}}
+main{{max-width:1040px;margin:0 auto;padding:40px 20px 56px}}
+.hero{{display:flex;align-items:center;gap:16px;margin-bottom:8px}}
+.mark{{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:14px;background:linear-gradient(135deg,#6366f1,#a855f7);box-shadow:0 6px 18px rgb(99 102 241/.4)}}
+.mark svg{{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}}
+h1{{margin:0;font-size:30px;letter-spacing:-.02em}}
+h2{{margin:36px 0 4px;font-size:19px;letter-spacing:-.01em}}
+p,small{{color:var(--muted)}} .lead{{max-width:720px;margin:0 0 8px;font-size:16px}}
+a{{color:var(--link);font-weight:600;text-decoration:none}} a:hover{{text-decoration:underline}}
+.wrap{{overflow-x:auto;margin:12px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgb(16 24 40/.05)}}
+table{{border-collapse:collapse;width:100%}}
+th,td{{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line)}}
+tr:last-child td{{border-bottom:0}}
+th{{background:var(--head);color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}}
+code{{font-size:12.5px;padding:1px 7px;border-radius:999px;background:var(--pill);color:var(--pill-fg);overflow-wrap:anywhere;white-space:nowrap}}
 @media (max-width:700px){{thead{{display:none}} table,tbody,tr,td{{display:block}}
-tr{{border-bottom:1px solid var(--line);padding:8px 0}} td{{border:0;padding:2px 0}}
-td[data-l]::before{{content:attr(data-l);display:block;color:var(--muted);font-size:13px}}}}
+tr{{border-bottom:1px solid var(--line);padding:8px 0}} td{{border:0;padding:3px 14px}}
+td[data-l]::before{{content:attr(data-l);display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}}}}
 </style></head><body><main>
-<h1>AI Platform Lab</h1>
-<p>A small enterprise AI platform on one VM, for learning: gateway, identity, MCP tools, agents,
+<div class="hero"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/></svg></span>
+<h1>AI Platform Lab</h1></div>
+<p class="lead">A small enterprise AI platform on one VM, for learning: gateway, identity, MCP tools, agents,
 observability. Contoso is a fake company; its users and data are made up.</p>
 <h2>Sites</h2>
 <div class="wrap"><table><thead><tr><th>Site</th><th>What it is</th><th>Enterprise equivalent</th><th>Who can open it</th></tr></thead>
