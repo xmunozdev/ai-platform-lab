@@ -62,6 +62,8 @@ spec:
             # X-Forwarded-Email from the session only; a client's own copy is deleted first. Bearer
             # tokens (e.g. realm contoso's) are never accepted as a session.
             - --upstream=http://127.0.0.1:8000/
+            # A form opens its PR through several GitHub calls: more than the 30 s default.
+            - --upstream-timeout=120s
             - --pass-user-headers=true
             - --skip-auth-strip-headers=true
             - --pass-basic-auth=false
