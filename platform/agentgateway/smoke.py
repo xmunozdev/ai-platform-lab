@@ -538,6 +538,24 @@ s.denial("a reply carrying a card is rejected, streamed or not, after the provid
          control=normal and r3 == 200 and "mock groq" in json.dumps(e3),
          blocked=r1 == 422 and BLOCKED in json.dumps(e1) and "4111" not in json.dumps([e1, e2]) and "guardrail_blocked" in json.dumps(e2)
          and reached() == before + 3, why=f"{brief(r1, e1)} | {brief(r2, e2)}, reached {reached() - before}")
+# Personal emails are masked by the guardrails webhook, work addresses kept; with the webhook down the models fail closed.
+code, d = ask("Mail ana.personal@gmail.com or ana@contoso-iberia.example. what you heard?")
+mail = "Contact: bob.private@outlook.com, ana@contoso.example"
+msgs = tool_msgs(mail)
+msgs[1]["tool_calls"][0]["id"] = msgs[2]["tool_call_id"] = "mock-call-1"
+c4, d4 = ask("", messages=msgs)
+s.check("a personal email reaches the provider as <EMAIL>, in a prompt and in a tool result, and work addresses stay",
+        code == 200 and "Mail <EMAIL> or ana@contoso-iberia.example." in json.dumps(d)
+        and c4 == 200 and "digest: Contact: <EMAIL>, ana@contoso.example" in json.dumps(d4), f"{brief(code, d)} | {brief(c4, d4)}")
+s.on_exit(lambda: s.k("-n", P, "scale", "deployment/guardrails", "--replicas=1"))
+s.k("-n", P, "scale", "deployment/guardrails", "--replicas=0")
+wait_until(lambda: not s.out("-n", P, "get", "pods", "-l", "app=guardrails", "-o", "name"), 60, step=2)
+down, _ = ask("ok")
+s.k("-n", P, "scale", "deployment/guardrails", "--replicas=1")
+s.k("-n", P, "rollout", "status", "deployment/guardrails", "--timeout=120s")
+back = wait_until(lambda: ask("ok")[0] == 200, 60, step=3)
+s.denial("with the webhook down a model call fails (fail closed) and recovers when it is back", control=code == 200 and c4 == 200,
+         blocked=down >= 500 and bool(back), why=f"down={down}, recovered={bool(back)}")
 recs = wait_until(lambda: audit_records(tid), 30, step=3) or []
 s.check("the blocked card call is one audit record with decision deny", len(recs) == 1 and recs[0].get("decision") == "deny", str(recs)[:300])
 s.flux_ready()

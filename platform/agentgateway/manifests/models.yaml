@@ -32,7 +32,8 @@ spec:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -45,6 +46,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject
@@ -88,7 +90,8 @@ spec:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -101,6 +104,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject
@@ -147,7 +151,8 @@ spec:
     auth: {secretRef: {name: llm-groq}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -160,6 +165,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject
@@ -203,7 +209,8 @@ spec:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -216,6 +223,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject
@@ -276,7 +284,8 @@ spec:
     auth: {secretRef: {name: llm-gemini}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -289,6 +298,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject
@@ -350,7 +360,8 @@ spec:
     auth: {secretRef: {name: llm-openrouter}}
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
-    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream).
+    # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
+    # webhook in platform/guardrails masks personal emails and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
       request:
@@ -363,6 +374,7 @@ spec:
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
         - regex: {action: Mask, builtins: [PhoneNumber]}
+        - webhook: {backendRef: {name: guardrails, port: 8080}, failureMode: FailClosed}
       response:
         - regex:
             action: Reject

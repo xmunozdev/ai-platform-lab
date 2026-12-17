@@ -1,0 +1,11 @@
+# The control pod may send to the webhook, so the webhook's own ingress rule alone must stop it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-guardrails-control}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: guardrails-egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: guardrails}}}]
+      ports: [{port: 8080, protocol: TCP}]

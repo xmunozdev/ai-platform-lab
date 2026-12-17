@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: platform
+resources: [guardrails.yaml, network-policies.yaml]
+# The hash suffix restarts the webhook when its code changes.
+configMapGenerator:
+  - name: guardrails
+    files: [webhook.py]
