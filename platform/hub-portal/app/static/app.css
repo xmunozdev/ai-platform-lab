@@ -101,3 +101,13 @@ table.source td.ln { color: var(--pico-muted-color); text-align: right; width: 3
 table.source pre { margin: 0; padding: 0; background: none; white-space: pre-wrap; }
 table.source pre code { padding: 0; background: none; }
 .file-link { margin-inline-start: 0.5rem; font-size: 0.85em; }
+
+/* The change forms' progress: every step before the last is done, the last one spins until the result. */
+.steps { list-style: none; padding: 0; }
+.steps li::before { content: "✓"; display: inline-block; width: 1.5rem; color: var(--portal-ok); }
+.steps li:last-child:not(.done):not(.failed)::before {
+  content: ""; width: .9rem; height: .9rem; margin-right: .6rem; vertical-align: -.1rem;
+  border: 2px solid var(--pico-muted-color); border-top-color: transparent; border-radius: 50%; animation: steps-spin .8s linear infinite;
+}
+.steps li.failed::before { content: "✗"; color: var(--portal-bad); }
+@keyframes steps-spin { to { transform: rotate(360deg); } }

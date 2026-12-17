@@ -1,5 +1,7 @@
 import base64
 import json
+import re
+import types
 import unittest
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -440,6 +442,49 @@ class BuildAgent(unittest.TestCase):
         with self.assertRaisesRegex(changes.Refused, "read_code needs developer, which hr-helper can never carry"):
             self.build(tools=["dev:read_code"])
         self.assertIn("role: developer", self.build(tools=["dev:read_code"], role="developer")["catalog/inventory.yaml"])
+
+
+class ChangeSteps(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+
+        def fake(path, token, method="GET", body=None):
+            self.calls.append((method, path))
+            if "/git/blobs/" in path:
+                return {"content": base64.b64encode(path.rsplit("/", 1)[1].encode()).decode()}
+            return {"sha": "s1", "number": 9}
+        self.addCleanup(setattr, server, "gh_request", server.gh_request)
+        server.gh_request = fake
+        self.addCleanup(setattr, server, "installation_token", server.installation_token)
+        server.installation_token = lambda conf, permissions: "ghs_w"
+        self.addCleanup(setattr, server, "Snapshot", server.Snapshot)
+
+        class Snap(server.Snapshot):
+            def __init__(snap, token):
+                snap.token, snap.commit, snap.tree, snap.cache = token, "main1", "tree1", {}
+                snap.blobs = {"catalog/a.yaml": ("b1", "100644"), "catalog/b.yaml": ("b2", "100644"), "other/c.yaml": ("b3", "100644")}
+        server.Snapshot = Snap
+
+    def run_form(self, make, warm):
+        request = types.SimpleNamespace(url=types.SimpleNamespace(path="/agents"))
+        return "".join(server.change_steps(request, None, lambda what: "feat(a): t", make, "a", warm, "o@lab"))
+
+    def test_steps_come_in_order_then_the_pr_and_the_files_are_read_once_each(self):
+        page = self.run_form(lambda snap: ("What.", {"catalog/a.yaml": snap.read("catalog/a.yaml") + "!"}), ("catalog/*.yaml",))
+        steps = re.findall(r"<li[^>]*>(.*?)</li>", page.split('class="steps"', 1)[1])
+        self.assertEqual(steps[:3], ["Reading main from GitHub", "Reading 2 catalog files from main",
+                                     "Checking the request and generating the files"])
+        self.assertEqual(steps[-2:], ["Opening the pull request", "Done"])
+        self.assertIn('id="opened"', page)
+        self.assertEqual(sorted(p for m, p in self.calls if "/git/blobs/" in p), [f"/repos/{server.REPO}/git/blobs/b1", f"/repos/{server.REPO}/git/blobs/b2"])
+
+    def test_a_refusal_ends_the_steps_and_opens_no_pr(self):
+        def make(snap):
+            raise changes.Refused("unknown role x")
+        page = self.run_form(make, ())
+        self.assertIn('<li class="failed">Stopped</li>', page)
+        self.assertIn("Refused: unknown role x. No PR was opened.", page)
+        self.assertEqual([m for m, p in self.calls if m == "POST"], [])
 
 
 class OpenPR(unittest.TestCase):

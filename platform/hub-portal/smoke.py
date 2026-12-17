@@ -291,12 +291,12 @@ s.check("setting Luis's daily token budget opens one portal/ PR that changes onl
 before = len(writes())
 r = post("/user-budgets", "user=nobody&tokens=48000")
 s.denial("a budget for a username that isn't a contoso user is refused with a message and opens no PR", control=luis_pr,
-         blocked=r is not None and r.st == 400 and "unknown user" in r.body and not writes()[before:],
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown user" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="a valid override for Luis opened no PR")
 before = len(writes())
 r = post("/tools/getJiraIssue/roles", "role=not-a-realm-role")
 s.denial("an unknown role on a catalog tool is refused with a message and opens no PR", control=opened,
-         blocked=r is not None and r.st == 400 and "unknown role not-a-realm-role" in r.body and not writes()[before:],
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown role not-a-realm-role" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="a valid budget change opened no PR")
 before = len(writes())
 r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role=hr&cap=6&skills=absence-summary"
@@ -319,7 +319,7 @@ s.check("an agent built with GitHub tools gets the user's linked GitHub account"
 before = len(writes())
 r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&cap=4&tools=github%3Aget_me")
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
-         blocked=r is not None and r.st == 400 and "can never carry" in r.body and not writes()[before:],
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "can never carry" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")
 before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
