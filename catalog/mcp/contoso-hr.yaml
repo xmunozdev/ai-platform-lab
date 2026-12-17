@@ -15,3 +15,6 @@ tools:
   - {name: get_my_absences, access: read, roles: [employee]}
   - {name: get_team_absences, access: read, roles: [manager, hr]}
   - {name: get_salary_bands, access: read, roles: [hr, finance]}
+  # Only a workflow's own identity may write (role workflow-leave-request; no user holds it): the gateway
+  # hides it from every user, and contoso-hr checks the role again.
+  - {name: book_absence, access: write, roles: [workflow-leave-request]}

@@ -29,7 +29,8 @@
       {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
       {"name": "platform-admin", "description": "Lab tryout account: no daily model budget"},
-      {"name": "developer", "description": "May use the contoso-coder agent"}
+      {"name": "developer", "description": "May use the contoso-coder agent"},
+      {"name": "workflow-leave-request", "description": "Leave-request workflow: books absences"}
     ]
   },
   "users": [
@@ -589,7 +590,10 @@
   ],
   "scopeMappings": [
     {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
-    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager"]},
+    {
+      "client": "lab-gateway-exchange",
+      "roles": ["employee", "hr", "finance", "manager", "workflow-leave-request"]
+    },
     {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
