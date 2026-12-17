@@ -40,6 +40,25 @@
    "risk": "limited",
    "tier": "internal"
   },
+  "github-issuer": {
+   "dataClass": "internal",
+   "hosted": {
+    "agents": [],
+    "linkedAccount": "github",
+    "maxToolCalls": 12,
+    "model": "coder",
+    "role": "developer",
+    "skills": [
+     "web-research"
+    ]
+   },
+   "oversight": "human-in-the-loop",
+   "owner": "ai-platform",
+   "purpose": "help with github issues and web exploration",
+   "reviewed": "2026-12-17",
+   "risk": "limited",
+   "tier": "internal"
+  },
   "jira-digest": {
    "dataClass": "internal",
    "oversight": "human-on-the-loop",
@@ -171,7 +190,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "get_me",
      "roles": [
@@ -181,7 +201,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "search_pull_requests",
      "roles": [
@@ -191,7 +212,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "pull_request_read",
      "roles": [
@@ -201,7 +223,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "list_issues",
      "roles": [
@@ -211,7 +234,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "search_repositories",
      "roles": [
@@ -221,7 +245,8 @@
     {
      "access": "read",
      "agents": [
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "get_file_contents",
      "roles": [
@@ -283,7 +308,8 @@
      "access": "read",
      "agents": [
       "contoso-assistant",
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "web_search",
      "roles": [
@@ -294,7 +320,8 @@
      "access": "read",
      "agents": [
       "contoso-assistant",
-      "contoso-coder"
+      "contoso-coder",
+      "github-issuer"
      ],
      "name": "web_fetch",
      "roles": [
