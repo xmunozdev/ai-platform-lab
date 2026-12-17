@@ -1,0 +1,25 @@
+# Only the lab-gateway proxy may connect to the webhook; the webhook connects to nothing (DNS comes
+# from infra/k3s). Shipped here so the proxy gains its egress path only with the webhook.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: guardrails}
+spec:
+  podSelector:
+    matchLabels: {app: guardrails}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-to-guardrails}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: guardrails}}
+      ports: [{port: 8080, protocol: TCP}]

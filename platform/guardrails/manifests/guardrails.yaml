@@ -1,0 +1,56 @@
+# Guard webhook for lab-gateway's models (ADR 0043): masks personal email addresses in every model
+# request, work addresses kept. Models call it with FailClosed: while it is down, model calls fail.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: guardrails}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guardrails, labels: {app: guardrails}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector: {matchLabels: {app: guardrails}}
+  template:
+    metadata: {labels: {app: guardrails}}
+    spec:
+      serviceAccountName: guardrails
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: webhook
+          image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+          imagePullPolicy: IfNotPresent
+          command: [python, -I, /etc/guardrails/webhook.py]
+          env:
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - {name: ALLOWED_DOMAINS, value: "contoso.example,contoso-iberia.example"}
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20}
+          volumeMounts:
+            - {name: code, mountPath: /etc/guardrails, readOnly: true}
+      volumes:
+        - name: code
+          configMap: {name: guardrails}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: guardrails}
+spec:
+  selector: {app: guardrails}
+  ports: [{name: http, port: 8080, targetPort: http}]
