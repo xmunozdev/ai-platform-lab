@@ -153,7 +153,10 @@ class HostedAgentsTests(unittest.TestCase):
                                     (ENTRY.replace("model: fast", "model: contoso-assistant"), True, "not one of"),
                                     (ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: gitlab}"), True,
                                      "not an identity provider"),
-                                    (ENTRY, False, "no catalog/prompts/hr-helper.md")):
+                                    (ENTRY, False, "no catalog/prompts/hr-helper.md"),
+                                    (ENTRY.replace("contoso-hr:get_my_absences", "github:get_me").replace(
+                                        "maxToolCalls: 3}", "maxToolCalls: 3, role: developer}"), True,
+                                     "its github tools need hosted linkedAccount: github")):
             with self.subTest(want=want):
                 self.setUp()
                 self.add_agent(entry, prompt)

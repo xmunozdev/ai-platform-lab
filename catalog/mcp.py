@@ -183,6 +183,7 @@ def load_all(root=ROOT):
               for n, e in inv["agents"].items()}
     grant_tools(servers, agents)
     check_skill_roles(servers, inv, root)
+    check_linked_accounts(servers, inv)
     for n, e in inv["agents"].items():
         for c in e.get("agents", []):
             if callee_tool(c) in seen or c in {s["target"] for s in servers}:
@@ -212,6 +213,20 @@ def check_skill_roles(servers, inv, root):
                 if (not tool or t["name"] == tool) and not set(t["roles"]) & reachable:
                     raise CatalogError(f"{INVENTORY}: agent {name}: {via}tool {t['name']} needs "
                                        f"{' or '.join(t['roles'])}, which {name} can never carry")
+
+
+def check_linked_accounts(servers, inv):
+    """A hosted agent with a linkedAccount server's tools fetches that account's token: its `linkedAccount`
+    must name that server's identity provider (one per agent)."""
+    for name, e in inv["agents"].items():
+        if "hosted" not in e:
+            continue
+        need = sorted({linked(s) for s in servers if linked(s) and any(name in t["agents"] for t in s["tools"])})
+        have = (e["hosted"] or {}).get("linkedAccount") if isinstance(e["hosted"], dict) else None
+        if len(need) > 1:
+            raise CatalogError(f"{INVENTORY}: agent {name}: tools of {' and '.join(need)} linked accounts; an agent holds one")
+        if need and have != need[0]:
+            raise CatalogError(f"{INVENTORY}: agent {name}: its {need[0]} tools need hosted linkedAccount: {need[0]}")
 
 
 def grant_tools(servers, agents):
