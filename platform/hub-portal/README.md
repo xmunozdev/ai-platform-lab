@@ -117,3 +117,4 @@ statuses and Actions at read. Rotate: new key on the App page, replace the Secre
 
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless
+- The forms' response streams its steps, so its status is 200 even when the change is refused: read the body (`id="opened"` or `id="refused"`).

@@ -15,9 +15,12 @@ Credentials are used server side only, never sent to the browser.
 """
 import base64
 import calendar
+import concurrent.futures
+import html
 import json
 import os
 import pathlib
+import queue
 import re
 import secrets
 import ssl
@@ -31,7 +34,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
-from starlette.responses import PlainTextResponse
+from starlette.responses import PlainTextResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
@@ -285,15 +288,26 @@ class Snapshot:
             raise ValueError("tree truncated")
         self.tree = tree["sha"]
         self.blobs = {e["path"]: (e["sha"], e["mode"]) for e in tree["tree"] if e["type"] == "blob"}
+        self.cache = {}
 
     def read(self, path):
         if path not in self.blobs:
             raise changes.Refused(f"{path} isn't on main")
-        blob = gh_request(f"/repos/{REPO}/git/blobs/{self.blobs[path][0]}", self.token)
-        return base64.b64decode(blob["content"]).decode()
+        if path not in self.cache:
+            blob = gh_request(f"/repos/{REPO}/git/blobs/{self.blobs[path][0]}", self.token)
+            self.cache[path] = base64.b64decode(blob["content"]).decode()
+        return self.cache[path]
+
+    def warm(self, globs, say):
+        """Read the files of main matching `globs` 8 at a time: the catalog forms read dozens of them,
+        and one by one that is more than oauth2-proxy waits."""
+        want = [p for p in self.blobs if any(changes.matches(p, g) for g in globs)]
+        say(f"Reading {len(want)} catalog files from main")
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            list(pool.map(self.read, want))
 
 
-def open_pr(snap, files, title, what, user, slug):
+def open_pr(snap, files, title, what, user, slug, say=lambda step: None):
     """One commit on main's head changing exactly `files`, on a new portal/ branch, and its PR.
     The PR body names the portal user. Returns the PR number."""
     slug = re.sub(r"[^A-Za-z0-9-]+", "-", slug).strip("-")
@@ -301,12 +315,15 @@ def open_pr(snap, files, title, what, user, slug):
     if not slug or not branch.startswith("portal/"):  # the only ref the write token may create
         raise changes.Refused(f"branch {branch!r}")
     t = snap.token
+    say(f"Committing {len(files)} files")
     tree = gh_request(f"/repos/{REPO}/git/trees", t, "POST", {"base_tree": snap.tree, "tree": [
         {"path": p, "mode": snap.blobs.get(p, ("", "100644"))[1], "type": "blob", "content": text}
         for p, text in sorted(files.items())]})
     commit = gh_request(f"/repos/{REPO}/git/commits", t, "POST", {
         "message": f"{title}\n\n{what}\n\nPortal-User: {user}", "tree": tree["sha"], "parents": [snap.commit]})
+    say(f"Creating branch {branch}")
     gh_request(f"/repos/{REPO}/git/refs", t, "POST", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+    say("Opening the pull request")
     pr = gh_request(f"/repos/{REPO}/pulls", t, "POST", {"title": title, "head": branch, "base": "main", "body":
                     f"{what}\n\nOpened by the hub portal (ADR 0029).\n\nPortal-User: {user}"})
     return pr["number"]
@@ -800,26 +817,62 @@ async def form(request):
     return {k: v[0] for k, v in (await form_lists(request)).items()}
 
 
-def change(request, title, make, slug):
-    """Run a change form: make(snapshot) -> (what, {path: text}), then open its PR. Invalid input
-    → 400 with the message, no PR; GitHub failing → 502."""
+STEPS = "\x00steps\x00"
+
+
+def change_steps(request, conf, title, make, slug, warm, user):
+    """The change form's page, sent as it happens: one <li> per step (the last one is the running one),
+    then the result. The work runs in a thread that reports its steps through a queue."""
+    head, mid, tail = templates.get_template("change.html").render(
+        {"request": request, "user": user, "active": section(request.url.path), "steps": STEPS}).split(STEPS)
+    events = queue.Queue()
+
+    def work():
+        say = lambda step: events.put(("step", step))
+        try:
+            say("Reading main from GitHub")
+            snap = Snapshot(installation_token(conf, WRITE))
+            if warm:
+                snap.warm(warm, say)
+            say("Checking the request and generating the files")
+            what, files = make(snap)
+            n = open_pr(snap, files, title(what), what, user, slug, say)
+            events.put(("done", {"error": "", "pr": n, "files": sorted(files)}))
+        except changes.Refused as e:
+            events.put(("failed", {"error": f"Refused: {e}. No PR was opened.", "pr": None}))
+        except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
+            forget_token(e)
+            events.put(("failed", {"error": f"GitHub request failed ({getattr(e, 'code', type(e).__name__)}).", "pr": None}))
+        except Exception as e:  # the stream must end
+            events.put(("failed", {"error": f"The change failed ({type(e).__name__}).", "pr": None}))
+
+    def stream():
+        yield head
+        threading.Thread(target=work, daemon=True).start()
+        while True:
+            kind, value = events.get()
+            if kind == "step":
+                yield f"<li>{html.escape(value)}</li>"
+                continue
+            end = "done" if kind == "done" else "failed"
+            yield (f'<li class="{end}">{"Done" if kind == "done" else "Stopped"}</li>' + mid
+                   + templates.get_template("_change_result.html").render(value) + tail)
+            return
+    return stream()
+
+
+def change(request, title, make, slug, warm=()):
+    """Run a change form: make(snapshot) -> (what, {path: text}), then open its PR. Its page streams the
+    steps, then says the PR or why not (invalid input: no PR; GitHub failing: the status). `warm`: globs of
+    the files make() reads, fetched in parallel first."""
     if not same_origin(request):
         return page(request, "change.html", error="Refused: not a form post from this site.", pr=None, status_code=403)
     conf = github_conf()
     if conf is None:
         return page(request, "change.html", error="GitHub isn't configured: Secret hub-portal-github is missing (README).",
                     pr=None, status_code=503)
-    try:
-        snap = Snapshot(installation_token(conf, WRITE))
-        what, files = make(snap)
-        n = open_pr(snap, files, title(what), what, request.headers.get("x-forwarded-email", "-"), slug)
-    except changes.Refused as e:
-        return page(request, "change.html", error=f"Refused: {e}. No PR was opened.", pr=None, status_code=400)
-    except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
-        forget_token(e)
-        return page(request, "change.html", error=f"GitHub request failed ({getattr(e, 'code', type(e).__name__)}).",
-                    pr=None, status_code=502)
-    return page(request, "change.html", error="", pr=n, files=sorted(files))
+    return StreamingResponse(change_steps(request, conf, title, make, slug, warm, request.headers.get("x-forwarded-email", "-")),
+                             media_type="text/html", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
 
 async def budget_post(request):
@@ -852,7 +905,7 @@ async def role_post(request):
 
     def make(snap):
         return f"Role {role} may call tool {tool}.", changes.role_change(snap.read, snap.blobs, tool, role)
-    return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}")
+    return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}", changes.CATALOG_GLOBS)
 
 
 def build_options(files):
@@ -881,7 +934,7 @@ async def agent_post(request):
                                      f.get("skills", []), f.get("tools", []), f.get("agents", []), one("cap"))
         return (f"New hosted agent {name}: {' '.join(one('purpose').split())} Model {one('model')}, role {one('role') or 'none'}, "
                 f"at most {one('cap')} tool calls.\n\nIt adds a Keycloak client (realm contoso): the owner approves it."), files
-    return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}")
+    return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}", changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
 
 def healthz(request):
