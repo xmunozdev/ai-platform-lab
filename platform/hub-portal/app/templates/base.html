@@ -11,16 +11,17 @@
   <script src="/static/app.js"></script>
 </head>
 <body>
+  {% from "_ui.html" import icon %}
   <aside class="sidebar" id="sidebar">
-    <a class="brand" href="/">Hub portal<small>AI platform lab</small></a>
+    <a class="brand" href="/"><span class="brand-mark">{{ icon("brand") }}</span><span>Hub portal<small>AI platform lab</small></span></a>
     <nav aria-label="Sections">
       <ul>
       {% for href, label in sections %}
-        <li><a href="{{ href }}"{% if href == active %} aria-current="page"{% endif %}>{{ label }}</a></li>
+        <li><a href="{{ href }}"{% if href == active %} aria-current="page"{% endif %}>{{ icon(href) }}{{ label }}</a></li>
       {% endfor %}
       </ul>
     </nav>
-    <div class="who">Signed in as<br><small>{{ user }}</small>
+    <div class="who">Signed in as<b>{{ user }}</b>
       <button type="button" id="theme-toggle" class="secondary outline" aria-label="Switch light or dark theme">Light / dark</button></div>
   </aside>
   <main>{% block main %}{% endblock %}</main>

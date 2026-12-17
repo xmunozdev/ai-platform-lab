@@ -1,26 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Build an agent{% endblock %}
+{% from "_ui.html" import icon %}
+{% block title %}New agent{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Build an agent</h1>
+<a class="back" href="/">{{ icon("back") }} Agents</a>
+<div class="page-head"><div><h1>New agent</h1>
   <p>A hosted agent from the catalog's parts. The form opens one PR with its agent file, prompt, inventory entry and
-    every generated file, including its Keycloak client, so the owner approves it before it merges.</p></div>
+    every generated file, including its Keycloak client, so the owner approves it before it merges.</p></div></div>
 {% if error %}<p class="notice">{{ error }}</p>{% else %}
-<form method="post" action="/agents" id="agent-form">
-  <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="hr-helper" required></label>
-  <label>Purpose <input name="purpose" maxlength="200" placeholder="What it is for, in one line" required></label>
-  <label>Model alias
-    <select name="model">{% for m in options.models %}<option>{{ m }}</option>{% endfor %}</select></label>
-  <label>Role a user needs (none: everyone)
-    <select name="role"><option value="">none</option>{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
-  <label>Tool calls per run (1-{{ cap_max }})
-    <input type="number" name="cap" min="1" max="{{ cap_max }}" step="1" value="8" required></label>
-  <fieldset><legend>Skills</legend>
-    {% for k in options.skills %}<label><input type="checkbox" name="skills" value="{{ k }}"> <code>{{ k }}</code></label>{% else %}none{% endfor %}</fieldset>
-  <fieldset><legend>Tools (the gateway still checks the caller's roles)</legend>
-    {% for ref, server, roles in options.tools %}<label><input type="checkbox" name="tools" value="{{ ref }}"> <code>{{ ref }}</code> <small>{{ roles | join(", ") }}</small></label>{% else %}none{% endfor %}</fieldset>
-  <fieldset><legend>Sub-agents (asked as tools, as the same user)</legend>
-    {% for a in options.agents %}<label><input type="checkbox" name="agents" value="{{ a }}"> <code>{{ a }}</code></label>{% else %}none{% endfor %}</fieldset>
-  <button type="submit">Open a PR</button>
+<form class="form-page" method="post" action="/agents" id="agent-form">
+  <fieldset><legend>Agent</legend>
+    <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="hr-helper" required></label>
+    <label>Purpose <input name="purpose" maxlength="200" placeholder="What it is for, in one line" required></label>
+    <div class="grid">
+      <label>Model alias
+        <select name="model">{% for m in options.models %}<option>{{ m }}</option>{% endfor %}</select></label>
+      <label>Role a user needs
+        <select name="role"><option value="">none: everyone</option>{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+      <label>Tool calls per run (1-{{ cap_max }})
+        <input type="number" name="cap" min="1" max="{{ cap_max }}" step="1" value="8" required></label>
+    </div></fieldset>
+  <fieldset><legend>Skills</legend><div class="choices">
+    {% for k in options.skills %}<label><input type="checkbox" name="skills" value="{{ k }}"> <code>{{ k }}</code></label>{% else %}none{% endfor %}</div></fieldset>
+  <fieldset><legend>Tools <small>the gateway still checks the caller's roles</small></legend><div class="choices">
+    {% for ref, server, roles in options.tools %}<label><input type="checkbox" name="tools" value="{{ ref }}"> <span><code>{{ ref }}</code> <small>{{ roles | join(", ") }}</small></span></label>{% else %}none{% endfor %}</div></fieldset>
+  <fieldset><legend>Sub-agents <small>asked as tools, as the same user</small></legend><div class="choices">
+    {% for a in options.agents %}<label><input type="checkbox" name="agents" value="{{ a }}"> <code>{{ a }}</code></label>{% else %}none{% endfor %}</div></fieldset>
+  <div class="form-actions"><button type="submit">Open a PR</button> <a href="/">Cancel</a></div>
 </form>
 {% endif %}
 {% endblock %}

@@ -576,12 +576,15 @@ def skill_rows(texts):
 
 
 def skills_page(request):
-    cat = catalog()
-    view, error = main_files(lambda t: (skill_rows(t), changes.known_owners(t[changes.mcp.INVENTORY], cat["servers"])),
-                             changes.mcp.INVENTORY,
+    rows, error = main_files(skill_rows, changes.mcp.INVENTORY,
                              also=lambda t: [f"catalog/skills/{n}/SKILL.md" for n in (yaml.safe_load(t[changes.mcp.INVENTORY]) or {}).get("skills") or {}])
-    rows, owners = view or ([], [])
-    return page(request, "skills.html", skills=rows, error=error, owners=owners,
+    return page(request, "skills.html", skills=rows or [], error=error)
+
+
+def skill_new_page(request):
+    cat = catalog()
+    owners, error = main_files(lambda t: changes.known_owners(t[changes.mcp.INVENTORY], cat["servers"]), changes.mcp.INVENTORY)
+    return page(request, "skill_new.html", error=error, owners=owners or [],
                 tools=[(f"{s['target']}:{t['name']}", t["roles"]) for s in cat["servers"] for t in s["tools"]],
                 max_instructions=changes.MAX_INSTRUCTIONS)
 
@@ -867,8 +870,8 @@ STEPS = "\x00steps\x00"
 
 
 def change_steps(request, conf, title, make, slug, warm, user):
-    """The change form's page, sent as it happens: one <li> per step (the last one is the running one),
-    then the result. The work runs in a thread that reports its steps through a queue."""
+    """The change form's page, sent as it happens: one <li class="running"> per step as it starts (the CSS
+    shows a step followed by another as done), then a done or failed one and the result. The work runs in a thread that reports its steps through a queue."""
     head, mid, tail = templates.get_template("change.html").render(
         {"request": request, "user": user, "active": section(request.url.path), "steps": STEPS}).split(STEPS)
     events = queue.Queue()
@@ -898,7 +901,7 @@ def change_steps(request, conf, title, make, slug, warm, user):
         while True:
             kind, value = events.get()
             if kind == "step":
-                yield f"<li>{html.escape(value)}</li>"
+                yield f'<li class="running">{html.escape(value)}</li>'
                 continue
             end = "done" if kind == "done" else "failed"
             yield (f'<li class="{end}">{"Done" if kind == "done" else "Stopped"}</li>' + mid
@@ -991,7 +994,7 @@ app = Starlette(routes=[
     Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/models", models_page),
     Route("/costs", costs_page),
     Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
-    Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/{name}/source", source_page),
+    Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/new", skill_new_page), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),

@@ -506,6 +506,9 @@ class ChangeSteps(unittest.TestCase):
         self.assertEqual(steps[:3], ["Reading main from GitHub", "Reading 2 catalog files from main",
                                      "Checking the request and generating the files"])
         self.assertEqual(steps[-2:], ["Opening the pull request", "Done"])
+        # Each step is marked running as it starts (the CSS spins only the last one); the end is marked done.
+        self.assertIn('<li class="running">Reading main from GitHub</li>', page)
+        self.assertIn('<li class="done">Done</li>', page)
         self.assertIn('id="opened"', page)
         self.assertEqual(sorted(p for m, p in self.calls if "/git/blobs/" in p), [f"/repos/{server.REPO}/git/blobs/b1", f"/repos/{server.REPO}/git/blobs/b2"])
 
@@ -716,6 +719,18 @@ class Pages(unittest.TestCase):
             self.assertIn(part, html)
         self.assertNotIn("<form", self.render("build.html", options=None, error="GitHub request failed (500).", cap_max=20))
 
+    def test_creating_is_a_new_button_to_its_own_page_and_the_lists_hold_no_creation_form(self):
+        agents = self.render("agents.html", agents=[], limits=[], daily=None)
+        skills = self.render("skills.html", skills=[], error="")
+        self.assertIn('<a class="button" href="/agents/new" id="new">', agents)
+        self.assertIn('<a class="button" href="/skills/new" id="new">', skills)
+        self.assertNotIn("<form", skills)
+        new = self.render("skill_new.html", error="", owners=["hr"], tools=[("dev:read_code", ["developer"])], max_instructions=9)
+        for part in ('action="/skills"', '<option>hr</option>', 'name="tools" value="dev:read_code"', 'maxlength="9"'):
+            self.assertIn(part, new)
+        self.assertNotIn("<form", self.render("skill_new.html", error="GitHub request failed (500).", owners=[], tools=[],
+                                              max_instructions=9))
+
     def test_agents_page_lists_tools_ai_act_fields_and_budget(self):
         limits = server.budget(POLICY)
         html = self.render("agents.html", agents=server.agents(CAT, [AGENT], MODELS, limits), limits=limits,
@@ -729,7 +744,7 @@ class Pages(unittest.TestCase):
         up = {"spec": {"replicas": 1}, "status": {"readyReplicas": 1, "conditions": [{"type": "Available", "status": "True"}]}}
         html = self.render("agents.html", agents=server.agents(HOSTED, [], {}, [], {"contoso-assistant": up}), limits=[],
                            daily=None)
-        for want in ('<span class="badge ok">True</span> <span class="badge hosted">hosted</span>', "<dd>1/1 ready</dd>",
+        for want in ('<span class="badge ok">ready</span> <span class="badge hosted">hosted</span>', "<dd>1/1 ready</dd>",
                      '>not deployed</span>', "<dd>no Deployment in agents</dd>", 'id="agent-contoso-assistant"', 'id="agent-contoso-coder"', '<span class="badge hosted">hosted</span>',
                      "OpenCode: <code>lab/contoso-coder</code>", "Contoso chat: <code>model contoso-assistant</code>",
                      "role <code>developer</code> (others get 403)", "every signed-in employee",
@@ -777,8 +792,8 @@ class Pages(unittest.TestCase):
         self.assertEqual([server.section(p) for p in ("/", "/mcp", "/prs/7", "/nope")], ["/", "/mcp", "/prs", "/"])
         html = self.render("models.html", aliases=[], error="", currency="USD", active="/models")
         self.assertIn('href="/static/app.css"', html)
-        self.assertIn('<a href="/models" aria-current="page">Models</a>', html)
-        self.assertIn('<a href="/users">Users</a>', html)
+        self.assertRegex(html, r'<a href="/models" aria-current="page"><svg class="icon"[^>]*>.*?</svg>Models</a>')
+        self.assertRegex(html, r'<a href="/users"><svg class="icon"[^>]*>.*?</svg>Users</a>')
 
     def test_users_page_lists_people_and_machines_with_roles_and_nothing_else(self):
         realm = {"users": [

@@ -2,9 +2,9 @@
 {% from "_ui.html" import badge %}
 {% block title %}Status{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Status</h1>
+<div class="page-head"><div><h1>Status</h1>
   <p>What Flux applied on the VM, and the last checks of <code>main</code>: <code>vm-smoke</code> (Flux Ready at
-  the commit) and the Edge check (what the internet sees).</p></div>
+  the commit) and the Edge check (what the internet sees).</p></div></div>
 {% if error %}<p class="notice" id="status-error"><strong>{{ error }}</strong></p>{% endif %}
 <div class="table-wrap"><table>
   <thead><tr><th>Check</th><th>Result</th><th>Commit</th><th>Detail</th></tr></thead>
