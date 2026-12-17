@@ -48,6 +48,16 @@ agents:
     risk: minimal
     oversight: human-on-the-loop
     reviewed: 2026-12-11
+  github-issuer:
+    owner: ai-platform
+    tools: [github:get_me, github:search_pull_requests, github:pull_request_read, github:list_issues, github:search_repositories, github:get_file_contents, web-search:web_search, web-search:web_fetch]
+    skills: [web-research]
+    tier: internal
+    purpose: manage github issues with internet access for reasearch
+    risk: limited
+    oversight: human-in-the-loop
+    reviewed: 2026-12-17
+    hosted: {model: coder, maxToolCalls: 12, role: developer, linkedAccount: github}
 skills:
   cite-sources: {owner: ai-platform, tier: internal}
   web-research: {owner: ai-platform, tier: internal}
