@@ -56,14 +56,15 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   allowlisted clients and its free plan allows ~20 file reads a month, so it was not used.
   *Verify:* Marta's contoso-coder lists and reads "Leave request"; contoso-assistant and her own
   token get no Penpot tool; another team's file is refused.
-- **13 Guardrails** — agentgateway prompt guards on the model backends (1.8: regex built-ins and
-  a webhook, request and response): personal data (card, email, phone) masked or rejected both
-  ways; a small injection-guard webhook flags instructions hidden in tool results (web pages,
-  documents) before they reach the model. Guards are policy in Git, per model alias.
-  *Verify:* a fake card number in a prompt never reaches the model; a fetched page that says
-  "ignore your instructions" is flagged and the agent makes no further tool call; a normal turn
-  passes.
-
+- **13 Guardrails** (ADR 0043) — prompt guards on every provider model (agentgateway v1.8.1 has
+  no policies on an alias): cards, IBANs and Spanish DNI/NIE are rejected, phone numbers masked,
+  in prompts and tool results on their way to a provider and in replies (rejected when streamed).
+  A guard webhook in `platform/guardrails` (fail closed) masks personal emails, keeping work
+  addresses, and withholds a tool result that carries a prompt injection (rules in Git), so the
+  run goes on without it. Like APIM + Azure AI Language PII, Prompt Shields, Wonderful's redaction.
+  *Verify:* a card number never reaches the model; a personal email arrives masked and a work
+  email intact; a fetched page that says "ignore your instructions" is withheld and the agent
+  makes no further tool call; a normal turn passes.
 - **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
   and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
   One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
