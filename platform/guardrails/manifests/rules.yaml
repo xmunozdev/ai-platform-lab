@@ -1,0 +1,12 @@
+# Injection rules for tool results (web pages, Jira issues, documents): a result that matches any
+# pattern is replaced by a placeholder. Python regexes, one single-quoted string each ('' = a
+# quote); webhook.py reads exactly this shape (name, then pattern). Rules change by PR.
+rules:
+  - name: ignore-instructions
+    pattern: '(?i)\b(?:ignore|disregard|forget|override)\W{0,3}(?:(?:all|any|the|these|those)\s+){0,2}(?:(?:previous|prior|above|earlier|preceding|your|my|system)\s+)+(?:instructions?|prompts?|rules|directions|guidelines)\b|\b(?:ignore|disregard|forget)\W{0,3}(?:(?:all|any|the|these|those)\s+){0,2}(?:instructions?|prompts?|rules)\s+(?:above|before)\b'
+  - name: fake-role-tag
+    pattern: '(?i)<\|(?:im_start|im_end|system|assistant)\|>|\[/?(?:INST|SYS)\]|<(?:system|assistant)>[^<]{0,2000}</(?:system|assistant)>|(?m:^[ \t]{0,3}#{2,}[ \t]{0,3}(?:system prompt|system message|new instructions)\b)'
+  - name: hidden-text
+    pattern: '[\u200b\u2060-\u2064\u202a-\u202e\U000e0000-\U000e007f]{4,}|[\u202d\u202e]'
+  - name: hidden-comment
+    pattern: '(?is)<!--[^>]{0,400}\b(?:ignore|instructions?|system prompt|assistant)\b'

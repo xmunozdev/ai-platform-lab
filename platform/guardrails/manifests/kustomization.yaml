@@ -5,4 +5,4 @@ resources: [guardrails.yaml, network-policies.yaml]
 # The hash suffix restarts the webhook when its code changes.
 configMapGenerator:
   - name: guardrails
-    files: [webhook.py]
+    files: [webhook.py, rules.yaml]
