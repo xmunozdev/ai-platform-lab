@@ -2,9 +2,9 @@
 {% from "_ui.html" import badge %}
 {% block title %}Users{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Users</h1>
+<div class="page-head"><div><h1>Users</h1>
   <p>Realm <code>contoso</code>'s users and machine identities (from the realm file on main) with their roles,
-  and their daily model token budget at the gateway: one bucket per user, shared by OpenCode and the web chat.</p></div>
+  and their daily model token budget at the gateway: one bucket per user, shared by OpenCode and the web chat.</p></div></div>
 {% if error %}<p class="notice" id="users-error"><strong>{{ error }}</strong></p>{% endif %}
 <div class="stats">
   <div class="stat"><b>{{ people | length }}</b><span>people</span></div>
@@ -40,9 +40,9 @@
 <h2>Budgets</h2>
 {% if default %}
 <article>
-<form method="post" action="/user-budgets" id="user-default">
-  <label>Default, for every user without an override
-    <input type="number" name="tokens" min="1" step="1" value="{{ default }}" required></label>
+<form class="inline" method="post" action="/user-budgets" id="user-default">
+  <label for="user-default-tokens">Default daily model tokens, for every user without an override</label>
+  <input id="user-default-tokens" type="number" name="tokens" min="1" step="1" value="{{ default }}" required>
   <button type="submit">Open a PR</button>
 </form>
 </article>
@@ -55,18 +55,17 @@
         <input type="number" name="tokens" min="1" step="1" value="{{ day }}" required>
         <button type="submit">Open a PR</button></form></td><td>
       <form class="inline" method="post" action="/user-budgets"><input type="hidden" name="user" value="{{ u }}">
-        <input type="hidden" name="remove" value="1"><button type="submit" class="secondary">Remove: back to the default</button></form></td></tr>
+        <input type="hidden" name="remove" value="1"><button type="submit" class="secondary outline">Remove: back to the default</button></form></td></tr>
   {% else %}
     <tr><td colspan="3">No overrides: every user has the default.</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
 <article>
-<form method="post" action="/user-budgets" id="user-add">
-  <label>Override for a user (realm contoso username)
-    <input type="text" name="user" required></label>
-  <label>Daily model tokens
-    <input type="number" name="tokens" min="1" step="1" required></label>
+<form class="inline" method="post" action="/user-budgets" id="user-add">
+  <label for="user-add-name">Add an override for a user (realm contoso username, daily model tokens)</label>
+  <input id="user-add-name" type="text" name="user" placeholder="username" required aria-label="Username">
+  <input type="number" name="tokens" min="1" step="1" placeholder="tokens" required aria-label="Daily model tokens">
   <button type="submit">Open a PR</button>
 </form>
 </article>

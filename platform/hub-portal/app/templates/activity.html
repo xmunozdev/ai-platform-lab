@@ -2,9 +2,9 @@
 {% from "_ui.html" import badge %}
 {% block title %}Activity{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Activity</h1>
+<div class="page-head"><div><h1>Activity</h1>
   <p>The last {{ rows|length }} gateway calls (audit records, newest first, last 14 days). A user is their
-  pseudonymous <code>sub</code>. More in the <a id="dashboard" href="{{ dashboard }}">Agent activity dashboard</a>.</p></div>
+  pseudonymous <code>sub</code>. More in the <a id="dashboard" href="{{ dashboard }}">Agent activity dashboard</a>.</p></div></div>
 {% if error %}<p class="notice" id="activity-error"><strong>{{ error }}</strong></p>{% endif %}
 <form method="get" action="/activity" class="inline">
   <input name="agent" placeholder="agent" value="{{ filters.agent }}" aria-label="Agent">

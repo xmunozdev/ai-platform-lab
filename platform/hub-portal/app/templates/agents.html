@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "_ui.html" import badge %}
+{% from "_ui.html" import badge, icon %}
 {% block title %}Agents{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Agents</h1>
+<div class="page-head"><div><h1>Agents</h1>
   <p>The hosted agents people use in the Contoso chat and OpenCode, and the cluster's kagent Agents, with
-    their catalog entry, model, tools and gateway budget. <a href="/agents/new">Build an agent</a> from the catalog's parts.</p></div>
+    their catalog entry, model, tools and gateway budget.</p></div>
+  <div class="actions"><a class="button" href="/agents/new" id="new">{{ icon("plus") }} New agent</a></div></div>
 <div class="stats">
   <div class="stat"><b>{{ agents | length }}</b><span>agents</span></div>
   <div class="stat"><b>{{ agents | selectattr("kind", "equalto", "hosted") | list | length }}</b><span>hosted (chat and OpenCode)</span></div>
@@ -15,9 +16,9 @@
   <header><strong>Agent budget</strong></header>
   <p id="budget">Budget at the gateway, per agent identity: {% for b in limits %}{{ b }}{% if not loop.last %}; {% endif %}{% else %}none{% endfor %}.</p>
   {% if daily %}
-  <form method="post" action="/budget" id="budget-form">
-    <label>Daily model tokens per agent identity (every agent with an <code>agent-*</code> role has its own bucket of this size)
-      <input type="number" name="tokens" min="1" step="1" value="{{ daily }}" required></label>
+  <form class="inline" method="post" action="/budget" id="budget-form">
+    <label for="budget-tokens">Daily model tokens per agent identity (every agent with an <code>agent-*</code> role has its own bucket of this size)</label>
+    <input id="budget-tokens" type="number" name="tokens" min="1" step="1" value="{{ daily }}" required>
     <button type="submit">Open a PR</button>
   </form>
   {% endif %}
@@ -25,7 +26,7 @@
 <div class="cards">
 {% for a in agents %}
 <article id="agent-{{ a.name }}">
-  <header><strong>{{ a.name }}</strong> {{ badge(a.ready) }} {% if a.kind == "hosted" %}<span class="badge hosted">hosted</span>{% else %}<span class="badge">kagent</span>{% endif %} <span class="badge">{{ a.tier }}</span>
+  <header><strong>{{ a.name }}</strong> {{ badge(a.ready, {"True": "ready", "False": "not ready", "Unknown": "unknown"}.get(a.ready | string)) }} {% if a.kind == "hosted" %}<span class="badge hosted">hosted</span>{% else %}<span class="badge">kagent</span>{% endif %} <span class="badge">{{ a.tier }}</span>
     {% if a.catalogued %}<a href="/agents/{{ a.name | urlencode }}/source" class="file-link">File, explained</a>{% endif %}</header>
   <dl class="fields">
     <dt>Purpose</dt><dd>{{ a.purpose }}</dd>

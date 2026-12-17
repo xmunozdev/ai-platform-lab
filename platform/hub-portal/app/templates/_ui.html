@@ -1,8 +1,30 @@
-{# Shared bits: a state as a coloured badge. #}
-{% macro badge(value) -%}
+{# Shared bits: a state as a coloured badge (`label` shows other text for it), and the line icons. #}
+{% macro badge(value, label=none) -%}
 {%- set v = (value | string) -%}
 {%- set kind = "ok" if v in ("True", "success", "allow", "merged", "Ready", "read") else
                "bad" if v in ("False", "failure", "error", "deny", "cancelled", "timed_out", "action_required") else
                "warn" if v in ("Unknown", "in_progress", "queued", "pending", "open") else "" -%}
-<span class="badge {{ kind }}">{{ v }}</span>
+<span class="badge {{ kind }}">{{ label if label else v }}</span>
+{%- endmacro %}
+{% set ICONS = {
+  "/": '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 8V4M8.5 14h.01M15.5 14h.01"/>',
+  "/skills": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  "/mcp": '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  "/models": '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  "/users": '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1M16 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/>',
+  "/costs": '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
+  "/prs": '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"/>',
+  "/activity": '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  "/status": '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  "brand": '<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>',
+  "plus": '<path d="M12 5v14M5 12h14"/>',
+  "back": '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+} %}
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS.get(name, "") | safe }}</svg>
+{%- endmacro %}
+{# The page's title and intro, with its action on the right: `new` = (href, label) of a creation page. #}
+{% macro head(title, new=none) -%}
+<div class="page-head"><div><h1>{{ title }}</h1>{{ caller() if caller else "" }}</div>
+  {%- if new %}<div class="actions"><a class="button" href="{{ new[0] }}" id="new">{{ icon("plus") }} {{ new[1] }}</a></div>{% endif %}</div>
 {%- endmacro %}

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Models{% endblock %}
 {% block main %}
-<div class="page-head"><h1>Models</h1>
+<div class="page-head"><div><h1>Models</h1>
   <p>Clients ask lab-gateway for an alias; it serves the first healthy model of the alias's chain. A model that
   fails (a 5xx or 429) sits out for a while and the next one serves. From <code>models.yaml</code> on main; prices
-  from the price table in Git ({{ currency }} per 1M tokens). Hosted agents' own models are on the Agents page.</p></div>
+  from the price table in Git ({{ currency }} per 1M tokens). Hosted agents' own models are on the Agents page.</p></div></div>
 {% if error %}<p class="notice" id="models-error"><strong>{{ error }}</strong></p>{% endif %}
 <div class="cards">
 {% for a in aliases %}

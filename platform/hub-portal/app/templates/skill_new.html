@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}New skill{% endblock %}
+{% block main %}
+<a class="back" href="/skills">{{ icon("back") }} Skills</a>
+<div class="page-head"><div><h1>New skill</h1>
+  <p>One PR with its <code>SKILL.md</code>, inventory line and generated files. It changes no agent until one lists it.</p></div></div>
+{% if error %}<p class="notice" id="skills-error"><strong>{{ error }}</strong></p>{% else %}
+<form class="form-page" method="post" action="/skills" id="skill-form">
+  <fieldset><legend>Skill</legend>
+    <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="meeting-notes" required></label>
+    <label>Description <input name="description" maxlength="200" placeholder="When to use it, in one line" required></label>
+    <label>Owner
+      <select name="owner">{% for o in owners %}<option>{{ o }}</option>{% endfor %}</select></label>
+    <label>Instructions (a line of <code>---</code> isn't allowed)
+      <textarea name="instructions" rows="8" maxlength="{{ max_instructions }}" required></textarea></label></fieldset>
+  <fieldset><legend>Tools it brings <small>the agents that list it get them</small></legend><div class="choices">
+    {% for ref, roles in tools %}<label><input type="checkbox" name="tools" value="{{ ref }}"> <span><code>{{ ref }}</code> <small>{{ roles | join(", ") }}</small></span></label>{% else %}none{% endfor %}</div></fieldset>
+  <div class="form-actions"><button type="submit">Open a PR</button> <a href="/skills">Cancel</a></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -2,8 +2,8 @@
 {% from "_ui.html" import badge %}
 {% block title %}PRs{% endblock %}
 {% block main %}
-<div class="page-head"><h1>PRs</h1>
-  <p>Open and recently merged <code>portal/</code> PRs on <code>{{ repo }}</code> with their checks. Merging happens on GitHub.</p></div>
+<div class="page-head"><div><h1>PRs</h1>
+  <p>Open and recently merged <code>portal/</code> PRs on <code>{{ repo }}</code> with their checks. Merging happens on GitHub.</p></div></div>
 {% if error %}<p class="notice" id="prs-error"><strong>{{ error }}</strong></p>{% endif %}
 <div class="table-wrap"><table>
   <thead><tr><th>PR</th><th>Title</th><th>Portal user</th><th>State</th>{% for c in checks %}<th>{{ c }}</th>{% endfor %}</tr></thead>

@@ -8,7 +8,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `__Host-` cookie) on 4180, the app on 127.0.0.1:8000 behind it. The app trusts
   `X-Forwarded-Email` because nothing else reaches that port; Bearer tokens are never a session.
 - App: Python 3.13, Starlette + Jinja2, Pico.css 2.1.1 and highlight.js 11.11.1 fetched at build by
-  checksum, plus `app/static/app.css` (sidebar layout, cards, badges, light/dark toggle), `app.js` and
+  checksum, plus `app/static/app.css` (indigo accent, dark sidebar with line icons, cards, stats, badges, light/dark toggle), `app.js` and
   `app/static/favicon.svg` (the tab icon).
   Pages: `/` agents (first the catalog's hosted agents: live state from their Deployment, where to use them, Contoso chat and OpenCode's
   `lab/<agent>`, required role, model alias, linked account, skills, tool-call cap and tools; then kagent
@@ -40,7 +40,9 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR.
-  The skill form (`/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
+  Creating something is a "New …" button in the page header that opens its own page (`/agents/new`, `/skills/new`);
+  changing an existing value is a compact inline form next to it. Both end in "Open a PR".
+  The skill form (`/skills/new`, posting to `/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
   its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
   It opens no realm change, so the PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
@@ -125,3 +127,5 @@ statuses and Actions at read. Rotate: new key on the App page, replace the Secre
 Docs: https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/keycloak_oidc (7.15) ·
 https://www.starlette.io/ · https://picocss.com/docs/classless
 - The forms' response streams its steps, so its status is 200 even when the change is refused: read the body (`id="opened"` or `id="refused"`).
+- Each streamed step is `<li class="running">` and the CSS spins the one no step follows: never style the
+  running step with `:last-child`, which browsers match only once the list's closing tag arrives (the end).
