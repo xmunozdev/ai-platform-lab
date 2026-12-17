@@ -1,0 +1,5 @@
+# e2e only: the smoke's control pod, applied before manifests/.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: platform
+resources: [network-policies.yaml]

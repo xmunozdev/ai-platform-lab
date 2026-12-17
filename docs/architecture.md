@@ -73,6 +73,7 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
+| `platform/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
 | `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge) and web-search; 16 read and 4 write tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
@@ -177,6 +178,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
+| platform/guardrails | guardrails 32Mi/64Mi | 64 MiB |
 | platform/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 384 MiB |
 | platform/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
@@ -187,7 +189,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.72 GiB** |
+| **All** (excl. Jobs) | | **5.78 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -205,6 +207,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
 | platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.1.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
+| platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
 | platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.1`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |

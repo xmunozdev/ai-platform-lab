@@ -62,7 +62,7 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
   depends on `rovo-mcp` (without it the proxy answers 404).
 - **Guardrails** (`promptGuard` on each concrete model, ADR 0043; an alias can't carry one): cards
   (built-in, Luhn), IBANs and Spanish DNI/NIE (regex) → 422 in prompts, tool results and replies,
-  streamed ones too; phone numbers are masked in requests only. DNI/NIE match uppercase letters, IBANs
+  streamed ones too; phone numbers are masked in requests only; personal emails are masked and injected tool results withheld by the `platform/guardrails` webhook (`FailClosed`: down → model calls fail). DNI/NIE match uppercase letters, IBANs
   uppercase country codes. Hosted agents are guarded on their inner `fast`/`coder` calls (the agent
   answers with an error, not the 422). A false positive rejects the turn.
 - **Failover:** health `!has(response.code) || code >= 500 || code == 429`, evict 30 s
