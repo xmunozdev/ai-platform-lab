@@ -6,6 +6,7 @@ audience and expiry are checked here; anything else gets 401. Rows are filtered 
 subject (hr.py), so this is the last line of defence behind the gateway.
 """
 
+import logging
 import os
 
 import anyio
@@ -55,11 +56,20 @@ def caller() -> tuple[str, set[str]]:
     return c["preferred_username"], set(c.get("realm_access", {}).get("roles", []))
 
 
+log = logging.getLogger("contoso-hr")
+
+
+def audit(row, requester, approver, by):
+    """The audit record of a booking: who asked, who approved, under which identity (fake names; no tokens)."""
+    log.warning("audit book_absence %s employee=%s requester=%s approver=%s by=%s",
+                row["id"], row["employee"], requester, approver, by)
+
+
 def run(fn, *args):
     """A refusal reaches the client as a tool error with its reason (no traceback logged)."""
     try:
         return fn(*args)
-    except hr.Forbidden as e:
+    except (hr.Forbidden, ValueError) as e:
         raise ToolError(str(e)) from None
 
 
@@ -87,6 +97,14 @@ def get_team_absences() -> list[dict]:
 def get_salary_bands() -> list[dict]:
     """Salary bands by job title (HR and Finance only)."""
     return run(hr.salary_bands, caller()[1])
+
+
+@mcp.tool()
+def book_absence(employee: str, start: str, end: str, requester: str, approver: str) -> dict:
+    """Books an approved vacation (start, end: YYYY-MM-DD) for employee. Only the leave-request workflow may call it."""
+    row = run(hr.book_absence, caller()[1], employee, start, end, requester, approver)
+    audit(row, requester, approver, caller()[0])
+    return row
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
