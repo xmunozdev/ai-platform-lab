@@ -28,6 +28,7 @@ no other target (the Rovo stand-in counts any that does); her own lab-gateway to
 GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
+Workflows (platform/hosted-agents/manifests/workflows): Luis's workflow-team-absences answers with both steps done, Marta gets 403.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call."""
 import html, json, os, re, sys
@@ -399,6 +400,16 @@ tried = {k: mcp_tool(t, "create_pull_request", GH_TOKEN, pr_args) for k, t in ot
 s.denial("create_pull_request with Marta's contoso-assistant or own token, or Ana's (no developer) contoso-coder token, is refused",
          control=opened, blocked=all("opened PR" not in v and "unknown resource" in v for v in tried.values()),
          why="; ".join(f"{k}: {v[-80:]}" for k, v in tried.items()))
+
+# ---------------------------------------------------------------- workflows (model workflow-<name> on lab-gateway)
+flow = lambda user: ask(ct.mint(user), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-team-absences")
+code, answer = flow("luis")
+luis_flow = s.check("Luis's workflow-team-absences reads his team's absences and has contoso-assistant summarise them: both steps done",
+                    code == 200 and "- absences (tool get_team_absences): done" in answer
+                    and "- summary (agent contoso-assistant): done" in answer, f"HTTP {code}: {str(answer)[-200:]}")
+marta_flow = flow("marta")
+s.denial("Marta (no manager role) asking workflow-team-absences gets 403", control=luis_flow,
+         blocked=marta_flow[0] == 403, why=str(marta_flow))
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

@@ -209,5 +209,13 @@
       }
     },
     "meta": {}
+  },
+  {
+    "id": "workflow-team-absences",
+    "name": "workflow-team-absences",
+    "params": {
+      "model_controls": {}
+    },
+    "meta": {}
   }
 ]

@@ -44,3 +44,17 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
   hosted.role: Realm role a user needs to talk to the hosted agent; others get 403.
   hosted.linkedAccount: Realm identity provider (alias) whose stored token the hosted agent fetches for each run; no link gives a link answer.
+workflow:  # catalog/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/hosted-agents (ADR 0042)
+  description: "What the workflow does, in one sentence."
+  role: "Realm role a user needs to run it; others get 403."
+  trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user)."
+  maxSteps: "Most steps a run executes (1-20); then it stops with 'Stopped: …'."
+  steps: "The steps in order; a failed step ends the run and the rest are skipped."
+  steps.id: "Unique name of the step; later texts refer to its result as {{id}}."
+  steps.tool: "A catalog MCP tool called as the user; it fails 'Not available to you' if /mcp doesn't list it for them."
+  steps.args: "Tool arguments, name to text (may use {{id}})."
+  steps.agent: "A hosted agent asked one question as the user."
+  steps.ask: "The question to the agent (may use {{id}})."
+  steps.if: "Branch on an earlier step - {step: <id>, contains: <text>} (case-insensitive)."
+  steps.then: "Steps run when the condition holds."
+  steps.else: "Steps run when it doesn't (optional)."

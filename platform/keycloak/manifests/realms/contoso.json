@@ -283,6 +283,17 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "audience workflows",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "workflows",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -585,6 +596,57 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "workflows",
+      "name": "Hosted workflows agent, on-behalf-of token exchange (confidential)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "federated-jwt",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "jwt.credential.issuer": "kubernetes",
+        "jwt.credential.sub": "system:serviceaccount:agents:workflows",
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
+        "access.token.lifespan": "300",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "external.token.enabled": "false",
+        "external.token.idp": ""
+      },
+      "protocolMappers": [
+        {
+          "name": "audience lab-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "lab-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience lab-gateway-exchange",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "lab-gateway-exchange",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "scopeMappings": [
@@ -596,7 +658,8 @@
     {"client": "eval-ci-employee", "roles": ["employee"]},
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
     {"client": "contoso-coder", "roles": ["employee", "developer"]},
-    {"client": "github-issuer", "roles": ["employee", "developer"]}
+    {"client": "github-issuer", "roles": ["employee", "developer"]},
+    {"client": "workflows", "roles": ["hr", "manager"]}
   ],
   "identityProviders": [
     {
