@@ -59,6 +59,25 @@
    "risk": "limited",
    "tier": "internal"
   },
+  "github-issuer-test": {
+   "dataClass": "internal",
+   "hosted": {
+    "agents": [],
+    "linkedAccount": "github",
+    "maxToolCalls": 12,
+    "model": "coder",
+    "role": "developer",
+    "skills": [
+     "web-research"
+    ]
+   },
+   "oversight": "human-in-the-loop",
+   "owner": "ai-platform",
+   "purpose": "help with github issues and web exploration",
+   "reviewed": "2026-12-17",
+   "risk": "limited",
+   "tier": "internal"
+  },
   "jira-digest": {
    "dataClass": "internal",
    "oversight": "human-on-the-loop",
@@ -191,7 +210,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "get_me",
      "roles": [
@@ -202,7 +222,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "search_pull_requests",
      "roles": [
@@ -213,7 +234,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "pull_request_read",
      "roles": [
@@ -224,7 +246,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "list_issues",
      "roles": [
@@ -235,7 +258,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "search_repositories",
      "roles": [
@@ -246,7 +270,8 @@
      "access": "read",
      "agents": [
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "get_file_contents",
      "roles": [
@@ -309,7 +334,8 @@
      "agents": [
       "contoso-assistant",
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "web_search",
      "roles": [
@@ -321,7 +347,8 @@
      "agents": [
       "contoso-assistant",
       "contoso-coder",
-      "github-issuer"
+      "github-issuer",
+      "github-issuer-test"
      ],
      "name": "web_fetch",
      "roles": [

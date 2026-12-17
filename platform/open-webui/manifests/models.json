@@ -209,5 +209,60 @@
       }
     },
     "meta": {}
+  },
+  {
+    "id": "github-issuer-test",
+    "name": "github-issuer-test",
+    "params": {
+      "model_controls": {
+        "github": {
+          "label": "GitHub",
+          "description": "The signed-in user's repositories, pull requests and issues, as that user; writes only to coder/ branches and opens PRs, never merges",
+          "default": "on",
+          "options": {
+            "on": {
+              "label": "On",
+              "params": {
+                "agent_tools": {
+                  "github": true
+                }
+              }
+            },
+            "off": {
+              "label": "Off",
+              "params": {
+                "agent_tools": {
+                  "github": false
+                }
+              }
+            }
+          }
+        },
+        "web-search": {
+          "label": "Web search",
+          "description": "Public web search (SearXNG) and page reading; results are untrusted web content",
+          "default": "on",
+          "options": {
+            "on": {
+              "label": "On",
+              "params": {
+                "agent_tools": {
+                  "web-search": true
+                }
+              }
+            },
+            "off": {
+              "label": "Off",
+              "params": {
+                "agent_tools": {
+                  "web-search": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "meta": {}
   }
 ]
