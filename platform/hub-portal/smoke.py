@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hub portal at hub.lab (ADR 0029): only a lab-admin login (password + TOTP) gets a page; the
 owner sees the cluster's Agents with their model alias and the gateway's agent budget, and the MCP
-catalog by role (an agent's tools and identity: unit tests in the image build), a skills page with the agents using each, and a catalog file
+catalog by role (an agent's tools and identity: unit tests in the image build), a skills page with the agents using each (a skill form opens a PR; an unknown tool opens none), and a catalog file
 from main with each line explained (any file the catalog doesn't name: 404); a realm-contoso token or a forged X-Forwarded-Email gets the login, never a page;
 the portal's ServiceAccount reads but can't change anything; only the public edge reaches the pod,
 and the pod reaches public :443 only, never a private IP.
@@ -321,6 +321,21 @@ r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&cap=4&tools=
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
          blocked=r is not None and r.st == 400 and "can never carry" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")
+before = len(writes())
+r = post("/skills", "name=meeting-notes&description=Summarise+a+meeting&owner=ai-platform&tools=web-search"
+         "&instructions=Write+short+notes.")
+new = writes()[before:]
+trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
+skill_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
+            and sorted(trees[0]) == ["catalog/README.md", "catalog/inventory.yaml", "catalog/skills/meeting-notes/SKILL.md"]
+            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/skill-meeting-notes-"))
+s.check("adding a skill opens one portal/ PR with its SKILL.md, inventory line and regenerated catalog file",
+        skill_pr, f"{r.brief() if r else 'no session'}; files {trees}")
+before = len(writes())
+r = post("/skills", "name=meeting-minutes&description=Minutes&owner=ai-platform&tools=web-search%3Anot-a-tool&instructions=Write.")
+s.denial("a skill with an unknown tool is refused with a message and opens no PR", control=skill_pr,
+         blocked=r is not None and r.st == 400 and "unknown tool" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="adding a valid skill opened no PR")
 before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
 s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,

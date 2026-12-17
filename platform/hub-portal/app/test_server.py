@@ -347,7 +347,7 @@ class BuildAgent(unittest.TestCase):
             "skills:\n  notes: {owner: it, tier: internal}\n")
         self.repo["catalog/schema.yaml"] = SCHEMA.replace("agent:\n  model: d\n", "agent:\n  model: d\n  description: d\n  mode: d\n") + "".join(
             f"  {f}: d\n" for f in ("skills", "agents", "hosted", "hosted.model", "hosted.maxToolCalls", "hosted.role", "hosted.linkedAccount")) \
-            + "skill:\n  name: d\n  description: d\n"
+            + "skill:\n  name: d\n  description: d\n  tools: d\n"
         self.repo["catalog/schema.yaml"] = self.repo["catalog/schema.yaml"].replace("mcp:\n", "mcp:\n  auth.linkedAccount: d\n", 1)
         self.repo["catalog/prompts/helper.md"] = "You are helper.\n"
         self.repo["catalog/skills/notes/SKILL.md"] = "---\nname: notes\ndescription: Take notes\n---\nWrite notes.\n"
@@ -395,6 +395,37 @@ class BuildAgent(unittest.TestCase):
                     tools=["atlassian:getJiraIssue"], subagents=["helper"], cap="6", today="2026-12-17")
         args.update(over)
         return changes.agent_change(self.repo.get, set(self.repo), *args.values())
+
+    def skill(self, **over):
+        args = dict(name="meeting-notes", description="Summarise a meeting", instructions="Write short notes.\n1. Decisions.\n",
+                    owner="it", tools=["dev:read_code"])
+        args.update(over)
+        return changes.skill_change(self.repo.get, set(self.repo), *args.values())
+
+    def test_new_skill_gets_its_file_inventory_line_and_generated_files_and_agents_can_then_list_it(self):
+        files = self.skill()
+        self.assertEqual(set(files), {"catalog/skills/meeting-notes/SKILL.md", "catalog/inventory.yaml", "catalog/README.md"})
+        self.assertEqual(files["catalog/skills/meeting-notes/SKILL.md"],
+                         "---\nname: meeting-notes\ndescription: Summarise a meeting\ntools: [dev:read_code]\n---\n"
+                         "Write short notes.\n1. Decisions.\n")
+        self.assertTrue(files["catalog/inventory.yaml"].endswith("  notes: {owner: it, tier: internal}\n"
+                                                                  "  meeting-notes: {owner: it, tier: internal}\n"))
+        self.repo.update(files)
+        root = self.tree()
+        self.assertEqual(changes.mcp.stale(root), [])  # what check.sh would regenerate: nothing
+        self.assertIn("hr-helper", self.build(skills=["meeting-notes"], tools=[], subagents=[], role="developer")["catalog/inventory.yaml"])
+
+    def test_skill_without_tools_has_no_tools_line(self):
+        self.assertNotIn("tools:", self.skill(tools=[])["catalog/skills/meeting-notes/SKILL.md"])
+
+    def test_skill_form_refusals(self):
+        for over, why in (({"name": "notes"}, "already exists"), ({"name": "Bad Name"}, "lowercase words"),
+                          ({"owner": "nobody"}, "unknown owner 'nobody'"), ({"tools": ["dev:write_code"]}, "unknown tool"),
+                          ({"tools": ["nope"]}, "unknown tool"), ({"description": "a\nb" * 100}, "description"),
+                          ({"instructions": "ok\n---\nescaped: true\n"}, "front matter"),
+                          ({"instructions": "  "}, "instructions"), ({"instructions": "x" * 5000}, "instructions")):
+            with self.assertRaisesRegex(changes.Refused, why, msg=str(over)):
+                self.skill(**over)
 
     def test_new_agent_gets_its_catalog_files_and_every_generated_output(self):
         files = self.build(role="hr")
