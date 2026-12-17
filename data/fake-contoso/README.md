@@ -9,6 +9,10 @@ sets. No real data; emails only `@contoso-iberia.example` (tested).
   conflicts with `IT/vpn-runbook`.
 - `hr/`: employees (Ana, Luis, Marta + non-login staff; Marta reports to Luis), absences and
   salary bands, keyed by Keycloak `preferred_username`. Baked into the `contoso-hr` image.
+- `designs/<name>.yaml` → `<name>.penpot`: a fake design (pages, frames, texts, one component, color
+  and typography library styles) for Penpot's cloud. `python3 data/fake-contoso/penpot_build.py`
+  regenerates the package (binfile v3, data version 67); the tests fail if it is stale. Import it
+  in Penpot (Projects → Import files). Design tokens proper (tokens-lib) are not generated.
 - `load.py`: loads them into Atlassian (stdlib). Idempotent, all checks before writes, never
   prints the token. Needs an empty `ITS` project with issue types `Incident`,
   `Service Request`, `Access Request` added.
