@@ -34,7 +34,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: contoso-hr
-          image: ghcr.io/xmunozdev/contoso-hr:0.1.0@sha256:6bdfa39c5bc92cb20efbae00bc5817ecda6e2ed43ba305f7041a5edeedb7055d
+          image: ghcr.io/xmunozdev/contoso-hr:0.2.0
           imagePullPolicy: IfNotPresent
           env:
             - {name: ISSUER, value: https://auth.lab.xmunoz.dev/realms/contoso}

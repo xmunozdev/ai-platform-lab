@@ -175,6 +175,14 @@
       "hr",
       "finance"
      ]
+    },
+    {
+     "access": "write",
+     "agents": [],
+     "name": "book_absence",
+     "roles": [
+      "workflow-leave-request"
+     ]
     }
    ]
   },
