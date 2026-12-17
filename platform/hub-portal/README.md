@@ -38,7 +38,11 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `# Users` comment or removed) and a realm-contoso role on a catalog tool
   (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
-  head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR. A post whose
+  head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR.
+  The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
+  cap become the agent file, prompt and inventory entry, then every output of `catalog/mcp.py` and
+  `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
+  a tool the role can never carry, is refused before any PR. The realm changes, so the PR waits for `human-approved`. A post whose
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
 - PRs: GitHub App `lab-hub-portal-xmunoz` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the
@@ -77,16 +81,16 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 ## Gotchas
-- `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/mcp.py`: keep its
+- `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
 - A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
 - That test also asserts `catalog/mcp.py`'s refusal messages: after changing mcp.py, run it in a temp dir
-  holding `app/*` and `catalog/mcp.py` (`python -m unittest test_server`); `check.sh` doesn't.
+  holding `app/*` and those three (`python -m unittest test_server`); `check.sh` doesn't.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).
-- A change to `catalog/mcp.py` reaches the tool-role form only with a new image tag.
+- A change to `catalog/mcp.py`, `hosted.py` or `chat_prompt.py` reaches the forms only with a new image tag.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
   uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.

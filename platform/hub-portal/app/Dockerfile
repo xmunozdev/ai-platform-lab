@@ -16,8 +16,8 @@ ADD --checksum=sha256:c4a399dd6f488bc97a3546e3476747b3e714c99c57b9473154c6fb8d25
 COPY platform/hub-portal/app/static/ static/
 RUN chmod 644 static/*
 COPY platform/hub-portal/app/*.py platform/hub-portal/app/field-docs.json ./
-# The catalog generator the tool-role form runs (with the validation CI runs).
-COPY catalog/mcp.py ./
+# The catalog generators the tool-role and agent forms run (with the validation CI runs).
+COPY catalog/mcp.py catalog/hosted.py catalog/chat_prompt.py ./
 COPY platform/hub-portal/app/templates/ templates/
 # The unit tests gate the build, then leave the image.
 RUN python -m unittest -q test_server && rm test_server.py

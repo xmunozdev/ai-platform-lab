@@ -792,8 +792,12 @@ def same_origin(request):
     return request.headers.get("origin") == f"https://{request.headers.get('host', '')}"
 
 
+async def form_lists(request):
+    return urllib.parse.parse_qs((await request.body()).decode(errors="replace"))
+
+
 async def form(request):
-    return {k: v[0] for k, v in urllib.parse.parse_qs((await request.body()).decode(errors="replace")).items()}
+    return {k: v[0] for k, v in (await form_lists(request)).items()}
 
 
 def change(request, title, make, slug):
@@ -851,6 +855,35 @@ async def role_post(request):
     return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}")
 
 
+def build_options(files):
+    """What the agent form offers: realm roles, skills (the inventory's), the catalog's tools as
+    `<server>:<tool>` with their roles, and the hosted agents that call no agent (one level only)."""
+    inv = yaml.safe_load(files[changes.mcp.INVENTORY]) or {}
+    cat = catalog()
+    return {"roles": sorted(r for r in changes.realm_roles(files.get) if not r.startswith("agent-")), "skills": sorted(inv.get("skills") or {}),
+            "models": sorted(changes.hosted.ALIASES),
+            "tools": [(f"{s['target']}:{t['name']}", s["title"], t["roles"]) for s in cat["servers"] for t in s["tools"]],
+            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a and not a["hosted"].get("agents"))}
+
+
+def agent_new_page(request):
+    options, error = main_files(build_options, changes.mcp.INVENTORY, changes.REALM_FILE)
+    return page(request, "build.html", options=options, error=error, cap_max=changes.MAX_CAP)
+
+
+async def agent_post(request):
+    f = await form_lists(request)
+    one = lambda k: f.get(k, [""])[0].strip()
+    name = one("name")
+
+    def make(snap):
+        files = changes.agent_change(snap.read, snap.blobs, name, one("purpose"), one("model"), one("role"),
+                                     f.get("skills", []), f.get("tools", []), f.get("agents", []), one("cap"))
+        return (f"New hosted agent {name}: {' '.join(one('purpose').split())} Model {one('model')}, role {one('role') or 'none'}, "
+                f"at most {one('cap')} tool calls.\n\nIt adds a Keycloak client (realm contoso): the owner approves it."), files
+    return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}")
+
+
 def healthz(request):
     return PlainTextResponse("ok")
 
@@ -863,6 +896,7 @@ app = Starlette(routes=[
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),
+    Route("/agents/new", agent_new_page), Route("/agents", agent_post, methods=["POST"]),
     Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
 ])
 

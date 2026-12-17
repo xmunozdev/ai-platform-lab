@@ -30,6 +30,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           HAS_APPROVAL: ${{ contains(github.event.pull_request.labels.*.name, 'human-approved') }}
@@ -37,12 +38,17 @@ jobs:
           # CI; Claude's config, instructions and the ADRs that define this gate; the deploy path;
           # Flux, its cluster root and every component's Flux objects (applied as cluster-admin,
           # never seen by policy.py); the checks and their exemptions; the lab-smoke admission
-          # policy (the only limit on a PSA-privileged namespace); the owner's own login realm.
+          # policy (the only limit on a PSA-privileged namespace); the owner's own login realm. A `portal/` PR (a form of the hub portal) also guards realm
+          # contoso: an agent it builds adds a Keycloak client.
           # Not guarded: the e2e Flux overlays (`<component>/flux/e2e/`, reach only the throwaway
           # k3d cluster) and the tooling self-tests (`scripts/tests/`: the checks they test stay
           # guarded).
           guard_filter() {
-            grep -E '^(\.github/|\.claude/|CLAUDE\.md$|docs/adr/(0007|0023)-|deploy/|platform/flux/|(infra|platform)/[^/]+/flux/|clusters/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|infra/k3s/manifests/lab-smoke\.yaml$|platform/keycloak/manifests/realms/lab-admin\.json$)|(^|/)policy-exemptions$' \
+            local paths; paths="$(cat)"
+            if [[ "$HEAD_REF" == portal/* ]]; then
+              grep -E '^platform/keycloak/manifests/realms/contoso\.json$' <<<"$paths" || true
+            fi
+            grep -E '^(\.github/|\.claude/|CLAUDE\.md$|docs/adr/(0007|0023)-|deploy/|platform/flux/|(infra|platform)/[^/]+/flux/|clusters/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|infra/k3s/manifests/lab-smoke\.yaml$|platform/keycloak/manifests/realms/lab-admin\.json$)|(^|/)policy-exemptions$' <<<"$paths" \
               | grep -vE '^(infra|platform)/[^/]+/flux/e2e/' || true
           }
           # The PR's own guarded changes at a commit: names, then a hash of their patch from the
