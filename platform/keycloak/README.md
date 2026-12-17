@@ -104,3 +104,5 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 | `keycloak-github-idp` | `client-id`, `client-secret` (the GitHub App of identity provider `github`) |
 
 Docs: keycloak.org/server/hostname · /importExport · /all-config · /securing-apps/token-exchange
+- API server egress: the VM's node IP is public, so 6443 to private ranges only works on k3d; on the VM
+  every federated agent sign-in failed ("invalid_client", "Failed to load public keys"). Allow 6443 to any address.

@@ -18,8 +18,8 @@ spec:
 # lab-gateway) and from pods labelled lab.ai/keycloak-client=true in the lab namespaces (the public-gateway
 # proxy, oauth2-proxy, the agentgateway controller and lab-gateway proxy, contoso-hr, the
 # jira-digest token proxy, the hub portal); egress to its Postgres, to the API server (identity provider
-# kubernetes: issuer discovery; kube-router matches after DNAT, so the real port 6443 on private addresses: the
-# node's differs between k3d and the VM) and, for identity provider github
+# kubernetes: issuer discovery and keys; kube-router matches after DNAT, so the real port 6443 on any address:
+# the node's is private on k3d and public on the VM, as in platform/hub-portal) and, for identity provider github
 # (token and user endpoints on github.com, api.github.com: its only expected destination), public addresses on 443.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -40,7 +40,7 @@ spec:
     - to:
         - podSelector: {matchLabels: {app: keycloak-postgres}}
       ports: [{port: 5432, protocol: TCP}]
-    - to: [{ipBlock: {cidr: 10.0.0.0/8}}, {ipBlock: {cidr: 172.16.0.0/12}}, {ipBlock: {cidr: 192.168.0.0/16}}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
       ports: [{port: 6443, protocol: TCP}]
     - to:
         - ipBlock:
