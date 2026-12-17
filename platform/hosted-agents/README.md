@@ -36,11 +36,18 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   citations. `agent_tools: {"<mcp server>": false}` in the request (the catalog's `target`) drops that server's
   tools for the run; true, unknown servers and other shapes change nothing, so a request only narrows. A run ends after `maxToolCalls` with
   "Stopped: …"; `X-Agent-Tools` lists the tools the model asked for.
+- Sub-agents (ADR 0041): an inventory entry's `agents: [contoso-coder]` gives the agent a tool
+  `ask_contoso_coder(query)`. It asks that hosted agent as a model call on listener `http` with the
+  user's exchanged token, so the callee's role rule, budget and audit records apply under the user's `sub`;
+  a user the callee refuses (401/403) gets "Not available to you" and the callee runs nothing. One level: the
+  catalog rejects a callee that itself lists `agents`. `agent_tools: {"contoso-coder": false}` drops it.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
+- Accepted risk (owner to confirm): a caller reaches its sub-agent's tools. contoso-assistant reads HR, Jira and web
+  text and can ask contoso-coder, which writes `coder/` PRs for developers; an injected instruction could chain them.
 - Accepted risk (owner decision): contoso-coder reads the user's private GitHub data and also has
   `web_search`/`web_fetch`. An instruction planted in an issue, PR, file or web page could make the
   model put private content in a search query or fetch URL. Only the prompt defends; the GitHub

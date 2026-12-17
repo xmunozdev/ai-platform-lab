@@ -160,6 +160,34 @@ class HostedAgentsTests(unittest.TestCase):
                 with self.assertRaisesRegex(mcp.CatalogError, want):
                     hosted.outputs(self.tmp)
 
+    def test_an_agent_calls_another_hosted_agent_as_a_tool_and_only_one_level(self):
+        self.add_agent(ENTRY.replace("    hosted:", "    agents: [contoso-coder]\n    hosted:"))
+        self.generate()
+        cat = json.loads((self.tmp / hosted.COMPONENT / "hr-helper.json").read_text())
+        self.assertEqual(cat["agents"], {"contoso-coder": "ask_contoso_coder"})
+        self.assertEqual(cat["servers"]["contoso-coder"], ["ask_contoso_coder"])  # a request switches it off like a server
+        self.assertNotIn("ask_contoso_coder", cat["tools"])  # /mcp doesn't list it
+        rows = {r["id"]: r for r in json.loads((self.tmp / hosted.CHAT_MODELS).read_text())}
+        self.assertIn("contoso-coder", rows["hr-helper"]["params"]["model_controls"])
+        self.assertEqual(json.loads((self.tmp / hosted.COMPONENT / "contoso-coder.json").read_text())["agents"], {})
+        for entry, want in ((ENTRY.replace("    hosted:", "    agents: [hr-helper]\n    hosted:"), "another hosted agent"),
+                            (ENTRY.replace("    hosted:", "    agents: [jira-digest]\n    hosted:"), "another hosted agent"),
+                            (ENTRY.replace("    hosted:", "    agents: [nobody]\n    hosted:"), "another hosted agent"),
+                            (ENTRY.replace("    hosted:", "    agents: []\n    hosted:"), "list of distinct agent names")):
+            with self.subTest(want=want):
+                self.setUp()
+                self.add_agent(entry)
+                with self.assertRaisesRegex(mcp.CatalogError, want):
+                    hosted.outputs(self.tmp)
+        # contoso-assistant calls hr-helper, which itself calls contoso-coder: a chain
+        self.setUp()
+        self.add_agent(ENTRY.replace("    hosted:", "    agents: [contoso-coder]\n    hosted:"))
+        inv = (self.tmp / mcp.INVENTORY).read_text()
+        self.write(mcp.INVENTORY, inv.replace("    skills: [cite-sources, web-research, absence-summary]\n    agents: [contoso-coder]",
+                                              "    skills: [cite-sources, web-research, absence-summary]\n    agents: [hr-helper]"))
+        with self.assertRaisesRegex(mcp.CatalogError, "itself calls agents"):
+            hosted.outputs(self.tmp)
+
 
 if __name__ == "__main__":
     unittest.main()

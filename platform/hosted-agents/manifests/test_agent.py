@@ -10,7 +10,9 @@ os.environ.setdefault("AGENT_NAME", "contoso-assistant")
 import agent  # noqa: E402
 
 CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"],
-           {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]})
+           {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]}, {})
+WITH_CODER = ("CATALOG PROMPT", ["web_search"], {"web-search": ["web_search"], "contoso-coder": ["ask_contoso_coder"]},
+              {"contoso-coder": "ask_contoso_coder"})
 
 
 POD_TOKEN = "pod.service-account.token"
@@ -30,6 +32,7 @@ class Fake:
 
     def __init__(self, loops=1, kc=200, listed=("get_my_absences", "get_salary_bands", "web_search"), tool="get_my_absences"):
         self.loops, self.kc, self.listed, self.tool, self.seen, self.model_calls = loops, kc, listed, tool, [], 0
+        self.callee, self.callee_code, self.tool_args = [], 200, "{}"
 
     def __call__(self, url, data, headers, timeout):
         body = data.decode()
@@ -52,11 +55,16 @@ class Fake:
                 return 200, {}, json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"content": [{"type": "text", "text": rows}]}})
             return 202, {}, ""
         req = json.loads(body)
+        if req["model"] == "contoso-coder":  # a sub-agent: lab-gateway answers for it (or refuses the user)
+            self.callee.append(req)
+            if self.callee_code != 200:
+                return self.callee_code, {}, '{"error":{"message":"no"}}'
+            return 200, {}, json.dumps({"choices": [{"message": {"role": "assistant", "content": "coder says: " + req["messages"][-1]["content"]}}]})
         self.model_calls += 1
         self.last_model = req
         last = req["messages"][-1]
         if self.loops is None or self.model_calls <= self.loops:
-            call = {"id": f"c{self.model_calls}", "type": "function", "function": {"name": self.tool, "arguments": "{}"}}
+            call = {"id": f"c{self.model_calls}", "type": "function", "function": {"name": self.tool, "arguments": self.tool_args}}
             msg = {"role": "assistant", "content": None, "tool_calls": [call]}
         else:
             msg = {"role": "assistant", "content": "answer: " + (last["content"] if last["role"] == "tool" else "none")}
@@ -125,6 +133,30 @@ class Run(unittest.TestCase):
         for same in ({"contoso-hr": True}, {"github": True}, {"nope": False}, {"contoso-hr": 0}, {"contoso-hr": "false"},
                      ["contoso-hr"], "contoso-hr", 5):
             self.assertEqual(offered(same), ["get_my_absences", "web_search"], same)
+
+    def test_a_sub_agent_is_a_tool_asked_as_the_same_user(self):
+        f = Fake(tool="ask_contoso_coder", listed=("web_search",))
+        f.tool_args = '{"query": "why 502?"}'
+        text, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], WITH_CODER, f)
+        self.assertEqual((calls, text), (["ask_contoso_coder"], "answer: coder says: why 502?"))
+        # the callee gets the question alone, on lab-gateway with the user's exchanged token
+        self.assertEqual(f.callee, [{"model": "contoso-coder", "messages": [{"role": "user", "content": "why 502?"}]}])
+
+    def test_a_sub_agent_refusing_the_user_answers_not_available_and_a_failure_is_a_tool_error(self):
+        for code, want in ((403, agent.NOT_AVAILABLE), (401, agent.NOT_AVAILABLE), (500, "Tool error: contoso-coder could not answer (500)")):
+            f = Fake()
+            f.callee_code = code
+            self.assertEqual(agent.ask_agent("GW-TOKEN", "contoso-coder", {"query": "q"}, f), want)
+        self.assertEqual(agent.ask_agent("t", "contoso-coder", {"query": " "}, Fake()), "Tool error: query must be a non-empty string")
+
+    def test_a_sub_agent_can_be_switched_off_and_never_on(self):
+        def offered(agent_tools):
+            f = Fake(loops=0, listed=("web_search",))
+            agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], WITH_CODER, f, agent_tools=agent_tools)
+            return [t["function"]["name"] for t in f.last_model.get("tools", [])]
+        self.assertEqual(offered(None), ["web_search", "ask_contoso_coder"])
+        self.assertEqual(offered({"contoso-coder": False}), ["web_search"])
+        self.assertEqual(offered({"contoso-coder": True}), ["web_search", "ask_contoso_coder"])
 
     def test_a_switched_off_tool_the_model_still_asks_for_is_not_called(self):
         f = Fake(listed=("get_my_absences", "web_search"))
@@ -380,9 +412,10 @@ class GeneratedCatalog(unittest.TestCase):
         files = sorted(pathlib.Path(__file__).parent.glob("*.json"))
         self.assertTrue(files)
         for f in files:
-            prompt, tools, servers = agent.load_catalog(f)
+            prompt, tools, servers, sub = agent.load_catalog(f)
             self.assertTrue(prompt and tools, f.name)
-            self.assertEqual(sorted(t for v in servers.values() for t in v), sorted(tools), f.name)
+            self.assertEqual(sorted(t for s, v in servers.items() if s not in sub for t in v), sorted(tools), f.name)
+            self.assertEqual(sorted(servers[a][0] for a in sub), sorted(sub.values()), f.name)
 
 
 if __name__ == "__main__":

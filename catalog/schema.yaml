@@ -35,6 +35,7 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   risk: AI Act-style risk level - minimal, limited or high.
   tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by role.
   skills: The skills it uses (in catalog/skills); their text is added to its prompt and their tools to its tools (hosted agents only).
+  agents: Hosted agents it calls as tools (`ask_<agent>(query)`), as the same user, through lab-gateway; one level only, hosted agents only.
   oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
   reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
   manifest: File holding the agent's kagent Agent (a kagent agent has no catalog file).

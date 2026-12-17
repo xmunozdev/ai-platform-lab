@@ -19,7 +19,7 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   embeddings or vector DB, no search-query model call), 10 MB each (server-enforced), 10 per project (`FOLDER_MAX_FILE_COUNT`, the UI's
   limit); the instructions reach the agent as user preferences (ADR 0038). `DEFAULT_MODEL_PARAMS` sets
   `function_calling: legacy`: folder files are only added in that mode. Big projects need embeddings (later): a turn's text above 1 MiB is refused by the agent (413).
-- MCP server menus: each hosted agent shows one On/Off menu per MCP server it uses (all On); Off sends
+- MCP server and sub-agent menus: each hosted agent shows one On/Off menu per MCP server or sub-agent it uses (all On); Off sends
   `agent_tools: {"<server>": false}` and the agent drops that server's tools. Model controls live in the
   DB (table `model`, no env var): `manifests/seed.py` upserts the rows (`models.json`, generated from
   the catalog by `catalog/hosted.py`) at each start, beside Open WebUI; a row without base model

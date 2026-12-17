@@ -27,7 +27,9 @@ question is answered by the GitHub stand-in as martagh (her token reached it); h
 no other target (the Rovo stand-in counts any that does); her own lab-gateway token lists and calls no
 GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
-gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR."""
+gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
+Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
+her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call."""
 import html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -259,6 +261,22 @@ s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_
 code, answer = ask(ct.mint("ana"), "Reply with one word: ok", pod=client, url=GW + "/chat/completions")[:2]
 s.check("Ana's contoso-assistant call on listener http answers (its coder call, azp the agent, is allowed)",
         code == 200 and "mock " in str(answer), f"HTTP {code}: {str(answer)[-160:]}")
+# contoso-assistant asks contoso-coder as the same user (tool ask_contoso_coder, through lab-gateway).
+coder_runs = lambda: s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1").count("run done")
+sub = lambda user, **kw: ask(ct.mint(user), "Use ask_contoso_coder", pod=client, url=GW + "/chat/completions", tools=True, **kw)
+before = coder_runs()
+code, answer, called = sub("marta")
+sub_ok = s.check("Marta asking contoso-assistant to use ask_contoso_coder gets contoso-coder's answer, and contoso-coder ran for her",
+                 code == 200 and called == "ask_contoso_coder" and "mock " in str(answer) and "Not available" not in str(answer)
+                 and coder_runs() == before + 1, f"HTTP {code}, tools {called!r}, coder runs {before}->{coder_runs()}: {str(answer)[-160:]}")
+before = coder_runs()
+code, answer, called = sub("ana")
+s.denial("Ana asking the same gets 'not available to you' and contoso-coder runs nothing for her", control=sub_ok,
+         blocked=code == 200 and called == "ask_contoso_coder" and "Not available to you" in str(answer) and coder_runs() == before,
+         why=f"HTTP {code}, tools {called!r}, coder runs {before}->{coder_runs()}: {str(answer)[-160:]}")
+code, answer, called = sub("marta", agent_tools={"contoso-coder": False})
+s.denial("Marta's chat with contoso-coder switched off gets an answer and no ask_contoso_coder call", control=sub_ok,
+         blocked=code == 200 and bool(answer) and "ask_contoso_coder" not in (called or "").split(","), why=f"HTTP {code}, tools {called!r}")
 logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
                                                                                     "-c", "keycloak", "--tail=-1")
 s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after runs that fetched it",
