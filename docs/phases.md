@@ -80,6 +80,18 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   Jira digest runs as its own `sub`; a new Jira issue is triaged, an unsigned call is 401; the
   builder's PR merges and runs with no owner step but the approval.
 
+- **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
+  and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
+  One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
+  run as the user (OBO); on a schedule, as the workflow's own Keycloak client and budget; by a
+  signed webhook at `api.lab/hooks/<name>` (secret made by the owner), also as its own identity.
+  An approval step parks the run until a different person with the step's role approves through
+  the `workflows` MCP server on `/mcp`. A builder in the hub portal adds and orders steps from
+  catalog parts and opens one PR. Like Copilot Studio agent flows, Foundry workflows, Logic Apps.
+  *Verify:* Ana's leave request from chat waits for Marta's approval, then books the absence; Ana
+  cannot approve her own; a nightly run posts a Jira digest as its own `sub`; an unsigned webhook
+  is 401; the builder's PR merges and runs with no owner step but the approval.
+
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
 Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 1 GB today, under the
