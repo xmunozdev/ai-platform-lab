@@ -76,7 +76,7 @@ BUDGET = "/apis/agentgateway.dev/v1alpha1/namespaces/platform/agentgatewaypolici
 REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their realm roles
 MODELS_FILE = "platform/agentgateway/manifests/models.yaml"  # model aliases and their failover chains
 MACHINE = "service-account-"  # Keycloak's username prefix of a client's (machine) identity
-SECTIONS = (("/", "Agents"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),
+SECTIONS = (("/", "Agents"), ("/skills", "Skills"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),
             ("/costs", "Costs"), ("/prs", "PRs"), ("/activity", "Activity"),
             ("/status", "Status"))
 
@@ -489,17 +489,21 @@ def models(text, prices):
     return sorted(out, key=lambda a: a["name"])
 
 
-def main_files(parse, *paths):
-    """parse({path: text}) of these files on main, read with a contents-only token; (None, error) if
-    GitHub isn't reachable or a file doesn't parse."""
+def main_files(parse, *paths, also=None):
+    """parse({path: text}) of these files on main (plus `also(texts)`, more paths named by them), read
+    with a contents-only token; (None, error) if GitHub isn't reachable or a file doesn't parse."""
     conf = github_conf()
     if conf is None:
         return None, "GitHub isn't configured: Secret hub-portal-github is missing (README)."
     try:
         snap = Snapshot(installation_token(conf, CONTENTS))
         texts = {p: snap.read(p) for p in paths}
+        if also:
+            texts.update({p: snap.read(p) for p in also(texts)})
     except changes.Refused as e:
         return None, f"Not on main: {e}."
+    except (ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as e:
+        return None, f"{', '.join(paths)} on main doesn't parse ({type(e).__name__})."
     except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
         forget_token(e)
         return None, f"GitHub request failed ({getattr(e, 'code', type(e).__name__)})."
@@ -540,11 +544,35 @@ FIELD_DOCS = json.loads((HERE / "field-docs.json").read_text())  # the pinned ka
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
+def skill_rows(texts):
+    """One row per inventory skill: its SKILL.md front matter (description, tools), owner, tier and the
+    agents that list it. `texts`: the inventory and every catalog/skills/<name>/SKILL.md."""
+    inv = yaml.safe_load(texts[changes.mcp.INVENTORY]) or {}
+    rows = []
+    for name, e in sorted((inv.get("skills") or {}).items()):
+        m = re.match(r"^---\n(.*?)\n---\n", texts[f"catalog/skills/{name}/SKILL.md"], re.S)
+        front = (yaml.safe_load(m.group(1)) if m else None) or {}
+        rows.append({"name": name, "description": front.get("description", ""), "owner": e["owner"], "tier": e["tier"],
+                     "tools": front.get("tools") or [],
+                     "agents": sorted(a for a, v in (inv.get("agents") or {}).items() if name in (v.get("skills") or []))})
+    return rows
+
+
+def skills_page(request):
+    rows, error = main_files(skill_rows, changes.mcp.INVENTORY,
+                             also=lambda t: [f"catalog/skills/{n}/SKILL.md" for n in (yaml.safe_load(t[changes.mcp.INVENTORY]) or {}).get("skills") or {}])
+    return page(request, "skills.html", skills=rows or [], error=error)
+
+
 def catalog_file(snap, kind, name):
-    """(path, schema section, front matter?) of the file the catalog names for an agent or an MCP
+    """(path, schema section, front matter?) of the file the catalog names for an agent, a skill or an MCP
     server on main; None for anything else."""
     if not NAME.match(name):
         return None
+    if kind == "skills":
+        path = f"catalog/skills/{name}/SKILL.md"
+        listed = name in ((yaml.safe_load(snap.read(changes.mcp.INVENTORY)) or {}).get("skills") or {})
+        return (path, "skill", True) if listed and path in snap.blobs else None
     if kind == "mcp":
         for path in sorted(p for p in snap.blobs if re.fullmatch(r"catalog/mcp/[a-z0-9-]+\.yaml", p)):
             if (yaml.safe_load(snap.read(path)) or {}).get("target") == name:
@@ -892,6 +920,7 @@ app = Starlette(routes=[
     Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/models", models_page),
     Route("/costs", costs_page),
     Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
+    Route("/skills", skills_page), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
