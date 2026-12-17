@@ -101,6 +101,8 @@ spec:
             - {name: grafana, mountPath: /grafana, readOnly: true}
             - {name: github, mountPath: /github, readOnly: true}
             - {name: api-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            # The forms run the catalog generators in a temporary checkout; the root FS is read-only.
+            - {name: tmp, mountPath: /tmp}
           resources:
             requests: {cpu: 10m, memory: 64Mi}
             limits: {cpu: 300m, memory: 160Mi}
@@ -115,6 +117,8 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 5
       volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
         - name: catalog
           configMap: {name: hub-portal-catalog}
         - name: prices

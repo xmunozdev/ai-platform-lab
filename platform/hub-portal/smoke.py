@@ -293,6 +293,22 @@ s.denial("an unknown role on a catalog tool is refused with a message and opens 
          blocked=r is not None and r.st == 400 and "unknown role not-a-realm-role" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="a valid budget change opened no PR")
 before = len(writes())
+r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role=hr&cap=6&skills=absence-summary"
+         "&tools=contoso-hr%3Aget_my_absences&agents=contoso-coder")
+new = writes()[before:]
+trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
+built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
+         and {"catalog/agents/hr-helper.md", "catalog/inventory.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
+              "platform/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
+         and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
+s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
+        built, f"{r.brief() if r else 'no session'}; files {trees}")
+before = len(writes())
+r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&cap=4&tools=github%3Aget_me")
+s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
+         blocked=r is not None and r.st == 400 and "can never carry" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")
+before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
 s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,
          blocked=r is not None and r.st == 403 and not writes()[before:], why=r.brief() if r else "no session",

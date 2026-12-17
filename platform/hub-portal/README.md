@@ -94,6 +94,8 @@ tag and drop the digest; a follow-up PR pins the digest from the job summary.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
   uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.
+- The root FS is read-only: anything that writes a file (the forms' temporary checkout) needs the `/tmp`
+  emptyDir, else Python's tempfile raises FileNotFoundError ("GitHub request failed").
 - A redirect from the Grafana or GitHub API is an error (urllib would resend the credentials).
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff` and Kustomization
   `hub-portal` not Ready.
