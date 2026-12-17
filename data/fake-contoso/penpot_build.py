@@ -79,7 +79,7 @@ def build_page(src: dict, fid: str, components: list) -> tuple:
         kids = []
         for i, t in enumerate(f.get("texts") or []):
             tid = uid(frame_id, "text", i)
-            objects[tid] = text_shape(tid, t, frame_id, frame_id)
+            objects[tid] = text_shape(tid, t, frame_id, frame_id, f["x"], f["y"])  # Penpot coordinates are absolute
             kids.append(tid)
         objects[frame_id] = shape(frame_id, "frame", f["name"], ROOT, frame_id, f["x"], f["y"], f["width"],
                                   f["height"], shapes=kids, fills=fill(f["fill"]), showContent=True)
