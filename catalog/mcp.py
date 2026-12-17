@@ -36,6 +36,9 @@ WRITE_VERB = re.compile(r"^(create|edit|update|delete|add|transition|manage|move
 WRITE_TOOLS = {"create_branch": "branch", "create_or_update_file": "branch", "push_files": "branch",
                "create_pull_request": "head"}
 WRITE_BRANCH = "coder/"
+# A write tool of a workflow's own identity (ADR 0042): every role it names starts with WORKFLOW_ROLE, a
+# realm role only a workflow's client holds, so the gateway never lists or lets through a user's call.
+WORKFLOW_ROLE = "workflow-"
 # Write tools' file paths: never under .github/ (a workflow pushed to a coder/ branch would run with
 # the repo's secrets and token, and could push to main itself). The GitHub App has no Workflows
 # permission either (ADR 0037).
@@ -151,15 +154,25 @@ def load(path, root=ROOT):
         n = t["name"]
         if set(t) - TOOL_KEYS:
             raise err(f"unknown keys {sorted(set(t) - TOOL_KEYS)}", n)
-        if t.get("access") == "write":
+        if t.get("access") == "write" and workflow_only(t):
+            if linked(s):
+                raise err("a workflow's write tool is not on a linkedAccount server", n)
+        elif t.get("access") == "write":
             if n not in WRITE_TOOLS or not linked(s):
-                raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037)", n)
+                raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037), "
+                          f"or a tool whose roles are all {WORKFLOW_ROLE}<workflow> (ADR 0042)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
         roles = t.get("roles")
         if not roles or not isinstance(roles, list) or not all(isinstance(r, str) and ROLE.match(r) for r in roles):
             raise err("no role: every tool needs roles: [<realm role>, …]", n)
     return s
+
+
+def workflow_only(t):
+    """True for a tool only a workflow's own identity may call: every role is a workflow role."""
+    roles = t.get("roles")
+    return isinstance(roles, list) and bool(roles) and all(isinstance(r, str) and r.startswith(WORKFLOW_ROLE) for r in roles)
 
 
 def load_all(root=ROOT):
@@ -261,8 +274,8 @@ def tools(servers):
 
 
 def own_tools(servers):
-    """The tools a person's own token may call: a linkedAccount server's are only its agents'."""
-    return [t for s in servers if not linked(s) for t in s["tools"]]
+    """The tools a person's own token may call: a linkedAccount server's are only its agents', a workflow's write tool only its own."""
+    return [t for s in servers if not linked(s) for t in s["tools"] if not workflow_only(t)]
 
 
 # --- generated blocks: each returns the lines between the markers, without indentation ---
@@ -327,7 +340,7 @@ def guardrails(servers):
     tenant binding (every tools/call except those of a tenantBinding: false server gets cloudId)."""
     out, by_arg = [], {}
     for t in tools(servers):
-        if t["access"] == "write":
+        if t["access"] == "write" and t["name"] in WRITE_TOOLS:
             by_arg.setdefault(WRITE_TOOLS[t["name"]], []).append(t["name"])
     if by_arg:
         quote = lambda ns: "[" + ", ".join(f"'{n}'" for n in ns) + "]"
