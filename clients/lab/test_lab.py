@@ -333,7 +333,7 @@ class TestTemplate(unittest.TestCase):
         oc = json.loads(TEMPLATE.read_text())
         lab = oc["provider"]["lab"]
         self.assertEqual(lab["options"], {"baseURL": "http://127.0.0.1:8089/v1"})  # no apiKey: the proxy adds the token
-        self.assertEqual(sorted(lab["models"]), ["coder", "contoso-assistant", "contoso-coder", "fast", "github-issuer", "judge"])
+        self.assertEqual(sorted(lab["models"]), ["coder", "contoso-assistant", "contoso-coder", "fast", "github-issuer", "judge", "workflow-team-absences"])
 
     def test_lab_tools_enabled_without_oauth(self):
         oc = json.loads(TEMPLATE.read_text())

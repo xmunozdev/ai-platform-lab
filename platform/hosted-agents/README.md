@@ -41,6 +41,12 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   user's exchanged token, so the callee's role rule, budget and audit records apply under the user's `sub`;
   a user the callee refuses (401/403) gets "Not available to you" and the callee runs nothing. One level: the
   catalog rejects a callee that itself lists `agents`. `agent_tools: {"contoso-coder": false}` drops it.
+- Workflows (ADR 0042): `catalog/workflows/<name>.yaml` (trigger `chat`, steps `tool` / `agent` / `if`, a `role`) is model
+  `workflow-<name>` on lab-gateway, served by one runner Deployment `workflows` (`manifests/workflows/workflow.py` on agent.py;
+  `python3 catalog/hosted.py` writes its manifests, models and its Keycloak client, federated like an agent's). It exchanges the
+  caller's `aud: workflows` token for their lab-gateway token, 403 without the workflow's role, and runs each step as the user: a tool
+  /mcp doesn't list for them or an agent that refuses them fails the step ("Not available to you") and ends the run; after `maxSteps`
+  "Stopped: …". The answer lists every step and its status, then the last result.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.

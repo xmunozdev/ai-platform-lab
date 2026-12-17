@@ -17,7 +17,8 @@
         "judge": {},
         "contoso-assistant": {"options": {"agent_tools": {"web-search": false}}},
         "contoso-coder": {},
-        "github-issuer": {}
+        "github-issuer": {},
+        "workflow-team-absences": {}
       }
     }
   },

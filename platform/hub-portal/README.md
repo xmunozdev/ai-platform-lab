@@ -91,7 +91,7 @@ secrets: a fine-grained token with Contents and Pull requests write, since a `GI
 the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
-- `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,chat_prompt}.py`: keep its
+- `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
 - A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
@@ -100,7 +100,7 @@ the job warns and the digest is pinned by hand from its summary.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).
-- A change to `catalog/mcp.py`, `hosted.py` or `chat_prompt.py` reaches the forms only with a new image tag.
+- A change to `catalog/mcp.py`, `hosted.py`, `workflows.py` or `chat_prompt.py` reaches the forms only with a new image tag.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
   uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.
