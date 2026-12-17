@@ -45,6 +45,10 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   memory: a rerun on a kept cluster within the hour fails until `lab-gateway` restarts.
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.
+- Gotcha: the model list is fetched with the user's own sign-in and kept in memory: after a pod
+  restart a user whose contoso session ended sees no models until they sign in again.
+- Gotcha: a turn in a saved chat (`chat_id`) needs the answer's message `id` (409 without); the
+  answer is then saved in the chat, not returned.
 - Gotcha: realm import skips existing realms: on the VM the client was added in the console.
 - Env var names change between releases: check `backend/open_webui/config.py` at the pinned tag
   on every upgrade (docs.openwebui.com shows latest only).

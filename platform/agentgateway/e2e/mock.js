@@ -8,7 +8,9 @@
 //  - with tools: a functionCall carrying thoughtSignature "mock-sig-<model>" and args {n: 2, params:
 //    "<names of the declarations that have parameters, comma-separated>", query: "<the last text part>"}
 //    (web_search needs a query; the other tools ignore it), of the first declared
-//    function named like a word of the last text part, or ending in _<word>, else the first;
+//    function named like a word of the last text part, or ending in _<word>, else the first, unless
+//    that text says "use <name>" naming no declared function (a tool switched off or not offered):
+//    then the text reply below, no call;
 //  - with a functionResponse: 400 unless that signature came back on the functionCall; then text
 //    "mock <model> tool result ok: <the last functionResponse's response as JSON>",
 //    or the same functionCall again if the last text part says "again and again" (a model
@@ -16,6 +18,8 @@
 //  - 400 if `contents` ends with a model turn (the real API rejects it);
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
 //    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
+//  - a text reply ends with " (preferences: <first 60 chars>)" if the request carries a user_preferences
+//    block, and " (source: <first 60 chars>)" for the first <source> in the last text part, as openai();
 //  - streamGenerateContent: the same reply as one SSE event.
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus " (system: <first 40
 //  chars of a leading system message>)" if there is one, plus
@@ -91,7 +95,7 @@ function reply_gemini(r) {
       var resp = parts.filter(function (p) { return p.functionResponse; }).pop().functionResponse.response;
       reply = [{text: 'mock ' + m + ' tool result ok: ' + JSON.stringify(resp)}];
     }
-  } else if (req.tools) {
+  } else if (req.tools && !unoffered(req.tools[0].functionDeclarations || [], parts)) {
     var fds = req.tools[0].functionDeclarations || [];
     var said = parts.filter(function (p) { return p.text; }).pop();
     var words = ((said && said.text) || '').match(/\w+/g) || [];
@@ -107,6 +111,7 @@ function reply_gemini(r) {
     if (texts.length > 1) text += ' (last user turn: ' + texts[texts.length - 1].text.slice(0, 32) + ')';
     reply = [{text: text}];
   }
+  if (reply[0].text !== undefined) reply[0].text += echoes(req, parts);
   // A text reply (an agent's last round) whose last user text says "spend <n> tokens" reports n tokens.
   var said_last = contents.filter(function (c) { return (c.parts || []).some(function (p) { return p.text; }) && c.role === 'user'; }).pop();
   var spend = reply[0].text !== undefined && said_last && said_last.parts.map(function (p) { return p.text || ''; }).join(' ')
@@ -119,6 +124,22 @@ function reply_gemini(r) {
     return r.return(200, 'data: ' + out + '\r\n\r\n');
   }
   r.return(200, out);
+}
+// True if the last text part says "use <name>" and no declaration has that name.
+function unoffered(fds, parts) {
+  var said = parts.filter(function (p) { return p.text; }).pop();
+  var use = said && said.text.match(/\buse (\w+)/i);
+  return !!use && !fds.some(function (f) { return f.name === use[1]; });
+}
+// What a text reply repeats of the request: the user preferences (anywhere: the provider may put a
+// later system message in systemInstruction or in contents) and the last text part's first <source>.
+function echoes(req, parts) {
+  var out = '', pref = JSON.stringify(req).match(/<user_preferences>\\n([\s\S]*?)\\n<\/user_preferences>/);
+  if (pref) out += ' (preferences: ' + JSON.parse('"' + pref[1] + '"').slice(0, 60) + ')';
+  var said = parts.filter(function (p) { return p.text; }).pop();
+  var src = said && said.text.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  if (src) out += ' (source: ' + src[1].slice(0, 60) + ')';
+  return out;
 }
 function reply_openai(r) {
   var m = r.variables.m, req = body(r);

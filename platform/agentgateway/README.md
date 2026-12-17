@@ -50,6 +50,8 @@ Aliases share models, so they share per-model quotas. OpenRouter `:free` (50 req
 
 ## Gotchas (v1.8.1)
 
+- e2e: alias `coder` (the hosted agents' model) is served by the Gemini mock (`reply_gemini` in
+  `e2e/mock.js`), not the OpenAI one: a smoke that relies on mock behaviour needs it there.
 - Every span and OTLP log record gets standard attribute `agentgateway.user` = the token's email
   unless removed (`tracing.yaml` removes it in both): check new telemetry outputs for it.
 - The client's User-Agent reaches the provider: Groq answers urllib's default
