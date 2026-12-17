@@ -8,7 +8,7 @@
 - **Guarded** (source of truth `.github/workflows/guard.yml`): CI, `.claude/`, `CLAUDE.md`, ADRs
   0007/0023, `deploy/`, `clusters/`, every `flux/` folder but the e2e overlays (`flux/e2e/`),
   check tooling but its self-tests (`scripts/tests/`), `policy-exemptions` files,
-  `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`. A push keeps the approval only if the
+  `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`, and realm `contoso` in a `portal/` PR (the agent builder adds a Keycloak client; the same file in a `claude/` PR stays proven by rules). A push keeps the approval only if the
   PR's own changes to guarded files are unchanged.
 - **Proven by rules** (everything else): `policy.py` rejects dangerous RBAC (cluster-admin,
   escalation, tokens, exec, wildcards, cluster-wide Secret reads), open NetworkPolicies

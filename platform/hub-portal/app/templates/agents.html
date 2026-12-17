@@ -4,7 +4,7 @@
 {% block main %}
 <div class="page-head"><h1>Agents</h1>
   <p>The hosted agents people use in the Contoso chat and OpenCode, and the cluster's kagent Agents, with
-    their catalog entry, model, tools and gateway budget.</p></div>
+    their catalog entry, model, tools and gateway budget. <a href="/agents/new">Build an agent</a> from the catalog's parts.</p></div>
 <div class="stats">
   <div class="stat"><b>{{ agents | length }}</b><span>agents</span></div>
   <div class="stat"><b>{{ agents | selectattr("kind", "equalto", "hosted") | list | length }}</b><span>hosted (chat and OpenCode)</span></div>

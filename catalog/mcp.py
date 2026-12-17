@@ -199,18 +199,19 @@ def skill_tools(root, name):
 
 
 def check_skill_roles(servers, inv, root):
-    """A tool a skill brings that its agent can never call (none of its roles can be carried) is an error."""
+    """A tool a hosted agent has, itself or through a skill, that it can never call (none of its roles
+    can be carried) is an error."""
     by_target = {s["target"]: s for s in servers}
     for name, e in inv["agents"].items():
         hosted = e.get("hosted") or {}
         reachable = set(USER_ROLES) | ({hosted["role"]} if hosted.get("role") else set())
-        for skill in e.get("skills", []):
-            for ref in skill_tools(root, skill):
-                target, _, tool = ref.partition(":")
-                for t in by_target[target]["tools"] if target in by_target else []:
-                    if (not tool or t["name"] == tool) and not set(t["roles"]) & reachable:
-                        raise CatalogError(f"{INVENTORY}: agent {name}: skill {skill}: tool {t['name']} needs "
-                                           f"{' or '.join(t['roles'])}, which {name} can never carry")
+        refs = [(ref, "") for ref in e["tools"] if hosted] + [(ref, f"skill {k}: ") for k in e.get("skills", []) for ref in skill_tools(root, k)]
+        for ref, via in refs:
+            target, _, tool = ref.partition(":")
+            for t in by_target[target]["tools"] if target in by_target else []:
+                if (not tool or t["name"] == tool) and not set(t["roles"]) & reachable:
+                    raise CatalogError(f"{INVENTORY}: agent {name}: {via}tool {t['name']} needs "
+                                       f"{' or '.join(t['roles'])}, which {name} can never carry")
 
 
 def grant_tools(servers, agents):
