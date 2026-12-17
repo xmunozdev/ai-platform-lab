@@ -477,6 +477,24 @@ grep -q "queries \`decision\`" <<<"$out" &&
   pass "dashboard_fields: an attribute renamed in the policy fails the check" ||
   fail "dashboard_fields: an attribute renamed in the policy fails the check" "$out"
 
+# --- image_tags.py: image code without a tag bump fails; tests, a bump or a digest-only pin don't ---
+files() { printf '%s\n' "$@"; }
+manifest='{"filename":"platform/hub-portal/manifests/hub-portal.yaml","patch":"@@ -1 +1 @@\n-          image: ghcr.io/xmunozdev/hub-portal:0.1.0@sha256:aa\n+          image: ghcr.io/xmunozdev/hub-portal:@TAG@"}'
+code='{"filename":"platform/hub-portal/app/server.py"}'
+out="$(files "$code" | python3 scripts/lib/image_tags.py)"
+[[ $? -ne 0 && "$out" == hub-portal:* ]] && pass "image_tags: app code without a manifest change fails" ||
+  fail "image_tags: app code without a manifest change fails" "$out"
+files "$code" "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_tags.py >/dev/null &&
+  fail "image_tags: the same tag with a new digest fails" || pass "image_tags: the same tag with a new digest fails"
+files "$code" "${manifest/@TAG@/0.2.0}" | python3 scripts/lib/image_tags.py >/dev/null &&
+  pass "image_tags: app code with a bumped tag passes (control)" || fail "image_tags: app code with a bumped tag passes (control)"
+echo '{"filename":"catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
+  fail "image_tags: a catalog file the image copies needs a bump" || pass "image_tags: a catalog file the image copies needs a bump"
+files '{"filename":"platform/hub-portal/app/test_server.py"}' '{"filename":"platform/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
+  pass "image_tags: tests and docs need no bump" || fail "image_tags: tests and docs need no bump"
+files "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_tags.py >/dev/null &&
+  pass "image_tags: a pin PR (manifest only) passes" || fail "image_tags: a pin PR (manifest only) passes"
+
 echo
 ((fails == 0)) && echo "self-tests: all passed" || echo "self-tests: $fails failed"
 exit $((fails > 0))
