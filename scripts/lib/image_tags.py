@@ -12,7 +12,7 @@ import sys
 
 # Copied into the image besides app/ (their Dockerfiles' COPY lines).
 EXTRA = {"contoso-hr": ("data/fake-contoso/hr/",),
-         "hub-portal": ("catalog/mcp.py", "catalog/hosted.py", "catalog/chat_prompt.py")}
+         "hub-portal": ("catalog/mcp.py", "catalog/hosted.py", "catalog/workflows.py", "catalog/chat_prompt.py")}
 SHIPS = re.compile(r"^platform/([a-z0-9-]+)/app/(?!(?:.*/)?(?:test_[^/]*\.py|__pycache__/))")
 
 
