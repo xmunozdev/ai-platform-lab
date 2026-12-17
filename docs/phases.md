@@ -64,10 +64,23 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   "ignore your instructions" is flagged and the agent makes no further tool call; a normal turn
   passes.
 
+- **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
+  and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
+  One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
+  run as the user (OBO); on a schedule, as the workflow's own Keycloak client and budget; by a
+  signed webhook at `api.lab/hooks/<name>` (secret made by the owner), also as its own identity.
+  An approval step parks the run until a different person with the step's role approves through
+  the `workflows` MCP server on `/mcp`. A builder in the hub portal adds and orders steps from
+  catalog parts and opens one PR. Like Copilot Studio agent flows, Foundry workflows, Logic Apps.
+  *Verify:* Ana's leave request from chat waits for Marta's approval, then books the absence; Ana
+  cannot approve her own; a nightly run posts a Jira digest as its own `sub`; an unsigned webhook
+  is 401; the builder's PR merges and runs with no owner step but the approval.
+
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
 Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 1 GB today, under the
-1.5 GB target (limits 5.5 GiB + OS ~1.5 GB): make room before 14 and 15 add pods.
+1.5 GB target (limits 5.6 GiB + OS ~1.5 GB): make room before 13b, 14 and 15 add pods
+(13b: one runner pod, ~96 MiB limit).
 - **14 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
   allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
   `embed`, one Postgres with pgvector shared with 15 (a database each). Search filters by the
@@ -85,8 +98,8 @@ Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 1 GB 
   *Verify:* a thumbs-down in either touchpoint appears as a candidate; another user cannot read
   it; an accepted candidate runs in the CI eval gate.
 - **17 Orchestrator and human hand-off** — model `contoso` routes a request to the right hosted
-  agent by the user's roles and intent, passing the conversation; tools marked
-  `approval: required` in the catalog park the call until a different person with the right role
-  approves; the agent tells the user it is waiting.
-  *Verify:* Marta's coding request reaches contoso-coder, Ana's does not; Ana's parked action runs
-  only after her manager approves; Ana cannot approve her own.
+  agent by the user's roles and intent, passing the conversation; a tool marked
+  `approval: required` in the catalog runs through 13b's approval step; the agent tells the user
+  it is waiting.
+  *Verify:* Marta's coding request reaches contoso-coder, Ana's does not; Ana's parked tool call
+  runs only after her manager approves.
