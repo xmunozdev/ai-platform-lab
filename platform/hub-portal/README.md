@@ -83,7 +83,10 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 
 `ghcr.io/xmunozdev/hub-portal:<tag>[@<digest>]`, pinned in `manifests/hub-portal.yaml`. Workflow
 `hub-portal-image` pushes the tag from `main` (never overwrites one). Changing `app/`: bump the
-tag and drop the digest; a follow-up PR pins the digest from the job summary.
+tag and drop the digest (CI fails a PR that changes `app/` code without it); after pushing the new tag the
+workflow opens the PR that pins the digest (`claude/pin-hub-portal-<tag>`, Secret `PIN_TOKEN` in the repo's Actions
+secrets: a fine-grained token with Contents and Pull requests write, since a `GITHUB_TOKEN` PR starts no CI). Without it
+the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,chat_prompt}.py`: keep its

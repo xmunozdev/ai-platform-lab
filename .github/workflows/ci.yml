@@ -37,6 +37,12 @@ jobs:
           if gh api "$PR_FILES" --paginate --jq '.[].filename' | eval_gated; then
             echo run=true >>"$GITHUB_OUTPUT"
           else echo "No path that can change an agent's answers: no evals."; fi
+      - name: Image tag bumped with the image's code?
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: gh api "$PR_FILES" --paginate --jq '.[]' | python3 scripts/lib/image_tags.py
       - uses: actions/cache@v4
         with:
           path: |
