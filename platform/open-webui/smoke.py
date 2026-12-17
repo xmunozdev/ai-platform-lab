@@ -98,21 +98,28 @@ lifespan = lambda v: kca("update", "clients/" + ow_cid, "-s", f'attributes."acce
 if ow_cid:
     lifespan(300)
     s.on_exit(lambda: lifespan(600))
-token, step = "", "code.lab"
-br.new_jar("ow")
-home = br.get("ow", f"https://{CODE}/")
-r = br.follow("ow", br.get("ow", f"https://{CODE}/oauth/oidc/login"))
-f = r.form("password")
+def sign_in(jar):
+    """Marta signs in to Open WebUI through realm contoso in a new browser jar: (Open WebUI token or "",
+    the step reached, the last response, the home page, the login form)."""
+    token, step = "", "code.lab"
+    br.new_jar(jar)
+    home = br.get(jar, f"https://{CODE}/")
+    r = br.follow(jar, br.get(jar, f"https://{CODE}/oauth/oidc/login"))
+    f = r.form("password")
+    if f and "/realms/contoso/" in f["action"]:
+        step = "contoso password"
+        r = br.follow(jar, br.submit(jar, "password", r, username="marta",
+                                     password=s.secret("identity", "keycloak-contoso-users", "marta")))
+    if step == "contoso password" and r.st == 302 and r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
+        step, r = "callback", br.get(jar, r.loc)
+        token = next((c.split(";")[0].split("=", 1)[1] for c in r.cookies if c.startswith("token=")), "")
+    return token, step, r, home, f
+
+
+token, step, r, home, f = sign_in("ow")
 s.check("a logged-out browser at code.lab gets Open WebUI, whose sign-in is realm contoso's login page",
         home.st == 200 and "<title>Open WebUI" in home.body and bool(f) and "/realms/contoso/" in f["action"],
         f"home {home.brief()} / sign-in {r.brief()}")
-if f and "/realms/contoso/" in f["action"]:
-    step = "contoso password"
-    r = br.follow("ow", br.submit("ow", "password", r, username="marta",
-                                  password=s.secret("identity", "keycloak-contoso-users", "marta")))
-if step == "contoso password" and r.st == 302 and r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
-    step, r = "callback", br.get("ow", r.loc)
-    token = next((c.split(";")[0].split("=", 1)[1] for c in r.cookies if c.startswith("token=")), "")
 code, me = api("GET", "/api/v1/auths/", token) if token else (0, {})
 signed_in = s.check("through code.lab, realm contoso as Marta with her password only: Open WebUI user marta, role user",
                     code == 200 and isinstance(me, dict) and (me.get("email"), me.get("role")) == (MARTA, "user"),
@@ -171,8 +178,9 @@ def menus(models, model):
 
 
 code, models = api("GET", "/api/models", token)
-want = {"contoso-assistant": ["atlassian", "contoso-hr", "web-search"], "contoso-coder": ["github", "web-search"]}
-s.check("the chat shows one menu per MCP server on each hosted agent: Jira/Confluence, HR and web search; GitHub also on contoso-coder",
+want = {"contoso-assistant": ["atlassian", "contoso-coder", "contoso-hr", "web-search"], "contoso-coder": ["github", "web-search"]}
+s.check("the chat shows one menu per MCP server or sub-agent on each hosted agent: Jira/Confluence, HR, web search "
+        "and contoso-coder on contoso-assistant; GitHub and web search on contoso-coder",
         code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
 hr_q = "Use get_my_absences."
 abs_rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"
@@ -216,16 +224,27 @@ if signed_in:
 
 
 def project_chat(folder, message="What is the VPN pilot codename?"):
-    """(status, answer) of a chat turn on contoso-assistant in a saved chat inside `folder` (none: outside any)."""
+    """(status, answer) of a chat turn on contoso-assistant in a saved chat inside `folder` (none: outside any).
+    A turn in a saved chat needs its answer's message id (409 without); Open WebUI runs it in the
+    background and saves the answer in the chat under that id."""
     code, d = api("POST", "/api/v1/chats/new", token, json.dumps(
         {"chat": {"title": "smoke-ow-project", "messages": []}, **({"folder_id": folder} if folder else {})}))
     cid = d.get("id", "") if isinstance(d, dict) else ""
     if code != 200 or not cid:
         return code, f"no chat: {str(d)[:100]}"
     chats.append(cid)
+    mid = str(uuid.uuid4())
     code, d = api("POST", "/api/chat/completions", token, json.dumps(
-        {"model": "contoso-assistant", "stream": False, "chat_id": cid, "messages": [{"role": "user", "content": message}]}))
-    return code, (((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "") if isinstance(d, dict) else str(d)[:120]
+        {"model": "contoso-assistant", "stream": False, "chat_id": cid, "id": mid,
+         "messages": [{"role": "user", "content": message}]}))
+    if code != 200:
+        return code, str(d)[:120]
+    def saved():
+        c = api("GET", f"/api/v1/chats/{cid}", token)[1]
+        m = (((c.get("chat") or {}).get("history") or {}).get("messages") or {}).get(mid) if isinstance(c, dict) else None
+        return m if isinstance(m, dict) and m.get("done") is True else None
+    msg = wait_until(saved, 60) or {}
+    return code, str(msg.get("content", "")) or f"no saved answer: {str(d)[:100]}"
 
 
 if not proj["file"]:
@@ -336,7 +355,8 @@ else:
     code, lst = api("GET", "/api/v1/chats/", token)
     s.check("a chat is still listed after its pod is replaced",
             code == 200 and isinstance(lst, list) and cid in [c.get("id") for c in lst], f"{code} {str(lst)[:120]}")
-    code, models = api("GET", "/api/models", token)
+    # Open WebUI lists the gateway's models with the user's own sign-in, and Marta's ended above: she signs in again.
+    code, models = api("GET", "/api/models", sign_in("ow-again")[0])
     s.check("the menus are still on the hosted agents after the pod is replaced",
             code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
     if proj["file"]:
