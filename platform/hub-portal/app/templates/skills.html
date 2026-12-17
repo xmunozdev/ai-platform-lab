@@ -16,4 +16,21 @@
   </dl>
 </article>
 {% endfor %}
+{% if not error %}
+<article id="skill-new">
+  <header><strong>Add a skill</strong></header>
+  <p>One PR with its <code>SKILL.md</code>, inventory line and generated files. It changes no agent until one lists it.</p>
+  <form method="post" action="/skills" id="skill-form">
+    <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="meeting-notes" required></label>
+    <label>Description <input name="description" maxlength="200" placeholder="When to use it, in one line" required></label>
+    <label>Owner
+      <select name="owner">{% for o in owners %}<option>{{ o }}</option>{% endfor %}</select></label>
+    <label>Instructions (a line of <code>---</code> isn't allowed)
+      <textarea name="instructions" rows="8" maxlength="{{ max_instructions }}" required></textarea></label>
+    <fieldset><legend>Tools it brings (the agents that list it get them)</legend>
+      {% for ref, roles in tools %}<label><input type="checkbox" name="tools" value="{{ ref }}"> <code>{{ ref }}</code> <small>{{ roles | join(", ") }}</small></label>{% else %}none{% endfor %}</fieldset>
+    <button type="submit">Open a PR</button>
+  </form>
+</article>
+{% endif %}
 {% endblock %}

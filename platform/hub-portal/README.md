@@ -40,6 +40,9 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR.
+  The skill form (`/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
+  its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
+  It opens no realm change, so the PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
   cap become the agent file, prompt and inventory entry, then every output of `catalog/mcp.py` and
   `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or

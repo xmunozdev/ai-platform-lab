@@ -576,9 +576,27 @@ def skill_rows(texts):
 
 
 def skills_page(request):
-    rows, error = main_files(skill_rows, changes.mcp.INVENTORY,
+    cat = catalog()
+    view, error = main_files(lambda t: (skill_rows(t), changes.known_owners(t[changes.mcp.INVENTORY], cat["servers"])),
+                             changes.mcp.INVENTORY,
                              also=lambda t: [f"catalog/skills/{n}/SKILL.md" for n in (yaml.safe_load(t[changes.mcp.INVENTORY]) or {}).get("skills") or {}])
-    return page(request, "skills.html", skills=rows or [], error=error)
+    rows, owners = view or ([], [])
+    return page(request, "skills.html", skills=rows, error=error, owners=owners,
+                tools=[(f"{s['target']}:{t['name']}", t["roles"]) for s in cat["servers"] for t in s["tools"]],
+                max_instructions=changes.MAX_INSTRUCTIONS)
+
+
+async def skill_post(request):
+    f = await form_lists(request)
+    one = lambda k: f.get(k, [""])[0].strip()
+    name = one("name")
+
+    def make(snap):
+        files = changes.skill_change(snap.read, snap.blobs, name, one("description"), (f.get("instructions") or [""])[0],
+                                     one("owner"), f.get("tools", []))
+        return (f"New skill {name}, owned by {one('owner')}: {' '.join(one('description').split())} "
+                "No agent lists it until an agent change does."), files
+    return change(request, lambda what: f"feat(catalog): skill {name}", make, f"skill-{name}")
 
 
 def catalog_file(snap, kind, name):
@@ -973,7 +991,7 @@ app = Starlette(routes=[
     Route("/", agents_page), Route("/users", users_page), Route("/mcp", mcp_page), Route("/models", models_page),
     Route("/costs", costs_page),
     Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
-    Route("/skills", skills_page), Route("/skills/{name}/source", source_page),
+    Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),

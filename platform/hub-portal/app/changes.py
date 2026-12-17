@@ -7,6 +7,7 @@
 - A role on a catalog tool: the tool's line in catalog/mcp/<server>.yaml, then every output
   catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles).
   The role must be a realm role of contoso.
+- A new skill: its SKILL.md and inventory line, then every output catalog/mcp.py generates.
 - A new hosted agent: its catalog files (agent file, prompt, inventory entry), then every output
   catalog/mcp.py and catalog/hosted.py generate (Deployment, gateway model, Keycloak client), with
   their validation (known parts, a role that can call every tool).
@@ -300,6 +301,77 @@ def linked_account(files, tools, skills):
     return need[0] if need else None
 
 
+def check_tools(files, tools):
+    """Refuse a tool that isn't a server's `target` or `<target>:<tool>` of the catalog files."""
+    for ref in tools:
+        target, _, tool = ref.partition(":")
+        src = [p for p in files if matches(p, "catalog/mcp/*.yaml")
+               and (mcp.yaml.safe_load(files[p]) or {}).get("target") == target]
+        names = {t.get("name") for p in src for t in mcp.yaml.safe_load(files[p]).get("tools") or []}
+        if len(src) != 1 or (tool and tool not in names):
+            raise Refused(f"unknown tool {ref!r}: not a server or <server>:<tool> of the catalog")
+
+
+def known_owners(inventory, servers):
+    """Every owner already in the catalog: the inventory's agents and skills, and the MCP servers'."""
+    inv = mcp.yaml.safe_load(inventory) or {}
+    return sorted(({e.get("owner") for k in ("agents", "skills") for e in (inv.get(k) or {}).values()
+                    if isinstance(e, dict)} | {s.get("owner") for s in servers}) - {None})
+
+
+MAX_INSTRUCTIONS = 4000
+
+
+def skill_change(read, paths, name, description, instructions, owner, tools, today=None):
+    """{path: text} adding the skill `name`: its SKILL.md, its inventory line and the regenerated files.
+    A new skill changes no agent until one lists it."""
+    name = str(name).strip()
+    description = one_line(description, "description", MAX_PURPOSE)
+    if not hosted.NAME.match(name) or len(name) > 40:
+        raise Refused(f"name {name!r}: lowercase words joined by '-', at most 40 characters")
+    body = str(instructions).replace("\r\n", "\n").strip("\n")
+    if not body.strip() or len(body) > MAX_INSTRUCTIONS:
+        raise Refused(f"instructions: 1-{MAX_INSTRUCTIONS} characters")
+    if any(line.strip() == "---" for line in body.split("\n")):
+        raise Refused("instructions: a '---' line would end the file's front matter")
+    if any(ord(c) < 32 and c not in "\n\t" for c in body):
+        raise Refused("instructions: printable text only")
+    files = {p: read(p) for p in catalog_paths(paths, read)}
+    inv = mcp.yaml.safe_load(files["catalog/inventory.yaml"]) or {}
+    if name in (inv.get("skills") or {}) or f"catalog/skills/{name}/SKILL.md" in paths:
+        raise Refused(f"skill {name} already exists (editing skills isn't a form)")
+    owners = known_owners(files["catalog/inventory.yaml"],
+                          [mcp.yaml.safe_load(files[p]) or {} for p in files if matches(p, "catalog/mcp/*.yaml")])
+    if owner not in owners:
+        raise Refused(f"unknown owner {owner!r}: the catalog has {', '.join(owners)}")
+    tools = list(dict.fromkeys(tools))
+    check_tools(files, tools)
+    text = files["catalog/inventory.yaml"]
+    at = re.search(r"^skills:.*\n(?:(?![^\s#]).*\n?)*", text, re.M)
+    if not at:
+        raise Refused("catalog/inventory.yaml: no top-level skills: line")
+    block = at.group(0) if at.group(0).endswith("\n") else at.group(0) + "\n"
+    new = {"catalog/inventory.yaml": text[:at.start()] + block + f"  {name}: {{owner: {scalar(owner)}, tier: internal}}\n" + text[at.end():],
+           f"catalog/skills/{name}/SKILL.md": (f"---\nname: {name}\ndescription: {scalar(description)}\n"
+                                              + (f"tools: [{', '.join(tools)}]\n" if tools else "") + f"---\n{body}\n")}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for p, b in {**files, **new}.items():
+            (root / p).parent.mkdir(parents=True, exist_ok=True)
+            (root / p).write_text(b)
+        try:
+            out = mcp.outputs(mcp.load_all(root), root)
+        except (mcp.CatalogError, mcp.yaml.YAMLError) as e:
+            raise Refused(str(e).replace(tmp + "/", "")) from None
+    for p, b in out.items():
+        have = files.get(p)
+        if have is None and p in paths:
+            have = read(p)
+        if have != b:
+            new[p] = b
+    return new
+
+
 def agent_change(read, paths, name, purpose, model, role, skills, tools, subagents, cap, today=None):
     """{path: text} adding the hosted agent `name`: its catalog files and the regenerated outputs."""
     name = str(name).strip()
@@ -326,13 +398,7 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
         for x in wanted:
             if x not in have:
                 raise Refused(f"unknown {kind} {x!r}: the catalog has {', '.join(sorted(have)) or 'none'}")
-    for ref in tools:
-        target, _, tool = ref.partition(":")
-        src = [p for p in files if matches(p, "catalog/mcp/*.yaml")
-               and (mcp.yaml.safe_load(files[p]) or {}).get("target") == target]
-        names = {t.get("name") for p in src for t in mcp.yaml.safe_load(files[p]).get("tools") or []}
-        if len(src) != 1 or (tool and tool not in names):
-            raise Refused(f"unknown tool {ref!r}: not a server or <server>:<tool> of the catalog")
+    check_tools(files, tools)
     if not tools and not skills and not subagents:
         raise Refused("pick at least one skill, tool or sub-agent")
     linked = linked_account(files, tools, skills)
