@@ -67,6 +67,24 @@
    "reviewed": "2026-12-11",
    "risk": "minimal",
    "tier": "internal"
+  },
+  "test": {
+   "dataClass": "internal",
+   "hosted": {
+    "agents": [],
+    "maxToolCalls": 8,
+    "model": "coder",
+    "role": "employee",
+    "skills": [
+     "cite-sources"
+    ]
+   },
+   "oversight": "human-in-the-loop",
+   "owner": "ai-platform",
+   "purpose": "test",
+   "reviewed": "2026-12-17",
+   "risk": "limited",
+   "tier": "internal"
   }
  },
  "servers": [
@@ -83,7 +101,8 @@
      "access": "read",
      "agents": [
       "contoso-assistant",
-      "jira-digest"
+      "jira-digest",
+      "test"
      ],
      "name": "searchJiraIssuesUsingJql",
      "roles": [

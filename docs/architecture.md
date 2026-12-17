@@ -177,7 +177,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | platform/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
-| platform/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi | 288 MiB |
+| platform/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, test 32Mi/96Mi | 384 MiB |
 | platform/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
@@ -187,7 +187,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.62 GiB** |
+| **All** (excl. Jobs) | | **5.72 GiB** |
 <!-- /generated -->
 
 ## Versions

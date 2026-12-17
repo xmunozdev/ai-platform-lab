@@ -3,7 +3,7 @@
 # ConfigMap with the shared runtime and the agent's prompt and tools.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [contoso-assistant.yaml, contoso-coder.yaml, github-issuer.yaml]
+resources: [contoso-assistant.yaml, contoso-coder.yaml, github-issuer.yaml, test.yaml]
 configMapGenerator:
   - name: contoso-assistant
     namespace: agents
@@ -14,3 +14,6 @@ configMapGenerator:
   - name: github-issuer
     namespace: agents
     files: [agent.py, catalog.json=github-issuer.json]
+  - name: test
+    namespace: agents
+    files: [agent.py, catalog.json=test.json]

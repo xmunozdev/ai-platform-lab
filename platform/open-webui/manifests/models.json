@@ -209,5 +209,37 @@
       }
     },
     "meta": {}
+  },
+  {
+    "id": "test",
+    "name": "test",
+    "params": {
+      "model_controls": {
+        "atlassian": {
+          "label": "Jira/Confluence",
+          "description": "Jira issues and Confluence pages of the Contoso Iberia site",
+          "default": "on",
+          "options": {
+            "on": {
+              "label": "On",
+              "params": {
+                "agent_tools": {
+                  "atlassian": true
+                }
+              }
+            },
+            "off": {
+              "label": "Off",
+              "params": {
+                "agent_tools": {
+                  "atlassian": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "meta": {}
   }
 ]

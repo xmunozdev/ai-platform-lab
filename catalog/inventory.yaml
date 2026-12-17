@@ -58,6 +58,16 @@ agents:
     oversight: human-in-the-loop
     reviewed: 2026-12-17
     hosted: {model: coder, maxToolCalls: 12, role: developer, linkedAccount: github}
+  test:
+    owner: ai-platform
+    tools: [atlassian:searchJiraIssuesUsingJql]
+    skills: [cite-sources]
+    tier: internal
+    purpose: test
+    risk: limited
+    oversight: human-in-the-loop
+    reviewed: 2026-12-17
+    hosted: {model: coder, maxToolCalls: 8, role: employee}
 skills:
   cite-sources: {owner: ai-platform, tier: internal}
   web-research: {owner: ai-platform, tier: internal}
