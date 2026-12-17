@@ -217,7 +217,7 @@ class McpCatalogTests(unittest.TestCase):
                                "tools: [github:get_meh, web-search]")
 
     def test_a_linked_account_tool_no_agent_has_is_rejected(self):
-        self.inventory_rejects("tool get_me: auth linkedAccount needs an agent", "tools: [github, web-search]",
+        self.inventory_rejects("auth linkedAccount needs an agent with it", "tools: [github, web-search]",
                                "tools: [github:create_branch, web-search]")
 
     def add_skill(self, tools, name="team-view"):
