@@ -489,5 +489,56 @@ last = say("ok") if more == 200 else 0
 s.denial("past his own override (40000) Luis's next model call gets 429: his limit is enforced, not lifted",
          control=served, blocked=more == 200 and last == 429, why=f"spend {more}, then {last}",
          control_why="Luis wasn't served past the default")
+COLL = "app.kubernetes.io/name=opentelemetry-collector,app.kubernetes.io/instance=otel-collector"
+
+
+def audit_records(trace_id):
+    """Attributes of the audit records (collector log) of one trace."""
+    out = s.out("-n", O, "logs", "-l", COLL, "--since=30m", "--tail=-1", timeout=60)
+    blocks = [b.split("\nFlags:")[0] for b in out.split("LogRecord #")[1:]]
+    return [dict(re.findall(r"^\s+-> ([\w./-]+): \w+\((.*)\)$", b, re.M)) for b in blocks if f"Trace ID: {trace_id}\n" in b]
+
+
+# Guardrails: cards, IBANs and ID numbers never reach a provider; phone numbers arrive masked.
+# The mock's access log counts what reached groq-gpt-oss-20b (alias fast).
+reached = lambda: s.out("-n", P, "logs", "deployment/llm-mock", "--tail=-1").count(f'POST {GROQ} HTTP/1.1" 200')
+BLOCKED = "Card numbers, IBANs and ID numbers are not allowed"
+
+
+def ask(text, messages=None, stream=False, headers=()):
+    body = {"model": "fast", "max_tokens": 256, "stream": stream, "messages": messages or [{"role": "user", "content": text}]}
+    return post(body, tries=1, headers=headers)
+
+
+before = reached()
+code, d = ask("what you heard: ok")
+normal = code == 200 and reached() == before + 1
+tool_msgs = lambda result: [{"role": "user", "content": "Call get_page for page 2."},
+                            {"role": "assistant", "content": None, "tool_calls": [{"id": "call_1", "type": "function",
+                             "function": {"name": "get_page", "arguments": "{\"n\":2}"}}]},
+                            {"role": "tool", "tool_call_id": "call_1", "content": result}]
+before = reached()
+tid = secrets.token_hex(16)
+tp = ("-H", f"traceparent: 00-{tid}-{secrets.token_hex(8)}-01")
+c1, d1 = ask("My card is 4111 1111 1111 1111, what you heard?", headers=tp)
+c2, d2 = ask("", messages=tool_msgs("IBAN ES91 2100 0418 4502 0005 1332"))
+c3, d3 = ask("", messages=tool_msgs("DNI 12345678Z"))
+s.denial("a card in a prompt, an IBAN and a DNI in tool results get 422 and the provider receives no request", control=normal,
+         blocked=all(c == 422 and BLOCKED in json.dumps(d) for c, d in ((c1, d1), (c2, d2), (c3, d3))) and reached() == before,
+         why=f"{brief(c1, d1)} | {brief(c2, d2)} | {brief(c3, d3)}, reached {reached() - before}")
+code, d = ask("Call me on +34 612 345 678 or 612345678. what you heard?")
+heard = content(d).replace("what you heard", "")
+s.check("a phone number reaches the provider as a placeholder and the turn is answered",
+        code == 200 and "(heard:" in heard and "612" not in heard and "<" in heard, brief(code, d))
+before = reached()
+r1, e1 = ask("leak a card")
+r2, e2 = ask("leak a card", stream=True)
+r3, e3 = ask("ok, what you heard", stream=True)
+s.denial("a reply carrying a card is rejected, streamed or not, after the provider answered; a streamed normal turn completes",
+         control=normal and r3 == 200 and "mock groq" in json.dumps(e3),
+         blocked=r1 == 422 and BLOCKED in json.dumps(e1) and "4111" not in json.dumps([e1, e2]) and "guardrail_blocked" in json.dumps(e2)
+         and reached() == before + 3, why=f"{brief(r1, e1)} | {brief(r2, e2)}, reached {reached() - before}")
+recs = wait_until(lambda: audit_records(tid), 30, step=3) or []
+s.check("the blocked card call is one audit record with decision deny", len(recs) == 1 and recs[0].get("decision") == "deny", str(recs)[:300])
 s.flux_ready()
 s.done()

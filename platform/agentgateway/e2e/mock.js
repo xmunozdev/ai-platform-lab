@@ -36,6 +36,8 @@
 //  carries two calls ("…-<n>a"/"…-<n>b"), unless the request sets parallel_tool_calls: false.
 //  A last user text "spend <n> tokens" reports usage of n tokens (a budget test), else 5; gemini: on
 //  its text reply, so a hosted agent's run spends it once, on its last round.
+//  A last user text saying "what you heard" appends " (heard: <first 80 chars of that text>)" (what the
+//  gateway let through); "stream: true" gets the text as SSE chunks; "leak a card" makes the reply carry a card number (a guardrail test).
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s; a request whose
 //  text says "pause <n> seconds" (n ≤ 25) gets each reply after n s (a slow step, under the 30 s timeout).
 function err(r, code, msg) {
@@ -144,6 +146,7 @@ function echoes(req, parts) {
 function reply_openai(r) {
   var m = r.variables.m, req = body(r);
   if (!req) return err(r, 400, 'mock: body is not JSON');
+  streamed = !!req.stream;
   var msgs = req.messages || [], i;
   if (m.indexOf('groq-') === 0) {
     for (i = 0; i < msgs.length; i++) {
@@ -187,6 +190,8 @@ function reply_openai(r) {
   if (pref) saw += ' (preferences: ' + pref[1].slice(0, 60) + ')';
   var src = last.role === 'user' && text(last.content).match(/<source[^>]*>([\s\S]*?)<\/source>/);
   if (src) saw += ' (source: ' + src[1].slice(0, 60) + ')';
+  if (last.role === 'user' && text(last.content).indexOf('what you heard') >= 0) saw += ' (heard: ' + text(last.content).slice(0, 80) + ')';
+  if (last.role === 'user' && text(last.content).indexOf('leak a card') >= 0) saw += ' card 4111 1111 1111 1111';
   var spend = last.role === 'user' && text(last.content).match(/\bspend (\d+) tokens\b/);
   answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop', spend ? parseInt(spend[1], 10) : 5);
 }
@@ -194,8 +199,18 @@ function reply_openai(r) {
 function text(c) {
   return typeof c === 'string' ? c : (c || []).map(function (p) { return p.text || ''; }).join('');
 }
+var streamed = false;
 function answer(r, m, message, finish, total) {
   total = total || 5;
+  if (streamed && message.content) {  // stream: true: the text in two SSE chunks, then [DONE]
+    var c = message.content, h = Math.floor(c.length / 2), ev = function (d, f) {
+      return 'data: ' + JSON.stringify({id: 'mock-1', object: 'chat.completion.chunk', created: 1, model: m,
+        choices: [{index: 0, delta: d, finish_reason: f}]}) + '\n\n';
+    };
+    r.headersOut['Content-Type'] = 'text/event-stream';
+    return r.return(200, ev({role: 'assistant', content: c.slice(0, h)}, null) + ev({content: c.slice(h)}, null) +
+      ev({}, finish) + 'data: [DONE]\n\n');
+  }
   r.return(200, JSON.stringify({id: 'mock-1', object: 'chat.completion', created: 1, model: m,
     choices: [{index: 0, message: message, finish_reason: finish}],
     usage: {prompt_tokens: total - 2, completion_tokens: 2, total_tokens: total}}));
