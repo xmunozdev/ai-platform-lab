@@ -281,6 +281,25 @@ def entry_text(name, purpose, tools, skills, subagents, hosted_settings, today):
                               "    oversight: human-in-the-loop", f"    reviewed: {today}", f"    hosted: {{{flow}}}", ""])
 
 
+def linked_account(files, tools, skills):
+    """The identity provider whose stored token the agent needs: that of the linkedAccount servers its tools
+    (its own and its skills') are on, or None. Two different ones are refused: an agent holds one."""
+    servers = {}
+    for p in files:
+        if matches(p, "catalog/mcp/*.yaml"):
+            s = mcp.yaml.safe_load(files[p]) or {}
+            auth = s.get("auth")
+            servers[s.get("target")] = auth.get("linkedAccount") if isinstance(auth, dict) else None
+    refs = list(tools)
+    for k in skills:
+        m = re.match(r"^---\n(.*?)\n---\n", files.get(f"catalog/skills/{k}/SKILL.md", ""), re.S)
+        refs += ((mcp.yaml.safe_load(m.group(1)) if m else None) or {}).get("tools") or []
+    need = sorted({servers.get(r.partition(":")[0]) for r in refs} - {None})
+    if len(need) > 1:
+        raise Refused(f"tools of {' and '.join(need)} linked accounts: an agent holds one")
+    return need[0] if need else None
+
+
 def agent_change(read, paths, name, purpose, model, role, skills, tools, subagents, cap, today=None):
     """{path: text} adding the hosted agent `name`: its catalog files and the regenerated outputs."""
     name = str(name).strip()
@@ -316,11 +335,13 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
             raise Refused(f"unknown tool {ref!r}: not a server or <server>:<tool> of the catalog")
     if not tools and not skills and not subagents:
         raise Refused("pick at least one skill, tool or sub-agent")
+    linked = linked_account(files, tools, skills)
     text = files["catalog/inventory.yaml"]
     at = re.search(r"^skills:", text, re.M)
     if not at:
         raise Refused("catalog/inventory.yaml: no top-level skills: line")
-    settings = {"model": model, "maxToolCalls": cap, **({"role": role} if role else {})}
+    settings = {"model": model, "maxToolCalls": cap, **({"role": role} if role else {}),
+                **({"linkedAccount": linked} if linked else {})}
     today = today or datetime.date.today().isoformat()
     new = {"catalog/inventory.yaml": text[:at.start()] + entry_text(name, purpose, tools, skills, subagents, settings, today) + text[at.start():],
            f"catalog/agents/{name}.md": (f"---\ndescription: {scalar(purpose)}\nmode: primary\n"

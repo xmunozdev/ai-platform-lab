@@ -14,7 +14,8 @@
 # A hosted agent's `agents` are other hosted agents it calls as tools (`ask_<agent>(query)`, as the
 # same user through lab-gateway, so the callee's role rule, budget and audit apply); one level only.
 # A hosted agent (ADR 0035) adds `hosted: {model: <lab-gateway alias>, maxToolCalls: <1-20>}`,
-# optionally `role` and `linkedAccount` (a realm identity provider whose stored token it fetches):
+# optionally `role` and `linkedAccount` (a realm identity provider whose stored token it fetches; required,
+# and the only one, when its tools are on a linkedAccount server):
 # `python3 catalog/hosted.py` writes its Deployment, gateway model and Keycloak client.
 agents:
   contoso-assistant:

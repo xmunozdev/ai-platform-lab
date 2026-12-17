@@ -42,7 +42,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
   cap become the agent file, prompt and inventory entry, then every output of `catalog/mcp.py` and
   `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
-  a tool the role can never carry, is refused before any PR. The realm changes, so the PR waits for `human-approved`. A post whose
+  a tool the role can never carry, is refused before any PR. Tools on a linked-account server (GitHub) give the agent
+  that `linkedAccount`; tools of two different ones are refused. The realm changes, so the PR waits for `human-approved`. A post whose
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
 - PRs: GitHub App `lab-hub-portal-xmunoz` (this repo only). The app signs a 10 min RS256 JWT with the key
   and trades it for installation tokens scoped per use: read pull requests and checks for the

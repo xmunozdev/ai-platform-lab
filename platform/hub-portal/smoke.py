@@ -304,6 +304,13 @@ built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
         built, f"{r.brief() if r else 'no session'}; files {trees}")
 before = len(writes())
+r = post("/agents", "name=gh-planner&purpose=Plans+GitHub+work&model=fast&role=developer&cap=4"
+         "&tools=github%3Asearch_pull_requests&tools=web-search")
+inv = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "catalog/inventory.yaml"]
+s.check("an agent built with GitHub tools gets the user's linked GitHub account",
+        r is not None and r.st == 200 and len(inv) == 1 and "role: developer, linkedAccount: github}" in inv[0],
+        f"{r.brief() if r else 'no session'}; inventory written {len(inv)}")
+before = len(writes())
 r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&cap=4&tools=github%3Aget_me")
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
          blocked=r is not None and r.st == 400 and "can never carry" in r.body and not writes()[before:],
