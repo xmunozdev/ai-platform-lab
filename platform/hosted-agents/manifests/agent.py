@@ -16,8 +16,11 @@ model AGENT_MODEL and `/mcp` on listener http. Keycloak validates the
 subject token (signature, expiry, and that this client is in its audience); a token it refuses →
 401. The prompt and the tool list come from the catalog (catalog.json, catalog/hosted.py);
 the caller's tools and tool results are dropped; `agent_tools: {"<server>": false}` in the request
-drops that MCP server's tools for the run (true or an unknown server changes nothing: a request only
-narrows); its system text (an Open WebUI project's
+drops that MCP server's tools (or a sub-agent's `ask_<agent>`) for the run (true or an unknown name changes
+nothing: a request only narrows); a sub-agent (catalog.json `agents`) is another hosted agent the model asks
+through `ask_<agent>(query)`: the run sends it the question as the same user on lab-gateway's
+listener http with the exchanged token (so its role rule, budget and audit apply; 401/403 → "not available
+to you", any other failure → a tool error), one level only (the callee's own sub-agents are not offered); its system text (an Open WebUI project's
 instructions) follows the prompt as fenced, capped user preferences that can't change rules, tools
 or citations (the prompt's own rules and the tool list don't depend on them). A run ends after MAX_TOOL_CALLS
 tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
@@ -89,7 +92,7 @@ class Gone(Exception):
 def load_catalog(path):
     with open(path) as f:
         c = json.load(f)
-    return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}
+    return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}, dict(c.get("agents", {}))
 
 
 def claims(token):
@@ -277,6 +280,38 @@ def model(token, messages, tools, post=http):
     return d["choices"][0]["message"], d.get("usage") or {}
 
 
+NOT_AVAILABLE = "Not available to you: this agent is not open to your account."
+ASK_PARAMS = {"type": "object", "properties": {"query": {"type": "string", "description": "What to ask the agent, in full."}},
+              "required": ["query"]}
+
+
+def ask_tools(sub, off):
+    """OpenAI function tools for the sub-agents (catalog.json `agents`: {agent: tool name}) not switched off."""
+    return [{"type": "function", "function": {"name": tool, "description": f"Ask the agent {agent} one question and get its answer.",
+                                              "parameters": ASK_PARAMS}} for agent, tool in sub.items() if tool not in off]
+
+
+def ask_agent(token, agent, args, post=http):
+    """The answer of the hosted agent `agent` to args['query'], asked as the same user: a model call on
+    lab-gateway with the user's token, which exchanges it for the callee's own. The callee refuses a user
+    without its role (403) before it runs anything."""
+    question = args.get("query")
+    if not isinstance(question, str) or not question.strip():
+        return "Tool error: query must be a non-empty string"
+    body = {"model": agent, "messages": [{"role": "user", "content": question[:4000]}]}
+    code, _, text = post(GATEWAY + "/v1/chat/completions", json.dumps(body).encode(),
+                         {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, 35)  # lab-gateway gives up at 30 s
+    if code in (401, 403):
+        return NOT_AVAILABLE
+    try:
+        answer = json.loads(text)["choices"][0]["message"]["content"] if code == 200 else None
+    except (ValueError, KeyError, IndexError, TypeError):
+        answer = None
+    if not isinstance(answer, str):
+        return f"Tool error: {agent} could not answer ({code})"
+    return answer
+
+
 def switched_off(agent_tools, servers):
     """The tools of the MCP servers a request switches off (`agent_tools: {"<server>": false}`).
     Only false counts: true, unknown servers and other shapes change nothing, so a request never
@@ -290,9 +325,10 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
     succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
     streamed answer's progress; name as in TOOLS_HEADER)."""
-    prompt, allowed, servers = catalog
+    prompt, allowed, servers, sub = catalog
     off = switched_off(agent_tools, servers)
     allowed = [t for t in allowed if t not in off]
+    asked = {tool: agent for agent, tool in sub.items() if tool not in off}
     token = exchange(user_token, post)
     # Held in memory for this run only: sent on /mcp, never logged or sent to the model.
     account = linked_token(user_token, post) if LINKED_ACCOUNT else ""
@@ -301,7 +337,7 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     if account is None:
         return LINK_ANSWER, [], {}
     mcp = Mcp(token, post, account or "")
-    tools = function_tools(mcp.start(), allowed)
+    tools = function_tools(mcp.start(), allowed) + ask_tools(sub, off)
     names = {t["function"]["name"] for t in tools}
     convo, calls, usage = conversation(messages, prompt), [], {}
     while True:
@@ -320,7 +356,7 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
                 args = json.loads(fn.get("arguments") or "{}")
             except ValueError:
                 args = None
-            name = fn.get("name") if fn.get("name") in allowed else "other"
+            name = fn.get("name") if fn.get("name") in allowed or fn.get("name") in asked else "other"
             refused = fn.get("name") not in names or not isinstance(args, dict)
             if calling and not refused:
                 calling(name, args)
@@ -328,6 +364,8 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
                 result = "Tool error: not available"
             elif not isinstance(args, dict):
                 result = "Tool error: arguments are not a JSON object"
+            elif fn["name"] in asked:
+                result = ask_agent(token, asked[fn["name"]], args, post)
             else:
                 result = mcp.call(fn["name"], args)
             calls.append(name)

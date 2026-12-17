@@ -3,6 +3,9 @@
   "contoso-assistant": {
    "dataClass": "confidential",
    "hosted": {
+    "agents": [
+     "contoso-coder"
+    ],
     "maxToolCalls": 8,
     "model": "coder",
     "skills": [
@@ -21,6 +24,7 @@
   "contoso-coder": {
    "dataClass": "internal",
    "hosted": {
+    "agents": [],
     "linkedAccount": "github",
     "maxToolCalls": 10,
     "model": "coder",

@@ -103,11 +103,18 @@ def agent_servers(root, name):
     return [s for s in mcp.load_all(root) if any(name in t.get("agents", []) for t in s["tools"])]
 
 
+def callees(root, name):
+    """The hosted agents this agent calls as tools: {agent: its tool name}."""
+    return {c: mcp.callee_tool(c) for c in mcp.load_inventory(root)["agents"][name].get("agents", [])}
+
+
 def catalog(root, name):
     servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in agent_servers(root, name)}
+    sub = callees(root, name)
     return json.dumps({"_generated": "by catalog/hosted.py from catalog/: edit those, then run it",
                        "prompt": chat_prompt.prompt(name, root),
-                       "tools": [t for v in servers.values() for t in v], "servers": servers},
+                       "tools": [t for v in servers.values() for t in v],
+                       "servers": {**servers, **{c: [t] for c, t in sub.items()}}, "agents": sub},
                       indent=2, ensure_ascii=False) + "\n"
 
 
@@ -268,13 +275,16 @@ spec:
 
 def chat_models(root, names):
     """Open WebUI's model rows (platform/open-webui seeds them): one On/Off menu per MCP server the agent
-    uses, each choice a request field `agent_tools.<server>` (the agent only ever narrows its tools)."""
+    or sub-agent uses, each choice a request field `agent_tools.<server>` (the agent only ever narrows its tools)."""
     rows = []
+    inv = mcp.load_inventory(root)["agents"]
     for n in names:
-        controls = {s["target"]: {
-            "label": s["title"], "description": s["description"], "default": "on",
-            "options": {state: {"label": state.capitalize(), "params": {"agent_tools": {s["target"]: state == "on"}}}
-                        for state in ("on", "off")}} for s in agent_servers(root, n)}
+        menu = [(s["target"], s["title"], s["description"]) for s in agent_servers(root, n)]
+        menu += [(c, c, inv[c]["purpose"]) for c in callees(root, n)]
+        controls = {target: {
+            "label": label, "description": description, "default": "on",
+            "options": {state: {"label": state.capitalize(), "params": {"agent_tools": {target: state == "on"}}}
+                        for state in ("on", "off")}} for target, label, description in menu}
         rows.append({"id": n, "name": n, "params": {"model_controls": controls}, "meta": {}})
     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 

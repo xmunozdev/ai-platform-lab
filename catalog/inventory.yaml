@@ -11,6 +11,8 @@
 # Each agent also has AI Act-style register fields: purpose, risk (minimal | limited | high),
 # oversight (human-in-the-loop | human-on-the-loop | none) and reviewed (YYYY-MM-DD, the owner's
 # last review); `catalog/mcp.py --check` (so check.sh) fails once a review is over 180 days old.
+# A hosted agent's `agents` are other hosted agents it calls as tools (`ask_<agent>(query)`, as the
+# same user through lab-gateway, so the callee's role rule, budget and audit apply); one level only.
 # A hosted agent (ADR 0035) adds `hosted: {model: <lab-gateway alias>, maxToolCalls: <1-20>}`,
 # optionally `role` and `linkedAccount` (a realm identity provider whose stored token it fetches):
 # `python3 catalog/hosted.py` writes its Deployment, gateway model and Keycloak client.
@@ -19,6 +21,7 @@ agents:
     owner: ai-platform
     tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search]
     skills: [cite-sources, web-research, absence-summary]
+    agents: [contoso-coder]
     tier: internal
     purpose: Read-only employee assistant over Jira, Confluence, HR data by role and public web search
     risk: limited

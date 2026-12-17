@@ -183,6 +183,10 @@ def load_all(root=ROOT):
               for n, e in inv["agents"].items()}
     grant_tools(servers, agents)
     check_skill_roles(servers, inv, root)
+    for n, e in inv["agents"].items():
+        for c in e.get("agents", []):
+            if callee_tool(c) in seen or c in {s["target"] for s in servers}:
+                raise CatalogError(f"{INVENTORY}: agent {n}: agents: {c!r}: its tool name or its name is also an MCP tool or server in catalog/mcp")
     return servers
 
 
@@ -408,7 +412,7 @@ def load_inventory(root=ROOT):
         keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
         for name, e in entries.items():
             undocumented(root, "inventory", e, f"{INVENTORY}: {kind[:-1]} {name}")
-            extra = {"manifest", "hosted", "tools", "skills"} if kind == "agents" else {"manifest", "hosted"}
+            extra = {"manifest", "hosted", "tools", "skills", "agents"} if kind == "agents" else {"manifest", "hosted"}
             if not isinstance(e, dict) or set(e) - extra != keys or (kind == "agents" and "tools" not in e):
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys | ({'tools'} if kind == 'agents' else set())))}")
             if kind == "agents" and not (isinstance(e["tools"], list) and all(isinstance(x, str) and x for x in e["tools"])):
@@ -421,6 +425,8 @@ def load_inventory(root=ROOT):
                         raise CatalogError(f"{INVENTORY}: agent {name}: skill {k!r} has no catalog/skills/{k}/SKILL.md")
                 if e["skills"] and "hosted" not in e:
                     raise CatalogError(f"{INVENTORY}: agent {name}: skills need a hosted agent (it holds the prompt)")
+            if kind == "agents" and "agents" in e:
+                check_callees(name, e, entries)
             if not isinstance(e["owner"], str) or not e["owner"].strip():
                 raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: no owner")
             if e["tier"] not in TIERS:
@@ -442,6 +448,29 @@ def load_inventory(root=ROOT):
     for f in sorted((root / "catalog/skills").glob("*/SKILL.md")):
         undocumented(root, "skill", frontmatter(f), f"catalog/skills/{f.parent.name}/SKILL.md")
     return data
+
+
+def check_callees(name, e, entries):
+    """An agent's `agents` are hosted agents it calls as tools: one level only, so no loops."""
+    where = f"{INVENTORY}: agent {name}: agents"
+    callees = e["agents"]
+    if not (isinstance(callees, list) and callees and all(isinstance(x, str) for x in callees)) or len(set(callees)) != len(callees):
+        raise CatalogError(f"{where}: must be a list of distinct agent names")
+    if "hosted" not in e:
+        raise CatalogError(f"{where}: only a hosted agent can call agents (it holds the user's token)")
+    for c in callees:
+        callee = entries.get(c)
+        if c == name or callee is None or "hosted" not in callee:
+            raise CatalogError(f"{where}: {c!r} must be another hosted agent in the inventory")
+        if callee.get("agents"):
+            raise CatalogError(f"{where}: {c!r} itself calls agents (one level only)")
+        if f"ask_{c}".replace("-", "_") in {f"ask_{x}".replace("-", "_") for x in callees if x != c}:
+            raise CatalogError(f"{where}: {c!r} gives the same tool name as another callee")
+
+
+def callee_tool(name):
+    """The tool through which an agent asks the hosted agent `name`."""
+    return "ask_" + name.replace("-", "_")
 
 
 def overdue(root=ROOT, today=None):
@@ -525,7 +554,8 @@ def portal(servers, root=ROOT):
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{k: t.get(k, []) for k in PORTAL_TOOL_KEYS} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
-                           **({"hosted": {**e["hosted"], "skills": agent_skills(root, n)}} if "hosted" in e else {})}
+                           **({"hosted": {**e["hosted"], "skills": agent_skills(root, n), "agents": e.get("agents", [])}}
+                              if "hosted" in e else {})}
                        for n, e in sorted(load_inventory(root)["agents"].items())}}
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
 
