@@ -175,6 +175,25 @@ printf '#!/bin/sh\necho "$0 $*" >>"%s/stub-calls"\n' "$repo" >"$repo/stubbin/k3d
 rm "$repo/platform/b/values.yaml"
 [[ -z "$(changed_components "$base")" ]] && pass "no change, no components" || fail "no change, no components"
 
+# pin_only: a digest pin of our own image on the same tag is all the diff, and nothing else is.
+prepo="$tmp/pinrepo"; mkdir -p "$prepo/scripts/lib" "$prepo/platform/p"
+cp scripts/lib/components.sh "$prepo/scripts/lib/"
+printf 'spec:\n  image: ghcr.io/xmunozdev/p:1.2.0\n  replicas: 1\n' >"$prepo/platform/p/p.yaml"
+git -C "$prepo" init -q && git -C "$prepo" add -A && git -C "$prepo" -c user.email=t@t -c user.name=t commit -qm init
+pbase="$(git -C "$prepo" rev-parse HEAD)"
+pin_case() { # <want 0|1> <what> <file text>: commit the text, ask pin_only, roll back
+  printf '%b' "$3" >"$prepo/platform/p/p.yaml"
+  git -C "$prepo" -c user.email=t@t -c user.name=t commit -qam case
+  local rc=0; (source "$prepo/scripts/lib/components.sh"; pin_only "$pbase") || rc=1
+  ((rc == $1)) && pass "pin_only: $2" || fail "pin_only: $2"
+  git -C "$prepo" reset -q --hard "$pbase"
+}
+digest="@sha256:$(printf 'a%.0s' {1..64})"
+pin_case 0 "a digest on the same tag is a pin" "spec:\n  image: ghcr.io/xmunozdev/p:1.2.0$digest\n  replicas: 1\n"
+pin_case 1 "a new tag is not" "spec:\n  image: ghcr.io/xmunozdev/p:1.3.0$digest\n  replicas: 1\n"
+pin_case 1 "a pin plus another change is not" "spec:\n  image: ghcr.io/xmunozdev/p:1.2.0$digest\n  replicas: 2\n"
+pin_case 1 "another image is not" "spec:\n  image: docker.io/library/p:1.2.0$digest\n  replicas: 1\n"
+
 # e2e: a Flux-managed component pulls in platform/flux right after infra/k3s, and
 # infra/k3s is installed again once Flux is up (that hands it over to Flux).
 mkdir -p "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters/vm/components"

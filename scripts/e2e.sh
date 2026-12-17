@@ -7,6 +7,7 @@
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked, and nothing is installed twice
 #                                      (the nightly --all does both)
+#                                      A diff of only our images' digest pins (pin_only) passes at once.
 #   scripts/e2e.sh --all               install and smoke every component (nightly), with the
 #                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.py)
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
@@ -56,6 +57,7 @@ fi
 case "${1:-}" in
   --changed)
     mode=changed
+    if pin_only "${2:?--changed needs a base ref}"; then log "only digest pins of images e2e builds from the tree: nothing to test"; exit 0; fi
     mapfile -t direct < <(changed_direct "${2:?--changed needs a base ref}")
     mapfile -t targets < <(changed_components "$2") ;;
   --all) mode=all; export SMOKE_FULL=1; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
