@@ -73,7 +73,7 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results, work addresses kept | Azure AI Language PII behind APIM |
+| `platform/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
 | `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge) and web-search; 16 read and 4 write tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
