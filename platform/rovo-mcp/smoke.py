@@ -22,10 +22,12 @@ HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
 MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
               "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
+WF_TOOLS = {"list_pending_approvals", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
 # The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
 ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
                              capture_output=True, text=True).stdout, {}) or {}
+ROLES = {t: r for t, r in ROLES.items() if t not in WF_TOOLS}
 FAKE_SITE = re.search(r"cloudId: *([0-9a-f-]+)", open(os.path.join(HERE, "e2e", "lab-settings.yaml")).read()).group(1)
 FAKE_AUTH = re.search(r'authorization: "Basic (.*)"', open(os.path.join(HERE, "e2e", "secrets.yaml")).read()).group(1)
 s = Smoke("platform/rovo-mcp")
@@ -77,7 +79,7 @@ def tools(token=None):
     sid, _ = session(token)
     msg = post(URL, sid, LIST, token)[2]
     try:
-        return {t["name"] for t in msg["result"]["tools"]}, msg
+        return {t["name"] for t in msg["result"]["tools"]} - WF_TOOLS, msg
     except (KeyError, TypeError):
         return set(), msg
 

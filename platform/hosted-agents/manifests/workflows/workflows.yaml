@@ -3,7 +3,9 @@
 # acts as the caller, one model workflow-<name> per catalog/workflows/<name>.yaml. It exchanges the
 # caller's aud workflows token at Keycloak (its confidential client workflows, which it signs in to with its pod's
 # service-account token, audience https://auth.lab.xmunoz.dev/realms/contoso: no Secret) for their aud lab-gateway
-# token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http.
+# token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
+# approval step the steps run as the workflow's own client; parked runs are kept on a claim. The same pod serves the
+# `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: workflows, namespace: agents}
@@ -15,6 +17,7 @@ metadata: {name: workflows, namespace: agents, labels: {app: workflows}}
 spec:
   replicas: 1
   revisionHistoryLimit: 3
+  strategy: {type: Recreate}  # the claim is ReadWriteOnce: the old pod goes first
   selector: {matchLabels: {app: workflows}}
   template:
     metadata:
@@ -31,6 +34,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
@@ -42,6 +46,7 @@ spec:
             - {name: PYTHONUNBUFFERED, value: "1"}
             - {name: AGENT_NAME, value: workflows}
             - {name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}
+            - {name: STATE_DIR, value: /var/lib/workflows}
           ports: [{name: http, containerPort: 8080}]
           resources:
             requests: {cpu: 10m, memory: 32Mi}
@@ -55,9 +60,12 @@ spec:
           volumeMounts:
             - {name: code, mountPath: /etc/agent, readOnly: true}
             - {name: keycloak-token, mountPath: /var/run/secrets/keycloak, readOnly: true}
+            - {name: state, mountPath: /var/lib/workflows}
       volumes:
         - name: code
           configMap: {name: workflows}
+        - name: state
+          persistentVolumeClaim: {claimName: workflows-state}
         # Only the token for Keycloak, not the API token (automountServiceAccountToken: false); the kubelet renews it.
         - name: keycloak-token
           projected:
@@ -110,6 +118,50 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agents}}
           podSelector: {matchLabels: {app: workflows}}
       ports: [{port: 8080, protocol: TCP}]
+---
+# Parked runs and their results: one small claim, kept when Flux prunes (the owner deletes it on purpose).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: workflows-state
+  namespace: agents
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 64Mi}}
+---
+# Model workflow-leave-request on lab-gateway: listeners http (OpenCode, the laptop), web (Open WebUI) and eval
+# (CI's eval identities; the agent's own calls still go to http) list it in /v1/models, and the
+# proxy sends its chat completions to the agent's Service. Before each call the proxy exchanges the
+# caller's validated lab-gateway token at Keycloak (RFC 8693, client lab-gateway-exchange) for one
+# with aud workflows and sends only that one; the JWT policy strips the caller's token, so the subject
+# is read from the validated JWT. agentgateway v1.8.1: a model without match.model is requested by
+# its metadata.name; baseURL ends in /v1 (the OpenAI provider appends /chat/completions); the token
+# endpoint's backendRef is resolved as from kind AgentgatewayModel (Keycloak's ReferenceGrant
+# agentgateway-jwks lists it).
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata: {name: workflow-leave-request, namespace: platform}
+spec:
+  parentRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}
+  provider: OpenAI
+  baseURL: http://workflows.agents.svc.cluster.local:8080/v1
+  policies:
+    auth:
+      oauthTokenExchange:
+        backendRef: {name: keycloak, namespace: identity, port: 8080}
+        path: /realms/contoso/protocol/openid-connect/token
+        grantType: TokenExchange
+        audiences: [workflows]
+        subjectToken:
+          source: {expression: jwt.rawToken.unredacted()}
+        clientAuth:
+          clientId: lab-gateway-exchange
+          method: ClientSecretBasic
+          secretRef: {name: lab-gateway-exchange, key: client-secret}
 ---
 # Model workflow-team-absences on lab-gateway: listeners http (OpenCode, the laptop), web (Open WebUI) and eval
 # (CI's eval identities; the agent's own calls still go to http) list it in /v1/models, and the

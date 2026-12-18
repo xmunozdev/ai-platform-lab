@@ -337,6 +337,41 @@
      ]
     }
    ]
+  },
+  {
+   "auth": "OBO, aud workflows",
+   "dataClass": "internal",
+   "description": "Pending approvals of workflow runs, and approving or rejecting them",
+   "owner": "ai-platform",
+   "target": "workflows",
+   "tier": "internal",
+   "title": "Workflow approvals",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [],
+     "name": "list_pending_approvals",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [],
+     "name": "approve",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
+     "access": "write",
+     "agents": [],
+     "name": "reject",
+     "roles": [
+      "employee"
+     ]
+    }
+   ]
   }
  ]
 }

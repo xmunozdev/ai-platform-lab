@@ -28,6 +28,7 @@ PROBES = {
     "atlassian": ("searchConfluence", {"cql": "type = page"}),
     "contoso-hr": ("get_my_absences", {}),
     "web-search": ("web_search", {"query": "Python release notes"}),
+    "workflows": ("list_pending_approvals", {}),
 }
 TOOL = re.compile(r"\{name: (\w+), access: \w+, roles: \[([^\]]*)\]")
 OPEN = urllib.request.build_opener().open

@@ -16,7 +16,11 @@ maxSteps (1-20: the run stops after that many steps) and steps, each with an `id
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
   agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
   if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
-Texts may carry {{<id>}}: the result of an earlier step.
+  approval: {role: <realm role>, text: <text>}   park the run until another person with that role approves
+Texts may carry {{<id>}}, the result of an earlier step, or {{requester}}, {{input}} (the user's message), {{start}} and
+{{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. A workflow with an approval has its own
+identity: realm role and Keycloak client `workflow-<name>`; the steps after the approval run as that client, never as a
+user, so they are tool steps on tools whose roles name it (a user's token never reaches them).
 """
 import json
 import pathlib
@@ -31,13 +35,26 @@ import yaml  # noqa: E402
 DIR = "catalog/workflows"
 OUT = "platform/hosted-agents/manifests/workflows"
 RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak client
+STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
 KEYS = {"description", "role", "trigger", "maxSteps", "steps"}
 TRIGGERS = ["chat"]
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 ID = re.compile(r"^[a-z][a-z0-9_]*$")
 REF = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
-STEP_KEYS = {"tool": {"id", "tool", "args"}, "agent": {"id", "agent", "ask"}, "if": {"id", "if", "then", "else"}}
+STEP_KEYS = {"tool": {"id", "tool", "args"}, "agent": {"id", "agent", "ask"}, "if": {"id", "if", "then", "else"},
+             "approval": {"id", "approval"}}
+MARKER = "(approval)"  # in `seen` once an approval step has been passed
+BUILTINS = ["requester", "input", "start", "end"]  # {{name}} in any text
+
+
+def identity(name):
+    """The realm role and Keycloak client of a workflow with an approval step: its own identity."""
+    return "workflow-" + name
+
+
+def has_identity(w):
+    return any("approval" in st for st in w["steps"])
 
 
 def fail(file, msg):
@@ -50,7 +67,7 @@ def load(root=ROOT):
     # hosted is imported late: it imports this module for the runner's client and files.
     import hosted
     servers = mcp.load_all(root)
-    tools = {t["name"] for t in mcp.tools(servers)}
+    tools = {t["name"]: t for t in mcp.tools(servers)}
     agents = set(hosted.agents(root))
     roles = hosted.realm_roles(root)
     out = {}
@@ -70,15 +87,17 @@ def load(root=ROOT):
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
         ids = []
-        check_steps(file, w["steps"], ids, tools, agents, top=True)
+        check_steps(file, w["steps"], ids, tools, agents, roles, identity(name), top=True)
         out[name] = w
     return out
 
 
-def check_steps(file, steps, seen, tools, agents, top=False):
+def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
+    """`seen`: the ids so far, plus "approval" once a step parks the run (from then on the steps run as `me`)."""
     if not isinstance(steps, list) or not steps:
         fail(file, "steps must be a non-empty list")
     for st in steps:
+        after = MARKER in seen
         kind = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
         if len(kind) != 1:
             fail(file, f"step {st!r}: a step is one of tool, agent or if")
@@ -90,16 +109,32 @@ def check_steps(file, steps, seen, tools, agents, top=False):
         if kind == "tool":
             if st["tool"] not in tools:
                 fail(file, f"step {st['id']}: unknown tool {st['tool']!r} (catalog/mcp)")
+            if st["tool"] in mcp.DECISIONS:
+                fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
+            if (me not in tools[st["tool"]]["roles"]) if after else mcp.workflow_only(tools[st["tool"]]):
+                fail(file, f"step {st['id']}: {st['tool']} is called "
+                           + ("after the approval, as the workflow: its roles must name " + me if after else
+                              "as the user, so it can't be a tool only a workflow's identity may call"))
             args = st.get("args", {})
             if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
                 fail(file, f"step {st['id']}: args must map names to text")
             texts = list(args.values())
         elif kind == "agent":
+            if after:
+                fail(file, f"step {st['id']}: an agent acts as a user; after the approval only tools run")
             if st["agent"] not in agents:
                 fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in catalog/inventory.yaml)")
             if not isinstance(st.get("ask"), str) or not st["ask"].strip():
                 fail(file, f"step {st['id']}: ask must be text")
             texts = [st["ask"]]
+        elif kind == "approval":
+            ap = st["approval"]
+            if not top or after:
+                fail(file, f"step {st['id']}: one approval, not inside an if")
+            if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in roles \
+                    or not isinstance(ap["text"], str) or not ap["text"].strip():
+                fail(file, f"step {st['id']}: approval needs {{role: <realm role>, text: <text>}}")
+            texts = [ap["text"]]
         else:
             cond = st["if"]
             if not top:
@@ -109,14 +144,17 @@ def check_steps(file, steps, seen, tools, agents, top=False):
                 fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
             if not (isinstance(st.get("then"), list) and st["then"]):
                 fail(file, f"step {st['id']}: if needs a then branch")
+        known = set(seen) | set(BUILTINS) | ({"approver"} if after else set())
         for ref in (m for t in texts for m in REF.findall(t)):
-            if ref not in seen:
-                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step")
+            if ref not in known:
+                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(BUILTINS)}")
         seen.append(st["id"])
+        if kind == "approval":
+            seen.append(MARKER)  # the marker: the steps from here on run as the workflow
         if kind == "if":
-            check_steps(file, st["then"], seen, tools, agents)
+            check_steps(file, st["then"], seen, tools, agents, roles, me)
             if "else" in st:
-                check_steps(file, st["else"], seen, tools, agents)
+                check_steps(file, st["else"], seen, tools, agents, roles, me)
 
 
 def flat(steps):
@@ -145,7 +183,8 @@ def scope(root, loaded):
 def runtime(loaded):
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
-                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps")}}
+                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps")},
+                                                **({"identity": identity(n)} if has_identity(w) else {})}
                                      for n, w in loaded.items()}},
                       indent=2, ensure_ascii=False) + "\n"
 
@@ -160,10 +199,12 @@ def outputs(root=ROOT):
 # acts as the caller, one model workflow-<name> per catalog/workflows/<name>.yaml. It exchanges the
 # caller's aud {RUNNER} token at Keycloak (its confidential client {RUNNER}, which it signs in to with its pod's
 # service-account token, audience {hosted.ISSUER}: no Secret) for their aud lab-gateway
-# token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http.
+# token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
+# approval step the steps run as the workflow's own client; parked runs are kept on a claim. The same pod serves the
+# `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 """
     names = [PREFIX + n for n in loaded]
-    return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names)
+    return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE)
             .replace("GENERATED by catalog/hosted.py from catalog/inventory.yaml", "GENERATED by catalog/hosted.py from catalog/workflows/"),
             f"{OUT}/catalog.json": runtime(loaded)}
 
