@@ -41,7 +41,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   user's exchanged token, so the callee's role rule, budget and audit records apply under the user's `sub`;
   a user the callee refuses (401/403) gets "Not available to you" and the callee runs nothing. One level: the
   catalog rejects a callee that itself lists `agents`. `agent_tools: {"contoso-coder": false}` drops it.
-- Workflows (ADR 0042): `catalog/workflows/<name>.yaml` (trigger `chat`, steps `tool` / `agent` / `if`, a `role`) is model
+- Workflows (ADR 0042): `catalog/workflows/<name>.yaml` (trigger `chat` or `{schedule: "<cron>"}` (no role), steps `tool` / `agent` / `if`, a `role`) is model
   `workflow-<name>` on lab-gateway, served by one runner Deployment `workflows` (`manifests/workflows/workflow.py` on agent.py;
   `python3 catalog/hosted.py` writes its manifests, models and its Keycloak client, federated like an agent's). It exchanges the
   caller's `aud: workflows` token for their lab-gateway token, 403 without the workflow's role, and runs each step as the user: a tool
@@ -58,6 +58,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 
 ## Gotchas
 - A Deployment with a claim keeps `type: RollingUpdate` with `maxSurge: 0, maxUnavailable: 1`: Flux's dry-run refused a switch to `Recreate` on the live Deployment (its rollingUpdate stays).
+- Timer: a workflow with `trigger: {schedule: "<cron>"}` (five fields, UTC) runs at that minute as its own identity (role and client `workflow-<name>`, tool steps whose roles name it), has no `role` and is never a chat model; its runs are in the history with trigger `schedule`. A minute missed while the pod is down is not caught up. `kill -USR1 1` in the runner starts every timer workflow now (the smoke). A scheduled workflow has no agent steps (so no model budget to spend). Runs start one after another: a run over a minute long delays the next minute's.
 - History: every run is kept 30 days on the claim (trigger, steps with status and result, requester, approver). `my_runs` lists the
   caller's own; `GET :8081/runs` lists all, for the hub portal pod only (NetworkPolicy). Results are stored as the steps returned them, so confidential tool output (HR data) is kept 30 days and shown to the portal's owner.
 - Any person holding an approval step's role may decide it (not only the requester's own manager), never their own request; approving

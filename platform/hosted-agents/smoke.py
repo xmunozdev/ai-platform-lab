@@ -30,6 +30,7 @@ neither listed nor reaches GitHub; a write to main and a workflow under .github/
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
 Workflows (platform/hosted-agents/manifests/workflows): Luis's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking shows in her absences; Luis can't approve his own, Ana can't approve.
+Workflow timer: workflow-jira-digest started now runs as its own identity (history, its token lists only its role's tool, no chat model).
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call."""
 import html, json, os, re, sys
@@ -458,6 +459,33 @@ s.denial("the run history (all users' runs, no token) on port 8081 is refused to
          control=bool(wf_ip) and s.tcp(gw, wf_ip, 8080) and bool(listing),
          blocked=not s.tcp(gw, wf_ip, 8081) and not s.tcp(outsider, wf_ip, 8081),
          control_why="the proxy can't reach the runner's chat port either, or its history is empty")
+
+# A timer workflow runs as its own identity: started now (SIGUSR1 to the runner, as the timer would), its run lands in the
+# history with the workflow's own `sub`, and the workflow's token lists its role's tool only.
+def in_runner(code):
+    rc, out, _ = s.k_split("-n", "agents", "exec", "deploy/workflows", "--", "python", "-I", "-c", code)
+    return out if rc == 0 else ""
+def timer_runs():
+    out = in_runner("import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/runs', timeout=5).read().decode())")
+    return [r for r in (jload(out, {}).get("runs") or []) if r["trigger"] == "schedule" and r["workflow"] == "jira-digest"]
+seen = {r["id"] for r in timer_runs()}
+in_runner("import os, signal; os.kill(1, signal.SIGUSR1)")
+fresh = wait_until(lambda: [r for r in timer_runs() if r["id"] not in seen], 60)
+digest = (fresh or [{}])[0]
+step = next(iter(digest.get("steps", [])), {})
+asked = in_runner("import sys; sys.path.insert(0, '/etc/agent'); import agent, workflow; "
+                  "t = workflow.identity_token('workflow-jira-digest'); "
+                  "print(sorted(x['name'] for x in agent.Mcp(t).start()), agent.claims(t).get('preferred_username'))")
+s.check("a timer run of workflow-jira-digest lands in the history with the workflow's own identity and a searchJiraIssuesUsingJql step",
+        digest.get("requester") == "service-account-workflow-jira-digest" and step.get("kind") == "tool searchJiraIssuesUsingJql"
+        and step.get("status") == "done", f"{str(digest)[:240]}")
+s.denial("the workflow-jira-digest token lists its role's searchJiraIssuesUsingJql and no other tool, not even getJiraIssue of the same server",
+         control="'searchJiraIssuesUsingJql'" in asked,
+         blocked=not any(t in asked for t in ("get_salary_bands", "get_my_absences", "getJiraIssue", "atlassianUserInfo", "web_search"))
+         and "service-account-workflow-jira-digest" in asked,
+         why=asked[:240])
+code, _ = ask(ct.mint("luis"), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-jira-digest")
+s.denial("workflow-jira-digest is no chat model: asking for it is refused", control=luis_flow, blocked=code in (400, 404), why=f"HTTP {code}")
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

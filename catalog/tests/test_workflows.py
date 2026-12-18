@@ -58,12 +58,12 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / p).write_text(text)
         self.assertEqual(hosted.stale(self.tmp), [])
         flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
-        self.assertEqual(sorted(flows), ["workflow-leave-request", "workflow-other", "workflow-team-absences"])
+        self.assertEqual(sorted(flows), ["workflow-jira-digest", "workflow-leave-request", "workflow-other", "workflow-team-absences"])
         self.assertEqual(flows["workflow-leave-request"]["identity"], "workflow-leave-request")
         self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
                   if d["kind"] == "AgentgatewayModel"]
-        self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])
+        self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])  # not the scheduled one
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
         self.assertEqual(scope["roles"], ["employee", "hr", "manager"])  # the workflows' roles and their tools'
@@ -71,6 +71,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(me["serviceAccountsEnabled"] and me["clientAuthenticatorType"] == "federated-jwt")
         self.assertEqual(me["attributes"]["jwt.credential.sub"], "system:serviceaccount:agents:workflows")
         self.assertIn("workflow-leave-request", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
+
+    def test_a_scheduled_workflow_runs_as_its_own_identity_and_is_never_a_chat_model(self):
+        flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
+        wf = flows["workflow-jira-digest"]
+        self.assertEqual((wf["schedule"], wf["identity"], "role" in wf), ("0 2 * * *", "workflow-jira-digest", False))
+        self.assertNotIn("workflow-jira-digest", (ROOT / hosted.CHAT_MODELS).read_text())
+        self.assertNotIn("workflow-jira-digest", [d["metadata"]["name"] for d in yaml.safe_load_all(
+            (ROOT / workflows.OUT / "workflows.yaml").read_text()) if d["kind"] == "AgentgatewayModel"])
+
+    def test_a_scheduled_workflow_has_a_cron_no_role_and_only_its_own_tools(self):
+        digest = (ROOT / workflows.DIR / "jira-digest.yaml").read_text()
+        for bad, why in ((digest.replace("0 2 * * *", "61 2 * * *"), "five cron fields"),
+                         (digest.replace("0 2 * * *", "0 2 * *"), "five cron fields"),
+                         (digest.replace("trigger:", "role: employee\ntrigger:"), "has no role"),
+                         (digest.replace("searchJiraIssuesUsingJql", "get_salary_bands"), "its roles must name workflow-jira-digest"),
+                         (digest + "  - id: ask\n    agent: contoso-assistant\n    ask: hi\n", "only tools run"),
+                         (digest.replace("updated >= -1d", "{{input}}"), "is not an earlier step or one of requester"),
+                         (digest + "  - id: ok\n    approval: {role: manager, text: hi}\n", "no approval step")):
+            self.rejects(bad, why, "jira-digest")
+        self.assertTrue(all(workflows.cron_ok(c) for c in ("* * * * *", "*/15 1-5 * * 1,3,5", "0 2 * * *", "0 0 1 1 7")))
+        self.assertFalse(any(workflows.cron_ok(c) for c in ("", "* * * *", "60 * * * *", "* 24 * * *", "5-1 * * * *", "*/0 * * * *", "a * * * *")))
 
     def test_unknown_tool_agent_step_or_trigger_fails(self):
         self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")
@@ -86,7 +107,7 @@ class WorkflowTests(unittest.TestCase):
         self.put(leave, "leave-request")
         self.assertIn("leave-request", workflows.load(self.tmp))
         self.rejects(leave + "  - {id: more, agent: contoso-assistant, ask: hi}\n", "an agent acts as a user", "leave-request")
-        self.rejects(leave + "  - {id: mine, tool: get_my_absences}\n", "after the approval, as the workflow", "leave-request")
+        self.rejects(leave + "  - {id: mine, tool: get_my_absences}\n", "as the workflow (after an approval", "leave-request")
         self.rejects(leave.replace("approval:\n      role: manager", "approval:\n      role: wizard"), "approval needs", "leave-request")
         self.rejects(leave.replace("{{approver}}", "{{nobody}}"), "is not an earlier step", "leave-request")
 

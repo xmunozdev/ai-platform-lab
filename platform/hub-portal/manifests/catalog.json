@@ -88,7 +88,8 @@
      "name": "searchJiraIssuesUsingJql",
      "roles": [
       "employee",
-      "agent-jira-digest"
+      "agent-jira-digest",
+      "workflow-jira-digest"
      ]
     },
     {

@@ -1,0 +1,9 @@
+# The nightly Jira digest: a timer run as the workflow's own identity (realm role and client workflow-jira-digest),
+# so it only calls tools whose roles name that role. The digest lands in the run history (hub.lab/workflows/runs).
+description: Nightly digest of the Jira issues updated in the last day
+trigger: {schedule: "0 2 * * *"}
+maxSteps: 2
+steps:
+  - id: updated
+    tool: searchJiraIssuesUsingJql
+    args: {jql: "updated >= -1d ORDER BY updated DESC"}

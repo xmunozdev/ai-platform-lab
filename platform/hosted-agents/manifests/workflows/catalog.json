@@ -1,6 +1,22 @@
 {
   "_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
   "workflows": {
+    "workflow-jira-digest": {
+      "name": "jira-digest",
+      "description": "Nightly digest of the Jira issues updated in the last day",
+      "maxSteps": 2,
+      "steps": [
+        {
+          "id": "updated",
+          "tool": "searchJiraIssuesUsingJql",
+          "args": {
+            "jql": "updated >= -1d ORDER BY updated DESC"
+          }
+        }
+      ],
+      "schedule": "0 2 * * *",
+      "identity": "workflow-jira-digest"
+    },
     "workflow-leave-request": {
       "name": "leave-request",
       "description": "Book an employee's leave once a manager has approved it",

@@ -1,5 +1,6 @@
 """workflows/workflow.py against a fake Keycloak and lab-gateway (no network, no model)."""
 import base64
+import calendar
 import json
 import os
 import pathlib
@@ -41,12 +42,13 @@ class Fake:
                  sub="s-marta", name="marta"):
         self.roles, self.listed, self.rows, self.agent_code, self.sub, self.name = roles, listed, rows, agent_code, sub, name
         self.asked, self.mcp_calls, self.forms, self.active = [], [], [], True
+        self.wf_token = "WORKFLOW-TOKEN"  # what client credentials answer
 
     def __call__(self, url, data, headers, timeout):
         if url == agent.TOKEN_URL:
             self.forms.append(data.decode())
             if "grant_type=client_credentials" in data.decode():
-                return 200, {}, json.dumps({"access_token": "WORKFLOW-TOKEN"})
+                return 200, {}, json.dumps({"access_token": self.wf_token})
             return 200, {}, json.dumps({"access_token": token(self.roles, self.sub, self.name)})
         if url == workflow.INTROSPECT_URL:
             return 200, {}, json.dumps({"active": self.active})
@@ -233,6 +235,66 @@ class History(unittest.TestCase):
             store.runs["old"]["created"] = 1
             self.assertTrue(store.purge())
             self.assertEqual(workflow.Store(d).runs, {})
+
+
+DIGEST = {"workflow-digest": {"name": "digest", "maxSteps": 2, "identity": "workflow-digest", "schedule": "0 2 * * *", "steps": [
+    {"id": "updated", "tool": "searchJira", "args": {"jql": "updated >= -1d"}},
+    {"id": "banded", "tool": "get_salary_bands"}]}}
+DIGEST_TOKEN = token(["workflow-digest"], "s-wf", "service-account-workflow-digest")
+
+
+class Scheduled(unittest.TestCase):
+    def setUp(self):
+        self.store = workflow.Store("")
+        self.fake = Fake(roles=(), listed=("searchJira",), rows="ISSUE-1 changed")
+        self.fake.wf_token = DIGEST_TOKEN
+
+    def test_cron_matches_the_minute_in_utc(self):
+        at = lambda *t: workflow.time.gmtime(calendar.timegm(t + (0, 0, 0)))  # Y M D h m s
+        mon = (2027, 1, 4, 2, 0, 0)  # a Monday
+        for expr, when, due in (("0 2 * * *", mon, True), ("1 2 * * *", mon, False), ("*/15 * * * *", (2027, 1, 4, 2, 45, 0), True),
+                                ("* * * * 1", mon, True), ("* * * * 0", mon, False), ("0 2 4 1 *", mon, True),
+                                ("0 1-3 * * 1,3", mon, True), ("0 2 * * 7", (2027, 1, 3, 2, 0, 0), True),
+                                ("0 2 5 * 1", mon, True)):  # both day fields given: either matches
+            self.assertEqual(workflow.cron_due(expr, at(*when)), due, (expr, when))
+
+    def test_a_timer_run_is_made_as_the_workflows_own_identity_and_recorded_with_its_sub(self):
+        wfs = {"workflow-digest": {**DIGEST["workflow-digest"], "steps": DIGEST["workflow-digest"]["steps"][:1]}}
+        [rid] = workflow.run_due(wfs, self.store, only_due=False, post=self.fake)
+        self.assertEqual(self.fake.mcp_calls, [(DIGEST_TOKEN, "searchJira", {"jql": "updated >= -1d"})])
+        [row] = workflow.history(wfs, self.store)
+        self.assertEqual((row["id"], row["trigger"], row["status"], row["requester"]), (rid, "schedule", "done", "service-account-workflow-digest"))
+        self.assertEqual(row["steps"], [{"id": "updated", "kind": "tool searchJira", "status": "done", "result": "ISSUE-1 changed"}])
+        self.assertEqual(self.store.runs[rid]["requester"]["sub"], "s-wf")
+        self.assertFalse(any("grant_type=urn" in f for f in self.fake.forms))  # no user token was exchanged
+
+    def test_a_tool_outside_the_workflows_role_is_not_available_and_fails_the_run(self):
+        workflow.run_due(DIGEST, self.store, only_due=False, post=self.fake)
+        [row] = workflow.history(DIGEST, self.store)
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual([(s["id"], s["status"]) for s in row["steps"]], [("updated", "done"), ("banded", "failed")])
+        self.assertEqual(row["steps"][1]["result"], workflow.NOT_AVAILABLE)
+        self.assertEqual([c[1] for c in self.fake.mcp_calls], ["searchJira"])
+
+    def test_only_due_workflows_start_and_a_refused_token_is_a_recorded_failure(self):
+        self.assertEqual(workflow.run_due(DIGEST, self.store, now=calendar.timegm((2027, 1, 4, 3, 0, 0)), post=self.fake), [])
+        self.fake.wf_token = ""
+        workflow.run_due(DIGEST, self.store, only_due=False, post=self.fake)
+        [row] = workflow.history(DIGEST, self.store)
+        self.assertEqual((row["status"], row["trigger"]), ("failed", "schedule"))
+
+    def test_a_scheduled_workflow_is_no_chat_model(self):
+        class H(workflow.Handler):
+            def __init__(self): pass
+        h = H()
+        h.workflows, sent = DIGEST, []
+        h.headers = {"Authorization": "Bearer t", "Content-Length": "2"}
+        h.rfile = type("R", (), {"read": lambda self, n: b"{}"})()
+        h.path = "/v1/chat/completions"
+        h.error = lambda code, msg: sent.append(code)
+        h.body = lambda: ("t", {"model": "workflow-digest"})
+        h.do_POST()
+        self.assertEqual(sent, [400])
 
 
 if __name__ == "__main__":
