@@ -11,8 +11,9 @@ agent's). Writes:
     python3 catalog/hosted.py          # rewrites everything generated from the catalog, these too
     python3 catalog/workflows.py       # checks the workflow files
 
-A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`),
-maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
+A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`, or
+`{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the workflow's own identity, with no role and
+never offered as a chat model; its steps are tool steps like those after an approval), maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
   agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
   if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
@@ -38,7 +39,9 @@ RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak cl
 STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
 KEYS = {"description", "role", "trigger", "maxSteps", "steps"}
-TRIGGERS = ["chat"]
+TRIGGERS = ["chat", "schedule"]
+CRON_FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))  # minute hour day-of-month month day-of-week (0 and 7: Sunday)
+CRON_PART = re.compile(r"^(\*|\d+(-\d+)?)(/[1-9]\d*)?$")
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 ID = re.compile(r"^[a-z][a-z0-9_]*$")
 REF = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
@@ -53,8 +56,32 @@ def identity(name):
     return "workflow-" + name
 
 
+def scheduled(w):
+    return isinstance(w["trigger"], dict)
+
+
 def has_identity(w):
-    return any("approval" in st for st in w["steps"])
+    return scheduled(w) or any("approval" in st for st in w["steps"])
+
+
+def chat(loaded):
+    """The workflows a user starts from chat (each a gateway model)."""
+    return {n: w for n, w in loaded.items() if not scheduled(w)}
+
+
+def cron_ok(text):
+    """True for five cron fields of `*`, numbers, ranges, lists and steps within their bounds."""
+    fields = text.split() if isinstance(text, str) else []
+    if len(fields) != 5:
+        return False
+    for field, (lo, hi) in zip(fields, CRON_FIELDS):
+        for part in field.split(","):
+            if not CRON_PART.match(part):
+                return False
+            nums = [int(n) for n in re.findall(r"\d+", part.split("/")[0])]
+            if any(not lo <= n <= hi for n in nums) or nums != sorted(nums):
+                return False
+    return True
 
 
 def fail(file, msg):
@@ -76,17 +103,22 @@ def load(root=ROOT):
         w = yaml.safe_load(path.read_text())
         if not NAME.match(name) or len(name) > 40:
             fail(file, "the name must be lowercase words joined by '-', ≤ 40 chars")
-        if not isinstance(w, dict) or set(w) != KEYS:
-            fail(file, f"needs exactly {', '.join(sorted(KEYS))}")
+        timer = isinstance(w, dict) and isinstance(w.get("trigger"), dict)
+        if not isinstance(w, dict) or set(w) != (KEYS - {"role"} if timer else KEYS):
+            fail(file, f"needs exactly {', '.join(sorted(KEYS - {'role'} if timer else KEYS))}"
+                       + (" (a scheduled workflow has no role: it runs as its own identity)" if timer else ""))
         if not isinstance(w["description"], str) or not w["description"].strip():
             fail(file, "description must be a sentence")
-        if w["role"] not in roles:
+        if timer:
+            if set(w["trigger"]) != {"schedule"} or not cron_ok(w["trigger"]["schedule"]):
+                fail(file, "trigger must be chat or {schedule: \"<five cron fields>\"}, e.g. \"0 2 * * *\" (UTC)")
+        elif w["trigger"] not in TRIGGERS[:1]:
+            fail(file, f"unknown trigger {w['trigger']!r} (chat, or {{schedule: <cron>}})")
+        if not timer and w["role"] not in roles:
             fail(file, f"role {w['role']!r} is not a realm role in {hosted.REALM}")
-        if w["trigger"] not in TRIGGERS:
-            fail(file, f"unknown trigger {w['trigger']!r} (one of {', '.join(TRIGGERS)})")
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
-        ids = []
+        ids = [MARKER] if timer else []  # a timer's steps all run as the workflow
         check_steps(file, w["steps"], ids, tools, agents, roles, identity(name), top=True)
         out[name] = w
     return out
@@ -113,7 +145,7 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
             if (me not in tools[st["tool"]]["roles"]) if after else mcp.workflow_only(tools[st["tool"]]):
                 fail(file, f"step {st['id']}: {st['tool']} is called "
-                           + ("after the approval, as the workflow: its roles must name " + me if after else
+                           + ("as the workflow (after an approval, or on a timer): its roles must name " + me if after else
                               "as the user, so it can't be a tool only a workflow's identity may call"))
             args = st.get("args", {})
             if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
@@ -121,7 +153,7 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
             texts = list(args.values())
         elif kind == "agent":
             if after:
-                fail(file, f"step {st['id']}: an agent acts as a user; after the approval only tools run")
+                fail(file, f"step {st['id']}: an agent acts as a user; after an approval, or on a timer, only tools run")
             if st["agent"] not in agents:
                 fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in catalog/inventory.yaml)")
             if not isinstance(st.get("ask"), str) or not st["ask"].strip():
@@ -129,6 +161,8 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
             texts = [st["ask"]]
         elif kind == "approval":
             ap = st["approval"]
+            if seen[:1] == [MARKER]:
+                fail(file, f"step {st['id']}: a scheduled workflow has no approval step (nobody is there to decide)")
             if not top or after:
                 fail(file, f"step {st['id']}: one approval, not inside an if")
             if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in roles \
@@ -144,10 +178,11 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
             if not (isinstance(st.get("then"), list) and st["then"]):
                 fail(file, f"step {st['id']}: if needs a then branch")
-        known = set(seen) | set(BUILTINS) | ({"approver"} if after else set())
+        timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
+        known = set(seen) | (set(BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
         for ref in (m for t in texts for m in REF.findall(t)):
             if ref not in known:
-                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(BUILTINS)}")
+                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(BUILTINS[:1] if timer else BUILTINS)}")
         seen.append(st["id"])
         if kind == "approval":
             seen.append(MARKER)  # the marker: the steps from here on run as the workflow
@@ -168,7 +203,9 @@ def flat(steps):
 
 def roles(root, w):
     """The realm roles the runner's token needs for this workflow: the user roles its tools need
-    and its own `role`."""
+    and its own `role` (none for a scheduled workflow: it runs as its own identity)."""
+    if scheduled(w):
+        return []
     by_name = {t["name"]: t for t in mcp.tools(mcp.load_all(root))}
     need = {r for st in flat(w["steps"]) if "tool" in st for r in by_name[st["tool"]]["roles"]}
     return [r for r in mcp.USER_ROLES if r in need] + [w["role"]]
@@ -183,7 +220,8 @@ def scope(root, loaded):
 def runtime(loaded):
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
-                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps")},
+                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps") if k in w},
+                                                **({"schedule": w["trigger"]["schedule"]} if scheduled(w) else {}),
                                                 **({"identity": identity(n)} if has_identity(w) else {})}
                                      for n, w in loaded.items()}},
                       indent=2, ensure_ascii=False) + "\n"
@@ -203,7 +241,7 @@ def outputs(root=ROOT):
 # approval step the steps run as the workflow's own client; parked runs are kept on a claim. The same pod serves the
 # `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 """
-    names = [PREFIX + n for n in loaded]
+    names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
     return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE)
             .replace("GENERATED by catalog/hosted.py from catalog/inventory.yaml", "GENERATED by catalog/hosted.py from catalog/workflows/"),
             f"{OUT}/catalog.json": runtime(loaded)}

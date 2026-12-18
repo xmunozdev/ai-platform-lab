@@ -26,6 +26,7 @@ arguments or results.
 import json
 import os
 import re
+import signal
 import sys
 import threading
 import time
@@ -389,8 +390,8 @@ class Handler(agent.Handler):
         if got is None:
             return
         token, req = got
-        if req.get("model") not in self.workflows:
-            return self.error(400, "the body must name a workflow model")
+        if req.get("model") not in self.workflows or self.workflows[req["model"]].get("schedule"):
+            return self.error(400, "the body must name a workflow model")  # a scheduled one is no chat model
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": req["model"]}
         model, stream, started = req["model"], bool(req.get("stream")), []
         try:
@@ -449,6 +450,76 @@ class Handler(agent.Handler):
         self.chunk(f"data: {json.dumps(chunk)}\n\n".encode())
 
 
+def cron_due(expr, t):
+    """True when the five-field cron expression `expr` (UTC) matches the time struct `t`. A day matches when
+    either day field does if both are restricted (cron's rule); 7 is Sunday."""
+    def field(text, lo, hi, value):
+        for part in text.split(","):
+            rng, _, step = part.partition("/")
+            a, _, b = rng.partition("-")
+            first, last = (lo, hi) if rng == "*" else (int(a), int(b) if b else (hi if step else int(a)))
+            if first <= value <= last and (value - first) % int(step or 1) == 0:
+                return True
+        return False
+    minute, hour, dom, mon, dow = expr.split()
+    day_of_week = (t.tm_wday + 1) % 7  # Monday is 0 in struct_time; cron's Sunday is 0
+    d1, d2 = field(dom, 1, 31, t.tm_mday), field(dow, 0, 7, day_of_week) or (day_of_week == 0 and field(dow, 0, 7, 7))
+    days = (d1 or d2) if not dom.startswith("*") and not dow.startswith("*") else (d1 and d2)
+    return field(minute, 0, 59, t.tm_min) and field(hour, 0, 23, t.tm_hour) and field(mon, 1, 12, t.tm_mon) and days
+
+
+def scheduled_run(workflows, model, store, post=agent.http):
+    """One timer run of workflow `model`, as its own identity: tool steps only, through lab-gateway with the
+    workflow's token (its role's tools, nothing else). The record names its `sub`; a failure is recorded too."""
+    wf = workflows[model]
+    rid = uuid.uuid4().hex[:8]
+    token, claims = "", {}
+    r = Run(wf, None, set(), "", post, {"requester": wf["identity"], "input": "", "start": "", "end": ""}, store)
+    try:
+        token = identity_token(wf["identity"], post)
+        claims = agent.claims(token) if token else {}
+        r.values["requester"] = claims.get("preferred_username") or wf["identity"]
+        r.token, r.mcp = token, agent.Mcp(token, post)
+        if not token:
+            raise Upstream("the workflow's own token was refused")
+        r.listed = {t.get("name") for t in r.mcp.start()}
+        r.execute(wf["steps"])
+        status = "failed" if r.failed else "done"
+    except Stopped:
+        status = "stopped"
+    except (Upstream, NeedsInput, ValueError, KeyError, IndexError, TypeError, OSError) as e:
+        sys.stderr.write(f"scheduled run failed: {e.__class__.__name__}\n")
+        r.record("run", "start", "failed", f"{e.__class__.__name__}: the run could not complete")
+        status = "failed"
+    store.put(record_of(rid, model, r, status, claims, trigger="schedule"))
+    return rid
+
+
+def run_due(workflows, store, now=None, post=agent.http, only_due=True):
+    """Starts every scheduled workflow whose cron matches the minute of `now` (all of them if not only_due)."""
+    t = time.gmtime(time.time() if now is None else now)
+    return [scheduled_run(workflows, model, store, post) for model, wf in workflows.items()
+            if wf.get("schedule") and (not only_due or cron_due(wf["schedule"], t))]
+
+
+def scheduler(workflows, store, wake, post=agent.http):
+    """Forever: at each minute's start run what is due; `wake` (set by SIGUSR1) runs every scheduled workflow now.
+    A minute missed (the pod down) is not caught up."""
+    last = -1
+    while True:
+        forced = wake.wait(timeout=max(1.0, 60 - time.time() % 60))
+        now = time.time()
+        try:
+            if forced:
+                wake.clear()
+                run_due(workflows, store, now, post, only_due=False)
+            elif int(now // 60) != last:
+                last = int(now // 60)
+                run_due(workflows, store, now, post)
+        except Exception as e:  # the timer must go on
+            sys.stderr.write(f"scheduler: {e.__class__.__name__}\n")
+
+
 def record_of(rid, model, r, status, claims, **more):
     return {"id": rid, "model": model, "trigger": "chat", "status": status, "created": int(time.time()),
             "requester": {"sub": claims.get("sub", ""), "name": r.values["requester"]},
@@ -503,6 +574,9 @@ def main():
     Handler.workflows = load_workflows(os.environ.get("CATALOG", "/etc/agent/catalog.json"))
     Handler.store = History.store = Store(STATE_DIR)
     History.workflows = Handler.workflows
+    wake = threading.Event()
+    signal.signal(signal.SIGUSR1, lambda *_: wake.set())  # run every scheduled workflow now (the e2e smoke)
+    threading.Thread(target=scheduler, args=(Handler.workflows, Handler.store, wake), daemon=True).start()
     threading.Thread(target=agent.ThreadingHTTPServer(("0.0.0.0", HISTORY_PORT), History).serve_forever, daemon=True).start()
     agent.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 

@@ -451,7 +451,7 @@ def outputs(root=ROOT):
     realm_text = realm((root / REALM).read_text(), hosted, root)
     flows = workflows.load(root)
     out = {f"{COMPONENT}/kustomization.yaml": kustomization(names, bool(flows)), REALM: realm_text}
-    out[CHAT_MODELS] = chat_models(root, names, flows)
+    out[CHAT_MODELS] = chat_models(root, names, workflows.chat(flows))
     out.update(workflows.outputs(root))
     for n, h in hosted.items():
         out[f"{COMPONENT}/{n}.yaml"] = manifest(n, h, root)
