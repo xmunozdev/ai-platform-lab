@@ -211,6 +211,14 @@
     "meta": {}
   },
   {
+    "id": "workflow-leave-request",
+    "name": "workflow-leave-request",
+    "params": {
+      "model_controls": {}
+    },
+    "meta": {}
+  },
+  {
     "id": "workflow-team-absences",
     "name": "workflow-team-absences",
     "params": {

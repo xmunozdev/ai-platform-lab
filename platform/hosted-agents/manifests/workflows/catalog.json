@@ -1,6 +1,33 @@
 {
   "_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
   "workflows": {
+    "workflow-leave-request": {
+      "name": "leave-request",
+      "description": "Book an employee's leave once a manager has approved it",
+      "role": "employee",
+      "maxSteps": 3,
+      "steps": [
+        {
+          "id": "approval",
+          "approval": {
+            "role": "manager",
+            "text": "Leave for {{requester}} from {{start}} to {{end}}"
+          }
+        },
+        {
+          "id": "book",
+          "tool": "book_absence",
+          "args": {
+            "employee": "{{requester}}",
+            "start": "{{start}}",
+            "end": "{{end}}",
+            "requester": "{{requester}}",
+            "approver": "{{approver}}"
+          }
+        }
+      ],
+      "identity": "workflow-leave-request"
+    },
     "workflow-team-absences": {
       "name": "team-absences",
       "description": "Read the manager's team absences and summarise them",

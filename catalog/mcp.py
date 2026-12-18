@@ -36,6 +36,8 @@ WRITE_VERB = re.compile(r"^(create|edit|update|delete|add|transition|manage|move
 WRITE_TOOLS = {"create_branch": "branch", "create_or_update_file": "branch", "push_files": "branch",
                "create_pull_request": "head"}
 WRITE_BRANCH = "coder/"
+# Tools of the workflows server that change a run's state (ADR 0042): access write, never a workflow step.
+DECISIONS = {"approve", "reject"}
 # A write tool of a workflow's own identity (ADR 0042): every role it names starts with WORKFLOW_ROLE, a
 # realm role only a workflow's client holds, so the gateway never lists or lets through a user's call.
 WORKFLOW_ROLE = "workflow-"
@@ -157,6 +159,8 @@ def load(path, root=ROOT):
         if t.get("access") == "write" and workflow_only(t):
             if linked(s):
                 raise err("a workflow's write tool is not on a linkedAccount server", n)
+        elif t.get("access") == "write" and n in DECISIONS and not linked(s):
+            pass
         elif t.get("access") == "write":
             if n not in WRITE_TOOLS or not linked(s):
                 raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037), "
