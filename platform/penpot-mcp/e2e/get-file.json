@@ -1,0 +1,366 @@
+{
+ "id": "7e2e0000-0000-4000-8000-0000000000f1",
+ "name": "Leave request",
+ "projectId": "7e2e0000-0000-4000-8000-0000000000a1",
+ "data": {
+  "pages": [
+   "7e2e0000-0000-4000-8000-000000000001",
+   "7e2e0000-0000-4000-8000-00000000000f"
+  ],
+  "pagesIndex": {
+   "7e2e0000-0000-4000-8000-000000000001": {
+    "id": "7e2e0000-0000-4000-8000-000000000001",
+    "name": "Screens",
+    "objects": {
+     "00000000-0000-0000-0000-000000000000": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "type": "frame",
+      "name": "Root Frame"
+     },
+     "7e2e0000-0000-4000-8000-000000000002": {
+      "id": "7e2e0000-0000-4000-8000-000000000002",
+      "type": "frame",
+      "name": "Leave request",
+      "frameId": "00000000-0000-0000-0000-000000000000"
+     },
+     "7e2e0000-0000-4000-8000-000000000003": {
+      "id": "7e2e0000-0000-4000-8000-000000000003",
+      "type": "text",
+      "name": "Contoso Iberia \u00b7 HR",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Contoso Iberia \u00b7 HR"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000004": {
+      "id": "7e2e0000-0000-4000-8000-000000000004",
+      "type": "text",
+      "name": "Request leave",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Request leave"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000005": {
+      "id": "7e2e0000-0000-4000-8000-000000000005",
+      "type": "text",
+      "name": "Leave type",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Leave type"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000006": {
+      "id": "7e2e0000-0000-4000-8000-000000000006",
+      "type": "text",
+      "name": "Annual leave",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Annual leave"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000007": {
+      "id": "7e2e0000-0000-4000-8000-000000000007",
+      "type": "text",
+      "name": "Start date",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Start date"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000008": {
+      "id": "7e2e0000-0000-4000-8000-000000000008",
+      "type": "text",
+      "name": "2026-03-02",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "2026-03-02"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-000000000009": {
+      "id": "7e2e0000-0000-4000-8000-000000000009",
+      "type": "text",
+      "name": "End date",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "End date"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-00000000000a": {
+      "id": "7e2e0000-0000-4000-8000-00000000000a",
+      "type": "text",
+      "name": "2026-03-06",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "2026-03-06"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-00000000000b": {
+      "id": "7e2e0000-0000-4000-8000-00000000000b",
+      "type": "text",
+      "name": "Your manager approves each request.",
+      "frameId": "7e2e0000-0000-4000-8000-000000000002",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Your manager approves each request."
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-00000000000c": {
+      "id": "7e2e0000-0000-4000-8000-00000000000c",
+      "type": "frame",
+      "name": "Request sent",
+      "frameId": "00000000-0000-0000-0000-000000000000"
+     },
+     "7e2e0000-0000-4000-8000-00000000000d": {
+      "id": "7e2e0000-0000-4000-8000-00000000000d",
+      "type": "text",
+      "name": "Request sent",
+      "frameId": "7e2e0000-0000-4000-8000-00000000000c",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Request sent"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "7e2e0000-0000-4000-8000-00000000000e": {
+      "id": "7e2e0000-0000-4000-8000-00000000000e",
+      "type": "text",
+      "name": "Luis Martinez will review it.",
+      "frameId": "7e2e0000-0000-4000-8000-00000000000c",
+      "content": {
+       "type": "root",
+       "children": [
+        {
+         "type": "paragraph-set",
+         "children": [
+          {
+           "type": "paragraph",
+           "children": [
+            {
+             "text": "Luis Martinez will review it."
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "7e2e0000-0000-4000-8000-00000000000f": {
+    "id": "7e2e0000-0000-4000-8000-00000000000f",
+    "name": "Components",
+    "objects": {
+     "00000000-0000-0000-0000-000000000000": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "type": "frame",
+      "name": "Root Frame"
+     }
+    }
+   }
+  },
+  "components": {
+   "7e2e0000-0000-4000-8000-000000000010": {
+    "name": "Primary button",
+    "path": "Buttons"
+   }
+  },
+  "colors": {
+   "7e2e0000-0000-4000-8000-000000000011": {
+    "name": "Brand blue",
+    "path": "Brand",
+    "color": "#0078d4",
+    "opacity": 1
+   },
+   "7e2e0000-0000-4000-8000-000000000012": {
+    "name": "Surface",
+    "path": "Neutral",
+    "color": "#f3f2f1",
+    "opacity": 1
+   },
+   "7e2e0000-0000-4000-8000-000000000013": {
+    "name": "Text",
+    "path": "Neutral",
+    "color": "#201f1e",
+    "opacity": 1
+   },
+   "7e2e0000-0000-4000-8000-000000000014": {
+    "name": "Error",
+    "path": "Status",
+    "color": "#a4262c",
+    "opacity": 1
+   }
+  },
+  "typographies": {
+   "7e2e0000-0000-4000-8000-000000000015": {
+    "name": "Title",
+    "path": "Headings",
+    "fontFamily": "Inter",
+    "fontSize": "28",
+    "fontWeight": "700"
+   },
+   "7e2e0000-0000-4000-8000-000000000016": {
+    "name": "Label",
+    "path": "Body",
+    "fontFamily": "Inter",
+    "fontSize": "14",
+    "fontWeight": "600"
+   },
+   "7e2e0000-0000-4000-8000-000000000017": {
+    "name": "Body",
+    "path": "Body",
+    "fontFamily": "Inter",
+    "fontSize": "16",
+    "fontWeight": "400"
+   }
+  }
+ }
+}

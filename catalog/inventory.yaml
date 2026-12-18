@@ -31,13 +31,13 @@ agents:
     hosted: {model: coder, maxToolCalls: 8}
   contoso-coder:
     owner: ai-platform
-    tools: [github, web-search]
+    tools: [github, penpot, web-search]
     skills: [web-research]
     tier: internal
-    purpose: Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)
+    purpose: Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges)
     risk: limited
     oversight: human-in-the-loop
-    reviewed: 2026-12-14
+    reviewed: 2026-12-17
     hosted: {model: coder, maxToolCalls: 10, role: developer, linkedAccount: github}
   jira-digest:
     owner: ai-platform

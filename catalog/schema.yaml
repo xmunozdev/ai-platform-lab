@@ -8,10 +8,13 @@ mcp:  # catalog/mcp/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR
   tier: internal (we run it) or external (a vendor runs it).
   dataClass: Highest class of data its tools return (public, internal, confidential, restricted); an agent's class is the highest of its servers'.
   url: Where the gateway reaches the server (http(s)://host[:port]/path), never with credentials.
-  auth: How the gateway authenticates to the server - obo, secret, or none (public data only).
+  auth: How the server is authenticated to - obo, secret (gateway sends it), service (the server holds it), linkedAccount, or none (public data only).
   auth.obo: On-behalf-of - the gateway exchanges the caller's token for one meant for the server.
   auth.obo.audience: Keycloak client the exchanged token is issued for (its aud).
   auth.linkedAccount: The caller's own token for this realm identity provider, sent by a hosted agent that fetched it (only that server gets it; only those agents may call its tools).
+  auth.service: The server holds its own service credential (one identity over fake data); the gateway sends nothing and only the agents listing its tools may call them.
+  auth.service.name: Name of the Secret the server's pod reads its credential from, made by the owner.
+  auth.service.key: Key in that Secret holding the credential.
   auth.secret: A static credential the gateway sends, from a Kubernetes Secret named here (never inline).
   auth.secret.name: Name of that Secret, made by the owner.
   auth.secret.key: Key in that Secret holding the credential.

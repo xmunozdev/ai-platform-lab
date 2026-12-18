@@ -221,7 +221,7 @@ class McpCatalogTests(unittest.TestCase):
             return {t["name"]: sorted(t["agents"]) for t in mcp.tools(mcp.load_all(self.tmp))}
         before = granted()
         self.assertEqual(before["get_salary_bands"], ["contoso-assistant"])
-        self.edit(mcp.INVENTORY, "tools: [github, web-search]", "tools: [github, web-search, contoso-hr:get_salary_bands]")
+        self.edit(mcp.INVENTORY, "tools: [github, penpot, web-search]", "tools: [github, penpot, web-search, contoso-hr:get_salary_bands]")
         after = granted()
         self.assertEqual(after["get_salary_bands"], ["contoso-assistant", "contoso-coder"])
         self.assertEqual({k: v for k, v in after.items() if k != "get_salary_bands"},
@@ -231,12 +231,22 @@ class McpCatalogTests(unittest.TestCase):
         self.inventory_rejects("tools: 'contoso-hrr:get_team_absences': no server 'contoso-hrr'", "tools: [atlassian, contoso-hr:get_team_absences,",
                                "tools: [atlassian, contoso-hrr:get_team_absences,")
         self.setUp()
-        self.inventory_rejects("tools: 'github:get_meh': server github has no tool 'get_meh'", "tools: [github, web-search]",
-                               "tools: [github:get_meh, web-search]")
+        self.inventory_rejects("tools: 'github:get_meh': server github has no tool 'get_meh'", "tools: [github, penpot, web-search]",
+                               "tools: [github:get_meh, penpot, web-search]")
 
     def test_a_linked_account_tool_no_agent_has_is_rejected(self):
-        self.inventory_rejects("auth linkedAccount needs an agent with it", "tools: [github, web-search]",
-                               "tools: [github:create_branch, web-search]")
+        self.inventory_rejects("auth linkedAccount needs an agent with it", "tools: [github, penpot, web-search]",
+                               "tools: [github:create_branch, penpot, web-search]")
+
+    def test_a_service_tool_no_agent_has_is_rejected(self):
+        self.inventory_rejects("auth service needs an agent with it", "tools: [github, penpot, web-search]", "tools: [github, web-search]")
+
+    def test_a_service_server_is_called_only_by_the_agents_listing_it(self):
+        servers = mcp.load_all(self.tmp)
+        rule = "\n".join(mcp.allowlist(servers, hosted=["contoso-assistant", "contoso-coder"]))
+        self.assertIn('"list_designs",', rule)
+        self.assertIn('jwt.azp in ["contoso-coder"]', rule.split('"get_design_tokens"')[1].split("- |-")[0])
+        self.assertNotIn("list_designs", [t["name"] for t in mcp.own_tools(servers)])
 
     def add_skill(self, tools, name="team-view"):
         d = self.tmp / "catalog/skills" / name

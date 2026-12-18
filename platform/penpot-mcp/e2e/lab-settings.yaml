@@ -1,0 +1,6 @@
+# e2e only: the owner's lab-settings ConfigMap key for the fake team, matching the stand-in's files. In
+# flux-system, where Flux reads substituteFrom, so install.sh applies this file on its own.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: lab-settings, namespace: flux-system}
+data: {PENPOT_TEAM_ID: 7e2e0000-0000-4000-8000-0000000000e2}

@@ -1,0 +1,55 @@
+# penpot-mcp: our MCP server, Streamable HTTP (stateless, JSON) on :8080/mcp, three read-only tools over one
+# Penpot team (catalog `auth: service`). It holds the only Penpot credential, the owner's Secret penpot-token
+# (key token); the gateway authenticates the user, lets only contoso-coder call the tools and is the only
+# caller (network-policies.yaml). PENPOT_TEAM_ID comes from ConfigMap flux-system/lab-settings. Code: app/. The tag
+# names the image; .github/workflows/penpot-mcp-image.yml pushes it from main and never overwrites a tag.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: penpot-mcp, namespace: tools}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: penpot-mcp, namespace: tools, labels: {app: penpot-mcp}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector: {matchLabels: {app: penpot-mcp}}
+  template:
+    metadata:
+      labels:
+        app: penpot-mcp
+    spec:
+      serviceAccountName: penpot-mcp
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: penpot-mcp
+          image: ghcr.io/xmunozdev/penpot-mcp:0.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: PENPOT_TEAM_ID, value: "${PENPOT_TEAM_ID}"}
+            - name: PENPOT_TOKEN
+              valueFrom: {secretKeyRef: {name: penpot-token, key: token}}
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: penpot-mcp, namespace: tools}
+spec:
+  selector: {app: penpot-mcp}
+  ports: [{name: http, port: 8080, targetPort: http}]

@@ -38,12 +38,12 @@ _spec.loader.exec_module(ci)
 
 
 def catalog():
-    """{tool: (target, roles)} from catalog/mcp/*.yaml; a linkedAccount server's tools are only
+    """{tool: (target, roles)} from catalog/mcp/*.yaml; a linkedAccount or service server's tools are only
     its hosted agents' (the gateway refuses them to an eval identity), so not listed."""
     out = {}
     for f in sorted(CATALOG.glob("*.yaml")):
         text = f.read_text(encoding="utf-8")
-        if re.search(r"^ +linkedAccount:", text, re.M):
+        if re.search(r"^ +(linkedAccount|service):", text, re.M):
             continue
         target = re.search(r"^target: *(\S+)", text, re.M).group(1)
         for name, roles in TOOL.findall(text):

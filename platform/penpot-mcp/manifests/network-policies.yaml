@@ -1,0 +1,39 @@
+# penpot-mcp traffic on top of the tools and platform default-deny. DNS comes from infra/k3s.
+#
+# Only the lab-gateway proxy in platform may connect (it authenticates the user and applies the
+# tool allowlist). Egress: public :443 only (Penpot's cloud); private, CGNAT, link-local and loopback
+# ranges excluded, so it can't reach the cluster, the node or a metadata endpoint. NetworkPolicies
+# can't match hostnames (ADR 0012).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: penpot-mcp, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: penpot-mcp}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
+          podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]
+---
+# The lab-gateway proxy may send to penpot-mcp (its own policy, platform/agentgateway, allows the
+# rest; policies add up). Shipped here so the gateway gains this path only with the server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-gateway-to-penpot-mcp, namespace: platform}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: penpot-mcp}}
+      ports: [{port: 8080, protocol: TCP}]

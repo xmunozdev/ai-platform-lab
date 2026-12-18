@@ -1,0 +1,10 @@
+# e2e only: the Penpot stand-in with the fake design's data, the fake token and the policies the smoke needs,
+# applied before manifests/. Each object sets its own namespace (tools, agents); lab-settings.yaml (flux-system)
+# is applied on its own by install.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [mock.yaml, network-policies.yaml, secrets.yaml]
+configMapGenerator:
+  - name: penpot-mock
+    namespace: tools
+    files: [nginx.conf, get-projects.json, get-project.json, get-project-files.json, get-file.json, get-file-tokens.json]

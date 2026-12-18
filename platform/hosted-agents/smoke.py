@@ -30,7 +30,8 @@ neither listed nor reaches GitHub; a write to main and a workflow under .github/
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
 Workflows (platform/hosted-agents/manifests/workflows): Luis's workflow-team-absences answers with both steps done, Marta gets 403.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
-her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call."""
+her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
+Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
 import html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
@@ -359,6 +360,19 @@ s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub t
          control="search_pull_requests" in listed and '"tools"' in own_list,
          blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,
          why=f"azp {jwt_claims(own).get('azp')!r}: {own_call[-160:]}")
+
+# Penpot tools (catalog/mcp/penpot.yaml): the server holds its own service token; only contoso-coder's token may call them.
+code, answer, called = coder("marta", "Use list_designs")
+design = s.check("Marta asking contoso-coder to use list_designs gets 'Leave request' from Penpot",
+                 code == 200 and called == "list_designs" and "Leave request" in str(answer),
+                 f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+cc_list = mcp_tool(agent_token("contoso-coder"))
+pp_own, pp_ca = mcp_tool(own, "list_designs"), mcp_tool(ca_tok, "list_designs")
+pp_ctl = design and '"list_designs"' in cc_list
+s.denial("Marta's own lab-gateway token is offered no Penpot tool and can't call list_designs",
+         control=pp_ctl, blocked='"list_designs"' not in mcp_tool(own) and "Leave request" not in pp_own, why=pp_own[-160:])
+s.denial("Marta's token exchanged by contoso-assistant is offered no Penpot tool and can't call list_designs",
+         control=pp_ctl, blocked='"list_designs"' not in mcp_tool(ca_tok) and "Leave request" not in pp_ca, why=pp_ca[-160:])
 
 # GitHub writes: contoso-coder's token only, only to coder/ branches; merge is never offered.
 MOCK = "http://rovo-mcp-mock.platform.svc:8080"

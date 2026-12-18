@@ -49,7 +49,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   and agents.
   *Verify:* the builder's hr-helper PR merges and answers with no owner step but the approval;
   Marta's coding question to contoso-assistant is answered by contoso-coder, Ana's is refused.
-- **11b Design tool (Penpot)** — contoso-coder reads fake Contoso designs (pages, frames, text,
+- **11b Design tool (Penpot)** (ADR 0044) — contoso-coder reads fake Contoso designs (pages, frames, text,
   design tokens) from Penpot's free cloud through our read-only MCP server behind `/mcp`. Penpot
   has no OAuth for third-party apps, so the server holds one service token of a lab-only account,
   pinned to one team; the design file is generated from Git. Figma's remote MCP server accepts only

@@ -1,8 +1,9 @@
 # penpot-mcp
 
 Read-only Penpot designs as three `/mcp` tools: our MCP server in front of Penpot's cloud API,
-holding one service token (like APIM in front of a SaaS API that has no user OAuth). Image only
-for now; the Deployment and catalog entry come later. Deps: none.
+holding one service token (like APIM in front of a SaaS API that has no user OAuth). Catalog
+`auth: service`: the gateway sends no credential, and only contoso-coder (inventory `tools`) may
+call the tools; a person's own token and other agents get none. Deps: `agentgateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on `:8080/mcp`.
   Code `app/`; unit tests (against a Penpot stand-in) run in the image build.
@@ -16,10 +17,15 @@ for now; the Deployment and catalog entry come later. Deps: none.
   `PENPOT_TOKEN` (a Secret) and never appears in answers, errors or logs. `PENPOT_URL` defaults to
   `https://design.penpot.app`.
 
+Only the `lab-gateway` proxy connects; egress is public :443 (private ranges excluded). e2e: an nginx
+stand-in (`e2e/`, from the fake design) answers only the fake token. Owner config: Secret `penpot-token`
+(key `token`, `tools`) and `PENPOT_TEAM_ID` in `flux-system/lab-settings`; `check-secret.sh` names what is missing.
+
 ## Image
 
 `ghcr.io/xmunozdev/penpot-mcp:<tag>`, tag set in `.github/workflows/penpot-mcp-image.yml` (guarded).
-It pushes from `main` and never overwrites a tag; the digest is in the job summary.
+It pushes from `main` and never overwrites a tag; the digest is in the job summary. The Deployment
+pins `:0.1.0`.
 
 ## Gotchas
 
@@ -27,8 +33,8 @@ It pushes from `main` and never overwrites a tag; the digest is in the job summa
   on `/api/rpc/command/<name>` with JSON (camelCase keys in answers).
 - `get-file-tokens` needs Penpot ≥ 2.20; on 400/404 the tokens field is empty, other errors fail.
   Redirects are never followed (the token would go along).
-- Changing `app/`: bump the tag in the workflow. The stand-in is not Penpot's real encoding: read one
-  real file from the laptop and record what differs here.
+- Changing `app/`: bump the tag in the workflow and the Deployment. The stand-in is not Penpot's real
+  encoding: read one real file from the laptop and record what differs here.
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff`.
 
 Docs: https://help.penpot.app/technical-guide/integration/ · https://py.sdk.modelcontextprotocol.io/v2/

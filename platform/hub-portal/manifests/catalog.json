@@ -35,8 +35,8 @@
    },
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
-   "purpose": "Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
-   "reviewed": "2026-12-14",
+   "purpose": "Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
+   "reviewed": "2026-12-17",
    "risk": "limited",
    "tier": "internal"
   },
@@ -297,6 +297,47 @@
       "contoso-coder"
      ],
      "name": "create_pull_request",
+     "roles": [
+      "developer"
+     ]
+    }
+   ]
+  },
+  {
+   "auth": "its own Secret penpot-token",
+   "dataClass": "internal",
+   "description": "Read-only designs (pages, frames, texts, design tokens) of the Contoso team in Penpot (fake data)",
+   "owner": "ai-platform",
+   "target": "penpot",
+   "tier": "external",
+   "title": "Penpot",
+   "tools": [
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "list_designs",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "get_design",
+     "roles": [
+      "developer"
+     ]
+    },
+    {
+     "access": "read",
+     "agents": [
+      "contoso-coder"
+     ],
+     "name": "get_design_tokens",
      "roles": [
       "developer"
      ]

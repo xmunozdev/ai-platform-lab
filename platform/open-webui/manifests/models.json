@@ -75,7 +75,7 @@
         },
         "contoso-coder": {
           "label": "contoso-coder",
-          "description": "Coding help for developers, with public web research and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
+          "description": "Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges)",
           "default": "on",
           "options": {
             "on": {
@@ -123,6 +123,29 @@
               "params": {
                 "agent_tools": {
                   "github": false
+                }
+              }
+            }
+          }
+        },
+        "penpot": {
+          "label": "Penpot",
+          "description": "Read-only designs (pages, frames, texts, design tokens) of the Contoso team in Penpot (fake data)",
+          "default": "on",
+          "options": {
+            "on": {
+              "label": "On",
+              "params": {
+                "agent_tools": {
+                  "penpot": true
+                }
+              }
+            },
+            "off": {
+              "label": "Off",
+              "params": {
+                "agent_tools": {
+                  "penpot": false
                 }
               }
             }

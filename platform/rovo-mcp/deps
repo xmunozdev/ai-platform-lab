@@ -3,3 +3,4 @@ platform/observability # OTel collector and the Jaeger stand-in for the MCP span
 platform/keycloak # token endpoint of the contoso-hr exchange (lab-gateway-exchange)
 platform/contoso-hr # the second MCP target
 platform/web-search # the third MCP target
+platform/penpot-mcp # the fourth MCP target
