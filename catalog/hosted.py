@@ -124,7 +124,7 @@ def catalog(root, name):
 def manifest(name, h, root=ROOT, runtime="agent.py", intro=None, models=None, state=None):
     """The agent's Deployment, Service and NetworkPolicies, and its gateway models (by default one,
     named like the agent). runtime: the script of /etc/agent the pod runs; intro: its comment; state: a directory
-    on a small PersistentVolumeClaim the pod keeps its state in (then one pod at a time: strategy Recreate)."""
+    on a small PersistentVolumeClaim the pod keeps its state in (then one pod at a time: the old pod stops before the new one starts)."""
     linked = h.get("linkedAccount")
     link_env = (f"            - {{name: LINKED_ACCOUNT, value: {linked}}}\n"
                 f"            - {{name: LINK_ANSWER, value: \"Link {identity_providers(root)[linked]}: {LINKED_ACCOUNTS_URL}\"}}\n"
@@ -135,7 +135,7 @@ def manifest(name, h, root=ROOT, runtime="agent.py", intro=None, models=None, st
 # token, audience {ISSUER}: no Secret) for their aud
 # lab-gateway token, and calls model {h['model']} and /mcp on lab-gateway's listener http with it.
 {f"# With the same client it fetches the caller's stored {linked} token (Keycloak's brokering API V2)" + chr(10) + "# for the run, or answers LINK_ANSWER when there is none." + chr(10) if linked else ""}"""
-    strategy = "\n  strategy: {type: Recreate, rollingUpdate: null}  # the claim is ReadWriteOnce: the old pod goes first" if state else ""
+    strategy = "\n  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}  # the claim is ReadWriteOnce: the old pod goes first" if state else ""
     fs_group = "\n        fsGroup: 10001" if state else ""
     state_env = f"\n            - {{name: STATE_DIR, value: {state}}}" if state else ""
     state_mount = f"\n            - {{name: state, mountPath: {state}}}" if state else ""
