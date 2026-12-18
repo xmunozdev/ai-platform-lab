@@ -22,7 +22,7 @@ HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
 MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
               "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
-WF_TOOLS = {"list_pending_approvals", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
+WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
 # The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
 ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
@@ -268,8 +268,8 @@ s.on_exit(lambda: ct.adm("DELETE", "/clients/" + (ct._client_id(wf_name) or "x")
 wf = workflow_token()
 msg = run("book_absence", booking, token=wf)[2] if wf else None
 try:  # the returned row, not any older one: the VM's contoso-hr keeps bookings until it restarts
-    made = msg["result"]["structuredContent"]["id"] if not msg["result"].get("isError") else ""
-except (KeyError, TypeError):
+    made = json.loads(msg["result"]["content"][0]["text"])["id"] if not msg["result"].get("isError") else ""
+except (KeyError, TypeError, IndexError, ValueError):
     made = ""
 mine = rows(run("get_my_absences", {}, token=ct.token())[2]) or []
 booked = s.check("a workflow identity's book_absence through /mcp books Marta's leave, which her get_my_absences then shows",
@@ -401,7 +401,8 @@ before = calls()
 st, _, msg = run("searchConfluence", {"cql": "UNAVAILABLE"})
 n = calls().get("searchConfluence", 0) - before.get("searchConfluence", 0)
 s.denial("a tools/call whose server answers 503 reaches it once and the client gets the error",
-         control=tried == ("mock groq-qwen-27b", ["429", "200"]),
+         control=bool(tried) and tried[0] == "mock groq-qwen-27b" and tried[1].count("429") == 1
+         and tried[1][tried[1].index("429") + 1] == "200",  # the guard webhook's own calls are 200s around it
          blocked=n == 1 and "auth-ok" not in text(msg) and (st >= 400 or "error" in (msg or {})),
          why=f"{n} call(s), {st} {str(msg)[:120]}", control_why=f"a model request on /mcp's listener got no retry after a 429: {tried}")
 

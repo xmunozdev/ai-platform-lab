@@ -334,7 +334,7 @@ s.check("adding a skill opens one portal/ PR with its SKILL.md, inventory line a
 before = len(writes())
 r = post("/skills", "name=meeting-minutes&description=Minutes&owner=ai-platform&tools=web-search%3Anot-a-tool&instructions=Write.")
 s.denial("a skill with an unknown tool is refused with a message and opens no PR", control=skill_pr,
-         blocked=r is not None and r.st == 400 and "unknown tool" in r.body and not writes()[before:],
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="adding a valid skill opened no PR")
 before = len(writes())
 r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+approves&trigger=chat&role=employee"
@@ -351,7 +351,7 @@ flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(tre
 s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file, the runner's files and its Keycloak client",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
-r = post("/workflows", "name=hr-leave-bad&description=Bad&trigger=chat&role=employee&step_id=&step_kind=tool&step_target=get_salary_moon&step_text=")
+r = post("/workflows", "name=hr-leave-bad&description=Bad&trigger=chat&role=employee&step_id=peek&step_kind=tool&step_target=get_salary_moon&step_text=a%3Db")  # blank fields are dropped by the form parser
 s.denial("a workflow with an unknown tool is refused with a message and opens no PR", control=flow_pr,
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-leave-demo opened no PR")
@@ -373,7 +373,7 @@ s.denial("a realm-contoso user's token gets lab-admin's login, never a page (not
 # With a session, the user is the session's: a client's own X-Forwarded-Email is replaced.
 r = br.get("user", "-H", "X-Forwarded-Email: someone-else@contoso.example", f"https://{HUB}/") if step == "home" else None
 s.check("a forged X-Forwarded-Email doesn't change who the portal shows as signed in",
-        r is not None and r.st == 200 and f"<small>{EMAIL}</small>" in r.body and "someone-else" not in r.body,
+        r is not None and r.st == 200 and f"<b>{EMAIL}</b>" in r.body and "someone-else" not in r.body,
         r.brief() if r else "no session")
 
 # ---------------------------------------------------------------- read-only, edge-only

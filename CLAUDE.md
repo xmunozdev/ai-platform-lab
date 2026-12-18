@@ -24,6 +24,7 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 - Work quietly. Report the result and blockers only, a few lines.
 - PR/issue bodies ≤ 10 lines. Code, comments, check names and docs say what is true now: no
   issue or AC numbers, no history (`check.sh` enforces). Issue numbers go in commits and PRs.
+- PR CI runs no smoke: a new model, tool, menu or workflow can break another component's `smoke.py` list. Grep its name in every `smoke.py`.
 - Don't repeat CI: run `scripts/check.sh` before pushing; let CI run e2e (run it locally only
   to debug a red e2e).
 - **Learn once:** when CI, review or the owner catches a mistake that could recur, add one line
