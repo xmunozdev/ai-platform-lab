@@ -49,6 +49,12 @@ spec:
           protocol: StreamableHTTP
           policies:
             tls: {}
+      - name: penpot
+        static:
+          host: penpot-mcp.tools.svc.cluster.local
+          port: 8080
+          path: /mcp
+          protocol: StreamableHTTP
       - name: web-search
         static:
           host: web-search.tools.svc.cluster.local

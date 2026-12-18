@@ -1,0 +1,18 @@
+# Applies manifests/: the server (Deployment, Service) and its NetworkPolicies. ${PENPOT_TEAM_ID} comes
+# from ConfigMap lab-settings in flux-system (the owner's; missing key → not Ready, naming it); any other
+# literal ${…} in manifests/ must be written $${…}. wait: Ready once the Deployment is Available. Orphan:
+# removing this object deletes nothing. The image comes from GHCR (public package, no pull Secret).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: penpot-mcp}
+spec:
+  dependsOn: [{name: agentgateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/penpot-mcp/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  postBuild:
+    substituteFrom: [{kind: ConfigMap, name: lab-settings}]
+  interval: 10m
+  timeout: 5m

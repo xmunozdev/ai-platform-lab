@@ -1,0 +1,38 @@
+# e2e only. penpot-mcp reaches the Penpot stand-in (both sides), and a smoke helper pod in agents
+# with its own egress to penpot-mcp: when it can't connect, penpot-mcp's ingress rule stopped it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: penpot-mcp-to-penpot-mock, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: penpot-mcp}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: penpot-mock}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: penpot-mock, namespace: tools}
+spec:
+  podSelector:
+    matchLabels: {app: penpot-mock}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: penpot-mcp}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control-penpot-mcp, namespace: agents}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: penpot-mcp-egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tools}}
+          podSelector: {matchLabels: {app: penpot-mcp}}
+      ports: [{port: 8080, protocol: TCP}]

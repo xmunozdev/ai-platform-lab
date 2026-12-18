@@ -16,6 +16,7 @@ resources:
   - ../../../platform/public-gateway/flux
   - ../../../platform/contoso-hr/flux
   - ../../../platform/web-search/flux
+  - ../../../platform/penpot-mcp/flux
   - ../../../platform/kagent-crds/flux
   - ../../../platform/kagent/flux
   - ../../../platform/jira-digest/flux

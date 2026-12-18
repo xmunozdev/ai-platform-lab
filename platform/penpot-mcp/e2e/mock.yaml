@@ -1,0 +1,45 @@
+# Penpot stand-in (e2e only): nginx answering Penpot's RPC read commands from the fake design's
+# files (nginx.conf). The e2e Flux overlay points penpot-mcp's PENPOT_URL here (k3d has no internet).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: penpot-mock, namespace: tools, labels: {app: penpot-mock}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  selector: {matchLabels: {app: penpot-mock}}
+  template:
+    metadata: {labels: {app: penpot-mock}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.30.6-alpine
+          ports: [{name: http, containerPort: 8080}]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 2}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: conf, mountPath: /srv/get-projects.json, subPath: get-projects.json}
+            - {name: conf, mountPath: /srv/get-project.json, subPath: get-project.json}
+            - {name: conf, mountPath: /srv/get-project-files.json, subPath: get-project-files.json}
+            - {name: conf, mountPath: /srv/get-file.json, subPath: get-file.json}
+            - {name: conf, mountPath: /srv/get-file-tokens.json, subPath: get-file-tokens.json}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, configMap: {name: penpot-mock}}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: penpot-mock, namespace: tools}
+spec:
+  selector: {app: penpot-mock}
+  ports: [{name: http, port: 8080, targetPort: http}]

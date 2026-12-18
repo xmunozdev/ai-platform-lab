@@ -35,6 +35,7 @@ flowchart LR
     hub["portal: hub portal<br/>oauth2-proxy + app · forms open PRs"]
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
     ws["tools: web-search MCP + SearXNG"]
+    pp["tools: penpot-mcp<br/>own service token"]
     otel["observability: OTel collector"]
   end
 
@@ -53,6 +54,7 @@ flowchart LR
   gw -- "token exchange" --> hr
   hr -- "JWKS" --> kc
   gw -- "no credential" --> ws
+  gw -- "contoso-coder only" --> pp
   gw -- "JWKS" --> kc
   gw -- "traces · metrics" --> otel --> graf
   ka -- "chat key" --> gw
@@ -74,9 +76,10 @@ flowchart LR
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
 | `platform/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
-| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge) and web-search; 16 read and 4 write tools | MCP gateway, PEP |
+| `platform/rovo-mcp` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); 19 read and 4 write tools | MCP gateway, PEP |
 | `platform/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
+| `platform/penpot-mcp` | Our MCP server: three read-only tools over one pinned Penpot team (`list_designs`, `get_design`, `get_design_tokens`), labelled untrusted; holds the one service token | APIM in front of a SaaS API with no user OAuth |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `api.lab`, `lab.xmunoz.dev` (+ `auth.lab/eval`) | Front Door / App Gateway |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles; users link GitHub, whose token Keycloak stores for `contoso-coder` only) | Entra ID (+ APIM credential manager) |
@@ -141,7 +144,7 @@ flowchart LR
   (CI's eval identities, ADR 0030). Keycloak's admin console and realm `master` are at `auth.lab/admin`
   (TOTP, brute-force lockout; ADR 0033). A fallback gateway path and Keycloak's Service are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
-- **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80),
+- **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80), penpot-mcp,
   Keycloak (GitHub, identity provider `github`), cert-manager, Flux source-controller (+ :22).
 - **Cross-namespace callers** carry the label the target admits: `lab.ai/keycloak-client`,
   `lab.ai/chat-client`, `lab.ai/gateway-client`, `lab.ai/gateway-chat-client`,
@@ -187,9 +190,10 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/landing | landing 16Mi/32Mi | 32 MiB |
 | platform/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
+| platform/penpot-mcp | penpot-mcp 64Mi/128Mi | 128 MiB |
 | platform/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
-| **All** (excl. Jobs) | | **5.78 GiB** |
+| **All** (excl. Jobs) | | **5.91 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -209,7 +213,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.7`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.8`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
@@ -217,6 +221,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
+| platform/penpot-mcp | – | `ghcr.io/xmunozdev/penpot-mcp:0.1.0` |
 | platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.0`, `searxng/searxng:2026.11.9-57ff753ad` |
 <!-- /generated -->
 

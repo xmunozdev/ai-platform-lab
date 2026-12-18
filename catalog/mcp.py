@@ -77,7 +77,7 @@ def inline_credentials(node, path=""):
     if isinstance(node, dict):
         for k, v in node.items():
             here = f"{path}.{k}" if path else str(k)
-            if here not in ("auth.secret", "auth.secret.name", "auth.secret.key") and SECRET_WORDS.search(str(k)):
+            if here not in ("auth.secret", "auth.secret.name", "auth.secret.key", "auth.service", "auth.service.name", "auth.service.key") and SECRET_WORDS.search(str(k)):
                 yield here
             yield from inline_credentials(v, here)
     elif isinstance(node, list):
@@ -143,9 +143,12 @@ def load(path, root=ROOT):
         pass  # the caller's own token: only hosted agents fetch it (load_all checks every tool has one)
     elif isinstance(a, dict) and a == {"secret": a.get("secret")} and isinstance(a["secret"], dict) and set(a["secret"]) == {"name", "key"}:
         pass
+    elif isinstance(a, dict) and a == {"service": a.get("service")} and isinstance(a["service"], dict) and set(a["service"]) == {"name", "key"} \
+            and all(isinstance(v, str) and v for v in a["service"].values()):
+        pass  # the server holds this Secret itself and the gateway sends nothing: only hosted agents may call its tools
     else:
         raise err("auth must be {obo: {audience: <client>}}, {secret: {name: <Secret>, key: <key>}}, "
-                  "{linkedAccount: <identity provider>} or none")
+                  "{linkedAccount: <identity provider>}, {service: {name: <Secret>, key: <key>}} or none")
     if not isinstance(s["tenantBinding"], bool):
         raise err("tenantBinding must be true or false")
     if not isinstance(s["tools"], list) or not s["tools"]:
@@ -266,11 +269,11 @@ def grant_tools(servers, agents):
                 if name not in t["agents"]:
                     t["agents"].append(name)
     for s in servers:
-        if linked(s):
+        if agent_only(s):
             bare = [t["name"] for t in s["tools"] if not t["agents"]]
             if bare:
-                raise CatalogError(f"catalog/mcp/{s['file']}: tool {bare[0]}: auth linkedAccount needs an agent with it in "
-                                   f"{INVENTORY} tools (only hosted agents hold the token)")
+                raise CatalogError(f"catalog/mcp/{s['file']}: tool {bare[0]}: auth {'linkedAccount' if linked(s) else 'service'} needs an agent "
+                                   f"with it in {INVENTORY} tools (only hosted agents may call it)")
 
 
 def tools(servers):
@@ -279,7 +282,7 @@ def tools(servers):
 
 def own_tools(servers):
     """The tools a person's own token may call: a linkedAccount server's are only its agents', a workflow's write tool only its own."""
-    return [t for s in servers if not linked(s) for t in s["tools"] if not workflow_only(t)]
+    return [t for s in servers if not agent_only(s) for t in s["tools"] if not workflow_only(t)]
 
 
 # --- generated blocks: each returns the lines between the markers, without indentation ---
@@ -304,6 +307,16 @@ def targets(servers):
     return out
 
 
+def service(s):
+    """The Secret name a `service` server's own pod holds (the gateway sends nothing), else None."""
+    return s["auth"]["service"]["name"] if isinstance(s["auth"], dict) and "service" in s["auth"] else None
+
+
+def agent_only(s):
+    """A server whose credential only hosted agents' calls may use: a linked account's or the service's."""
+    return bool(linked(s) or service(s))
+
+
 def linked(s):
     """The identity provider alias of a `linkedAccount` server, else None."""
     return s["auth"].get("linkedAccount") if isinstance(s["auth"], dict) else None
@@ -321,7 +334,7 @@ def allowlist(servers, hosted=()):
     for s in servers:
         for t in s["tools"]:
             refused = tuple(a for a in sorted(hosted) if a not in t.get("agents", []))
-            only = tuple(sorted(t["agents"])) if linked(s) else ()
+            only = tuple(sorted(t["agents"])) if agent_only(s) else ()
             groups.setdefault((tuple(t["roles"]), refused, only, t["access"] == "write"), []).append(t["name"])
     out = ["matchExpressions:"]
     for (roles, refused, only, _), names in groups.items():
@@ -548,6 +561,7 @@ def inventory(servers, root=ROOT):
         a = s["auth"]
         auth = ("none (public)" if a == "none" else f"OBO, aud `{a['obo']['audience']}`" if "obo" in a
                 else f"the user's linked `{a['linkedAccount']}` token" if "linkedAccount" in a
+                else f"its own Secret `{a['service']['name']}`" if "service" in a
                 else f"Secret `{a['secret']['name']}`")
         ts = "<br>".join(f"`{t['name']}`: {', '.join(t['roles'])}" for t in s["tools"])
         out.append(f"| [{s['title']}](mcp/{s['file']}) (`{s['target']}`) | {s['owner']} | {s['tier']} | "
@@ -582,6 +596,7 @@ def portal(servers, root=ROOT):
     def auth(a):
         return ("none (public)" if a == "none" else f"OBO, aud {a['obo']['audience']}" if "obo" in a
                 else f"the user's linked {a['linkedAccount']} token" if "linkedAccount" in a
+                else f"its own Secret {a['service']['name']}" if "service" in a
                 else f"Secret {a['secret']['name']}")
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
