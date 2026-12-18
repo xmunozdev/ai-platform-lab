@@ -6,6 +6,7 @@ import importlib.util
 import json
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -92,6 +93,23 @@ class WorkflowTests(unittest.TestCase):
             self.rejects(bad, why, "jira-digest")
         self.assertTrue(all(workflows.cron_ok(c) for c in ("* * * * *", "*/15 1-5 * * 1,3,5", "0 2 * * *", "0 0 1 1 7")))
         self.assertFalse(any(workflows.cron_ok(c) for c in ("", "* * * *", "60 * * * *", "* 24 * * *", "5-1 * * * *", "*/0 * * * *", "a * * * *")))
+
+    def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self):
+        # In its own process: the portal's changes.py loads its own copies of the catalog modules.
+        script = (
+            "import subprocess, sys; sys.path.insert(0, 'platform/hub-portal/app'); import changes\n"
+            "paths = set(subprocess.check_output(['git', 'ls-files'], text=True).split()) - {'catalog/workflows/leave-request.yaml'}\n"
+            "rows = [dict(id='approval', kind='approval', target='manager', text='Leave for {{requester}} from {{start}} to {{end}}'),\n"
+            "        dict(id='book', kind='tool', target='book_absence', text='employee={{requester}}\\nstart={{start}}\\nend={{end}}\\n"
+            "requester={{requester}}\\napprover={{approver}}')]\n"
+            "files = changes.workflow_change(lambda p: open(p).read(), paths, 'leave-request', "
+            "\"Book an employee's leave once a manager has approved it\", 'chat', 'employee', rows, '3')\n"
+            "print(sorted(files)); sys.stdout.write(files['catalog/workflows/leave-request.yaml'])\n")
+        out = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        listed, _, text = out.stdout.partition("\n")
+        self.assertEqual(text, (ROOT / workflows.DIR / "leave-request.yaml").read_text())
+        self.assertEqual(listed, "['catalog/workflows/leave-request.yaml']")  # nothing else changes: the same outputs
 
     def test_unknown_tool_agent_step_or_trigger_fails(self):
         self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")

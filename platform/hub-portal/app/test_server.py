@@ -476,6 +476,63 @@ class BuildAgent(unittest.TestCase):
         self.assertIn("role: developer", self.build(tools=["dev:read_code"], role="developer")["catalog/inventory.yaml"])
 
 
+class BuildWorkflow(BuildAgent):
+    """The workflow form: a workflow file from catalog parts and the regenerated outputs."""
+    ROWS = [{"id": "", "kind": "tool", "target": "read_code", "text": "path=README.md\nref = main"},
+            {"id": "ask", "kind": "agent", "target": "helper", "text": "Summarise {{read_code}}"}]
+
+    def setUp(self):
+        super().setUp()
+        realm = json.loads(self.repo[changes.hosted.REALM])
+        realm["scopeMappings"] = [{"client": "lab-gateway-exchange", "roles": ["employee"]}]  # the real realm's exchange client has one
+        self.repo[changes.hosted.REALM] = json.dumps(realm)
+        self.repo.update(changes.hosted.outputs(self.tree()))
+
+    def flow(self, **over):
+        args = dict(name="code-digest", description="Read the code and summarise it", trigger="chat", role="developer", rows=self.ROWS,
+                    max_steps="")
+        args.update(over)
+        return changes.workflow_change(self.repo.get, set(self.repo), *args.values())
+
+    def test_a_chat_workflow_is_its_file_and_the_generated_runner_files(self):
+        files = self.flow()
+        self.assertEqual(files["catalog/workflows/code-digest.yaml"], (
+            "# Workflow code-digest (ADR 0042). Edit this file, then run `python3 catalog/hosted.py`.\n"
+            "description: Read the code and summarise it\nrole: developer\ntrigger: chat\nmaxSteps: 2\nsteps:\n"
+            "  - id: read_code\n    tool: read_code\n    args: {path: \"README.md\", ref: \"main\"}\n"
+            "  - id: ask\n    agent: helper\n    ask: \"Summarise {{read_code}}\"\n"))
+        self.assertIn("workflow-code-digest", files["platform/hosted-agents/manifests/workflows/catalog.json"])
+        self.assertIn("workflow-code-digest", files["platform/hosted-agents/manifests/workflows/workflows.yaml"])
+        self.assertEqual(files[changes.hosted.REALM].count("workflow-code-digest"), 0)  # a chat workflow has no identity of its own
+        self.assertNotIn("catalog/mcp/dev.yaml", files)  # and no tool grant
+
+    def test_a_timer_or_approval_workflow_adds_its_own_identity_to_the_realm(self):
+        timer = self.flow(name="nightly", trigger="0 2 * * *", role="", rows=[{"kind": "tool", "target": "read_code", "text": ""}])
+        self.assertIn("trigger: {schedule: \"0 2 * * *\"}", timer["catalog/workflows/nightly.yaml"])
+        self.assertNotIn("role:", timer["catalog/workflows/nightly.yaml"])
+        self.assertIn("workflow-nightly", timer[changes.hosted.REALM])
+        self.assertIn("{name: read_code, access: read, roles: [developer, workflow-nightly]}", timer["catalog/mcp/dev.yaml"])  # the grant
+
+    def test_the_form_refuses_what_the_catalog_would(self):
+        for over, why in (({"name": "Bad Name"}, "lowercase words"), ({"trigger": "daily"}, "five cron fields"),
+                          ({"role": "agent-x"}, "realm role"), ({"role": ""}, "realm role"), ({"rows": []}, "steps"),
+                          ({"rows": [{"kind": "tool", "target": "get_moon", "text": ""}]}, "unknown tool"),
+                          ({"rows": [{"kind": "tool", "target": "read_code", "text": "no equals"}]}, "name=value"),
+                          ({"rows": [{"kind": "agent", "target": "helper", "text": ""}]}, "needs its text"),
+                          ({"rows": [{"kind": "shell", "target": "rm", "text": "x"}]}, "kind"),
+                          ({"rows": [{"id": "a: b", "kind": "tool", "target": "read_code", "text": ""}]}, "an id is lowercase"),
+                          ({"rows": [{"kind": "tool", "target": "read_code", "text": "a b=c"}]}, "name=value"),
+                          ({"rows": [{"kind": "approval", "target": "agent-x", "text": "ok"}]}, "a realm role of users"),
+                          ({"max_steps": "40"}, "maxSteps must be 1-20"),
+                          ({"trigger": "0 2 * * *", "rows": [{"kind": "agent", "target": "helper", "text": "hi"}]}, "only tools run")):
+            with self.assertRaises(changes.Refused, msg=over) as e:
+                self.flow(**over)
+            self.assertIn(why, str(e.exception))
+        self.repo.update(self.flow())
+        with self.assertRaises(changes.Refused):
+            self.flow()  # it exists now
+
+
 class ChangeSteps(unittest.TestCase):
     def setUp(self):
         self.calls = []

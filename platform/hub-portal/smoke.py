@@ -337,6 +337,25 @@ s.denial("a skill with an unknown tool is refused with a message and opens no PR
          blocked=r is not None and r.st == 400 and "unknown tool" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="adding a valid skill opened no PR")
 before = len(writes())
+r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+approves&trigger=chat&role=employee"
+         "&step_id=approval&step_kind=approval&step_target=manager&step_text=Leave+for+%7B%7Brequester%7D%7D+from+%7B%7Bstart%7D%7D+to+%7B%7Bend%7D%7D"
+         "&step_id=book&step_kind=tool&step_target=book_absence"
+         "&step_text=employee%3D%7B%7Brequester%7D%7D%0Astart%3D%7B%7Bstart%7D%7D%0Aend%3D%7B%7Bend%7D%7D%0Arequester%3D%7B%7Brequester%7D%7D%0Aapprover%3D%7B%7Bapprover%7D%7D")
+new = writes()[before:]
+trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
+flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
+           and {"catalog/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json",
+                "platform/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
+           and "approval:\n      role: manager" in trees[0].get("catalog/workflows/hr-leave-demo.yaml", "")
+           and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
+s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file, the runner's files and its Keycloak client",
+        flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
+before = len(writes())
+r = post("/workflows", "name=hr-leave-bad&description=Bad&trigger=chat&role=employee&step_id=&step_kind=tool&step_target=get_salary_moon&step_text=")
+s.denial("a workflow with an unknown tool is refused with a message and opens no PR", control=flow_pr,
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="building hr-leave-demo opened no PR")
+before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
 s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,
          blocked=r is not None and r.st == 403 and not writes()[before:], why=r.brief() if r else "no session",
@@ -346,10 +365,10 @@ s.denial("a form post from another origin, with the owner's session, opens no PR
 ct_ok = ct.start()
 tok = ct.token() if ct_ok else ""
 r = br.get("anon", "-H", f"Authorization: Bearer {tok}", f"https://{HUB}/")
-r2 = br.get("anon", "-H", f"Authorization: Bearer {tok}", f"https://{HUB}/workflows/runs")
-s.denial("a realm-contoso user's token gets lab-admin's login, never a page (not the workflow runs either)", control=step == "home" and bool(tok),
-         blocked=all(x.st == 302 and x.loc.startswith(LOGIN) and x.query.get("client_id") == "hub-portal" for x in (r, r2)),
-         why=f"{r.brief()}; {r2.brief()}",
+others = [br.get("anon", "-H", f"Authorization: Bearer {tok}", f"https://{HUB}{p}") for p in ("/workflows/runs", "/workflows/new")]
+s.denial("a realm-contoso user's token gets lab-admin's login, never a page (not the workflow runs or builder either)", control=step == "home" and bool(tok),
+         blocked=all(x.st == 302 and x.loc.startswith(LOGIN) and x.query.get("client_id") == "hub-portal" for x in (r, *others)),
+         why="; ".join(x.brief() for x in (r, *others)),
          control_why="the lab-admin login or Marta's token failed")
 # With a session, the user is the session's: a client's own X-Forwarded-Email is replaced.
 r = br.get("user", "-H", "X-Forwarded-Email: someone-else@contoso.example", f"https://{HUB}/") if step == "home" else None

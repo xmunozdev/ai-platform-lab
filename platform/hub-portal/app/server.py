@@ -1004,6 +1004,39 @@ async def agent_post(request):
     return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}", changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
 
+def workflow_options(files):
+    """What the workflow form offers: roles of users, the catalog's tools by name with their roles, the hosted agents."""
+    cat = catalog()
+    return {"roles": sorted(r for r in changes.realm_roles(files.get) if not r.startswith(("agent-", "workflow-"))),
+            "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
+                             if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
+            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a), "rows": range(changes.MAX_STEPS)}
+
+
+def workflow_new_page(request):
+    options, error = main_files(workflow_options, changes.REALM_FILE)
+    return page(request, "workflow_new.html", options=options, error=error)
+
+
+async def workflow_post(request):
+    f = await form_lists(request)
+    one = lambda k: f.get(k, [""])[0].strip()
+    name = one("name")
+    trigger = "chat" if one("trigger") != "schedule" else one("cron")
+    cols = [f.get(k, []) for k in ("step_id", "step_kind", "step_target", "step_text")]
+    rows = [dict(zip(("id", "kind", "target", "text"), r)) for r in zip(*cols)]
+
+    def make(snap):
+        files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
+        me = changes.hosted.workflows.identity(name)
+        grants = sorted(p for p in files if p.startswith("catalog/mcp/"))
+        extra = (f"\n\nIt adds the role and Keycloak client {me} (realm contoso)" + (f" and grants it on tools in {', '.join(grants)}" if grants else "")
+                 + ": the owner approves it.") if me in files.get(changes.hosted.REALM, "") else ""
+        return (f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len([r for r in rows if r['kind']])} step(s)." + extra), files
+    return change(request, lambda what: f"feat(workflows): workflow {name}", make, f"workflow-{name}",
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
+
+
 def healthz(request):
     return PlainTextResponse("ok")
 
@@ -1014,7 +1047,8 @@ app = Starlette(routes=[
     Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
     Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/new", skill_new_page), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
-    Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/workflows/runs", workflow_runs_page), Route("/healthz", healthz),
+    Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/workflows/runs", workflow_runs_page), Route("/workflows/new", workflow_new_page),
+    Route("/workflows", workflow_post, methods=["POST"]), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),
     Route("/agents/new", agent_new_page), Route("/agents", agent_post, methods=["POST"]),
