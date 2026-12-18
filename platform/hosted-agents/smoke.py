@@ -34,7 +34,7 @@ Workflow timer: workflow-jira-digest started now runs as its own identity (histo
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
 Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
-import html, json, os, re, sys
+import html, json, os, re, sys, time
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
@@ -420,6 +420,9 @@ s.denial("create_pull_request with Marta's contoso-assistant or own token, or An
 # ---------------------------------------------------------------- workflows (model workflow-<name> on lab-gateway)
 flow = lambda user: ask(ct.mint(user), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-team-absences")
 code, answer = flow("luis")
+if "rate limit exceeded" in str(answer):  # the agents' /mcp budget is per minute: the earlier checks spent it
+    time.sleep(65)
+    code, answer = flow("luis")
 luis_flow = s.check("Luis's workflow-team-absences reads his team's absences and has contoso-assistant summarise them: both steps done",
                     code == 200 and "- absences (tool get_team_absences): done" in answer
                     and "- summary (agent contoso-assistant): done" in answer, f"HTTP {code}: {str(answer)[-200:]}")
@@ -453,9 +456,10 @@ s.denial("Luis can't approve his own leave request, and Ana (no manager role) ca
 # listing (the portal's page reads it, from its pod only) holds Marta's run with its steps' results.
 def runs(user):
     try:
-        return json.loads(mcp_tool(ct.mint(user), "my_runs"))
+        got = json.loads(mcp_tool(ct.mint(user), "my_runs"))
     except ValueError:
         return None
+    return got if isinstance(got, list) else None
 marta_runs, ana_runs = runs("marta") or [], runs("ana")
 mine = next((r for r in marta_runs if r["id"] == run_id), {})
 code, out, _ = s.k_split("-n", "agents", "exec", "deploy/workflows", "--", "python", "-I", "-c",

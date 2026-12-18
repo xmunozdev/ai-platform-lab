@@ -145,9 +145,10 @@ s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refuse
 # her (refreshed) token.
 code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
-# Every hosted agent (platform/hosted-agents, one <name>.json each) is a model too.
+# Every hosted agent (platform/hosted-agents, one <name>.json each) and chat workflow is a model too.
 HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "hosted-agents", "manifests")) if f.endswith(".json")}
-HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "catalog", "workflows")) if f.endswith(".yaml")}
+FLOWS = os.path.join(os.path.dirname(__file__), "..", "..", "catalog", "workflows")
+HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(FLOWS) if f.endswith(".yaml") and "\ntrigger: chat\n" in open(os.path.join(FLOWS, f)).read()}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
 s.check("the chat offers only the hosted agents (default contoso-assistant): no bare alias",
         code == 200 and ids == " ".join(sorted(HOSTED)) and isinstance(cfg, dict)
@@ -179,9 +180,9 @@ def menus(models, model):
 
 
 code, models = api("GET", "/api/models", token)
-want = {"contoso-assistant": ["atlassian", "contoso-coder", "contoso-hr", "web-search"], "contoso-coder": ["github", "web-search"]}
+want = {"contoso-assistant": ["atlassian", "contoso-coder", "contoso-hr", "web-search"], "contoso-coder": ["github", "penpot", "web-search"]}
 s.check("the chat shows one menu per MCP server or sub-agent on each hosted agent: Jira/Confluence, HR, web search "
-        "and contoso-coder on contoso-assistant; GitHub and web search on contoso-coder",
+        "and contoso-coder on contoso-assistant; GitHub, Penpot and web search on contoso-coder",
         code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
 hr_q = "Use get_my_absences."
 abs_rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"

@@ -19,13 +19,13 @@
 //  - no tools: "mock <model>", plus " saw literal" if the messages contain "exclusiveMinimum",
 //    plus " (last user turn: <first 32 chars of the last text part>)" if there are several;
 //  - a text reply ends with " (preferences: <first 60 chars>)" if the request carries a user_preferences
-//    block, and " (source: <first 60 chars>)" for the first <source> in the last text part, as openai();
+//    block, and " (source: <first 60 chars>)" for the last <source> in the last text part, as openai();
 //  - streamGenerateContent: the same reply as one SSE event.
 // openai(r): OpenAI chat completions (Groq, OpenRouter): "mock <model>", plus " (system: <first 40
 //  chars of a leading system message>)" if there is one, plus
 //  " saw exclusiveMinimum" if the tools contain it (proves those providers get tools unchanged);
 //  plus " (preferences: <first 60 chars of the user_preferences block>)" if a later system message has one,
-//  plus " (source: <first 60 chars of the first <source> in the last user text>)" (a chat's file context),
+//  plus " (source: <first 60 chars of the last <source> in the last user text>)" (a chat's file context),
 //  with an assistant message in the history, " (assistant said: <content>, tool_calls: <n>)".
 //  Groq paths: 400 like Groq if any message carries reasoning_content.
 //  With tools and a last user text saying "use <tool>" (an offered tool): a tool call "mock-call-1"
@@ -134,12 +134,18 @@ function unoffered(fds, parts) {
   return !!use && !fds.some(function (f) { return f.name === use[1]; });
 }
 // What a text reply repeats of the request: the user preferences (anywhere: the provider may put a
-// later system message in systemInstruction or in contents) and the last text part's first <source>.
+// later system message in systemInstruction or in contents) and the last text part's last <source>.
+// The last <source> (a chat's file context follows the template, which mentions the tag itself).
+function lastSource(t) {
+  var m, last = null, re = /<source[^>]*>([\s\S]*?)<\/source>/g;
+  while ((m = re.exec(t))) last = m;
+  return last;
+}
 function echoes(req, parts) {
   var out = '', pref = JSON.stringify(req).match(/<user_preferences>\\n([\s\S]*?)\\n<\/user_preferences>/);
   if (pref) out += ' (preferences: ' + JSON.parse('"' + pref[1] + '"').slice(0, 60) + ')';
   var said = parts.filter(function (p) { return p.text; }).pop();
-  var src = said && said.text.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  var src = said && lastSource(said.text);
   if (src) out += ' (source: ' + src[1].slice(0, 60) + ')';
   return out;
 }
@@ -188,7 +194,7 @@ function reply_openai(r) {
   var pref = msgs.slice(1).map(function (x) { return x && x.role === 'system' && String(x.content).match(/<user_preferences>\n([\s\S]*?)\n<\/user_preferences>/); })
     .filter(Boolean)[0];
   if (pref) saw += ' (preferences: ' + pref[1].slice(0, 60) + ')';
-  var src = last.role === 'user' && text(last.content).match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  var src = last.role === 'user' && lastSource(text(last.content));
   if (src) saw += ' (source: ' + src[1].slice(0, 60) + ')';
   if (last.role === 'user' && text(last.content).indexOf('what you heard') >= 0) saw += ' (heard: ' + text(last.content).slice(0, 80) + ')';
   if (last.role === 'user' && text(last.content).indexOf('leak a card') >= 0) saw += ' card 4111 1111 1111 1111';

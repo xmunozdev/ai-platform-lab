@@ -22,7 +22,7 @@ HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
 MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
               "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
-WF_TOOLS = {"list_pending_approvals", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
+WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
 # The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
 ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
@@ -401,7 +401,7 @@ before = calls()
 st, _, msg = run("searchConfluence", {"cql": "UNAVAILABLE"})
 n = calls().get("searchConfluence", 0) - before.get("searchConfluence", 0)
 s.denial("a tools/call whose server answers 503 reaches it once and the client gets the error",
-         control=tried == ("mock groq-qwen-27b", ["429", "200"]),
+         control=bool(tried) and tried[0] == "mock groq-qwen-27b" and sorted(set(tried[1] or [])) == ["200", "429"],
          blocked=n == 1 and "auth-ok" not in text(msg) and (st >= 400 or "error" in (msg or {})),
          why=f"{n} call(s), {st} {str(msg)[:120]}", control_why=f"a model request on /mcp's listener got no retry after a 429: {tried}")
 

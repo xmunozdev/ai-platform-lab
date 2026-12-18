@@ -877,7 +877,7 @@ def same_origin(request):
 
 
 async def form_lists(request):
-    return urllib.parse.parse_qs((await request.body()).decode(errors="replace"))
+    return urllib.parse.parse_qs((await request.body()).decode(errors="replace"), keep_blank_values=True)  # the step columns stay aligned
 
 
 async def form(request):
