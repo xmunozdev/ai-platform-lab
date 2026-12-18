@@ -135,7 +135,7 @@ def manifest(name, h, root=ROOT, runtime="agent.py", intro=None, models=None, st
 # token, audience {ISSUER}: no Secret) for their aud
 # lab-gateway token, and calls model {h['model']} and /mcp on lab-gateway's listener http with it.
 {f"# With the same client it fetches the caller's stored {linked} token (Keycloak's brokering API V2)" + chr(10) + "# for the run, or answers LINK_ANSWER when there is none." + chr(10) if linked else ""}"""
-    strategy = "\n  strategy: {type: Recreate}  # the claim is ReadWriteOnce: the old pod goes first" if state else ""
+    strategy = "\n  strategy: {type: Recreate, rollingUpdate: null}  # the claim is ReadWriteOnce: the old pod goes first" if state else ""
     fs_group = "\n        fsGroup: 10001" if state else ""
     state_env = f"\n            - {{name: STATE_DIR, value: {state}}}" if state else ""
     state_mount = f"\n            - {{name: state, mountPath: {state}}}" if state else ""

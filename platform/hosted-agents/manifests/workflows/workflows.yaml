@@ -17,7 +17,7 @@ metadata: {name: workflows, namespace: agents, labels: {app: workflows}}
 spec:
   replicas: 1
   revisionHistoryLimit: 3
-  strategy: {type: Recreate}  # the claim is ReadWriteOnce: the old pod goes first
+  strategy: {type: Recreate, rollingUpdate: null}  # the claim is ReadWriteOnce: the old pod goes first
   selector: {matchLabels: {app: workflows}}
   template:
     metadata:
