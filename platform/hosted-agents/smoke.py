@@ -434,6 +434,31 @@ s.denial("Luis can't approve his own leave request, and Ana (no manager role) ca
          control=bool(own_id) and "book_absence" in approved,
          blocked="own request" in self_try and "Not available to you" in ana_try, why=f"Luis: {self_try[-120:]}; Ana: {ana_try[-120:]}")
 
+# Every run is kept: Marta's own history lists her leave request with each step, Ana's doesn't, and the runner's full
+# listing (the portal's page reads it, from its pod only) holds Marta's run with its steps' results.
+def runs(user):
+    try:
+        return json.loads(mcp_tool(ct.mint(user), "my_runs"))
+    except ValueError:
+        return None
+marta_runs, ana_runs = runs("marta") or [], runs("ana")
+mine = next((r for r in marta_runs if r["id"] == run_id), {})
+code, out, _ = s.k_split("-n", "agents", "exec", "deploy/workflows", "--", "python", "-I", "-c",
+                         "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/runs', timeout=5).read().decode())")
+listing = next((r for r in (json.loads(out).get("runs", []) if code == 0 and out.startswith("{") else []) if r["id"] == run_id), {})
+steps = lambda r: [(x["id"], x["status"]) for x in r.get("steps", [])]
+s.check("Marta's my_runs lists her approved leave request with each step's status, and the runner's full history holds it too",
+        bool(run_id) and steps(mine) == [("approval", "approved"), ("book", "done")] and mine.get("approver") == "luis"
+        and steps(listing) == steps(mine),
+        f"my_runs {str(mine)[:160]}; history {str(listing)[:160]}")
+s.denial("Ana's my_runs doesn't list Marta's run", control=bool(mine),
+         blocked=ana_runs is not None and all(r["id"] != run_id for r in ana_runs), why=f"Ana sees {ana_runs}")
+wf_ip = s.out("-n", "agents", "get", "pod", "-l", "app=workflows", "-o", "jsonpath={.items[0].status.podIP}")
+s.denial("the run history (all users' runs, no token) on port 8081 is refused to the lab-gateway proxy's pod and to another agents pod",
+         control=bool(wf_ip) and s.tcp(gw, wf_ip, 8080) and bool(listing),
+         blocked=not s.tcp(gw, wf_ip, 8081) and not s.tcp(outsider, wf_ip, 8081),
+         control_why="the proxy can't reach the runner's chat port either, or its history is empty")
+
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))
 figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands", [])) for v in b.values()

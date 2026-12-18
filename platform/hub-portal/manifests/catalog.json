@@ -356,6 +356,14 @@
      ]
     },
     {
+     "access": "read",
+     "agents": [],
+     "name": "my_runs",
+     "roles": [
+      "employee"
+     ]
+    },
+    {
      "access": "write",
      "agents": [],
      "name": "approve",

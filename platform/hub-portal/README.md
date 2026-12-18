@@ -26,7 +26,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   wasn't skipped, each linked, and `/activity` the last 100 gateway calls of the audit records
   (ADR 0036, last 14 days: time, agent, user `sub`, tool or model alias, allow/deny), filtered by
   agent, `sub` and decision (exact values, in the server's LogQL query), linked to the Agent
-  activity dashboard (`GRAFANA_UI`).
+  activity dashboard (`GRAFANA_UI`), and `/workflows/runs` every workflow run of the last 30 days (trigger, requester, approver,
+  each step's status and result) from the runner's `GET :8081/runs` (`WORKFLOW_RUNS`; its NetworkPolicy admits only this pod).
 - Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
   `catalog/agents/<name>.md`), `/skills/<name>/source` and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description

@@ -78,7 +78,7 @@ spec:
   selector: {app: contoso-coder}
   ports: [{name: http, port: 8080, targetPort: http}]
 ---
-# Only the lab-gateway proxy may connect. Egress: Keycloak's token endpoint (its ingress admits
+# Only the lab-gateway proxy may connect (the workflow runner's run history on 8081: the hub portal pod). Egress: Keycloak's token endpoint (its ingress admits
 # lab.ai/keycloak-client) and lab-gateway's listener http (pod port 80; its ingress admits
 # lab.ai/gateway-mcp-client in agents). Nothing else: no internet, no other agent. DNS: infra/k3s.
 apiVersion: networking.k8s.io/v1
