@@ -47,7 +47,7 @@ spec:
             - {name: AGENT_NAME, value: workflows}
             - {name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}
             - {name: STATE_DIR, value: /var/lib/workflows}
-          ports: [{name: http, containerPort: 8080}]
+          ports: [{name: http, containerPort: 8080}, {name: history, containerPort: 8081}]
           resources:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {cpu: 200m, memory: 96Mi}
@@ -77,9 +77,9 @@ kind: Service
 metadata: {name: workflows, namespace: agents}
 spec:
   selector: {app: workflows}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http}, {name: history, port: 8081, targetPort: history}]
 ---
-# Only the lab-gateway proxy may connect. Egress: Keycloak's token endpoint (its ingress admits
+# Only the lab-gateway proxy may connect (the workflow runner's run history on 8081: the hub portal pod). Egress: Keycloak's token endpoint (its ingress admits
 # lab.ai/keycloak-client) and lab-gateway's listener http (pod port 80; its ingress admits
 # lab.ai/gateway-mcp-client in agents). Nothing else: no internet, no other agent. DNS: infra/k3s.
 apiVersion: networking.k8s.io/v1
@@ -94,6 +94,11 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
       ports: [{port: 8080, protocol: TCP}]
+    # The run history (GET /runs, every user's runs): the hub portal pod only.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: portal}}
+          podSelector: {matchLabels: {app: hub-portal}}
+      ports: [{port: 8081, protocol: TCP}]
   egress:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: identity}}

@@ -61,7 +61,7 @@ naming the agent, once its `reviewed` date is over 180 days old.
 | [Contoso HR](mcp/contoso-hr.yaml) (`contoso-hr`) | hr-platform | internal | confidential | OBO, aud `contoso-hr` | `get_my_absences`: employee<br>`get_team_absences`: manager, hr<br>`get_salary_bands`: hr, finance<br>`book_absence`: workflow-leave-request |
 | [GitHub](mcp/github.yaml) (`github`) | ai-platform | external | internal | the user's linked `github` token | `get_me`: developer<br>`search_pull_requests`: developer<br>`pull_request_read`: developer<br>`list_issues`: developer<br>`search_repositories`: developer<br>`get_file_contents`: developer<br>`create_branch`: developer<br>`create_or_update_file`: developer<br>`push_files`: developer<br>`create_pull_request`: developer |
 | [Web search](mcp/web-search.yaml) (`web-search`) | ai-platform | internal | public | none (public) | `web_search`: employee<br>`web_fetch`: employee |
-| [Workflow approvals](mcp/workflows.yaml) (`workflows`) | ai-platform | internal | internal | OBO, aud `workflows` | `list_pending_approvals`: employee<br>`approve`: employee<br>`reject`: employee |
+| [Workflow approvals](mcp/workflows.yaml) (`workflows`) | ai-platform | internal | internal | OBO, aud `workflows` | `list_pending_approvals`: employee<br>`my_runs`: employee<br>`approve`: employee<br>`reject`: employee |
 
 **Agents** (data class: the highest of their MCP servers')
 

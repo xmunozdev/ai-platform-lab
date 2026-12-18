@@ -16,7 +16,11 @@ restart) and answers "Waiting for approval (run <id>)". A person with the step's
 approves or rejects it through the MCP tools list_pending_approvals, approve and reject (the gateway exchanged their
 token for `aud: workflows`; Keycloak's introspection says it is live and ours). The steps after the approval run as
 the workflow's own client (`identity`, client credentials, signed in with the same pod token): no user token is
-kept, and the booking's own record names requester and approver. Standard library only; logs carry no tokens,
+kept, and the booking's own record names requester and approver.
+
+History: every run is kept 30 days in the same file with its trigger, steps (status, result), requester and
+approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists all, for the hub portal only
+(the NetworkPolicy lets in nothing else). Standard library only; logs carry no tokens,
 arguments or results.
 """
 import json
@@ -39,6 +43,9 @@ MAX_INPUT = 500  # what of the user's message the steps may use as {{input}}
 NOT_AVAILABLE = "Not available to you"
 NEEDS_DATES = "Say the dates as YYYY-MM-DD, for example: from 2027-01-11 to 2027-01-15."
 STATE_DIR = os.environ.get("STATE_DIR", "")
+RETENTION = 30 * 86400  # a run's record is kept this long
+HISTORY_PORT = 8081  # GET /runs for the hub portal (its NetworkPolicy is the only way in)
+MAX_SHOWN = 500  # what of a step's result a history row shows
 INTROSPECT_URL = agent.TOKEN_URL.replace("/protocol/openid-connect/token", "/protocol/openid-connect/token/introspect")
 
 
@@ -72,6 +79,18 @@ class Store:
         for r in self.runs.values():
             if r["status"] == "running":  # the pod stopped mid-approval: it can be decided again
                 r["status"] = "waiting"
+        self.purge()
+
+    def purge(self, now=None):
+        """Drops the runs created more than RETENTION ago (a waiting one too: nobody decides on it that late)."""
+        old = (time.time() if now is None else now) - RETENTION
+        with self.lock:
+            gone = [k for k, r in self.runs.items() if r.get("created", 0) < old]
+            for k in gone:
+                del self.runs[k]
+            if gone:
+                self.save()  # the claim holds nothing older than RETENTION either
+            return bool(gone)
 
     def save(self):
         if not self.path:
@@ -84,6 +103,7 @@ class Store:
     def put(self, rec):
         with self.lock:
             self.runs[rec["id"]] = rec
+            self.purge()
             self.save()
 
 
@@ -247,6 +267,8 @@ def resume(workflows, rec, approver, post=agent.http):
 TOOLS = [
     {"name": "list_pending_approvals", "description": "The workflow runs waiting for your approval (not your own).",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "my_runs", "description": "Your workflow runs of the last 30 days, with each step's status and result.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "approve", "description": "Approve a waiting workflow run by its id; it then continues.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
     {"name": "reject", "description": "Reject a waiting workflow run by its id; it ends.",
@@ -280,6 +302,8 @@ def decide(workflows, store, who, name, args, post=agent.http):
                     for r in store.runs.values()
                     if r["model"] in workflows and r["status"] == "waiting" and r["role"] in who["roles"] and r["requester"]["sub"] != who["sub"]]
         return json.dumps(rows), False
+    if name == "my_runs":
+        return json.dumps(history(workflows, store, who["sub"])), False
     rid = args.get("id") if isinstance(args, dict) else None
     if name not in ("approve", "reject") or not isinstance(rid, str):
         return "Tool error: unknown tool or the id is missing", True
@@ -291,6 +315,8 @@ def decide(workflows, store, who, name, args, post=agent.http):
             return "You can't decide on your own request", True
         rec["status"] = "running" if name == "approve" else "rejected"
         rec["approver"] = who["name"]
+        if name == "reject":
+            rec["steps"][-1] = [rec["steps"][-1][0], rec["steps"][-1][1], "rejected"]
         store.save()
     if name == "reject":
         return f"Rejected run {rid}.", False
@@ -423,26 +449,61 @@ class Handler(agent.Handler):
         self.chunk(f"data: {json.dumps(chunk)}\n\n".encode())
 
 
+def record_of(rid, model, r, status, claims, **more):
+    return {"id": rid, "model": model, "trigger": "chat", "status": status, "created": int(time.time()),
+            "requester": {"sub": claims.get("sub", ""), "name": r.values["requester"]},
+            "values": r.values, "steps": r.steps, "results": r.results, "n": r.n, **more}
+
+
 def run_started(workflows, model, wf, token, claims, messages, post, store, progress):
     """run() for a caller already known (the handler sends its headers between the two)."""
     r = new_run(wf, token, claims, messages, post, store)
+    rid = uuid.uuid4().hex[:8]
     try:
         r.execute(wf["steps"], progress)
+        store.put(record_of(rid, model, r, "failed" if r.failed else "done", claims))
         return r.answer(), r
     except Stopped:
+        store.put(record_of(rid, model, r, "stopped", claims))
         return r.answer(stopped=True), r
     except Parked as p:
         step, text = p.args
-        rid = uuid.uuid4().hex[:8]
-        store.put({"id": rid, "model": model, "status": "waiting", "requester": {"sub": claims.get("sub", ""), "name": r.values["requester"]},
-                   "role": step["approval"]["role"], "text": text, "at": step["id"], "values": r.values,
-                   "steps": r.steps, "results": r.results, "n": r.n, "created": int(time.time())})
+        store.put(record_of(rid, model, r, "waiting", claims, role=step["approval"]["role"], text=text, at=step["id"]))
         return r.answer(parked=text, rid=rid), r
+
+
+def history(workflows, store, sub=None):
+    """The kept runs, newest first, as rows with each step's status and result: all, or those whose requester is `sub`."""
+    store.purge()
+    with store.lock:
+        runs = sorted(store.runs.values(), key=lambda r: r["created"], reverse=True)
+        return [{"id": r["id"], "workflow": workflows[r["model"]]["name"] if r["model"] in workflows else r["model"],
+                 "trigger": r.get("trigger", "chat"), "status": r["status"], "created": r["created"],
+                 "requester": r["requester"]["name"], "approver": r.get("approver", ""),
+                 "steps": [{"id": sid, "kind": label, "status": status, "result": str(r["results"].get(sid, ""))[:MAX_SHOWN]}
+                           for sid, label, status in r["steps"]]}
+                for r in runs if sub is None or (sub and r["requester"]["sub"] == sub)]
+
+
+class History(agent.Handler):
+    """GET /runs on its own port: every kept run, for the hub portal (the owner's page)."""
+    workflows = {}
+    store = Store("")
+
+    def do_POST(self):
+        self.error(404, "not found")
+
+    def do_GET(self):
+        if self.path != "/runs":
+            return self.error(404, "not found")
+        self.send(200, {"runs": history(self.workflows, self.store)})
 
 
 def main():
     Handler.workflows = load_workflows(os.environ.get("CATALOG", "/etc/agent/catalog.json"))
-    Handler.store = Store(STATE_DIR)
+    Handler.store = History.store = Store(STATE_DIR)
+    History.workflows = Handler.workflows
+    threading.Thread(target=agent.ThreadingHTTPServer(("0.0.0.0", HISTORY_PORT), History).serve_forever, daemon=True).start()
     agent.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 
 

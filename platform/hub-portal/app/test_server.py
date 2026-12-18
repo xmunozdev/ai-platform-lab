@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import re
 import types
@@ -877,6 +878,33 @@ class Pages(unittest.TestCase):
         self.assertIn('tool <code>getJiraIssue</code>', html)
         self.assertIn('<option value="deny" selected>', html)
         self.assertIn('/d/lab-agent-activity?var-decision=deny', html)
+
+    def test_workflow_runs_page_lists_each_run_with_its_steps(self):
+        rows = [{"id": "ab12", "workflow": "leave-request", "trigger": "chat", "status": "done", "time": "2027-01-11 10:00:00",
+                 "requester": "marta", "approver": "luis",
+                 "steps": [{"id": "approval", "kind": "approval", "status": "approved", "result": "Leave <b>"},
+                           {"id": "book", "kind": "tool book_absence", "status": "failed", "result": "boom"}]}]
+        html = self.render("workflow_runs.html", rows=rows, error="")
+        self.assertIn('<details id="run-ab12">', html)
+        self.assertIn("approved by luis", html)
+        self.assertIn('<span class="badge bad">failed</span>', html)
+        self.assertIn("Leave &lt;b&gt;", html)
+        self.assertIn("No runs.", self.render("workflow_runs.html", rows=[], error=""))
+
+    def test_workflow_runs_come_from_the_runner_and_an_error_is_shown(self):
+        class Opener:
+            def __init__(self, body): self.body = body
+            def open(self, req, timeout=0):
+                if isinstance(self.body, Exception):
+                    raise self.body
+                return io.BytesIO(json.dumps(self.body).encode())
+        keep = server.NO_REDIRECT
+        self.addCleanup(setattr, server, "NO_REDIRECT", keep)
+        server.NO_REDIRECT = Opener({"runs": [{"id": "x"}]})
+        self.assertEqual(server.workflow_runs(), [{"id": "x"}])
+        server.NO_REDIRECT = Opener(OSError("down"))
+        with self.assertRaises(OSError):
+            server.workflow_runs()
 
     def test_markup_is_escaped(self):
         html = self.render("agents.html", agents=[{"name": "<x>", "tools": [], "budget": []}], limits=[])

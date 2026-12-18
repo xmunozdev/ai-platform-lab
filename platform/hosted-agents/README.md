@@ -57,6 +57,8 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
+- History: every run is kept 30 days on the claim (trigger, steps with status and result, requester, approver). `my_runs` lists the
+  caller's own; `GET :8081/runs` lists all, for the hub portal pod only (NetworkPolicy). Results are stored as the steps returned them, so confidential tool output (HR data) is kept 30 days and shown to the portal's owner.
 - Any person holding an approval step's role may decide it (not only the requester's own manager), never their own request; approving
   takes a client that calls `/mcp` (no web chat path yet).
 - Accepted risk (owner to confirm): every workflow client is federated to the one runner service account, so the runner can act as

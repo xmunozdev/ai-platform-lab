@@ -346,8 +346,10 @@ s.denial("a form post from another origin, with the owner's session, opens no PR
 ct_ok = ct.start()
 tok = ct.token() if ct_ok else ""
 r = br.get("anon", "-H", f"Authorization: Bearer {tok}", f"https://{HUB}/")
-s.denial("a realm-contoso user's token gets lab-admin's login, never a page", control=step == "home" and bool(tok),
-         blocked=r.st == 302 and r.loc.startswith(LOGIN) and r.query.get("client_id") == "hub-portal", why=r.brief(),
+r2 = br.get("anon", "-H", f"Authorization: Bearer {tok}", f"https://{HUB}/workflows/runs")
+s.denial("a realm-contoso user's token gets lab-admin's login, never a page (not the workflow runs either)", control=step == "home" and bool(tok),
+         blocked=all(x.st == 302 and x.loc.startswith(LOGIN) and x.query.get("client_id") == "hub-portal" for x in (r, r2)),
+         why=f"{r.brief()}; {r2.brief()}",
          control_why="the lab-admin login or Marta's token failed")
 # With a session, the user is the session's: a client's own X-Forwarded-Email is replaced.
 r = br.get("user", "-H", "X-Forwarded-Email: someone-else@contoso.example", f"https://{HUB}/") if step == "home" else None

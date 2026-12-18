@@ -44,7 +44,7 @@ spec:
           - methods: {tools/call: Request}
             expression:
               condition: >-
-                !(mcp.tool.name in ['get_my_absences', 'get_team_absences', 'get_salary_bands', 'book_absence', 'get_me', 'search_pull_requests', 'pull_request_read', 'list_issues', 'search_repositories', 'get_file_contents', 'create_branch', 'create_or_update_file', 'push_files', 'create_pull_request', 'web_search', 'web_fetch', 'list_pending_approvals', 'approve', 'reject'])
+                !(mcp.tool.name in ['get_my_absences', 'get_team_absences', 'get_salary_bands', 'book_absence', 'get_me', 'search_pull_requests', 'pull_request_read', 'list_issues', 'search_repositories', 'get_file_contents', 'create_branch', 'create_or_update_file', 'push_files', 'create_pull_request', 'web_search', 'web_fetch', 'list_pending_approvals', 'my_runs', 'approve', 'reject'])
               transform: >-
                 mcp.params.with(p, p.merge({
                   'arguments': (has(p.arguments) ? p.arguments : {}).merge({

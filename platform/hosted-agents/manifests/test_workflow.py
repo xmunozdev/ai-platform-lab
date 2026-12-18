@@ -185,7 +185,7 @@ class Approval(unittest.TestCase):
                                self.fake, store=self.store)
         self.assertIn("- approval (approval): failed", text)
         self.assertIn(workflow.NEEDS_DATES, text)
-        self.assertEqual(self.store.runs, {})
+        self.assertEqual([r["status"] for r in self.store.runs.values()], ["failed"])  # kept, but nobody can decide on it
 
     def test_the_mcp_server_takes_only_live_tokens_issued_for_it(self):
         who = workflow.introspect(token(["manager"], "s-luis", "luis"), self.fake)
@@ -194,6 +194,45 @@ class Approval(unittest.TestCase):
         self.assertIsNone(workflow.introspect(token(["manager"]), self.fake))
         self.fake.active = True
         self.assertIsNone(workflow.introspect(jwt(["lab-gateway"]), self.fake))
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        self.store = workflow.Store("")
+        self.fake = Fake(roles=("employee", "manager"), listed=("get_team_absences", "book_absence"))
+
+    def run_as(self, wf, sub, name):
+        claims = {"sub": sub, "preferred_username": name, "realm_access": {"roles": ["employee", "manager"]}}
+        return workflow.run_started(wf, next(iter(wf)), next(iter(wf.values())), "t", claims, ASK, self.fake, self.store, None)
+
+    def mine(self, sub):
+        text, _ = workflow.decide(WF, self.store, {"sub": sub, "name": sub, "roles": ["employee"]}, "my_runs", {}, self.fake)
+        return json.loads(text)
+
+    def test_every_run_is_kept_with_its_steps_status_and_result_and_only_the_requester_sees_it(self):
+        self.run_as(WF, "s-marta", "marta")
+        [row] = self.mine("s-marta")
+        self.assertEqual((row["workflow"], row["trigger"], row["status"], row["requester"]), ("team", "chat", "done", "marta"))
+        self.assertEqual([(s["id"], s["status"]) for s in row["steps"]], [("absences", "done"), ("found", "then"), ("summary", "done")])
+        self.assertIn("ABS-4", row["steps"][0]["result"])
+        self.assertEqual(self.mine("s-ana"), [])
+        self.assertEqual(workflow.history(WF, self.store, ""), [])  # a caller without a sub sees nothing
+        self.assertEqual([r["id"] for r in workflow.history(WF, self.store)], [row["id"]])  # the portal's view: all
+
+    def test_runs_older_than_thirty_days_are_deleted(self):
+        self.run_as(WF, "s-marta", "marta")
+        [rid] = self.store.runs
+        self.store.runs[rid]["created"] -= workflow.RETENTION + 1
+        self.assertEqual(workflow.history(WF, self.store), [])
+        self.assertEqual(self.store.runs, {})
+
+    def test_the_claim_holds_nothing_older_than_thirty_days(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = workflow.Store(d)
+            store.put({"id": "old", "created": int(workflow.time.time()), "status": "done"})
+            store.runs["old"]["created"] = 1
+            self.assertTrue(store.purge())
+            self.assertEqual(workflow.Store(d).runs, {})
 
 
 if __name__ == "__main__":
