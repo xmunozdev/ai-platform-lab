@@ -28,8 +28,10 @@ PROBES = {
     "atlassian": ("searchConfluence", {"cql": "type = page"}),
     "contoso-hr": ("get_my_absences", {}),
     "web-search": ("web_search", {"query": "Python release notes"}),
-    "workflows": ("list_pending_approvals", {}),
 }
+# Targets the eval path doesn't call: the workflows server is a person's approval queue, served by a component
+# the eval endpoint needn't run.
+SKIPPED = {"workflows"}
 TOOL = re.compile(r"\{name: (\w+), access: \w+, roles: \[([^\]]*)\]")
 OPEN = urllib.request.build_opener().open
 
@@ -124,7 +126,7 @@ def check(identity, a, tools):
     allowed = {n for n, (_, r) in tools.items() if r & mine}
     extra = sorted(listed - allowed)
     yield not extra, f"{who}: tools/list {len(listed)} tool(s)" + (f", not allowed: {', '.join(extra)}" if extra else "")
-    for target in sorted({tools[n][0] for n in allowed}):
+    for target in sorted({tools[n][0] for n in allowed} - SKIPPED):
         if not {n for n in listed if tools.get(n, ("",))[0] == target}:
             yield False, f"{who}: {target}: no tool listed (target unreachable?)"
             continue

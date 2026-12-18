@@ -19,7 +19,7 @@ CHECK = HERE / "check.py"
 sys.path.insert(0, str(HERE))
 import check  # noqa: E402
 
-EMPLOYEE = ["searchJiraIssuesUsingJql", "searchConfluence", "get_my_absences", "web_search", "web_fetch", "list_pending_approvals"]
+EMPLOYEE = ["searchJiraIssuesUsingJql", "searchConfluence", "get_my_absences", "web_search", "web_fetch"]
 HR = EMPLOYEE + ["get_team_absences", "get_salary_bands"]
 
 
@@ -95,7 +95,7 @@ class Check(unittest.TestCase):
         r = self.run_check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ok   eval-ci-employee: GET /v1/models → 200, coder, judge", r.stdout)
-        self.assertIn("ok   eval-ci-hr: tools/list 8 tool(s)", r.stdout)
+        self.assertIn("ok   eval-ci-hr: tools/list 7 tool(s)", r.stdout)
         for target, (tool, _) in check.PROBES.items():
             self.assertIn(f"ok   eval-ci-hr: {target}: {tool} ok: {tool} rows", r.stdout)
 
@@ -103,8 +103,8 @@ class Check(unittest.TestCase):
         Stub.lists["eval-ci-employee"] = EMPLOYEE + ["get_salary_bands"]
         r = self.run_check()
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("FAIL eval-ci-employee: tools/list 7 tool(s), not allowed: get_salary_bands", r.stdout)
-        self.assertIn("ok   eval-ci-hr: tools/list 8 tool(s)", r.stdout)  # the control
+        self.assertIn("FAIL eval-ci-employee: tools/list 6 tool(s), not allowed: get_salary_bands", r.stdout)
+        self.assertIn("ok   eval-ci-hr: tools/list 7 tool(s)", r.stdout)  # the control
 
     def test_a_target_without_tools_or_with_a_failing_call_fails(self):
         Stub.lists["eval-ci-employee"] = [n for n in EMPLOYEE if n not in ("web_search", "web_fetch")]
@@ -126,7 +126,7 @@ class Check(unittest.TestCase):
 
     def test_every_catalog_target_has_a_probe_tool_it_lists(self):
         tools = check.catalog()
-        for target in {t for t, _ in tools.values()}:
+        for target in {t for t, _ in tools.values()} - check.SKIPPED:
             self.assertIn(target, check.PROBES)
             self.assertEqual(tools[check.PROBES[target][0]][0], target)
         self.assertEqual(check.roles("hr"), {"employee", "hr"})
