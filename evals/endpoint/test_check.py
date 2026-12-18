@@ -126,7 +126,7 @@ class Check(unittest.TestCase):
 
     def test_every_catalog_target_has_a_probe_tool_it_lists(self):
         tools = check.catalog()
-        for target in {t for t, _ in tools.values()}:
+        for target in {t for t, _ in tools.values()} - check.SKIPPED:
             self.assertIn(target, check.PROBES)
             self.assertEqual(tools[check.PROBES[target][0]][0], target)
         self.assertEqual(check.roles("hr"), {"employee", "hr"})

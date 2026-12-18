@@ -1,8 +1,10 @@
 """workflows/workflow.py against a fake Keycloak and lab-gateway (no network, no model)."""
+import base64
 import json
 import os
 import pathlib
 import sys
+import tempfile
 import unittest
 
 os.environ.setdefault("AGENT_NAME", "contoso-assistant")
@@ -18,23 +20,36 @@ WF = {"workflow-team": {"name": "team", "role": "manager", "maxSteps": 4, "steps
     {"id": "found", "if": {"step": "absences", "contains": "ABS-"},
      "then": [{"id": "summary", "agent": "contoso-assistant", "ask": "Summarise: {{absences}}"}],
      "else": [{"id": "none", "agent": "contoso-assistant", "ask": "Say nothing to report."}]}]}}
+LEAVE = {"workflow-leave": {"name": "leave", "role": "employee", "maxSteps": 3, "identity": "workflow-leave", "steps": [
+    {"id": "approval", "approval": {"role": "manager", "text": "Leave for {{requester}} from {{start}} to {{end}}"}},
+    {"id": "book", "tool": "book_absence", "args": {
+        "employee": "{{requester}}", "start": "{{start}}", "end": "{{end}}", "requester": "{{requester}}", "approver": "{{approver}}"}}]}}
+ASK = [{"role": "user", "content": "Leave from 2027-01-11 to 2027-01-15 please"}]
 
 
-def token(roles):
-    import base64
-    part = base64.urlsafe_b64encode(json.dumps({"realm_access": {"roles": roles}}).encode()).decode().rstrip("=")
+def token(roles, sub="s-marta", name="marta"):
+    part = base64.urlsafe_b64encode(json.dumps({"aud": ["contoso-assistant"], "sub": sub, "preferred_username": name,
+                                                "realm_access": {"roles": list(roles)}}).encode()).decode().rstrip("=")
     return f"h.{part}.s"
 
 
 class Fake:
-    """Keycloak, /mcp and the hosted agent; `roles` are the user's, `listed` the tools /mcp shows them."""
+    """Keycloak, /mcp and the hosted agent. `roles`/`sub`/`name` are the user's, `listed` the tools /mcp shows them;
+    `mcp_calls` are (bearer token, tool, arguments) of every tools/call."""
 
-    def __init__(self, roles=("manager",), listed=("get_team_absences",), rows="ABS-4 luis-report", agent_code=200):
-        self.roles, self.listed, self.rows, self.agent_code, self.asked, self.tools = roles, listed, rows, agent_code, [], []
+    def __init__(self, roles=("manager",), listed=("get_team_absences",), rows="ABS-4 luis-report", agent_code=200,
+                 sub="s-marta", name="marta"):
+        self.roles, self.listed, self.rows, self.agent_code, self.sub, self.name = roles, listed, rows, agent_code, sub, name
+        self.asked, self.mcp_calls, self.forms, self.active = [], [], [], True
 
     def __call__(self, url, data, headers, timeout):
         if url == agent.TOKEN_URL:
-            return 200, {}, json.dumps({"access_token": token(list(self.roles))})
+            self.forms.append(data.decode())
+            if "grant_type=client_credentials" in data.decode():
+                return 200, {}, json.dumps({"access_token": "WORKFLOW-TOKEN"})
+            return 200, {}, json.dumps({"access_token": token(self.roles, self.sub, self.name)})
+        if url == workflow.INTROSPECT_URL:
+            return 200, {}, json.dumps({"active": self.active})
         if url.endswith("/mcp"):
             msg = json.loads(data)
             if msg["method"] == "initialize":
@@ -42,7 +57,7 @@ class Fake:
             if msg["method"] == "tools/list":
                 return 200, {}, json.dumps({"result": {"tools": [{"name": n} for n in self.listed]}})
             if msg["method"] == "tools/call":
-                self.tools.append(msg["params"]["name"])
+                self.mcp_calls.append((headers["Authorization"][7:], msg["params"]["name"], msg["params"]["arguments"]))
                 return 200, {}, json.dumps({"result": {"content": [{"type": "text", "text": self.rows}]}})
             return 202, {}, ""
         body = json.loads(data)
@@ -53,13 +68,13 @@ class Fake:
 
 
 class RunTests(unittest.TestCase):
-    def run_wf(self, fake, wf=WF):
-        return workflow.run(wf, "workflow-team", jwt(["contoso-assistant"]), fake)
+    def run_wf(self, fake, wf=WF, messages=None, store=None):
+        return workflow.run(wf, next(iter(wf)), jwt(["contoso-assistant"]), messages, fake, store=store)
 
     def test_steps_run_as_the_user_and_the_answer_lists_each(self):
         f = Fake()
         text, r = self.run_wf(f)
-        self.assertEqual(f.tools, ["get_team_absences"])
+        self.assertEqual([c[1] for c in f.mcp_calls], ["get_team_absences"])
         self.assertEqual(f.asked, [("contoso-assistant", "Summarise: ABS-4 luis-report")])
         self.assertIn("- absences (tool get_team_absences): done", text)
         self.assertIn("- found (if): then", text)
@@ -75,7 +90,7 @@ class RunTests(unittest.TestCase):
     def test_a_tool_the_user_is_not_offered_fails_the_run(self):
         f = Fake(listed=())
         text, _ = self.run_wf(f)
-        self.assertEqual(f.tools, [])
+        self.assertEqual(f.mcp_calls, [])
         self.assertIn("- absences (tool get_team_absences): failed", text)
         self.assertIn("- found (if): skipped", text)
         self.assertIn("Workflow team: failed", text)
@@ -90,11 +105,11 @@ class RunTests(unittest.TestCase):
         f = Fake(roles=("employee",))
         with self.assertRaises(agent.Forbidden):
             self.run_wf(f)
-        self.assertEqual(f.tools, [])
+        self.assertEqual(f.mcp_calls, [])
 
     def test_a_token_not_issued_for_the_runner_is_refused(self):
         with self.assertRaises(agent.Refused):
-            workflow.run(WF, "workflow-team", jwt(["lab-gateway"]), Fake())
+            workflow.run(WF, "workflow-team", jwt(["lab-gateway"]), None, Fake())
 
     def test_the_run_stops_after_max_steps(self):
         wf = {"workflow-team": {**WF["workflow-team"], "maxSteps": 1}}
@@ -102,6 +117,122 @@ class RunTests(unittest.TestCase):
         text, _ = self.run_wf(f, wf)
         self.assertEqual(f.asked, [])
         self.assertTrue(text.endswith("Stopped: this run reached its limit of 1 steps."))
+
+
+class Approval(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.store = workflow.Store(self.dir.name)
+        self.fake = Fake(roles=("employee",), listed=("book_absence",))
+
+    def park(self):
+        text, _ = workflow.run(LEAVE, "workflow-leave", jwt(["contoso-assistant"]), ASK, self.fake, store=self.store)
+        return text, next(iter(self.store.runs))
+
+    def who(self, roles, sub, name):
+        return {"sub": sub, "name": name, "roles": roles}
+
+    def decide(self, tool, who, rid, store=None):
+        return workflow.decide(LEAVE, store or self.store, who, tool, {"id": rid}, self.fake)
+
+    def test_the_run_parks_and_nothing_is_booked(self):
+        text, rid = self.park()
+        self.assertIn(f"Waiting for approval (run {rid})", text)
+        self.assertIn("Leave for marta from 2027-01-11 to 2027-01-15", text)
+        self.assertEqual(self.fake.mcp_calls, [])
+        self.assertFalse(any("client_credentials" in f for f in self.fake.forms))
+
+    def test_a_manager_approves_and_the_booking_runs_as_the_workflow(self):
+        _, rid = self.park()
+        text, err = self.decide("approve", self.who(["manager"], "s-luis", "luis"), rid)
+        self.assertFalse(err)
+        self.assertEqual(self.fake.mcp_calls, [("WORKFLOW-TOKEN", "book_absence", {
+            "employee": "marta", "start": "2027-01-11", "end": "2027-01-15", "requester": "marta", "approver": "luis"})])
+        self.assertTrue(any("client_id=workflow-leave" in f and "client_assertion=" in f for f in self.fake.forms))
+        self.assertIn("- book (tool book_absence): done", text)
+        self.assertEqual(self.store.runs[rid]["status"], "done")
+        self.assertNotIn("s-marta-token", json.dumps(self.store.runs))  # no user token is kept
+
+    def test_nobody_decides_on_their_own_request_or_without_the_role(self):
+        _, rid = self.park()
+        for who in (self.who(["manager"], "s-marta", "marta"), self.who(["employee"], "s-ana", "ana")):
+            for tool in ("approve", "reject"):
+                self.assertTrue(self.decide(tool, who, rid)[1], (who, tool))
+        self.assertEqual((self.fake.mcp_calls, self.store.runs[rid]["status"]), ([], "waiting"))
+
+    def test_pending_approvals_are_those_for_my_role_and_not_mine(self):
+        _, rid = self.park()
+        listing = lambda who: json.loads(workflow.decide(LEAVE, self.store, who, "list_pending_approvals", {}, self.fake)[0])
+        self.assertEqual([r["id"] for r in listing(self.who(["manager"], "s-luis", "luis"))], [rid])
+        self.assertEqual(listing(self.who(["employee"], "s-ana", "ana")), [])
+        self.assertEqual(listing(self.who(["manager"], "s-marta", "marta")), [])
+
+    def test_reject_ends_the_run(self):
+        _, rid = self.park()
+        self.assertFalse(self.decide("reject", self.who(["manager"], "s-luis", "luis"), rid)[1])
+        self.assertTrue(self.decide("approve", self.who(["manager"], "s-luis", "luis"), rid)[1])
+        self.assertEqual((self.fake.mcp_calls, self.store.runs[rid]["status"]), ([], "rejected"))
+
+    def test_a_parked_run_survives_a_restart(self):
+        _, rid = self.park()
+        again = workflow.Store(self.dir.name)  # a new pod reading the claim
+        self.assertFalse(self.decide("approve", self.who(["manager"], "s-luis", "luis"), rid, again)[1])
+        self.assertEqual(again.runs[rid]["status"], "done")
+
+    def test_a_request_without_dates_fails_before_it_waits(self):
+        text, _ = workflow.run(LEAVE, "workflow-leave", jwt(["contoso-assistant"]), [{"role": "user", "content": "leave please"}],
+                               self.fake, store=self.store)
+        self.assertIn("- approval (approval): failed", text)
+        self.assertIn(workflow.NEEDS_DATES, text)
+        self.assertEqual([r["status"] for r in self.store.runs.values()], ["failed"])  # kept, but nobody can decide on it
+
+    def test_the_mcp_server_takes_only_live_tokens_issued_for_it(self):
+        who = workflow.introspect(token(["manager"], "s-luis", "luis"), self.fake)
+        self.assertEqual((who["name"], who["roles"]), ("luis", ["manager"]))
+        self.fake.active = False
+        self.assertIsNone(workflow.introspect(token(["manager"]), self.fake))
+        self.fake.active = True
+        self.assertIsNone(workflow.introspect(jwt(["lab-gateway"]), self.fake))
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        self.store = workflow.Store("")
+        self.fake = Fake(roles=("employee", "manager"), listed=("get_team_absences", "book_absence"))
+
+    def run_as(self, wf, sub, name):
+        claims = {"sub": sub, "preferred_username": name, "realm_access": {"roles": ["employee", "manager"]}}
+        return workflow.run_started(wf, next(iter(wf)), next(iter(wf.values())), "t", claims, ASK, self.fake, self.store, None)
+
+    def mine(self, sub):
+        text, _ = workflow.decide(WF, self.store, {"sub": sub, "name": sub, "roles": ["employee"]}, "my_runs", {}, self.fake)
+        return json.loads(text)
+
+    def test_every_run_is_kept_with_its_steps_status_and_result_and_only_the_requester_sees_it(self):
+        self.run_as(WF, "s-marta", "marta")
+        [row] = self.mine("s-marta")
+        self.assertEqual((row["workflow"], row["trigger"], row["status"], row["requester"]), ("team", "chat", "done", "marta"))
+        self.assertEqual([(s["id"], s["status"]) for s in row["steps"]], [("absences", "done"), ("found", "then"), ("summary", "done")])
+        self.assertIn("ABS-4", row["steps"][0]["result"])
+        self.assertEqual(self.mine("s-ana"), [])
+        self.assertEqual(workflow.history(WF, self.store, ""), [])  # a caller without a sub sees nothing
+        self.assertEqual([r["id"] for r in workflow.history(WF, self.store)], [row["id"]])  # the portal's view: all
+
+    def test_runs_older_than_thirty_days_are_deleted(self):
+        self.run_as(WF, "s-marta", "marta")
+        [rid] = self.store.runs
+        self.store.runs[rid]["created"] -= workflow.RETENTION + 1
+        self.assertEqual(workflow.history(WF, self.store), [])
+        self.assertEqual(self.store.runs, {})
+
+    def test_the_claim_holds_nothing_older_than_thirty_days(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = workflow.Store(d)
+            store.put({"id": "old", "created": int(workflow.time.time()), "status": "done"})
+            store.runs["old"]["created"] = 1
+            self.assertTrue(store.purge())
+            self.assertEqual(workflow.Store(d).runs, {})
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_ui.html" import badge %}
+{% block title %}Workflow runs{% endblock %}
+{% block main %}
+<div class="page-head"><div><h1>Workflow runs</h1>
+  <p>Every run of the last 30 days, newest first: trigger, requester, approver and each step's status and result.
+  A user sees only their own through the <code>my_runs</code> tool.</p></div></div>
+{% if error %}<p class="notice" id="runs-error"><strong>{{ error }}</strong></p>{% endif %}
+{% for r in rows %}
+<details id="run-{{ r.id }}"><summary><code>{{ r.id }}</code> {{ r.workflow }} · {{ badge(r.status) }} · {{ r.requester }}
+  {% if r.approver %}(approved by {{ r.approver }}){% endif %} · {{ r.trigger }} · {{ r.time }}</summary>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Step</th><th>Kind</th><th>Status</th><th>Result</th></tr></thead>
+    <tbody>{% for s in r.steps %}
+      <tr><td><code>{{ s.id }}</code></td><td>{{ s.kind }}</td><td>{{ badge(s.status) }}</td><td>{{ s.result }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% else %}
+<p>No runs.</p>
+{% endfor %}
+{% endblock %}

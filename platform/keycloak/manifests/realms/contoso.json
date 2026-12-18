@@ -30,7 +30,7 @@
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
       {"name": "platform-admin", "description": "Lab tryout account: no daily model budget"},
       {"name": "developer", "description": "May use the contoso-coder agent"},
-      {"name": "workflow-leave-request", "description": "Leave-request workflow: books absences"}
+      {"name": "workflow-leave-request", "description": "Workflow leave-request: its own identity"}
     ]
   },
   "users": [
@@ -103,6 +103,12 @@
       "enabled": true,
       "serviceAccountClientId": "eval-ci-hr",
       "realmRoles": ["employee", "hr"]
+    },
+    {
+      "username": "service-account-workflow-leave-request",
+      "enabled": true,
+      "serviceAccountClientId": "workflow-leave-request",
+      "realmRoles": ["workflow-leave-request"]
     }
   ],
   "clients": [
@@ -648,6 +654,57 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "workflow-leave-request",
+      "name": "Workflow identity workflow-leave-request (client credentials, federated to the runner)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "federated-jwt",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "jwt.credential.issuer": "kubernetes",
+        "jwt.credential.sub": "system:serviceaccount:agents:workflows",
+        "standard.token.exchange.enabled": "false",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
+        "access.token.lifespan": "300",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "external.token.enabled": "false",
+        "external.token.idp": ""
+      },
+      "protocolMappers": [
+        {
+          "name": "audience lab-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "lab-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience lab-gateway-exchange",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "lab-gateway-exchange",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "scopeMappings": [
@@ -663,7 +720,8 @@
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
     {"client": "contoso-coder", "roles": ["employee", "developer"]},
     {"client": "github-issuer", "roles": ["employee", "developer"]},
-    {"client": "workflows", "roles": ["hr", "manager"]}
+    {"client": "workflows", "roles": ["employee", "hr", "manager"]},
+    {"client": "workflow-leave-request", "roles": ["workflow-leave-request"]}
   ],
   "identityProviders": [
     {

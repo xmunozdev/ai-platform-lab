@@ -1,0 +1,15 @@
+# Workflow leave-request (ADR 0042): an employee asks for leave in chat ("from 2027-01-11 to 2027-01-15");
+# the run waits until a manager other than the requester approves; the booking then runs as the workflow's own
+# identity. Edit this file, then run `python3 catalog/hosted.py`.
+description: Book an employee's leave once a manager has approved it
+role: employee
+trigger: chat
+maxSteps: 3
+steps:
+  - id: approval
+    approval:
+      role: manager
+      text: "Leave for {{requester}} from {{start}} to {{end}}"
+  - id: book
+    tool: book_absence
+    args: {employee: "{{requester}}", start: "{{start}}", end: "{{end}}", requester: "{{requester}}", approver: "{{approver}}"}

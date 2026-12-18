@@ -74,13 +74,14 @@ FLUX = (("Kustomization", "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-
         ("HelmRelease", "/apis/helm.toolkit.fluxcd.io/v2/namespaces/flux-system/helmreleases"))
 SMOKE = "vm-smoke"  # the VM verify agent's commit status (deploy/verify.sh)
 EDGE = "edge-check.yml"  # the Edge check workflow
+RUNS = os.environ.get("WORKFLOW_RUNS", "http://workflows.agents.svc.cluster.local:8081/runs")  # the runner's history (all users')
 BUDGET = "/apis/agentgateway.dev/v1alpha1/namespaces/platform/agentgatewaypolicies/lab-gateway-agent-budget"
 
 REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their realm roles
 MODELS_FILE = "platform/agentgateway/manifests/models.yaml"  # model aliases and their failover chains
 MACHINE = "service-account-"  # Keycloak's username prefix of a client's (machine) identity
 SECTIONS = (("/", "Agents"), ("/skills", "Skills"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),
-            ("/costs", "Costs"), ("/prs", "PRs"), ("/activity", "Activity"),
+            ("/costs", "Costs"), ("/workflows/runs", "Workflow runs"), ("/prs", "PRs"), ("/activity", "Activity"),
             ("/status", "Status"))
 
 templates = Jinja2Templates(directory=HERE / "templates")
@@ -665,6 +666,23 @@ def costs_page(request):
                 currency=prices.get("currency", ""))
 
 
+def workflow_runs():
+    """The runner's kept runs (30 days), newest first: every user's, with each step's status and result."""
+    with NO_REDIRECT.open(urllib.request.Request(RUNS), timeout=10) as r:
+        return json.load(r)["runs"]
+
+
+def workflow_runs_page(request):
+    rows, error = [], ""
+    try:
+        rows = workflow_runs()
+        for r in rows:
+            r["time"] = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["created"]))
+    except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
+        rows, error = [], f"The workflow runner's history couldn't be read ({getattr(e, 'code', type(e).__name__)})."
+    return page(request, "workflow_runs.html", rows=rows, error=error)
+
+
 def github_or_error():
     conf = github_conf()
     if conf is None:
@@ -996,7 +1014,7 @@ app = Starlette(routes=[
     Route("/agents/{name}/source", source_page), Route("/mcp/{name}/source", source_page),
     Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/new", skill_new_page), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
-    Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/healthz", healthz),
+    Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/workflows/runs", workflow_runs_page), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),
     Route("/agents/new", agent_new_page), Route("/agents", agent_post, methods=["POST"]),

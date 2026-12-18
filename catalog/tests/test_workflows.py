@@ -43,8 +43,8 @@ class WorkflowTests(unittest.TestCase):
     def put(self, text, name="other"):
         (self.tmp / workflows.DIR / f"{name}.yaml").write_text(text)
 
-    def rejects(self, text, why):
-        self.put(text)
+    def rejects(self, text, why, name="other"):
+        self.put(text, name)
         with self.assertRaises(mcp.CatalogError) as e:
             workflows.load(self.tmp)
         self.assertIn(why, str(e.exception))
@@ -58,20 +58,40 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / p).write_text(text)
         self.assertEqual(hosted.stale(self.tmp), [])
         flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
-        self.assertEqual(sorted(flows), ["workflow-other", "workflow-team-absences"])
+        self.assertEqual(sorted(flows), ["workflow-leave-request", "workflow-other", "workflow-team-absences"])
+        self.assertEqual(flows["workflow-leave-request"]["identity"], "workflow-leave-request")
+        self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
                   if d["kind"] == "AgentgatewayModel"]
-        self.assertEqual(models, ["workflow-other", "workflow-team-absences"])
+        self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
-        self.assertEqual(scope["roles"], ["hr", "manager"])  # get_team_absences: manager or hr
+        self.assertEqual(scope["roles"], ["employee", "hr", "manager"])  # the workflows' roles and their tools'
+        me = next(c for c in realm["clients"] if c["clientId"] == "workflow-leave-request")  # its own identity
+        self.assertTrue(me["serviceAccountsEnabled"] and me["clientAuthenticatorType"] == "federated-jwt")
+        self.assertEqual(me["attributes"]["jwt.credential.sub"], "system:serviceaccount:agents:workflows")
+        self.assertIn("workflow-leave-request", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
 
     def test_unknown_tool_agent_step_or_trigger_fails(self):
         self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")
         self.rejects(GOOD.replace("agent: contoso-assistant", "agent: nobody"), "unknown agent 'nobody'")
         self.rejects(GOOD.replace("    tool: get_team_absences", "    run: rm -rf /"), "one of tool, agent or if")
         self.rejects(GOOD.replace("trigger: chat", "trigger: cron"), "unknown trigger")
+        self.rejects(GOOD.replace("get_team_absences", "approve"), "only a person calls it")
         self.rejects(GOOD.replace("role: manager", "role: wizard"), "not a realm role")
+
+    def test_after_an_approval_only_tools_of_the_workflow_run(self):
+        # A copy of the leave request: the booking runs as the workflow, so no agent step and no user tool follows.
+        leave = (ROOT / workflows.DIR / "leave-request.yaml").read_text()
+        self.put(leave, "leave-request")
+        self.assertIn("leave-request", workflows.load(self.tmp))
+        self.rejects(leave + "  - {id: more, agent: contoso-assistant, ask: hi}\n", "an agent acts as a user", "leave-request")
+        self.rejects(leave + "  - {id: mine, tool: get_my_absences}\n", "after the approval, as the workflow", "leave-request")
+        self.rejects(leave.replace("approval:\n      role: manager", "approval:\n      role: wizard"), "approval needs", "leave-request")
+        self.rejects(leave.replace("{{approver}}", "{{nobody}}"), "is not an earlier step", "leave-request")
+
+    def test_a_workflow_only_tool_cannot_run_as_the_user(self):
+        self.rejects(GOOD.replace("tool: get_team_absences", "tool: book_absence"), "as the user")
 
     def test_a_reference_must_name_an_earlier_step(self):
         self.rejects(GOOD.replace("{{absences}}", "{{later}}"), "is not an earlier step")

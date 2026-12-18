@@ -106,7 +106,7 @@ class McpCatalogTests(unittest.TestCase):
         holders = [u["username"] for u in realm["users"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in u.get("realmRoles", []))
                    and not u["username"].startswith("service-account-")]
         mapped = [m["client"] for m in realm["scopeMappings"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in m["roles"])]
-        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange"]))
+        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflow-leave-request"]))  # the exchange, and the workflow itself
 
     def test_rejects_tool_on_two_servers(self):
         self.rejects("contoso-hr.yaml: tool getJiraIssue: also on catalog/mcp/atlassian-rovo.yaml",
@@ -141,7 +141,7 @@ class McpCatalogTests(unittest.TestCase):
 
     def test_obo_server_gets_an_exchange_and_skips_tenant_binding(self):
         servers = mcp.load_all(ROOT)
-        self.assertEqual(["lab-mcp-contoso-hr-exchange"],
+        self.assertEqual(["lab-mcp-contoso-hr-exchange", "lab-mcp-workflows-exchange"],
                          [l.split("name: ")[1].rstrip("}") for l in mcp.exchanges(servers) if l.startswith("metadata")])
         tenant = "\n".join(mcp.guardrails(servers)).split("# Set cloudId")[1]
         self.assertIn("'get_salary_bands'", tenant)
