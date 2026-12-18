@@ -45,7 +45,11 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   changing an existing value is a compact inline form next to it. Both end in "Open a PR".
   The skill form (`/skills/new`, posting to `/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
   its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
-  It opens no realm change, so the PR automerges; no agent lists the skill until the agent form or a change does.
+  The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a role, or a cron on a timer) and up to 8 ordered
+  steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml` and every
+  output of `catalog/hosted.py`; a timer's tools (and an approval's followers) get the workflow's own role in their catalog file. The realm changes
+  (a client), so the PR waits for `human-approved`. Conditions (`if`) and editing a workflow are not in the form.
+  The skill form opens no realm change, so its PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
   cap become the agent file, prompt and inventory entry, then every output of `catalog/mcp.py` and
   `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or

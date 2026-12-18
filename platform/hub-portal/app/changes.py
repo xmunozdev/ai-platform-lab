@@ -73,6 +73,10 @@ CATALOG_GLOBS = ("catalog/mcp/*.yaml", "catalog/agents/*.md", "catalog/skills/*/
                  "catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
 HOSTED_GLOBS = (DOC, "catalog/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS)
+WORKFLOW_GLOBS = ("catalog/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")
+MAX_STEPS = 8  # rows the workflow form offers
+MAX_TEXT = 500
+STEP_KINDS = {"tool", "agent", "approval"}
 MAX_PURPOSE = 200
 MAX_CAP = 20
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}
@@ -439,6 +443,127 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
             have = read(p)
         if have != body:
             new[p] = body
+    return new
+
+
+def step_id(kind, target):
+    """A readable default id: the tool's name in snake_case, the agent's with '_', or `approval`."""
+    if kind == "approval":
+        return "approval"
+    return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", target).replace("-", "_").lower()
+
+
+def workflow_text(name, description, trigger, role, max_steps, steps):
+    """catalog/workflows/<name>.yaml as the form writes it (the leave-request file has this very form).
+    `steps`: [{id, kind, target, text}]; a tool's text is its args, `name=value` per line."""
+    q = json.dumps
+    out = [f"# Workflow {name} (ADR 0042). Edit this file, then run `python3 catalog/hosted.py`.",
+           f"description: {scalar(description)}"]
+    if trigger == "chat":
+        out += [f"role: {role}", "trigger: chat"]
+    else:
+        out.append(f"trigger: {{schedule: {q(trigger)}}}")
+    out += [f"maxSteps: {max_steps}", "steps:"]
+    for st in steps:
+        out.append(f"  - id: {st['id']}")
+        if st["kind"] == "tool":
+            out.append(f"    tool: {st['target']}")
+            if st["args"]:
+                out.append("    args: {" + ", ".join(f"{k}: {q(v)}" for k, v in st["args"].items()) + "}")
+        elif st["kind"] == "agent":
+            out += [f"    agent: {st['target']}", f"    ask: {q(st['text'])}"]
+        else:
+            out += ["    approval:", f"      role: {st['target']}", f"      text: {q(st['text'])}"]
+    return "\n".join(out) + "\n"
+
+
+ARG_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+TARGET = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+
+
+def workflow_change(read, paths, name, description, trigger, role, rows, max_steps=None):
+    """{path: text} adding the workflow `name`: its file and the regenerated outputs (the runner's files and,
+    for a new identity, the realm's role and client). `trigger`: `chat` or a cron expression; `rows`: the
+    form's step rows [{id, kind, target, text}], blank ones skipped."""
+    name = str(name).strip()
+    description = one_line(description, "description", MAX_PURPOSE)
+    if not hosted.NAME.match(name) or len(name) > 40:
+        raise Refused(f"name {name!r}: lowercase words joined by '-', at most 40 characters")
+    trigger = str(trigger).strip()
+    if trigger != "chat" and not hosted.workflows.cron_ok(trigger):
+        raise Refused(f"trigger {trigger!r}: chat, or five cron fields (UTC), e.g. 0 2 * * *")
+    steps = []
+    for row in rows:
+        kind, target = str(row.get("kind", "")).strip(), str(row.get("target", "")).strip()
+        if not kind and not target:
+            continue
+        text = str(row.get("text", "")).replace("\r\n", "\n").strip()
+        if kind not in STEP_KINDS or not target or len(text) > MAX_TEXT or not text.replace("\n", "").isprintable():
+            raise Refused(f"step {len(steps) + 1}: a kind (tool, agent or approval), what it uses and printable text of up to {MAX_TEXT} characters")
+        sid = str(row.get("id", "")).strip()
+        if not TARGET.match(target) or (sid and not hosted.workflows.ID.match(sid)):
+            raise Refused(f"step {len(steps) + 1}: an id is lowercase words joined by '_', a tool, agent or role a catalog name")
+        args = {}
+        if kind == "tool":
+            for line in filter(None, (l.strip() for l in text.split("\n"))):
+                k, eq, v = line.partition("=")
+                if not eq or not ARG_KEY.match(k.strip()):
+                    raise Refused(f"step {len(steps) + 1}: a tool's arguments are `name=value`, one per line")
+                args[k.strip()] = v.strip()
+        elif not text:
+            raise Refused(f"step {len(steps) + 1}: {kind} needs its text")
+        if kind == "approval" and (target not in realm_roles(read) or target.startswith(("agent-", "workflow-"))):
+            raise Refused(f"step {len(steps) + 1}: approval by {target!r}: a realm role of users")
+        steps.append({"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": text, "args": args})
+    if not steps or len(steps) > MAX_STEPS:
+        raise Refused(f"1-{MAX_STEPS} steps")
+    chat = trigger == "chat"
+    if chat and (not role or role not in realm_roles(read) or role.startswith(("agent-", "workflow-"))):
+        raise Refused(f"role {role!r}: a chat workflow needs a realm role of users")
+    path = f"catalog/workflows/{name}.yaml"
+    if path in paths:
+        raise Refused(f"workflow {name} already exists (editing workflows isn't a form)")
+    try:
+        limit = int(str(max_steps).strip()) if str(max_steps or "").strip() else len(steps)
+    except ValueError:
+        raise Refused("maxSteps must be a whole number") from None
+    if not 1 <= limit <= 20:
+        raise Refused("maxSteps must be 1-20")
+    text = workflow_text(name, description, trigger, role, limit, steps)
+    files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
+        matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
+    # The steps that run as the workflow's own identity (a timer's, an approval's followers) may call a tool
+    # only if its roles name that identity: the PR adds it, and the realm change makes the PR wait for the owner.
+    me, grants, parked = hosted.workflows.identity(name), {}, False
+    for st in steps:
+        parked = parked or st["kind"] == "approval"
+        if st["kind"] == "tool" and (not chat or parked):
+            src = [p for p in files if matches(p, "catalog/mcp/*.yaml") and re.search(rf"\{{name: {re.escape(st['target'])},", files[p])]
+            if len(src) != 1:
+                raise Refused(f"tool {st['target']}: not in the catalog")
+            try:
+                files[src[0]] = grants[src[0]] = add_role(files[src[0]], st["target"], me)
+            except Refused as e:
+                if "already has" not in str(e):
+                    raise
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for p, body in {**files, path: text}.items():
+            (root / p).parent.mkdir(parents=True, exist_ok=True)
+            (root / p).write_text(body)
+        try:
+            out = {**mcp.outputs(mcp.load_all(root), root), **hosted.outputs(root)}
+        except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # an unknown tool or agent, a tool the workflow may not call, …
+            raise Refused(str(e).replace(tmp + "/", "")) from None
+    new = {path: text, **grants}
+    for p, body in out.items():
+        have = files.get(p)
+        if have is None and p in paths:
+            have = read(p)
+        if have != body:
+            new[p] = body
+    if grants and hosted.REALM not in new:  # a granted tool is the boundary: only a realm change makes the PR wait for the owner
+        raise Refused(f"{me} already exists in the realm: a tool grant would not wait for the owner; pick another name")
     return new
 
 
