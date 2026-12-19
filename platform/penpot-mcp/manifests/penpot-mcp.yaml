@@ -30,7 +30,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: penpot-mcp
-          image: ghcr.io/xmunozdev/penpot-mcp:0.1.0
+          image: ghcr.io/xmunozdev/penpot-mcp:0.1.0@sha256:5a7fa8dddc5e70813dd333c85e48e9eb4e566c64baaddfc132d7674c9fcdcf79
           imagePullPolicy: IfNotPresent
           env:
             - {name: PENPOT_TEAM_ID, value: "${PENPOT_TEAM_ID}"}
