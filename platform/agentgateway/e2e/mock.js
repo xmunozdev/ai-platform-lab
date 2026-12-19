@@ -133,13 +133,19 @@ function unoffered(fds, parts) {
   var use = said && said.text.match(/\buse (\w+)/i);
   return !!use && !fds.some(function (f) { return f.name === use[1]; });
 }
+// The first <source> of the context: Open WebUI's RAG template itself names `<source>` and shows `<source id="1">`
+// before the <context> that holds the real ones.
+function firstSource(s) {
+  var at = s.lastIndexOf('<context>');
+  return (at < 0 ? s : s.slice(at)).match(/<source[^>]*>([\s\S]*?)<\/source>/);
+}
 // What a text reply repeats of the request: the user preferences (anywhere: the provider may put a
 // later system message in systemInstruction or in contents) and the last text part's first <source>.
 function echoes(req, parts) {
   var out = '', pref = JSON.stringify(req).match(/<user_preferences>\\n([\s\S]*?)\\n<\/user_preferences>/);
   if (pref) out += ' (preferences: ' + JSON.parse('"' + pref[1] + '"').slice(0, 60) + ')';
   var said = parts.filter(function (p) { return p.text; }).pop();
-  var src = said && said.text.match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  var src = said && firstSource(said.text);
   if (src) out += ' (source: ' + src[1].slice(0, 60) + ')';
   return out;
 }
@@ -188,7 +194,7 @@ function reply_openai(r) {
   var pref = msgs.slice(1).map(function (x) { return x && x.role === 'system' && String(x.content).match(/<user_preferences>\n([\s\S]*?)\n<\/user_preferences>/); })
     .filter(Boolean)[0];
   if (pref) saw += ' (preferences: ' + pref[1].slice(0, 60) + ')';
-  var src = last.role === 'user' && text(last.content).match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  var src = last.role === 'user' && firstSource(text(last.content));
   if (src) saw += ' (source: ' + src[1].slice(0, 60) + ')';
   if (last.role === 'user' && text(last.content).indexOf('what you heard') >= 0) saw += ' (heard: ' + text(last.content).slice(0, 80) + ')';
   if (last.role === 'user' && text(last.content).indexOf('leak a card') >= 0) saw += ' card 4111 1111 1111 1111';

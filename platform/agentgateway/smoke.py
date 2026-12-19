@@ -114,6 +114,7 @@ code, d = s.curl(client, GW + "/v1/models", "-H", f"authorization: Bearer {ct.to
 d = jload(d, {}) or {}
 # The hosted agents (platform/hosted-agents, one <name>.json each) are listed too where deployed.
 HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "hosted-agents", "manifests")) if f.endswith(".json")}
+HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "catalog", "workflows")) if f.endswith(".yaml")}
 s.check("GET /v1/models lists the aliases coder, fast and judge and no concrete model",
         {m["id"] for m in d.get("data", [])} - HOSTED == {"coder", "fast", "judge"}, str(d)[:160])
 jbody = {"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "ok"}]}
@@ -380,7 +381,8 @@ else:
     sp = llmspan(jtrace(tid), sid)
     s.check("a failed-over fast request's span names groq-qwen-27b, with upstream attempts 429 then 200",
             (code, content(d)) == (200, "mock groq-qwen-27b") and sp is not None
-            and sp[2:5] == ("fast", "groq", "qwen/qwen3.8-27b") and sp[8] == ["429", "200"],
+            and sp[2:5] == ("fast", "groq", "qwen/qwen3.8-27b") and sp[8].count("429") == 1
+            and sp[8][sp[8].index("429") + 1] == "200",  # the guard webhook's own calls are 200s around it
             f"{code} '{content(d)}' {sp}")
 # The ReferenceGrant is enforced: without it a traced request leaves no trace (the policy still
 # reports Accepted). Flux owns the grant: a reconcile puts it back.

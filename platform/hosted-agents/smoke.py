@@ -453,9 +453,10 @@ s.denial("Luis can't approve his own leave request, and Ana (no manager role) ca
 # listing (the portal's page reads it, from its pod only) holds Marta's run with its steps' results.
 def runs(user):
     try:
-        return json.loads(mcp_tool(ct.mint(user), "my_runs"))
+        rows = json.loads(mcp_tool(ct.mint(user), "my_runs"))
     except ValueError:
         return None
+    return rows if isinstance(rows, list) else None  # an error text is no history
 marta_runs, ana_runs = runs("marta") or [], runs("ana")
 mine = next((r for r in marta_runs if r["id"] == run_id), {})
 code, out, _ = s.k_split("-n", "agents", "exec", "deploy/workflows", "--", "python", "-I", "-c",

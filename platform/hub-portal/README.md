@@ -96,6 +96,7 @@ secrets: a fine-grained token with Contents and Pull requests write, since a `GI
 the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
+- The form parser drops blank fields, so a smoke post needs a value in every step column.
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
 - A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's

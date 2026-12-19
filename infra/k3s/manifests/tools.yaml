@@ -23,4 +23,4 @@ apiVersion: v1
 kind: ResourceQuota
 metadata: {name: memory, namespace: tools}
 spec:
-  hard: {requests.memory: 1Gi, limits.memory: 1Gi, pods: "20"}
+  hard: {requests.memory: 1Gi, limits.memory: 1536Mi, pods: "20"}
