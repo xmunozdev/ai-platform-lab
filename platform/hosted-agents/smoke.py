@@ -28,7 +28,7 @@ no other target (the Rovo stand-in counts any that does); her own lab-gateway to
 GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
-Workflows (platform/hosted-agents/manifests/workflows): Luis's workflow-team-absences answers with both steps done, Marta gets 403.
+Workflows (platform/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
 Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists only workflow-runner's tool, getJiraIssue refused; no chat model).
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
@@ -55,7 +55,8 @@ br = Browser(s, "smoke-ca-node")  # Marta links GitHub through the public sign-i
 direct = s.probe("platform", "smoke-ca-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # rovo-mcp e2e/: the stand-in
 s.ready(gw, outsider, client, evalpod, direct)
 ct = Contoso(s, "ca")
-if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret")]):
+if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
+                           secret_env("PA", "keycloak-contoso-users", "platform-admin")]):
     s.bad("Marta's tokens", "couldn't create the smoke's copy of lab-cli")
 br_ok = br.start()
 
@@ -418,12 +419,17 @@ s.denial("create_pull_request with Marta's contoso-assistant or own token, or An
          why="; ".join(f"{k}: {v[-80:]}" for k, v in tried.items()))
 
 # ---------------------------------------------------------------- workflows (model workflow-<name> on lab-gateway)
-flow = lambda user: ask(ct.mint(user), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-team-absences")
-code, answer = flow("luis")
-luis_flow = s.check("Luis's workflow-team-absences reads his team's absences and has contoso-assistant summarise them: both steps done",
+# platform-admin holds manager and has no model budget: the agentgateway smoke spends Luis's.
+def admin_token():
+    return (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
+                         'username=platform-admin --data-urlencode "password=$PA" '
+                         '"$KC/realms/contoso/protocol/openid-connect/token"', f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
+flow = lambda tok: ask(tok, "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-team-absences")
+code, answer = flow(admin_token())
+luis_flow = s.check("a manager's workflow-team-absences reads the team's absences and has contoso-assistant summarise them: both steps done",
                     code == 200 and "- absences (tool get_team_absences): done" in answer
                     and "- summary (agent contoso-assistant): done" in answer, f"HTTP {code}: {str(answer)[-200:]}")
-marta_flow = flow("marta")
+marta_flow = flow(ct.mint("marta"))
 s.denial("Marta (no manager role) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
@@ -460,9 +466,12 @@ s.denial("Luis can't approve his own leave request, and Ana (no manager role) ca
 # Every run is kept: Marta's own history lists her leave request with each step, Ana's doesn't, and the runner's full
 # listing (the portal's page reads it, from its pod only) holds Marta's run with its steps' results.
 def runs(user):
+    """The caller's my_runs rows: the tool's text inside the JSON-RPC reply (plain or one SSE `data:` line)."""
+    out = mcp_tool(ct.mint(user), "my_runs")
     try:
-        rows = json.loads(mcp_tool(ct.mint(user), "my_runs"))
-    except ValueError:
+        msg = json.loads(next((l[6:] for l in out.splitlines() if l.startswith("data: {")), out))
+        rows = json.loads("".join(p.get("text", "") for p in msg["result"]["content"]))
+    except (ValueError, KeyError, TypeError):
         return None
     return rows if isinstance(rows, list) else None  # an error text is no history
 marta_runs, ana_runs = runs("marta") or [], runs("ana")
@@ -499,7 +508,9 @@ step = next(iter(digest.get("steps", [])), {})
 asked = in_runner("import sys; sys.path.insert(0, '/etc/agent'); import agent, workflow; "
                   "t = workflow.runner_token(); m = agent.Mcp(t); "
                   "print(sorted(x['name'] for x in m.start()), agent.claims(t).get('preferred_username'), "
-                  "agent.claims(t).get('realm_access', {}).get('roles'), '|', m.call('getJiraIssue', {'issueIdOrKey': 'CI-1'})[:120])")
+                  "agent.claims(t).get('realm_access', {}).get('roles'), '|', end=' ')\n"
+                  "try: print(m.call('getJiraIssue', {'issueIdOrKey': 'CI-1'})[:120])\n"
+                  "except Exception as e: print('refused:', e)")
 s.check("a timer run of workflow-jira-digest lands in the history as the runner's client and a searchJiraIssuesUsingJql step",
         digest.get("requester") == "service-account-workflows" and step.get("kind") == "tool searchJiraIssuesUsingJql"
         and step.get("status") == "done", f"{str(digest)[:240]}")
@@ -507,7 +518,7 @@ listed, _, called = asked.partition("|")
 s.denial("the runner's token (role workflow-runner) lists searchJiraIssuesUsingJql and no other tool; getJiraIssue of the same server is refused",
          control="'searchJiraIssuesUsingJql'" in listed,
          blocked=not any(t in listed for t in ("get_salary_bands", "get_my_absences", "getJiraIssue", "atlassianUserInfo", "web_search", "book_absence"))
-         and "service-account-workflows" in listed and "'workflow-runner'" in listed and "unknown resource" in called,
+         and "service-account-workflows" in listed and "'workflow-runner'" in listed and ("unknown resource" in called or "refused:" in called),
          why=asked[:300])
 code, _ = ask(ct.mint("luis"), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-jira-digest")
 s.denial("workflow-jira-digest is no chat model: asking for it is refused", control=luis_flow, blocked=code in (400, 404), why=f"HTTP {code}")

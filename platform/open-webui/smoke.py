@@ -187,12 +187,16 @@ s.check("the chat shows one menu per MCP server or sub-agent on each hosted agen
         code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
 hr_q = "Use get_my_absences."
 abs_rows = lambda text: " ".join(sorted(set(re.findall(r"ABS-\d+", text)), key=lambda x: int(x[4:]))) or "none"
+# Marta's rows: her three in the fake data, plus any a workflow booked for her (the hosted-agents smoke may run first),
+# and none of another employee's.
+OTHERS = {f"ABS-{n}" for n in range(4, 11)}
+martas = lambda text: {"ABS-1", "ABS-2", "ABS-3"} <= set(re.findall(r"ABS-\d+", text)) and not OTHERS & set(re.findall(r"ABS-\d+", text))
 t_menu = time.time()
 _, hr_off = say(token, "contoso-assistant", hr_q, {"contoso-hr": "off"})
 _, hr_on = say(token, "contoso-assistant", hr_q)
 hr_calls = wait_until(lambda: [a for a in mcp_calls(t_menu) if a.get("gen_ai.tool.name") == "get_my_absences"], 45, step=3) or []
 s.denial("Marta's chat with Contoso HR Off answers without calling get_my_absences; with the default On it is called",
-         control=abs_rows(hr_on) == "ABS-1 ABS-2 ABS-3" and len(hr_calls) >= 1,
+         control=martas(hr_on) and len(hr_calls) >= 1,
          blocked=abs_rows(hr_off) == "none" and len(hr_calls) == 1,
          why=f"Off: rows {abs_rows(hr_off)} '{hr_off[-80:]}'; {len(hr_calls)} get_my_absences calls for both chats",
          control_why=f"On: rows {abs_rows(hr_on)} '{hr_on[-80:]}', {len(hr_calls)} calls")
@@ -302,7 +306,7 @@ else:
     calls = wait_until(lambda: mcp_calls(t0), 45, step=3)
     who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
     one = s.check("a web chat on contoso-assistant answers 'my absences' with only Marta's rows; the agent's /mcp call "
-                  "is traced as Marta", rows(text) == "ABS-1 ABS-2 ABS-3" and bool(marta_id) and ("get_my_absences", marta_id) in who,
+                  "is traced as Marta", martas(text) and bool(marta_id) and ("get_my_absences", marta_id) in who,
                   f"rows '{rows(text)}', spans {who}: {text[-120:]}")
     # Listener web asks the agent for the web chat's display: step status (Open WebUI saves it as
     # statusHistory) and one tool entry per call in the answer, with no tool result.
