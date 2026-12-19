@@ -45,7 +45,10 @@ class HostedAgentsTests(unittest.TestCase):
     def write(self, rel, text):
         (self.tmp / rel).write_text(text)
 
-    def add_agent(self, entry=ENTRY, prompt=True):
+    def add_agent(self, entry=ENTRY, prompt=True, role="employee"):
+        roles = (self.tmp / mcp.ROLES).read_text()
+        head = "    agents: [contoso-assistant]\n" if role == "employee" else "    agents: [contoso-coder, github-issuer]\n"
+        self.write(mcp.ROLES, roles.replace(head, head.replace("]", ", hr-helper]"), 1))
         self.write("catalog/agents/hr-helper.md", "---\ndescription: HR helper\nmode: primary\nmodel: lab/hr-helper\n---\n")
         if prompt:
             self.write("catalog/prompts/hr-helper.md", "You answer HR policy questions.\n")
@@ -126,6 +129,7 @@ class HostedAgentsTests(unittest.TestCase):
         self.add_agent()
         self.generate()
         self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
+        self.write(mcp.ROLES, (ROOT / mcp.ROLES).read_text())
         for f in ("agents/hr-helper.md", "prompts/hr-helper.md"):
             (self.tmp / "catalog" / f).unlink()
         for f in ("hr-helper.yaml", "hr-helper.json"):
@@ -154,14 +158,23 @@ class HostedAgentsTests(unittest.TestCase):
                                     (ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: gitlab}"), True,
                                      "not an identity provider"),
                                     (ENTRY, False, "no catalog/prompts/hr-helper.md"),
-                                    (ENTRY.replace("contoso-hr:get_my_absences", "github:get_me").replace(
-                                        "maxToolCalls: 3}", "maxToolCalls: 3, role: developer}"), True,
+                                    (ENTRY.replace("contoso-hr:get_my_absences", "github:get_me"), True,
                                      "its github tools need hosted linkedAccount: github")):
             with self.subTest(want=want):
                 self.setUp()
-                self.add_agent(entry, prompt)
+                self.add_agent(entry, prompt, "developer" if "github" in entry else "employee")
                 with self.assertRaisesRegex(mcp.CatalogError, want):
                     hosted.outputs(self.tmp)
+
+    def test_an_agent_no_role_grants_and_a_grant_naming_no_agent_are_rejected(self):
+        self.add_agent()
+        self.write(mcp.ROLES, (self.tmp / mcp.ROLES).read_text().replace(", hr-helper]", "]"))
+        with self.assertRaisesRegex(mcp.CatalogError, "hr-helper: hosted: no role in catalog/roles.yaml grants it"):
+            hosted.outputs(self.tmp)
+        self.setUp()
+        self.write(mcp.ROLES, (self.tmp / mcp.ROLES).read_text().replace("[contoso-assistant]", "[contoso-assistant, ghost]"))
+        with self.assertRaisesRegex(mcp.CatalogError, "agents: ghost is no hosted agent"):
+            hosted.outputs(self.tmp)
 
     def test_an_agent_calls_another_hosted_agent_as_a_tool_and_only_one_level(self):
         self.add_agent(ENTRY.replace("    hosted:", "    agents: [contoso-coder]\n    hosted:"))

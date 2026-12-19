@@ -25,7 +25,7 @@
   <fieldset><legend>Steps <small>in order; leave unused rows empty</small></legend>
     <datalist id="targets">{% for t, roles in options.tools %}<option value="{{ t }}">tool: {{ roles | join(", ") }}</option>{% endfor %}
       {% for a in options.agents %}<option value="{{ a }}">agent</option>{% endfor %}
-      {% for r in options.roles %}<option value="{{ r }}">approver role</option>{% endfor %}</datalist>
+      {% for r in options.approvers %}<option value="{{ r }}">approver role</option>{% endfor %}</datalist>
     <ol class="steps">{% for i in options.rows %}
       <li id="step-{{ i + 1 }}"><div class="grid">
         <label>Id <input name="step_id" maxlength="40" placeholder="(from the tool)"></label>

@@ -63,7 +63,8 @@ AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
 USER_ROLES = ["employee", "hr", "finance", "manager"]  # what a hosted agent's exchanged user token may carry
 REVIEW_DAYS = 180
 ROLES = "catalog/roles.yaml"  # platform roles: groups -> tools (ADR 0046)
-ROLE_KEYS = {"groups", "realmRoles", "tools"}
+ROLE_KEYS = {"groups", "realmRoles", "tools", "agents", "workflows"}
+GRANTED = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # an agent's or workflow's name
 SCHEMA = "catalog/schema.yaml"  # one description per field of the catalog's files
 PORTAL = "platform/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
 INVENTORY = "catalog/inventory.yaml"  # owner and tier of every agent and skill (not in their own files:
@@ -197,14 +198,22 @@ def load_roles(root=ROOT):
             raise err(f"unknown keys {sorted(set(r) - ROLE_KEYS)}")
         e = {k: r.get(k) or [] for k in ROLE_KEYS}
         for k, v in e.items():
-            if not isinstance(v, list) or not all(isinstance(x, str) and (NAME if k == "tools" else ROLE).match(x) for x in v):
+            if not isinstance(v, list) or not all(isinstance(x, str) and (NAME if k == "tools" else GRANTED if k in ("agents", "workflows") else ROLE).match(x) for x in v):
                 raise err(f"{k} must be a list of {'tool names' if k == 'tools' else 'lower-case names'}")
+        if (e["agents"] or e["workflows"]) and not e["groups"]:
+            raise err("agents and workflows are granted to people: it needs groups")
         if not e["groups"] and not e["realmRoles"]:
             raise err("needs groups (people) or realmRoles (a platform identity)")
         if any(x.startswith("workflow-") and x != WORKFLOW_ROLE for x in e["realmRoles"]):
             raise err(f"a timer runs as the runner's role {WORKFLOW_ROLE}: no other workflow-* role")
         out[name] = e
     return out
+
+
+def granted(roles, kind, name):
+    """(the platform roles granting hosted agent / workflow `name` (kind: agents, workflows), their groups)."""
+    by = [n for n, r in roles.items() if name in r[kind]]
+    return by, list(dict.fromkeys(g for n in by for g in roles[n]["groups"]))
 
 
 def grant_roles(servers, roles):
@@ -276,10 +285,10 @@ def skill_tools(root, name):
 def check_skill_roles(servers, inv, root):
     """A tool a hosted agent has, itself or through a skill, that it can never call (none of its roles
     can be carried) is an error."""
-    by_target = {s["target"]: s for s in servers}
+    by_target, platform = {s["target"]: s for s in servers}, load_roles(root)
     for name, e in inv["agents"].items():
         hosted = e.get("hosted") or {}
-        reachable = set(USER_ROLES) | ({hosted["role"]} if hosted.get("role") else set())
+        reachable = set(USER_ROLES) | set(granted(platform, "agents", name)[1])
         refs = [(ref, "") for ref in e["tools"] if hosted] + [(ref, f"skill {k}: ") for k in e.get("skills", []) for ref in skill_tools(root, k)]
         for ref, via in refs:
             target, _, tool = ref.partition(":")
@@ -658,12 +667,13 @@ def portal(servers, root=ROOT):
                 else f"the user's linked {a['linkedAccount']} token" if "linkedAccount" in a
                 else f"its own Secret {a['service']['name']}" if "service" in a
                 else f"Secret {a['secret']['name']}")
+    roles = load_roles(root)
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
                                     **({"afterApproval": True} if after_approval(t) else {})} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
-                           **({"hosted": {**e["hosted"], "skills": agent_skills(root, n), "agents": e.get("agents", [])}}
+                           **({"hosted": {**e["hosted"], "groups": granted(roles, "agents", n)[1], "skills": agent_skills(root, n), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}
                        for n, e in sorted(load_inventory(root)["agents"].items())}}
     return json.dumps(data, indent=1, sort_keys=True) + "\n"

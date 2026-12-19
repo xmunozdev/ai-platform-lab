@@ -812,9 +812,9 @@
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
     {"client": "eval-ci-employee", "roles": ["employee"]},
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
-    {"client": "contoso-coder", "roles": ["employee", "developer"]},
-    {"client": "github-issuer", "roles": ["employee", "developer"]},
-    {"client": "workflows", "roles": ["employee", "hr", "manager", "workflow-runner"]}
+    {"client": "contoso-coder", "roles": ["employee"]},
+    {"client": "github-issuer", "roles": ["employee"]},
+    {"client": "workflows", "roles": ["hr", "manager", "workflow-runner"]}
   ],
   "identityProviders": [
     {

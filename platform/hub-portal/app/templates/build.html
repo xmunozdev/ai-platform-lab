@@ -15,7 +15,7 @@
       <label>Model alias
         <select name="model">{% for m in options.models %}<option>{{ m }}</option>{% endfor %}</select></label>
       <label>Role a user needs
-        <select name="role"><option value="">none: everyone</option>{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
+        <select name="role">{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
       <label>Tool calls per run (1-{{ cap_max }})
         <input type="number" name="cap" min="1" max="{{ cap_max }}" step="1" value="8" required></label>
     </div></fieldset>

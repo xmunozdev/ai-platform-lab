@@ -6,6 +6,9 @@
     "agents": [
      "contoso-coder"
     ],
+    "groups": [
+     "employee"
+    ],
     "maxToolCalls": 8,
     "model": "coder",
     "skills": [
@@ -25,10 +28,12 @@
    "dataClass": "internal",
    "hosted": {
     "agents": [],
+    "groups": [
+     "developer"
+    ],
     "linkedAccount": "github",
     "maxToolCalls": 10,
     "model": "coder",
-    "role": "developer",
     "skills": [
      "web-research"
     ]
@@ -44,10 +49,12 @@
    "dataClass": "internal",
    "hosted": {
     "agents": [],
+    "groups": [
+     "developer"
+    ],
     "linkedAccount": "github",
     "maxToolCalls": 12,
     "model": "coder",
-    "role": "developer",
     "skills": [
      "web-research"
     ]

@@ -219,6 +219,27 @@ def add_tool(text, tool, role):
     return line.sub(lambda m: m.group(1) + ", ".join(tools + [tool]) + m.group(3), text)
 
 
+def platform_roles(read):
+    """The roles of catalog/roles.yaml that people hold (they have groups), sorted."""
+    roles = (mcp.yaml.safe_load(read(mcp.ROLES)) or {}).get("roles") or {}
+    return sorted(n for n, r in roles.items() if isinstance(r, dict) and r.get("groups"))
+
+
+def add_grant(text, kind, name, role):
+    """roles.yaml's text with `name` in the role's `agents` or `workflows` (kind) flow list, made if the role has none."""
+    block = re.search(rf"^  {re.escape(role)}:\n((?:    .*\n)+)", text, re.M)
+    if not block:
+        raise Refused(f"role {role}: not in {mcp.ROLES}")
+    line = re.search(rf"^    {kind}: \[([^\]]*)\]$", block[1], re.M)
+    if not line:
+        return text[:block.end()] + f"    {kind}: [{name}]\n" + text[block.end():]
+    have = [x.strip() for x in line[1].split(",") if x.strip()]
+    if name in have:
+        raise Refused(f"role {role} already grants {name}")
+    at = block.start(1) + line.start()
+    return text[:at] + f"    {kind}: [{', '.join(have + [name])}]" + text[block.start(1) + line.end():]
+
+
 def role_change(read, paths, tool, role):
     """{path: text} letting platform `role` (catalog/roles.yaml) call `tool`: roles.yaml and the regenerated outputs."""
     role = role.strip()
@@ -390,9 +411,9 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
         raise Refused("the tool-call cap must be a whole number") from None
     if not 1 <= cap <= MAX_CAP:
         raise Refused(f"the tool-call cap must be 1-{MAX_CAP}")
-    known = realm_roles(read)
-    if role and (role not in known or role.startswith("agent-")):
-        raise Refused(f"unknown role {role!r}: realm contoso has {', '.join(sorted(known))}")
+    known = platform_roles(read)
+    if role not in known:
+        raise Refused(f"unknown role {role!r}: {mcp.ROLES} has {', '.join(known)}")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(matches(p, g) for g in HOSTED_GLOBS))})}
     inv = mcp.yaml.safe_load(files["catalog/inventory.yaml"]) or {}
     agents, parts = inv.get("agents") or {}, inv.get("skills") or {}
@@ -410,14 +431,14 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
     at = re.search(r"^skills:", text, re.M)
     if not at:
         raise Refused("catalog/inventory.yaml: no top-level skills: line")
-    settings = {"model": model, "maxToolCalls": cap, **({"role": role} if role else {}),
-                **({"linkedAccount": linked} if linked else {})}
+    settings = {"model": model, "maxToolCalls": cap, **({"linkedAccount": linked} if linked else {})}
     today = today or datetime.date.today().isoformat()
     new = {"catalog/inventory.yaml": text[:at.start()] + entry_text(name, purpose, tools, skills, subagents, settings, today) + text[at.start():],
            f"catalog/agents/{name}.md": (f"---\ndescription: {scalar(purpose)}\nmode: primary\n"
                                          f"# A hosted agent (platform/hosted-agents) on lab-gateway: it holds the prompt\n"
                                          f"# (catalog/prompts/{name}.md), its tools and the tool-call cap.\n"
                                          f"model: lab/{name}\n---\n"),
+           mcp.ROLES: add_grant(files[mcp.ROLES], "agents", name, role),
            f"catalog/prompts/{name}.md": prompt_text(name, purpose, cap, subagents)}
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -453,14 +474,14 @@ def step_id(kind, target):
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", target).replace("-", "_").lower()
 
 
-def workflow_text(name, description, trigger, role, max_steps, steps):
+def workflow_text(name, description, trigger, max_steps, steps):
     """catalog/workflows/<name>.yaml as the form writes it (the leave-request file has this very form).
     `steps`: [{id, kind, target, text}]; a tool's text is its args, `name=value` per line."""
     q = json.dumps
     out = [f"# Workflow {name} (ADR 0042). Edit this file, then run `python3 catalog/hosted.py`.",
            f"description: {scalar(description)}"]
     if trigger == "chat":
-        out += [f"role: {role}", "trigger: chat"]
+        out.append("trigger: chat")
     else:
         out.append(f"trigger: {{schedule: {q(trigger)}}}")
     out += [f"maxSteps: {max_steps}", "steps:"]
@@ -518,8 +539,8 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     if not steps or len(steps) > MAX_STEPS:
         raise Refused(f"1-{MAX_STEPS} steps")
     chat = trigger == "chat"
-    if chat and (not role or role not in realm_roles(read) or role.startswith(("agent-", "workflow-"))):
-        raise Refused(f"role {role!r}: a chat workflow needs a realm role of users")
+    if chat and role not in platform_roles(read):
+        raise Refused(f"role {role!r}: a chat workflow needs a role of {mcp.ROLES} that people hold")
     path = f"catalog/workflows/{name}.yaml"
     if path in paths:
         raise Refused(f"workflow {name} already exists (editing workflows isn't a form)")
@@ -529,9 +550,11 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
         raise Refused("maxSteps must be a whole number") from None
     if not 1 <= limit <= 20:
         raise Refused("maxSteps must be 1-20")
-    text = workflow_text(name, description, trigger, role, limit, steps)
+    text = workflow_text(name, description, trigger, limit, steps)
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
+    if chat:
+        files[mcp.ROLES] = add_grant(files[mcp.ROLES], "workflows", name, role)
     # A timer's steps run as the runner's own client (ADR 0045), an approval's followers as the approver: the catalog
     # check below refuses a tool whose roles don't name that role. The form grants nothing: granting the runner a tool
     # (every timer may then call it) is a catalog change the owner reviews.
@@ -544,7 +567,7 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
             out = {**mcp.outputs(mcp.load_all(root), root), **hosted.outputs(root)}
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # an unknown tool or agent, a tool the workflow may not call, …
             raise Refused(str(e).replace(tmp + "/", "")) from None
-    new = {path: text}
+    new = {path: text, **({mcp.ROLES: files[mcp.ROLES]} if chat else {})}
     for p, body in out.items():
         have = files.get(p)
         if have is None and p in paths:

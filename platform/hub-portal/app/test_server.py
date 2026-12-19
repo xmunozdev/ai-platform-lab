@@ -38,7 +38,7 @@ HOSTED = {**CAT, "agents": {**CAT["agents"], "contoso-assistant": {
     "hosted": {"model": "coder", "maxToolCalls": 8, "skills": ["cite-sources"]}}, "contoso-coder": {
     "owner": "ai-platform", "tier": "internal", "purpose": "Coding help", "risk": "limited",
     "oversight": "human-in-the-loop", "reviewed": "2026-12-14",
-    "hosted": {"model": "coder", "maxToolCalls": 10, "role": "developer", "linkedAccount": "github", "skills": []}}}}
+    "hosted": {"model": "coder", "maxToolCalls": 10, "groups": ["developer"], "linkedAccount": "github", "skills": []}}}}
 
 
 class Budget(unittest.TestCase):
@@ -67,11 +67,11 @@ class Agents(unittest.TestCase):
         self.assertEqual([(r["name"], r["kind"]) for r in rows],
                          [("contoso-assistant", "hosted"), ("contoso-coder", "hosted"), ("jira-digest", "kagent")])
         a, c = rows[0], rows[1]
-        self.assertEqual((a["model"], a["tools"], a["skills"], a["maxToolCalls"], a["role"], a["ready"]),
-                         ("coder", ["getJiraIssue", "searchConfluence"], ["cite-sources"], 8, "", "Unknown"))
+        self.assertEqual((a["model"], a["tools"], a["skills"], a["maxToolCalls"], a["groups"], a["ready"]),
+                         ("coder", ["getJiraIssue", "searchConfluence"], ["cite-sources"], 8, [], "Unknown"))
         self.assertEqual(a["surfaces"], [("Contoso chat", "model contoso-assistant"),
                                          ("OpenCode", "lab/contoso-assistant")])
-        self.assertEqual((c["role"], c["linkedAccount"], c["tools"]), ("developer", "github", []))
+        self.assertEqual((c["groups"], c["linkedAccount"], c["tools"]), (["developer"], "github", []))
         self.assertNotIn("b", a["budget"])  # the user's budget, not the agents'
 
     def test_hosted_agent_state_comes_from_its_deployment(self):
@@ -216,9 +216,9 @@ class GitHub(unittest.TestCase):
 SCHEMA = ("mcp:\n" + "".join(f"  {f}: d\n" for f in (
     "target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "auth.secret", "auth.secret.name",
     "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access"))
-    + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\nagent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
+    + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\n  agents: d\n  workflows: d\nagent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
         "owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed")))
-ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n"
+ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n    agents: [helper]\n"
               "  hr-partner:\n    groups: [hr]\n    tools: []\n")
 MODELS_YAML = """# The file's header.
 kind: AgentgatewayModel
@@ -351,7 +351,7 @@ class BuildAgent(unittest.TestCase):
             " oversight: human-in-the-loop, reviewed: 2026-12-10, hosted: {model: fast, maxToolCalls: 3}}\n"
             "skills:\n  notes: {owner: it, tier: internal}\n")
         self.repo["catalog/schema.yaml"] = SCHEMA.replace("agent:\n  model: d\n", "agent:\n  model: d\n  description: d\n  mode: d\n") + "".join(
-            f"  {f}: d\n" for f in ("skills", "agents", "hosted", "hosted.model", "hosted.maxToolCalls", "hosted.role", "hosted.linkedAccount")) \
+            f"  {f}: d\n" for f in ("skills", "agents", "hosted", "hosted.model", "hosted.maxToolCalls", "hosted.linkedAccount")) \
             + "skill:\n  name: d\n  description: d\n  tools: d\n"
         self.repo["catalog/schema.yaml"] = self.repo["catalog/schema.yaml"].replace("mcp:\n", "mcp:\n  auth.linkedAccount: d\n", 1)
         self.repo["catalog/prompts/helper.md"] = "You are helper.\n"
@@ -397,7 +397,7 @@ class BuildAgent(unittest.TestCase):
         return root
 
     def build(self, **over):
-        args = dict(name="hr-helper", purpose="Answers HR questions", model="fast", role="", skills=["notes"],
+        args = dict(name="hr-helper", purpose="Answers HR questions", model="fast", role="employee", skills=["notes"],
                     tools=["atlassian:getJiraIssue"], subagents=["helper"], cap="6", today="2026-12-17")
         args.update(over)
         return changes.agent_change(self.repo.get, set(self.repo), *args.values())
@@ -434,16 +434,17 @@ class BuildAgent(unittest.TestCase):
                 self.skill(**over)
 
     def test_new_agent_gets_its_catalog_files_and_every_generated_output(self):
-        files = self.build(role="hr")
+        files = self.build(role="hr-partner")
         self.assertEqual(set(files), {
             "catalog/inventory.yaml", "catalog/agents/hr-helper.md", "catalog/prompts/hr-helper.md", "catalog/README.md",
-            changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
+            changes.mcp.ROLES, changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
             "platform/rovo-mcp/manifests/tool-allowlist.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
             "platform/hosted-agents/manifests/hr-helper.json", "platform/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
         self.assertIn("| platform/hosted-agents | helper 32Mi/96Mi, hr-helper 32Mi/96Mi | 192 MiB |", files[changes.DOC])
         self.assertIn("| **All** (excl. Jobs) | | **1.19 GiB** |", files[changes.DOC])
-        self.assertIn("hosted: {model: fast, maxToolCalls: 6, role: hr}", files["catalog/inventory.yaml"])
+        self.assertIn("hosted: {model: fast, maxToolCalls: 6}", files["catalog/inventory.yaml"])
+        self.assertIn("hr-partner:\n    groups: [hr]\n    tools: []\n    agents: [hr-helper]", files[changes.mcp.ROLES])
         self.assertIn("agents: [helper]", files["catalog/inventory.yaml"])
         self.assertIn("You have 6 tool calls", files["catalog/prompts/hr-helper.md"])
         self.assertIn('"clientId": "hr-helper"', files[changes.hosted.REALM])
@@ -467,7 +468,7 @@ class BuildAgent(unittest.TestCase):
 
     def test_a_linked_account_tool_gives_the_agent_that_linked_account_and_two_are_refused(self):
         files = self.build(tools=["gh:get_me", "atlassian"], role="developer")
-        self.assertIn("hosted: {model: fast, maxToolCalls: 6, role: developer, linkedAccount: github}",
+        self.assertIn("hosted: {model: fast, maxToolCalls: 6, linkedAccount: github}",
                       files["catalog/inventory.yaml"])
         self.assertIn("LINKED_ACCOUNT, value: github", files["platform/hosted-agents/manifests/hr-helper.yaml"])
         with self.assertRaisesRegex(changes.Refused, "github and gitlab linked accounts"):
@@ -476,7 +477,7 @@ class BuildAgent(unittest.TestCase):
     def test_a_tool_the_role_can_never_call_is_refused_and_with_the_role_it_is_built(self):
         with self.assertRaisesRegex(changes.Refused, "read_code needs developer, which hr-helper can never carry"):
             self.build(tools=["dev:read_code"])
-        self.assertIn("role: developer", self.build(tools=["dev:read_code"], role="developer")["catalog/inventory.yaml"])
+        self.assertIn("agents: [hr-helper]", self.build(tools=["dev:read_code"], role="developer")[changes.mcp.ROLES])
 
 
 class BuildWorkflow(BuildAgent):
@@ -501,7 +502,7 @@ class BuildWorkflow(BuildAgent):
         files = self.flow()
         self.assertEqual(files["catalog/workflows/code-digest.yaml"], (
             "# Workflow code-digest (ADR 0042). Edit this file, then run `python3 catalog/hosted.py`.\n"
-            "description: Read the code and summarise it\nrole: developer\ntrigger: chat\nmaxSteps: 2\nsteps:\n"
+            "description: Read the code and summarise it\ntrigger: chat\nmaxSteps: 2\nsteps:\n"
             "  - id: read_code\n    tool: read_code\n    args: {path: \"README.md\", ref: \"main\"}\n"
             "  - id: ask\n    agent: helper\n    ask: \"Summarise {{read_code}}\"\n"))
         self.assertIn("workflow-code-digest", files["platform/hosted-agents/manifests/workflows/catalog.json"])
@@ -524,7 +525,7 @@ class BuildWorkflow(BuildAgent):
 
     def test_the_form_refuses_what_the_catalog_would(self):
         for over, why in (({"name": "Bad Name"}, "lowercase words"), ({"trigger": "daily"}, "five cron fields"),
-                          ({"role": "agent-x"}, "realm role"), ({"role": ""}, "realm role"), ({"rows": []}, "steps"),
+                          ({"role": "agent-x"}, "needs a role"), ({"role": ""}, "needs a role"), ({"rows": []}, "steps"),
                           ({"rows": [{"kind": "tool", "target": "get_moon", "text": ""}]}, "unknown tool"),
                           ({"rows": [{"kind": "tool", "target": "read_code", "text": "no equals"}]}, "name=value"),
                           ({"rows": [{"kind": "agent", "target": "helper", "text": ""}]}, "needs its text"),
@@ -814,7 +815,7 @@ class Pages(unittest.TestCase):
         for want in ('<span class="badge ok">ready</span> <span class="badge hosted">hosted</span>', "<dd>1/1 ready</dd>",
                      '>not deployed</span>', "<dd>no Deployment in agents</dd>", 'id="agent-contoso-assistant"', 'id="agent-contoso-coder"', '<span class="badge hosted">hosted</span>',
                      "OpenCode: <code>lab/contoso-coder</code>", "Contoso chat: <code>model contoso-assistant</code>",
-                     "role <code>developer</code> (others get 403)", "every signed-in employee",
+                     "groups <code>developer</code> (others get 403)",
                      "the user's <code>github</code> token", "<code>cite-sources</code>", "at most 10",
                      '<a href="/agents/contoso-coder/source"'):
             self.assertIn(want, html)

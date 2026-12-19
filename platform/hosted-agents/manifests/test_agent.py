@@ -189,12 +189,12 @@ class Run(unittest.TestCase):
             agent.run("not-a-jwt", [], CATALOG, f)
         self.assertEqual(f.seen, [])
 
-    def test_required_role_missing_from_the_exchanged_token_is_forbidden(self):
-        self.addCleanup(setattr, agent, "REQUIRED_ROLE", agent.REQUIRED_ROLE)
-        agent.REQUIRED_ROLE = "developer"
-        with self.assertRaises(agent.Forbidden):  # the Fake's token has no roles
+    def test_required_groups_missing_from_the_exchanged_token_is_forbidden(self):
+        self.addCleanup(setattr, agent, "REQUIRED_GROUPS", agent.REQUIRED_GROUPS)
+        agent.REQUIRED_GROUPS = ["developer"]
+        with self.assertRaises(agent.Forbidden):  # the Fake's token has no groups
             agent.run(jwt(["contoso-assistant"]), [{"role": "user", "content": "x"}], CATALOG, Fake())
-        part = base64.urlsafe_b64encode(json.dumps({"realm_access": {"roles": ["employee", "developer"]}}).encode())
+        part = base64.urlsafe_b64encode(json.dumps({"groups": ["employee", "developer"]}).encode())
         token = "h." + part.decode().rstrip("=") + ".s"
         kc = lambda url, data, headers, timeout: (200, {}, json.dumps({"access_token": token}))
         self.assertEqual(agent.exchange(jwt(["contoso-assistant"]), post=kc), token)

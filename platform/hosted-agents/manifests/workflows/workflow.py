@@ -5,8 +5,8 @@ token exchange (its own Keycloak client AGENT_NAME, `workflows`, signed in with 
 the /mcp session and the call to a hosted agent.
 
 Chat: the request carries the user's token issued for this runner (`aud: workflows`). It is exchanged for their
-`aud: lab-gateway` token (Keycloak refuses a token not issued for the runner → 401); a user without the workflow's
-`role` gets 403. Each step then runs through lab-gateway with that token, so its role rules, budgets and audit see
+`aud: lab-gateway` token (Keycloak refuses a token not issued for the runner → 401); a user in none of the workflow's
+groups (`catalog/roles.yaml`) gets 403. Each step then runs through lab-gateway with that token, so its role rules, budgets and audit see
 the user: a `tool` step calls a tool only if /mcp lists it for them, an `agent` step asks a hosted agent (which
 refuses a user it doesn't serve). A step that fails ends the run; the rest are "skipped". After `maxSteps` steps the
 run stops with "Stopped: …". The answer lists every step with its status, then the last result.
@@ -242,8 +242,8 @@ def start(workflows, model, user_token, post=agent.http):
     wf = workflows[model]
     token = agent.exchange(user_token, post)
     claims = agent.claims(token)
-    if wf["role"] not in (claims.get("realm_access") or {}).get("roles", []):
-        raise Forbidden(f"role {wf['role']} is required")
+    if not set(wf["groups"]) & set(claims.get("groups") or []):
+        raise Forbidden(f"a group of {', '.join(wf['groups'])} is required")
     return wf, token, claims
 
 

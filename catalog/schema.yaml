@@ -27,6 +27,8 @@ roles:  # a role of catalog/roles.yaml (ADR 0046); the gateway refuses a tool to
   groups: IdP groups (the token's `groups` claim) whose members hold the role.
   realmRoles: Realm roles of a platform identity (an agent's or the workflow runner's own token) that hold the role.
   tools: Tools the role grants, by name (any server of catalog/mcp).
+  agents: Hosted agents the role's groups may call; every hosted agent needs a role.
+  workflows: Chat workflows the role's groups may run; every chat workflow needs a role.
 agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
   description: What the agent does, shown in OpenCode's agent list.
   mode: primary - a top-level agent the user picks (not a subagent).
@@ -49,11 +51,9 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
   hosted: Makes it a hosted agent on lab-gateway (ADR 0035); catalog/hosted.py writes its Deployment, model and client.
   hosted.model: lab-gateway model alias the hosted agent calls.
   hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
-  hosted.role: Realm role a user needs to talk to the hosted agent; others get 403.
   hosted.linkedAccount: Realm identity provider (alias) whose stored token the hosted agent fetches for each run; no link gives a link answer.
 workflow:  # catalog/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/hosted-agents (ADR 0042)
   description: "What the workflow does, in one sentence."
-  role: "Realm role a user needs to run it; others get 403."
   trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user) or {schedule: <cron>} (UTC, as the runner's client, role workflow-runner)."
   maxSteps: "Most steps a run executes (1-20); then it stops with 'Stopped: …'."
   steps: "The steps in order; a failed step ends the run and the rest are skipped."
