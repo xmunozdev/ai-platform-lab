@@ -30,11 +30,12 @@ neither listed nor reaches GitHub; a write to main and a workflow under .github/
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
 Workflows (platform/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
-Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists only workflow-runner's tool, getJiraIssue refused; no chat model).
+Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model).
+Workflow webhook: a signed POST at api.lab/hooks/jira-triage runs workflow jira-triage as the runner's client; unsigned, wrong or altered ones get 401 and a repeated delivery runs once; no other runner path is public.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
 Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
-import html, json, os, re, sys
+import hashlib, hmac, html, json, os, re, sys, time
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
@@ -509,19 +510,60 @@ asked = in_runner("import sys; sys.path.insert(0, '/etc/agent'); import agent, w
                   "t = workflow.runner_token(); m = agent.Mcp(t); "
                   "print(sorted(x['name'] for x in m.start()), agent.claims(t).get('preferred_username'), "
                   "agent.claims(t).get('realm_access', {}).get('roles'), '|', end=' ')\n"
-                  "try: print(m.call('getJiraIssue', {'issueIdOrKey': 'CI-1'})[:120])\n"
+                  "try: print(m.call('atlassianUserInfo', {})[:120])\n"
                   "except Exception as e: print('refused:', e)")
 s.check("a timer run of workflow-jira-digest lands in the history as the runner's client and a searchJiraIssuesUsingJql step",
         digest.get("requester") == "service-account-workflows" and step.get("kind") == "tool searchJiraIssuesUsingJql"
         and step.get("status") == "done", f"{str(digest)[:240]}")
 listed, _, called = asked.partition("|")
-s.denial("the runner's token (role workflow-runner) lists searchJiraIssuesUsingJql and no other tool; getJiraIssue of the same server is refused",
-         control="'searchJiraIssuesUsingJql'" in listed,
-         blocked=not any(t in listed for t in ("get_salary_bands", "get_my_absences", "getJiraIssue", "atlassianUserInfo", "web_search", "book_absence"))
+s.denial("the runner's token (role workflow-runner) lists the Jira search and read tools and no other; atlassianUserInfo of the same server is refused",
+         control="'searchJiraIssuesUsingJql'" in listed and "'getJiraIssue'" in listed,
+         blocked=not any(t in listed for t in ("get_salary_bands", "get_my_absences", "atlassianUserInfo", "web_search", "book_absence"))
          and "service-account-workflows" in listed and "'workflow-runner'" in listed and ("unknown resource" in called or "refused:" in called),
          why=asked[:300])
 code, _ = ask(ct.mint("luis"), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-jira-digest")
 s.denial("workflow-jira-digest is no chat model: asking for it is refused", control=luis_flow, blocked=code in (400, 404), why=f"HTTP {code}")
+
+# A webhook workflow starts from a signed POST at api.lab/hooks/<name>, from "the internet" (a hostNetwork pod calling the
+# LoadBalancer): the runner checks X-Hub-Signature against the owner's Secret, runs once per delivery identifier, as its own client.
+API = "api.lab.xmunoz.dev"
+hook_secret = s.secret("agents", "workflow-jira-triage-hook", "secret").encode()
+HOOK = f"https://{API}/hooks/jira-triage"
+RUN = f"smoke-{os.getpid()}"  # a delivery identifier is never reused (--reuse)
+EVENT = json.dumps({"webhookEvent": "jira:issue_created", "issue": {"key": f"CI-{os.getpid()}"}})
+def hook(body=EVENT, sig=None, delivery=RUN, url=HOOK):
+    mac = "sha256=" + hmac.new(hook_secret, EVENT.encode(), hashlib.sha256).hexdigest() if sig is None else sig
+    return br.get("hk", "-X", "POST", "--resolve", f"{API}:443:{br.lb}", "-H", "Content-Type: application/json",
+                  *(["-H", f"X-Hub-Signature: {mac}"] if mac else []), "-H", f"X-Atlassian-Webhook-Identifier: {delivery}",
+                  "--data-binary", body, url)
+def hook_runs():
+    out = in_runner("import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/runs', timeout=5).read().decode())")
+    return [r for r in (jload(out, {}).get("runs") or []) if r["trigger"] == "webhook" and r["workflow"] == "jira-triage"]
+before = len(hook_runs())
+got = hook() if br_ok else None
+done = wait_until(lambda: [r for r in hook_runs()[:1] if r["status"] == "done"], 60) if got and got.st == 202 else []
+started = s.check("a signed 'issue created' POST at api.lab/hooks/jira-triage is answered 202 and runs workflow jira-triage as the runner's client, reading the issue",
+                  bool(got) and got.st == 202 and bool(done) and done[0]["requester"] == "service-account-workflows"
+                  and [(x["kind"], x["status"]) for x in done[0]["steps"]] == [("tool getJiraIssue", "done")],
+                  f"{got and got.brief()}; {str(done)[:200]}")
+count = len(hook_runs())
+bad = {"no signature": hook(sig=""), "a wrong one": hook(sig="sha256=" + "0" * 64, delivery=RUN + "-2"),
+       "a body changed after signing": hook(body=EVENT.replace("CI-", "CI-9"), sig=None, delivery=RUN + "-3")} if br_ok else {}
+again = hook() if br_ok else None  # the same delivery identifier
+wait_until(lambda: len(hook_runs()) > count, 15)  # a second run would show up within seconds
+s.denial("an unsigned POST, a wrong signature and a body changed after signing get 401 and start no run",
+         control=started, blocked=all(r.st == 401 for r in bad.values()) and len(hook_runs()) == count,
+         why=f"{ {k: r.st for k, r in bad.items()} }, runs {count} -> {len(hook_runs())}")
+s.denial("a redelivery with the same identifier starts no second run",
+         control=started, blocked=again is not None and again.st == 202 and "duplicate" in again.body and len(hook_runs()) == count,
+         why=f"{again and again.brief()}, runs {count} -> {len(hook_runs())}")
+hooks_open = s.tcp(evalpod, wf_ip, 8082)
+other = {p: br.get("hk", "-X", "POST", "--resolve", f"{API}:443:{br.lb}", "--data-binary", "{}", f"https://{API}{p}").st
+         for p in ("/hooks/jira-digest", "/hooks/workflow-team-absences", "/runs", "/healthz")} if br_ok else {}
+s.denial("of the runner only /hooks/<webhook workflow> is public: other hook names and paths get 404 (or 401 at lab-gateway), and public-gateway's proxy reaches no other port of the runner",
+         control=started and hooks_open,
+         blocked=all(c in (400, 401, 404) for c in other.values()) and not s.tcp(evalpod, wf_ip, 8080) and not s.tcp(evalpod, wf_ip, 8081),
+         why=f"{other}, hook port {'open' if hooks_open else 'closed'}")
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
 BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))

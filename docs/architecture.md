@@ -141,7 +141,7 @@ flowchart LR
 
 - **Public:** only `public-gateway` (LoadBalancer :80/:443). The internet reaches `lab-gateway`'s
   `http` listener at `api.lab` (contoso users' tokens) and its `eval` listener at `auth.lab/eval`
-  (CI's eval identities, ADR 0030). Keycloak's admin console and realm `master` are at `auth.lab/admin`
+  (CI's eval identities, ADR 0030). POST `api.lab/hooks/<name>` reaches the workflow runner's hook port 8082 (no JWT: an HMAC signature with Secret `workflow-<name>-hook`). Keycloak's admin console and realm `master` are at `auth.lab/admin`
   (TOTP, brute-force lockout; ADR 0033). A fallback gateway path and Keycloak's Service are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80), penpot-mcp,
@@ -213,7 +213,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.12`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.13`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

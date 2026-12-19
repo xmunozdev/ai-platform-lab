@@ -26,6 +26,8 @@ approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists a
 (the NetworkPolicy lets in nothing else). Standard library only; logs carry no tokens,
 arguments or results.
 """
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -50,6 +52,13 @@ NEEDS_DATES = "Say the dates as YYYY-MM-DD, for example: from 2027-01-11 to 2027
 STATE_DIR = os.environ.get("STATE_DIR", "")
 RETENTION = 30 * 86400  # a run's record is kept this long
 HISTORY_PORT = 8081  # GET /runs for the hub portal (its NetworkPolicy is the only way in)
+HOOK_PORT = 8082  # POST /hooks/<name>: public-gateway's proxy is the only way in; nothing else is served here
+HOOK_DIR = os.environ.get("HOOK_DIR", "/var/run/hooks")  # <name>/secret: the signing key of webhook workflow <name>
+SIGNATURE = "X-Hub-Signature"  # sha256=<hex HMAC-SHA256 of the raw body> (Jira Cloud's secured webhooks)
+DELIVERY = "X-Atlassian-Webhook-Identifier"  # one per delivery event; a retry carries the same value
+ISSUE_KEY = re.compile(r"[A-Z][A-Z0-9_]{1,19}-\d{1,9}")
+HOOK_EVENT = "jira:issue_created"
+PREFIX = "workflow-"  # a workflow's model name is workflow-<name>
 MAX_SHOWN = 500  # what of a step's result a history row shows
 INTROSPECT_URL = agent.TOKEN_URL.replace("/protocol/openid-connect/token", "/protocol/openid-connect/token/introspect")
 
@@ -76,11 +85,15 @@ class Store:
 
     def __init__(self, directory):
         self.path = os.path.join(directory, "runs.json") if directory else ""
+        self.seen_path = os.path.join(directory, "deliveries.json") if directory else ""
         self.lock = threading.RLock()
-        self.runs = {}
+        self.runs, self.deliveries = {}, {}
         if self.path and os.path.exists(self.path):
             with open(self.path) as f:
                 self.runs = json.load(f)
+        if self.seen_path and os.path.exists(self.seen_path):
+            with open(self.seen_path) as f:
+                self.deliveries = json.load(f)
         for r in self.runs.values():
             if r["status"] == "running":  # the pod stopped mid-approval: it can be decided again
                 r["status"] = "waiting"
@@ -100,10 +113,23 @@ class Store:
     def save(self):
         if not self.path:
             return
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.runs, f)
-        os.replace(tmp, self.path)
+        for path, data in ((self.path, self.runs), (self.seen_path, self.deliveries)):
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+
+    def first_delivery(self, key, now=None):
+        """True the first time a webhook delivery `key` (workflow + the sender's identifier) is seen, within RETENTION:
+        a redelivery returns False and starts nothing."""
+        now = time.time() if now is None else now
+        with self.lock:
+            self.deliveries = {k: t for k, t in self.deliveries.items() if t >= now - RETENTION}
+            if key in self.deliveries:
+                return False
+            self.deliveries[key] = now
+            self.save()
+            return True
 
     def put(self, rec):
         with self.lock:
@@ -391,8 +417,8 @@ class Handler(agent.Handler):
         if got is None:
             return
         token, req = got
-        if req.get("model") not in self.workflows or self.workflows[req["model"]].get("schedule"):
-            return self.error(400, "the body must name a workflow model")  # a scheduled one is no chat model
+        if req.get("model") not in self.workflows or runs_as_runner(self.workflows[req["model"]]):
+            return self.error(400, "the body must name a workflow model")  # a timer's or webhook's is no chat model
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": req["model"]}
         model, stream, started = req["model"], bool(req.get("stream")), []
         try:
@@ -470,13 +496,19 @@ def cron_due(expr, t):
     return field(minute, 0, 59, t.tm_min) and field(hour, 0, 23, t.tm_hour) and field(mon, 1, 12, t.tm_mon) and days
 
 
-def scheduled_run(workflows, model, store, post=agent.http):
-    """One timer run of workflow `model`, as the runner's own client (ADR 0045): tool steps only, through lab-gateway
-    with its token (role workflow-runner's tools, nothing else). The record names its `sub`; a failure is recorded too."""
+def runs_as_runner(wf):
+    """True for a timer's or a webhook's workflow: no user, it runs as the runner's own client."""
+    return bool(wf.get("schedule") or wf.get("webhook"))
+
+
+def scheduled_run(workflows, model, store, post=agent.http, trigger="schedule", values=None, rid=None):
+    """One timer or webhook run of workflow `model`, as the runner's own client (ADR 0045): tool steps only, through
+    lab-gateway with its token (role workflow-runner's tools, nothing else). `values`: the webhook's {{issue}}. The record
+    names its `sub`; a failure is recorded too."""
     wf = workflows[model]
-    rid = uuid.uuid4().hex[:8]
+    rid = rid or uuid.uuid4().hex[:8]
     token, claims = "", {}
-    r = Run(wf, None, set(), "", post, {"requester": RUNNER_ACCOUNT, "input": "", "start": "", "end": ""}, store)
+    r = Run(wf, None, set(), "", post, {"requester": RUNNER_ACCOUNT, "input": "", "start": "", "end": "", **(values or {})}, store)
     try:
         token = runner_token(post)
         claims = agent.claims(token) if token else {}
@@ -493,7 +525,7 @@ def scheduled_run(workflows, model, store, post=agent.http):
         sys.stderr.write(f"scheduled run failed: {e.__class__.__name__}\n")
         r.record("run", "start", "failed", f"{e.__class__.__name__}: the run could not complete")
         status = "failed"
-    store.put(record_of(rid, model, r, status, claims, trigger="schedule"))
+    store.put(record_of(rid, model, r, status, claims, trigger=trigger))
     return rid
 
 
@@ -572,6 +604,68 @@ class History(agent.Handler):
         self.send(200, {"runs": history(self.workflows, self.store)})
 
 
+def signed(secret, body, header):
+    """True when `header` is sha256=<hex HMAC-SHA256 of the raw body with `secret`>; no secret never matches."""
+    if not secret or not header.startswith("sha256="):
+        return False
+    return hmac.compare_digest(header[7:].strip().lower(), hmac.new(secret, body, hashlib.sha256).hexdigest())
+
+
+def issue_key(event):
+    """The key of the issue a Jira event carries, else None."""
+    key = (event.get("issue") or {}).get("key") if isinstance(event.get("issue") or {}, dict) else None
+    return key if isinstance(key, str) and ISSUE_KEY.fullmatch(key) else None
+
+
+class Hooks(agent.Handler):
+    """POST /hooks/<name> on its own port: the signed event of a webhook workflow starts a run as the runner's client and
+    is answered 202 at once; the run goes on in the background. Nothing else is served."""
+    workflows = {}
+    store = Store("")
+    start = staticmethod(lambda fn: threading.Thread(target=fn, daemon=True).start())
+
+    def do_GET(self):
+        self.error(404, "not found")
+
+    def do_POST(self):
+        m = re.fullmatch(r"/hooks/([a-z][a-z0-9-]*)", self.path.split("?")[0])
+        model = PREFIX + m.group(1) if m else ""
+        if model not in self.workflows or not self.workflows[model].get("webhook"):
+            return self.error(404, "not found")
+        size = self.headers.get("Content-Length") or ""
+        if not size.isdigit():
+            return self.error(400, "a Content-Length is required")
+        if int(size) > agent.MAX_BODY:
+            return self.error(413, "body too large")
+        body = self.rfile.read(int(size))
+        try:
+            with open(f"{HOOK_DIR}/{m.group(1)}/secret", "rb") as f:
+                secret = f.read().strip()  # a trailing newline of the owner's file is no part of the key
+        except OSError:
+            secret = b""
+        if not signed(secret, body, self.headers.get(SIGNATURE, "")):
+            return self.error(401, "the signature is missing or wrong")
+        delivery = self.headers.get(DELIVERY, "")
+        if not 0 < len(delivery) <= 100:
+            return self.error(400, f"{DELIVERY} is required")
+        try:
+            event = json.loads(body)
+        except ValueError:
+            event = None
+        if not isinstance(event, dict):
+            return self.error(400, "the body must be a JSON object")
+        if event.get("webhookEvent") != HOOK_EVENT:
+            return self.send(202, {"status": "ignored"})
+        key = issue_key(event)
+        if not key:
+            return self.error(400, "the event has no issue key")
+        if not (self.store.first_delivery(f"{m.group(1)}:{delivery}") and self.store.first_delivery(f"{m.group(1)}:{key}")):  # a signed body replayed under a new identifier too
+            return self.send(202, {"status": "duplicate"})
+        rid = uuid.uuid4().hex[:8]
+        self.start(lambda: scheduled_run(self.workflows, model, self.store, self.post, "webhook", {"issue": key}, rid))
+        self.send(202, {"status": "accepted", "id": rid})
+
+
 def main():
     Handler.workflows = load_workflows(os.environ.get("CATALOG", "/etc/agent/catalog.json"))
     Handler.store = History.store = Store(STATE_DIR)
@@ -580,6 +674,9 @@ def main():
     signal.signal(signal.SIGUSR1, lambda *_: wake.set())  # run every scheduled workflow now (the e2e smoke)
     threading.Thread(target=scheduler, args=(Handler.workflows, Handler.store, wake), daemon=True).start()
     threading.Thread(target=agent.ThreadingHTTPServer(("0.0.0.0", HISTORY_PORT), History).serve_forever, daemon=True).start()
+    if any(wf.get("webhook") for wf in Handler.workflows.values()):
+        Hooks.workflows, Hooks.store = Handler.workflows, Handler.store
+        threading.Thread(target=agent.ThreadingHTTPServer(("0.0.0.0", HOOK_PORT), Hooks).serve_forever, daemon=True).start()
     agent.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 
 

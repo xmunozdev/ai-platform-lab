@@ -1,0 +1,10 @@
+# Starts when Jira Cloud sends a signed "issue created" event to api.lab/hooks/jira-triage (Secret workflow-jira-triage-hook,
+# key secret). It runs as the runner's own client (realm role workflow-runner): the triage note is the issue as it reads, kept in
+# the run history (hub.lab/workflows/runs).
+description: Reads each newly created Jira issue and keeps it in the run history for triage
+trigger: {webhook: jira}
+maxSteps: 1
+steps:
+  - id: read
+    tool: getJiraIssue
+    args: {issueIdOrKey: "{{issue}}"}

@@ -59,7 +59,7 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / p).write_text(text)
         self.assertEqual(hosted.stale(self.tmp), [])
         flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
-        self.assertEqual(sorted(flows), ["workflow-jira-digest", "workflow-leave-request", "workflow-other", "workflow-team-absences"])
+        self.assertEqual(sorted(flows), ["workflow-jira-digest", "workflow-jira-triage", "workflow-leave-request", "workflow-other", "workflow-team-absences"])
         self.assertNotIn("identity", flows["workflow-leave-request"])  # after its approval it runs as the approver
         self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
@@ -96,6 +96,23 @@ class WorkflowTests(unittest.TestCase):
             self.rejects(bad, why, "jira-digest")
         self.assertTrue(all(workflows.cron_ok(c) for c in ("* * * * *", "*/15 1-5 * * 1,3,5", "0 2 * * *", "0 0 1 1 7")))
         self.assertFalse(any(workflows.cron_ok(c) for c in ("", "* * * *", "60 * * * *", "* 24 * * *", "5-1 * * * *", "*/0 * * * *", "a * * * *")))
+
+    def test_a_webhook_workflow_runs_as_the_runner_gets_the_issue_key_and_a_public_path_to_its_hook_port_only(self):
+        flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
+        wf = flows["workflow-jira-triage"]
+        self.assertEqual((wf["webhook"], "schedule" in wf, "role" in wf), ("jira", False, False))
+        self.assertNotIn("workflow-jira-triage", [d["metadata"]["name"] for d in yaml.safe_load_all(
+            (ROOT / workflows.OUT / "workflows.yaml").read_text()) if d["kind"] == "AgentgatewayModel"])
+        docs = {d["kind"]: d for d in yaml.safe_load_all((ROOT / workflows.OUT / "hooks.yaml").read_text())}
+        rule = docs["HTTPRoute"]["spec"]["rules"][0]
+        self.assertEqual((rule["matches"], rule["backendRefs"][0]["port"]),
+                         ([{"path": {"type": "PathPrefix", "value": "/hooks/"}, "method": "POST"}], workflows.HOOK_PORT))
+        triage = (ROOT / workflows.DIR / "jira-triage.yaml").read_text()
+        for bad, why in ((triage.replace("jira}", "slack}"), "must be one of jira"),
+                         (triage.replace("{{issue}}", "{{input}}"), "is not an earlier step or one of requester, issue"),
+                         (triage.replace("getJiraIssue", "get_salary_bands"), "its roles must name workflow-runner"),
+                         (triage + "  - id: ask\n    agent: contoso-assistant\n    ask: hi\n", "only tools run")):
+            self.rejects(bad, why, "jira-triage")
 
     def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self):
         # In its own process: the portal's changes.py loads its own copies of the catalog modules.

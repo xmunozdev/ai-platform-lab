@@ -310,5 +310,78 @@ class Scheduled(unittest.TestCase):
         self.assertEqual(sent, [400])
 
 
+TRIAGE = {"workflow-triage": {"name": "triage", "maxSteps": 1, "webhook": "jira", "steps": [
+    {"id": "issue", "tool": "getJiraIssue", "args": {"issueIdOrKey": "{{issue}}"}}]}}
+EVENT = json.dumps({"webhookEvent": "jira:issue_created", "issue": {"key": "CI-7"}}).encode()
+
+
+class Webhook(unittest.TestCase):
+    """Hooks.do_POST: the signature, the replay check and the run, with the fake Keycloak and gateway."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        os.makedirs(f"{self.dir.name}/triage")
+        pathlib.Path(self.dir.name, "triage", "secret").write_bytes(b"s3cret")
+        workflow.HOOK_DIR = self.dir.name
+        self.fake = Fake(roles=(), listed=("getJiraIssue",), rows="CI-7: printer is on fire")
+        self.fake.wf_token = DIGEST_TOKEN
+        self.store, self.started = workflow.Store(""), []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def post(self, body=EVENT, path="/hooks/triage", sig="", delivery="d-1"):
+        sig = sig or "sha256=" + workflow.hmac.new(b"s3cret", body, workflow.hashlib.sha256).hexdigest()
+        sent = []
+
+        class H(workflow.Hooks):
+            def __init__(self): pass
+        h = H()
+        h.workflows, h.store, h.post, h.path = TRIAGE, self.store, self.fake, path
+        h.headers = {"Content-Length": str(len(body)), workflow.SIGNATURE: sig, workflow.DELIVERY: delivery}
+        h.rfile = type("R", (), {"read": lambda self, n: body})()
+        h.start = lambda fn: (self.started.append(1), fn())  # the run, at once
+        h.send = lambda code, data, *a, **k: sent.append((code, data))
+        h.error = lambda code, msg: sent.append((code, msg))
+        h.do_POST()
+        return sent[0]
+
+    def test_a_signed_issue_created_event_runs_the_workflow_as_the_runner_and_answers_202(self):
+        code, data = self.post()
+        self.assertEqual((code, data["status"]), (202, "accepted"))
+        self.assertEqual(self.fake.mcp_calls, [(DIGEST_TOKEN, "getJiraIssue", {"issueIdOrKey": "CI-7"})])
+        [row] = workflow.history(TRIAGE, self.store)
+        self.assertEqual((row["id"], row["trigger"], row["status"], row["requester"]),
+                         (data["id"], "webhook", "done", "service-account-workflows"))
+        self.assertEqual(row["steps"][0]["result"], "CI-7: printer is on fire")
+
+    def test_no_signature_a_wrong_one_or_a_changed_body_is_401_and_starts_nothing(self):
+        good = "sha256=" + workflow.hmac.new(b"s3cret", EVENT, workflow.hashlib.sha256).hexdigest()
+        changed = EVENT.replace(b"CI-7", b"CI-8")
+        for body, sig in ((EVENT, "x"), (EVENT, "sha256=" + "0" * 64), (changed, good), (EVENT, good.replace("sha256=", "sha1="))):
+            self.assertEqual(self.post(body, sig=sig)[0], 401, sig)
+        pathlib.Path(self.dir.name, "triage", "secret").write_bytes(b"")  # no key made yet: nothing is signed right
+        self.assertEqual(self.post()[0], 401)
+        self.assertEqual((self.started, self.fake.mcp_calls, self.store.runs), ([], [], {}))
+
+    def test_a_redelivery_with_the_same_identifier_runs_once(self):
+        self.assertEqual(self.post()[1]["status"], "accepted")
+        self.assertEqual(self.post()[1]["status"], "duplicate")
+        self.assertEqual(self.post(delivery="d-2")[1]["status"], "duplicate")  # same issue key, new identifier
+        self.assertEqual(len(self.started), 1)
+
+    def test_only_webhook_workflows_have_a_path_and_other_events_start_nothing(self):
+        self.assertEqual(self.post(path="/hooks/other")[0], 404)
+        self.assertEqual(self.post(path="/v1/chat/completions")[0], 404)
+        other = json.dumps({"webhookEvent": "jira:issue_updated", "issue": {"key": "CI-7"}}).encode()
+        self.assertEqual(self.post(other)[1]["status"], "ignored")
+        bad = json.dumps({"webhookEvent": "jira:issue_created", "issue": {"key": "x; drop"}}).encode()
+        self.assertEqual(self.post(bad)[0], 400)
+        self.assertEqual(self.started, [])
+
+    def test_a_webhook_workflow_is_no_chat_model(self):
+        self.assertTrue(workflow.runs_as_runner(TRIAGE["workflow-triage"]))
+
+
 if __name__ == "__main__":
     unittest.main()
