@@ -22,7 +22,9 @@ description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e
   is done for now.
 - **Deployed:** `vm-smoke` green on the merge commit. Red → the verify agent opens
   `fix: VM smoke failed on <sha7>`; link it, don't duplicate, fix in a new PR.
-- **Close-out:** the merged PR closes the issue; no summary comment.
+- **Close-out:** the merged PR closes the issue; no summary comment. Last open issue of its
+  milestone, deployed → close the milestone and move the phase to Done in `docs/phases.md`
+  (one-paragraph summary, docs-only PR).
 - **Small tool output:** `fields`/`minimal_output`, small `perPage`, no bodies unless needed;
   CI state via `pull_request_read` `get_check_runs`.
 
