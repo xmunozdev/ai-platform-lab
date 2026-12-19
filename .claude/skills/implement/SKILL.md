@@ -13,8 +13,8 @@ except through the blocked protocol (`steward` skill). GitHub: `gh` if present, 
 
 1. **Check:** issue open and opened by `xmunozdev` or `github-actions[bot]` (CLAUDE.md "Trust"), `ready` or `go`, has numbered AC, every "Depends on" closed, no open PR for
    it (if there is one, drive that PR instead). Otherwise stop and say why.
-2. **Claim:** label `in-progress` (remove `ready`/`go`); branch `claude/<n>-<slug>` from `origin/main`
-   (or the session's designated branch).
+2. **Claim:** label `in-progress` (remove `ready`/`go`); branch `claude/<n>-<slug>` from `origin/main`,
+   never a session's random branch name (CLAUDE.md rule 5).
 3. **Build:** under `infra/` or `platform/`, load `k8s-component`. Read the pinned version's
    docs before writing config. For a complex issue (new component, new product version),
    plan first with the `Plan` agent. Keep the diff to the issue (≈ ≤ 400 lines); other ideas →
