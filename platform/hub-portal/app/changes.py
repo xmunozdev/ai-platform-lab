@@ -532,12 +532,12 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     text = workflow_text(name, description, trigger, role, limit, steps)
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
-    # The steps that run as the workflow's own identity (a timer's, an approval's followers) may call a tool
-    # only if its roles name that identity: the PR adds it, and the realm change makes the PR wait for the owner.
-    me, grants, parked = hosted.workflows.identity(name), {}, False
+    # A timer's steps run as the workflow's own identity and may call a tool only if its roles name it: the PR adds
+    # it, and the realm change makes the PR wait for the owner. An approval's followers run as the approver (ADR 0045):
+    # their tools' roles must already include the approval's role, which the catalog check below refuses otherwise.
+    me, grants = hosted.workflows.identity(name), {}
     for st in steps:
-        parked = parked or st["kind"] == "approval"
-        if st["kind"] == "tool" and (not chat or parked):
+        if st["kind"] == "tool" and not chat:
             src = [p for p in files if matches(p, "catalog/mcp/*.yaml") and re.search(rf"\{{name: {re.escape(st['target'])},", files[p])]
             if len(src) != 1:
                 raise Refused(f"tool {st['target']}: not in the catalog")

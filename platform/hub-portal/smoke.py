@@ -344,11 +344,11 @@ r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+appr
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and {"catalog/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json",
-                "platform/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
+           and {"catalog/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
+           and "platform/keycloak/manifests/realms/contoso.json" not in trees[0]
            and "approval:\n      role: manager" in trees[0].get("catalog/workflows/hr-leave-demo.yaml", "")
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
-s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file, the runner's files and its Keycloak client",
+s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
 r = post("/workflows", "name=hr-leave-bad&description=Bad&trigger=chat&role=employee&step_id=peek&step_kind=tool&step_target=get_salary_moon&step_text=a%3Db")  # blank fields are dropped by the form parser

@@ -209,7 +209,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/agentgateway-crds | `agentgateway-crds` v1.8.1 | – |
 | platform/agentgateway | `agentgateway` v1.8.1 | `cr.agentgateway.dev/controller:v1.8.1` |
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.2.0` |
+| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.3.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |

@@ -11,8 +11,9 @@ validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloa
   Anything else → 401. Rows keyed by `preferred_username` (not editable in the realm).
 - Tools: `get_my_absences` (own rows), `get_team_absences` (`manager`: direct reports; `hr`:
   every team), `get_salary_bands` (`hr`/`finance`). Roles come from the token.
-  `book_absence(employee, start, end, requester, approver)`: a write only for role `workflow-leave-request`, a workflow's own
-  identity (no user holds it, so the gateway hides it from everyone else; the server checks the role again). Bookings live in
+  `book_absence(employee, start, end, requester, approver)`: a write by the approver of a workflow run (ADR 0045): the gateway
+  lets only the workflow runner's token call it, and the server books only for `hr` or the employee's own manager, who must
+  be the `approver`. Bookings live in
   the process (fake, gone on restart) and show in the employee's `get_my_absences`; the log line `audit book_absence …`
   names requester and approver.
 - Network: only the `lab-gateway` proxy in `platform` connects; egress to Keycloak and the

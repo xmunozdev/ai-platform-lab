@@ -506,7 +506,7 @@ class BuildWorkflow(BuildAgent):
         self.assertEqual(files[changes.hosted.REALM].count("workflow-code-digest"), 0)  # a chat workflow has no identity of its own
         self.assertNotIn("catalog/mcp/dev.yaml", files)  # and no tool grant
 
-    def test_a_timer_or_approval_workflow_adds_its_own_identity_to_the_realm(self):
+    def test_a_timer_workflow_adds_its_own_identity_to_the_realm(self):
         timer = self.flow(name="nightly", trigger="0 2 * * *", role="", rows=[{"kind": "tool", "target": "read_code", "text": ""}])
         self.assertIn("trigger: {schedule: \"0 2 * * *\"}", timer["catalog/workflows/nightly.yaml"])
         self.assertNotIn("role:", timer["catalog/workflows/nightly.yaml"])

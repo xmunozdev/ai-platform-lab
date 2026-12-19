@@ -406,6 +406,13 @@ def realm(text, hosted, root):
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
         upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n, h)}, "client")
     flows = workflows.load(root)
+    keep = {workflows.identity(n) for n, w in flows.items() if workflows.has_identity(w)}
+    gone = lambda name: name.startswith(workflows.PREFIX) and name not in keep  # an identity no workflow has any more
+    data["clients"] = [c for c in data["clients"] if not gone(c["clientId"])]
+    data["roles"]["realm"] = [r for r in data["roles"]["realm"] if not gone(r["name"])]
+    data["users"] = [u for u in data["users"] if not gone(u.get("serviceAccountClientId", ""))]
+    data["scopeMappings"] = [dict(m, roles=[r for r in m["roles"] if not gone(r)]) for m in data.get("scopeMappings", [])
+                             if not gone(m.get("client", ""))]
     for n, w in flows.items():
         if workflows.has_identity(w):  # its own identity: role, client, service account, and the exchange may carry it
             me = workflows.identity(n)

@@ -179,10 +179,12 @@
     },
     {
      "access": "write",
+     "afterApproval": true,
      "agents": [],
      "name": "book_absence",
      "roles": [
-      "workflow-leave-request"
+      "manager",
+      "hr"
      ]
     }
    ]

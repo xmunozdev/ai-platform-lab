@@ -26,7 +26,6 @@ class Forbidden(Exception):
 
 
 BOOKED = []  # absences a workflow booked: this process's own store, gone on restart
-WORKFLOW_ROLE = "workflow-leave-request"
 
 
 def _rows(usernames):
@@ -53,10 +52,13 @@ def salary_bands(roles):
     raise Forbidden("get_salary_bands needs role hr or finance")
 
 
-def book_absence(roles, employee, start, end, requester, approver):
-    """Books an approved vacation for `employee` (the same dates again: the same row); only the leave-request workflow's identity may."""
-    if WORKFLOW_ROLE not in roles:
-        raise Forbidden(f"book_absence needs role {WORKFLOW_ROLE}")
+def book_absence(user, roles, employee, start, end, requester, approver):
+    """Books an approved vacation for `employee` (the same dates again: the same row). The caller is the approver
+    (the workflow runs on as them): `hr`, or the employee's manager."""
+    if not ("hr" in roles or ("manager" in roles and EMPLOYEES.get(employee, {}).get("manager") == user)):
+        raise Forbidden("book_absence: only hr, or the employee's own manager")
+    if approver != user:
+        raise Forbidden("book_absence: the approver is the caller")
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
     except (TypeError, ValueError):

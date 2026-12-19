@@ -5,8 +5,10 @@ their description), clients (created, or updated in place: settings, secret, att
 each client's protocol mappers, its realm-role scope mappings and its service account's realm
 roles (missing ones added, extra ones among the file's realm roles removed), and its identity
 providers (created, or updated in place: settings and config). Never users,
-passwords, credentials, sessions or linked accounts; never deletes a client, role or provider. Clients
-that aren't in the file (the owner's, a smoke's) are left alone.
+passwords, credentials, sessions or linked accounts; never deletes a role or provider. The one client it deletes
+is one federated to a service account of namespace agents (ours, made from the catalog) that the file no longer
+has: Keycloak finds a federated client by its subject alone, so a stale one sharing a subject would break the
+live one. Other clients that aren't in the file (the owner's, a smoke's) are left alone.
 
 Signs in to realm master as client lab-bootstrap (client credentials). A client's `${VAR}`
 secret and a provider's `${VAR}` config values are filled from the environment; an unset one
@@ -25,6 +27,7 @@ import urllib.request
 KC = os.environ.get("KC", "http://keycloak:8080").rstrip("/")
 REALM_FILE = os.environ.get("REALM_FILE", "/realms/contoso.json")
 VAR = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
+AGENTS_SUBJECT = "system:serviceaccount:agents:"  # a federated client of this subject is ours
 
 
 class Failed(Exception):
@@ -157,6 +160,12 @@ def reconcile(realm, adm):
     scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}
     accounts = {u["serviceAccountClientId"]: u.get("realmRoles", []) for u in realm.get("users", [])
                 if u.get("serviceAccountClientId")}
+    mine = {c["clientId"] for c in realm.get("clients", [])}
+    for cur in adm("GET", "/clients?max=1000") or []:
+        sub = (cur.get("attributes") or {}).get("jwt.credential.sub", "")
+        if cur.get("clientAuthenticatorType") == "federated-jwt" and sub.startswith(AGENTS_SUBJECT) and cur["clientId"] not in mine:
+            adm("DELETE", f"/clients/{cur['id']}")
+            print(f"client {cur['clientId']}: deleted (federated to {sub}, no longer in the file)")
     for c in realm.get("clients", []):
         c = fill_secret(c)
         cid = c["clientId"]

@@ -15,8 +15,8 @@ Approval: an `approval` step parks the run (a record in STATE_DIR/runs.json, on 
 restart) and answers "Waiting for approval (run <id>)". A person with the step's role, who is not the requester,
 approves or rejects it through the MCP tools list_pending_approvals, approve and reject (the gateway exchanged their
 token for `aud: workflows`; Keycloak's introspection says it is live and ours). The steps after the approval run as
-the workflow's own client (`identity`, client credentials, signed in with the same pod token): no user token is
-kept, and the booking's own record names requester and approver.
+the approver (ADR 0045): their approve call's token is exchanged like a chat user's, so the gateway's role rules,
+budget and audit see them. No token is kept on the claim, and the booking's own record names requester and approver.
 
 History: every run is kept 30 days in the same file with its trigger, steps (status, result), requester and
 approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists all, for the hub portal only
@@ -244,11 +244,10 @@ def identity_token(client, post=agent.http):
 
 
 def resume(workflows, rec, approver, post=agent.http):
-    """Runs the steps after the approval as the workflow's own identity; the run's record gets the outcome."""
+    """Runs the steps after the approval as the approver (their approve call's token, exchanged); the run's record
+    gets the outcome."""
     wf = workflows[rec["model"]]
-    token = identity_token(wf["identity"], post)
-    if not token:
-        raise Upstream("the workflow's own token was refused")
+    token = agent.exchange(approver["token"], post)
     mcp = agent.Mcp(token, post)
     listed = {t.get("name") for t in mcp.start()}
     r = Run(wf, mcp, listed, token, post, {**rec["values"], "approver": approver["name"]})
@@ -323,7 +322,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
         return f"Rejected run {rid}.", False
     try:
         r, text = resume(workflows, rec, who, post)
-    except (Upstream, ValueError, KeyError, IndexError, TypeError, OSError, StopIteration) as e:
+    except (Refused, Upstream, ValueError, KeyError, IndexError, TypeError, OSError, StopIteration) as e:
         with store.lock:
             rec["status"] = "waiting"  # nothing ran to the end: it can be tried again
             store.save()
@@ -437,6 +436,7 @@ class Handler(agent.Handler):
             who = introspect(token, self.post)
             if who is None:
                 return self.error(401, "the token is not valid for the workflows server")
+            who["token"] = token  # an approval continues as this person
             reply = mcp_reply(self.workflows, self.store, who, msg, self.post)
         except Upstream as e:
             self.failed(e)
