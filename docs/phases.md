@@ -38,48 +38,21 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   branches, never merges (ADR 0037).
 - **12 Audit trail** (ADR 0036) — one record per model and `/mcp` call (`sub`, `azp`, tool, decision,
   status) from the gateway's access logs to Grafana Cloud Logs; dashboard in Git.
+- **11a Composable agents** (ADRs 0039–0041) — an agent is a recipe in its catalog file (model,
+  skills, tools, other agents); a skill brings its instructions and tools; a hosted agent calls
+  another as a tool, as the same user, one level deep; agents sign in to Keycloak with their pod's
+  service-account token; the hub portal's builder opens one PR per agent.
+- **11b Design tool (Penpot)** (ADR 0044) — contoso-coder reads fake Contoso designs from Penpot's
+  free cloud through our read-only MCP server behind `/mcp`, with one service token pinned to one
+  team; the design file is generated from Git.
+- **13 Guardrails** (ADR 0043) — prompt guards on every provider model reject cards, IBANs and
+  DNI/NIE and mask phone numbers; the fail-closed guard webhook masks personal emails (work
+  addresses kept) and withholds tool results carrying a prompt injection.
+- **13b Workflows** (ADRs 0042, 0045) — workflows as code in `catalog/workflows/`: chat, schedule
+  and signed Jira webhook triggers; approval steps by a different person with the step's role,
+  later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
 
 ## Next
-- **11a Composable agents** — an agent is a recipe in its catalog file: model, skills, tools and
-  other agents (ADR 0039, amending 0027); a skill brings its instructions and the tools it needs;
-  an agent calls another hosted agent as a tool, as the same user, one level deep. Hosted agents
-  authenticate to Keycloak with their pod's service-account token (federated client
-  authentication), so no agent needs an owner Secret. A builder in the hub portal assembles an
-  agent from catalog parts into one PR the owner approves. Like Wonderful's reusable skills, tools
-  and agents.
-  *Verify:* the builder's hr-helper PR merges and answers with no owner step but the approval;
-  Marta's coding question to contoso-assistant is answered by contoso-coder, Ana's is refused.
-- **11b Design tool (Penpot)** (ADR 0044) — contoso-coder reads fake Contoso designs (pages, frames, text,
-  design tokens) from Penpot's free cloud through our read-only MCP server behind `/mcp`. Penpot
-  has no OAuth for third-party apps, so the server holds one service token of a lab-only account,
-  pinned to one team; the design file is generated from Git. Figma's remote MCP server accepts only
-  allowlisted clients and its free plan allows ~20 file reads a month, so it was not used.
-  *Verify:* Marta's contoso-coder lists and reads "Leave request"; contoso-assistant and her own
-  token get no Penpot tool; another team's file is refused.
-- **13 Guardrails** (ADR 0043) — prompt guards on every provider model (agentgateway v1.8.1 has
-  no policies on an alias): cards, IBANs and Spanish DNI/NIE are rejected, phone numbers masked,
-  in prompts and tool results on their way to a provider and in replies (rejected when streamed).
-  A guard webhook in `platform/guardrails` (fail closed) masks personal emails, keeping work
-  addresses, and withholds a tool result that carries a prompt injection (rules in Git), so the
-  run goes on without it. Like APIM + Azure AI Language PII, Prompt Shields, Wonderful's redaction.
-  *Verify:* a card number never reaches the model; a personal email arrives masked and a work
-  email intact; a fetched page that says "ignore your instructions" is withheld and the agent
-  makes no further tool call; a normal turn passes.
-- **13b Workflows** (ADRs 0042, 0045) — a workflow is code in `catalog/workflows/<name>.yaml`: a
-  trigger and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's
-  result). One small runner in the hosted-agents runtime. Triggers: from chat as model
-  `workflow-<name>`, run as the user (OBO); on a schedule or by a Jira Cloud webhook (HMAC-signed,
-  secret made by the owner) at `api.lab/hooks/<name>`, as the runner's own client `workflows` (role
-  `workflow-runner`, one budget). An approval step parks the run until a different person with the
-  step's role approves through the `workflows` MCP server on `/mcp`; later steps run as the approver,
-  and the audit names requester and approver. Every run is kept in a run history (hub portal, and
-  each user's own through `/mcp`). A builder in the hub portal adds and orders steps from catalog
-  parts and opens one PR; no workflow changes the realm. Like Copilot Studio agent flows, Foundry
-  workflows, Logic Apps.
-  *Verify:* Marta's leave request from chat waits for Luis's approval, then Luis's approval books it
-  (contoso-hr `book_absence`, managers for their direct reports); Luis cannot approve his own; a
-  nightly Jira digest runs as the runner's `sub`; a new Jira issue is triaged, an unsigned call is
-  401; the builder's PR merges and runs with no owner step but the approval.
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
   `catalog/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
   generates the gateway's rules; systems of record decide data rules from their own data plus
@@ -91,9 +64,8 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
-Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 1 GB today, under the
-1.5 GB target (limits 5.6 GiB + OS ~1.5 GB): make room before 13b, 14 and 15 add pods
-(13b: one runner pod, ~96 MiB limit).
+Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 GB today, under the
+1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): make room before 14 and 15 add pods.
 - **14 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
   allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
   `embed`, one Postgres with pgvector shared with 15 (a database each). Search filters by the
