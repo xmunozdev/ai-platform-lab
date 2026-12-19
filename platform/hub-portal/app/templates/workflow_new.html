@@ -17,7 +17,7 @@
     <div class="grid">
       <label><input type="radio" name="trigger" value="chat" checked> A user asks in chat, needing the role
         <select name="role">{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
-      <label><input type="radio" name="trigger" value="schedule"> On a timer (UTC, as its own identity: tool steps only)
+      <label><input type="radio" name="trigger" value="schedule"> On a timer (UTC, as the workflow runner: tool steps only, tools granted to workflow-runner)
         <input name="cron" placeholder="0 2 * * *" aria-label="Cron"></label>
     </div></fieldset>
   <fieldset><legend>Limit</legend>

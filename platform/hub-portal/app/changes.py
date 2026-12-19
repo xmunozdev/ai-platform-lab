@@ -482,8 +482,8 @@ TARGET = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 def workflow_change(read, paths, name, description, trigger, role, rows, max_steps=None):
-    """{path: text} adding the workflow `name`: its file and the regenerated outputs (the runner's files and,
-    for a new identity, the realm's role and client). `trigger`: `chat` or a cron expression; `rows`: the
+    """{path: text} adding the workflow `name`: its file and the regenerated outputs (the runner's files; never the
+    realm). `trigger`: `chat` or a cron expression; `rows`: the
     form's step rows [{id, kind, target, text}], blank ones skipped."""
     name = str(name).strip()
     description = one_line(description, "description", MAX_PURPOSE)
@@ -532,20 +532,9 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     text = workflow_text(name, description, trigger, role, limit, steps)
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
-    # A timer's steps run as the workflow's own identity and may call a tool only if its roles name it: the PR adds
-    # it, and the realm change makes the PR wait for the owner. An approval's followers run as the approver (ADR 0045):
-    # their tools' roles must already include the approval's role, which the catalog check below refuses otherwise.
-    me, grants = hosted.workflows.identity(name), {}
-    for st in steps:
-        if st["kind"] == "tool" and not chat:
-            src = [p for p in files if matches(p, "catalog/mcp/*.yaml") and re.search(rf"\{{name: {re.escape(st['target'])},", files[p])]
-            if len(src) != 1:
-                raise Refused(f"tool {st['target']}: not in the catalog")
-            try:
-                files[src[0]] = grants[src[0]] = add_role(files[src[0]], st["target"], me)
-            except Refused as e:
-                if "already has" not in str(e):
-                    raise
+    # A timer's steps run as the runner's own client (ADR 0045), an approval's followers as the approver: the catalog
+    # check below refuses a tool whose roles don't name that role. The form grants nothing: granting the runner a tool
+    # (every timer may then call it) is a catalog change the owner reviews.
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         for p, body in {**files, path: text}.items():
@@ -555,15 +544,13 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
             out = {**mcp.outputs(mcp.load_all(root), root), **hosted.outputs(root)}
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # an unknown tool or agent, a tool the workflow may not call, …
             raise Refused(str(e).replace(tmp + "/", "")) from None
-    new = {path: text, **grants}
+    new = {path: text}
     for p, body in out.items():
         have = files.get(p)
         if have is None and p in paths:
             have = read(p)
         if have != body:
             new[p] = body
-    if grants and hosted.REALM not in new:  # a granted tool is the boundary: only a realm change makes the PR wait for the owner
-        raise Refused(f"{me} already exists in the realm: a tool grant would not wait for the owner; pick another name")
     return new
 
 

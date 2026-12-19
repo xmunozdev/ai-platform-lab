@@ -30,7 +30,7 @@
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
       {"name": "platform-admin", "description": "Lab tryout account: no daily model budget"},
       {"name": "developer", "description": "May use the contoso-coder agent"},
-      {"name": "workflow-jira-digest", "description": "Workflow jira-digest: its own identity"}
+      {"name": "workflow-runner", "description": "The workflow runner's own token: timer runs"}
     ]
   },
   "users": [
@@ -105,10 +105,10 @@
       "realmRoles": ["employee", "hr"]
     },
     {
-      "username": "service-account-workflow-jira-digest",
+      "username": "service-account-workflows",
       "enabled": true,
-      "serviceAccountClientId": "workflow-jira-digest",
-      "realmRoles": ["workflow-jira-digest"]
+      "serviceAccountClientId": "workflows",
+      "realmRoles": ["workflow-runner"]
     }
   ],
   "clients": [
@@ -606,7 +606,7 @@
     },
     {
       "clientId": "workflows",
-      "name": "Hosted workflows agent, on-behalf-of token exchange (confidential)",
+      "name": "Workflow runner workflows: on-behalf-of token exchange, and its own token for timer runs",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -615,7 +615,7 @@
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
+      "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
       "redirectUris": [],
       "webOrigins": [],
@@ -654,65 +654,11 @@
           }
         }
       ]
-    },
-    {
-      "clientId": "workflow-jira-digest",
-      "name": "Workflow identity workflow-jira-digest (client credentials, federated to the runner)",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "bearerOnly": false,
-      "clientAuthenticatorType": "federated-jwt",
-      "standardFlowEnabled": false,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
-      "fullScopeAllowed": false,
-      "redirectUris": [],
-      "webOrigins": [],
-      "attributes": {
-        "jwt.credential.issuer": "kubernetes",
-        "jwt.credential.sub": "system:serviceaccount:agents:workflows",
-        "standard.token.exchange.enabled": "false",
-        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
-        "access.token.lifespan": "300",
-        "oauth2.device.authorization.grant.enabled": "false",
-        "oidc.ciba.grant.enabled": "false",
-        "external.token.enabled": "false",
-        "external.token.idp": ""
-      },
-      "protocolMappers": [
-        {
-          "name": "audience lab-gateway",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "config": {
-            "included.custom.audience": "lab-gateway",
-            "access.token.claim": "true",
-            "id.token.claim": "false",
-            "introspection.token.claim": "true"
-          }
-        },
-        {
-          "name": "audience lab-gateway-exchange",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "config": {
-            "included.client.audience": "lab-gateway-exchange",
-            "access.token.claim": "true",
-            "id.token.claim": "false",
-            "introspection.token.claim": "true"
-          }
-        }
-      ]
     }
   ],
   "scopeMappings": [
     {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
-    {
-      "client": "lab-gateway-exchange",
-      "roles": ["employee", "hr", "finance", "manager", "workflow-jira-digest"]
-    },
+    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager", "workflow-runner"]},
     {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
     {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
@@ -720,8 +666,7 @@
     {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
     {"client": "contoso-coder", "roles": ["employee", "developer"]},
     {"client": "github-issuer", "roles": ["employee", "developer"]},
-    {"client": "workflows", "roles": ["employee", "hr", "manager"]},
-    {"client": "workflow-jira-digest", "roles": ["workflow-jira-digest"]}
+    {"client": "workflows", "roles": ["employee", "hr", "manager", "workflow-runner"]}
   ],
   "identityProviders": [
     {

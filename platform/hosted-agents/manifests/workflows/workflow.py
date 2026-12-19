@@ -18,6 +18,9 @@ token for `aud: workflows`; Keycloak's introspection says it is live and ours). 
 the approver (ADR 0045): their approve call's token is exchanged like a chat user's, so the gateway's role rules,
 budget and audit see them. No token is kept on the claim, and the booking's own record names requester and approver.
 
+Timer: a scheduled workflow runs at its cron minute as the runner's own client (client credentials, realm role
+workflow-runner): tool steps only, those /mcp lists for that role.
+
 History: every run is kept 30 days in the same file with its trigger, steps (status, result), requester and
 approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists all, for the hub portal only
 (the NetworkPolicy lets in nothing else). Standard library only; logs carry no tokens,
@@ -38,6 +41,7 @@ import agent  # noqa: E402
 from agent import Forbidden, Gone, Refused, Upstream  # noqa: E402
 
 REF = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
+RUNNER_ACCOUNT = "service-account-" + agent.CLIENT_ID  # Keycloak's user for the runner client's own token
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 MAX_RESULT = 4000  # what one step's result may put into a later step's text
 MAX_INPUT = 500  # what of the user's message the steps may use as {{input}}
@@ -230,12 +234,10 @@ def run(workflows, model, user_token, messages=None, post=agent.http, progress=N
     return run_started(workflows, model, wf, token, claims, messages, post, store or Store(""), progress)
 
 
-def identity_token(client, post=agent.http):
-    """The workflow's own access token: client credentials of its client, signed in with the pod's service-account token."""
-    with open(agent.CLIENT_TOKEN_FILE) as f:
-        assertion = f.read().strip()
-    form = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": client,
-                                   "client_assertion_type": agent.ASSERTION, "client_assertion": assertion}).encode()
+def runner_token(post=agent.http):
+    """The runner's own access token (realm role workflow-runner): client credentials of its client, signed in with
+    the pod's service-account token."""
+    form = urllib.parse.urlencode({"grant_type": "client_credentials", **agent.client_auth()}).encode()
     code, _, text = post(agent.TOKEN_URL, form, {"Content-Type": "application/x-www-form-urlencoded"}, 30)
     try:
         return json.loads(text)["access_token"] if code == 200 else ""
@@ -469,19 +471,19 @@ def cron_due(expr, t):
 
 
 def scheduled_run(workflows, model, store, post=agent.http):
-    """One timer run of workflow `model`, as its own identity: tool steps only, through lab-gateway with the
-    workflow's token (its role's tools, nothing else). The record names its `sub`; a failure is recorded too."""
+    """One timer run of workflow `model`, as the runner's own client (ADR 0045): tool steps only, through lab-gateway
+    with its token (role workflow-runner's tools, nothing else). The record names its `sub`; a failure is recorded too."""
     wf = workflows[model]
     rid = uuid.uuid4().hex[:8]
     token, claims = "", {}
-    r = Run(wf, None, set(), "", post, {"requester": wf["identity"], "input": "", "start": "", "end": ""}, store)
+    r = Run(wf, None, set(), "", post, {"requester": RUNNER_ACCOUNT, "input": "", "start": "", "end": ""}, store)
     try:
-        token = identity_token(wf["identity"], post)
+        token = runner_token(post)
         claims = agent.claims(token) if token else {}
-        r.values["requester"] = claims.get("preferred_username") or wf["identity"]
+        r.values["requester"] = claims.get("preferred_username") or RUNNER_ACCOUNT
         r.token, r.mcp = token, agent.Mcp(token, post)
         if not token:
-            raise Upstream("the workflow's own token was refused")
+            raise Upstream("the runner's own token was refused")
         r.listed = {t.get("name") for t in r.mcp.start()}
         r.execute(wf["steps"])
         status = "failed" if r.failed else "done"

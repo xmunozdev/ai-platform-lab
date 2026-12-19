@@ -4,8 +4,8 @@
 # caller's aud workflows token at Keycloak (its confidential client workflows, which it signs in to with its pod's
 # service-account token, audience https://auth.lab.xmunoz.dev/realms/contoso: no Secret) for their aud lab-gateway
 # token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
-# approval step the steps run as the workflow's own client; parked runs are kept on a claim. The same pod serves the
-# `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
+# approval step the steps run as the approver, and a timer runs as the runner's own client (role workflow-runner); parked
+# runs are kept on a claim. The same pod serves the `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: workflows, namespace: agents}

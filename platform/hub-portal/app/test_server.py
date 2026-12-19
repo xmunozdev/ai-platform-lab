@@ -506,12 +506,18 @@ class BuildWorkflow(BuildAgent):
         self.assertEqual(files[changes.hosted.REALM].count("workflow-code-digest"), 0)  # a chat workflow has no identity of its own
         self.assertNotIn("catalog/mcp/dev.yaml", files)  # and no tool grant
 
-    def test_a_timer_workflow_adds_its_own_identity_to_the_realm(self):
-        timer = self.flow(name="nightly", trigger="0 2 * * *", role="", rows=[{"kind": "tool", "target": "read_code", "text": ""}])
+    def test_a_timer_workflow_grants_nothing_and_changes_no_realm(self):
+        nightly = dict(name="nightly", trigger="0 2 * * *", role="", rows=[{"kind": "tool", "target": "read_code", "text": ""}])
+        with self.assertRaises(changes.Refused) as e:
+            self.flow(**nightly)  # the runner may not call read_code
+        self.assertIn("must name workflow-runner", str(e.exception))
+        self.repo.update(self.flow())  # a first workflow brings the runner's client and role into the realm
+        self.repo["catalog/mcp/dev.yaml"] = self.repo["catalog/mcp/dev.yaml"].replace("roles: [developer]", "roles: [developer, workflow-runner]")
+        timer = self.flow(**nightly)
         self.assertIn("trigger: {schedule: \"0 2 * * *\"}", timer["catalog/workflows/nightly.yaml"])
         self.assertNotIn("role:", timer["catalog/workflows/nightly.yaml"])
-        self.assertIn("workflow-nightly", timer[changes.hosted.REALM])
-        self.assertIn("{name: read_code, access: read, roles: [developer, workflow-nightly]}", timer["catalog/mcp/dev.yaml"])  # the grant
+        self.assertNotIn(changes.hosted.REALM, timer)
+        self.assertFalse([p for p in timer if p.startswith("catalog/mcp/")])
 
     def test_the_form_refuses_what_the_catalog_would(self):
         for over, why in (({"name": "Bad Name"}, "lowercase words"), ({"trigger": "daily"}, "five cron fields"),

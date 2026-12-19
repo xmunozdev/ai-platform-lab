@@ -67,16 +67,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])  # not the scheduled one
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
-        self.assertEqual(scope["roles"], ["employee", "hr", "manager"])  # the workflows' roles and their tools'
-        self.assertNotIn("workflow-leave-request", [c["clientId"] for c in realm["clients"]] + [r["name"] for r in realm["roles"]["realm"]])
-        me = next(c for c in realm["clients"] if c["clientId"] == "workflow-jira-digest")  # a timer's own identity
-        self.assertTrue(me["serviceAccountsEnabled"] and me["clientAuthenticatorType"] == "federated-jwt")
-        self.assertIn("workflow-jira-digest", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
+        self.assertEqual(scope["roles"], ["employee", "hr", "manager", "workflow-runner"])  # the workflows' roles, their tools', the timers'
+        own = sorted(n for n in [c["clientId"] for c in realm["clients"]] + [r["name"] for r in realm["roles"]["realm"]] if n.startswith("workflow"))
+        self.assertEqual(own, ["workflow-runner", "workflows"])  # no client or role per workflow
+        runner = next(c for c in realm["clients"] if c["clientId"] == workflows.RUNNER)
+        self.assertTrue(runner["serviceAccountsEnabled"] and runner["clientAuthenticatorType"] == "federated-jwt")
+        account = next(u for u in realm["users"] if u.get("serviceAccountClientId") == workflows.RUNNER)
+        self.assertEqual(account["realmRoles"], ["workflow-runner"])
+        self.assertIn("workflow-runner", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
 
-    def test_a_scheduled_workflow_runs_as_its_own_identity_and_is_never_a_chat_model(self):
+    def test_a_scheduled_workflow_runs_as_the_runner_and_is_never_a_chat_model(self):
         flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
         wf = flows["workflow-jira-digest"]
-        self.assertEqual((wf["schedule"], wf["identity"], "role" in wf), ("0 2 * * *", "workflow-jira-digest", False))
+        self.assertEqual((wf["schedule"], "identity" in wf, "role" in wf), ("0 2 * * *", False, False))
         self.assertNotIn("workflow-jira-digest", (ROOT / hosted.CHAT_MODELS).read_text())
         self.assertNotIn("workflow-jira-digest", [d["metadata"]["name"] for d in yaml.safe_load_all(
             (ROOT / workflows.OUT / "workflows.yaml").read_text()) if d["kind"] == "AgentgatewayModel"])
@@ -86,7 +89,7 @@ class WorkflowTests(unittest.TestCase):
         for bad, why in ((digest.replace("0 2 * * *", "61 2 * * *"), "five cron fields"),
                          (digest.replace("0 2 * * *", "0 2 * *"), "five cron fields"),
                          (digest.replace("trigger:", "role: employee\ntrigger:"), "has no role"),
-                         (digest.replace("searchJiraIssuesUsingJql", "get_salary_bands"), "its roles must name workflow-jira-digest"),
+                         (digest.replace("searchJiraIssuesUsingJql", "get_salary_bands"), "its roles must name workflow-runner"),
                          (digest + "  - id: ask\n    agent: contoso-assistant\n    ask: hi\n", "only tools run"),
                          (digest.replace("updated >= -1d", "{{input}}"), "is not an earlier step or one of requester"),
                          (digest + "  - id: ok\n    approval: {role: manager, text: hi}\n", "no approval step")):
