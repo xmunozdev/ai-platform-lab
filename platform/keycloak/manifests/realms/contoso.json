@@ -33,6 +33,13 @@
       {"name": "workflow-runner", "description": "The workflow runner's own token: timer runs"}
     ]
   },
+  "groups": [
+    {"name": "employee"},
+    {"name": "hr"},
+    {"name": "finance"},
+    {"name": "manager"},
+    {"name": "developer"}
+  ],
   "users": [
     {
       "username": "ana",
@@ -45,7 +52,8 @@
       "clientRoles": {
         "account": ["manage-account"]
       },
-      "credentials": [{"type": "password", "value": "${CONTOSO_ANA_PASSWORD}", "temporary": false}]
+      "credentials": [{"type": "password", "value": "${CONTOSO_ANA_PASSWORD}", "temporary": false}],
+      "groups": ["/hr", "/employee"]
     },
     {
       "username": "luis",
@@ -58,7 +66,8 @@
       "clientRoles": {
         "account": ["manage-account"]
       },
-      "credentials": [{"type": "password", "value": "${CONTOSO_LUIS_PASSWORD}", "temporary": false}]
+      "credentials": [{"type": "password", "value": "${CONTOSO_LUIS_PASSWORD}", "temporary": false}],
+      "groups": ["/finance", "/employee", "/manager", "/developer"]
     },
     {
       "username": "marta",
@@ -71,7 +80,8 @@
       "clientRoles": {
         "account": ["manage-account"]
       },
-      "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}]
+      "credentials": [{"type": "password", "value": "${CONTOSO_MARTA_PASSWORD}", "temporary": false}],
+      "groups": ["/employee", "/developer"]
     },
     {
       "username": "platform-admin",
@@ -84,7 +94,8 @@
       "clientRoles": {
         "account": ["manage-account"]
       },
-      "credentials": [{"type": "password", "value": "${CONTOSO_PLATFORM_ADMIN_PASSWORD}", "temporary": false}]
+      "credentials": [{"type": "password", "value": "${CONTOSO_PLATFORM_ADMIN_PASSWORD}", "temporary": false}],
+      "groups": ["/employee", "/manager", "/hr", "/finance", "/developer"]
     },
     {
       "username": "service-account-jira-digest-agent",
@@ -96,13 +107,15 @@
       "username": "service-account-eval-ci-employee",
       "enabled": true,
       "serviceAccountClientId": "eval-ci-employee",
-      "realmRoles": ["employee", "developer"]
+      "realmRoles": ["employee", "developer"],
+      "groups": ["/employee", "/developer"]
     },
     {
       "username": "service-account-eval-ci-hr",
       "enabled": true,
       "serviceAccountClientId": "eval-ci-hr",
-      "realmRoles": ["employee", "hr"]
+      "realmRoles": ["employee", "hr"],
+      "groups": ["/employee", "/hr"]
     },
     {
       "username": "service-account-workflows",
@@ -154,6 +167,21 @@
             "included.client.audience": "lab-gateway-exchange",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
         }
@@ -219,6 +247,21 @@
             "id.token.claim": "true",
             "userinfo.token.claim": "true",
             "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
           }
         }
       ]
@@ -301,6 +344,21 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -350,6 +408,21 @@
             "included.client.audience": "lab-gateway-exchange",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
         }
@@ -453,6 +526,21 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -497,6 +585,21 @@
             "included.client.audience": "lab-gateway-exchange",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
         }
@@ -550,6 +653,21 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -601,6 +719,21 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     },
@@ -650,6 +783,21 @@
             "included.client.audience": "lab-gateway-exchange",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
         }

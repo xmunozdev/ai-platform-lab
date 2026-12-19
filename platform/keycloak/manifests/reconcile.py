@@ -1,10 +1,10 @@
 """Reconciles realm contoso's clients, roles and identity providers with realms/contoso.json, after --import-realm.
 
 --import-realm skips a realm that exists, so this applies the file's realm roles (created, and
-their description), clients (created, or updated in place: settings, secret, attributes),
-each client's protocol mappers, its realm-role scope mappings and its service account's realm
+their description), groups (created) and the file's users' memberships of them (added, never removed),
+clients (created, or updated in place: settings, secret, attributes), each client's protocol mappers, its realm-role scope mappings and its service account's realm
 roles (missing ones added, extra ones among the file's realm roles removed), and its identity
-providers (created, or updated in place: settings and config). Never users,
+providers (created, or updated in place: settings and config). Never otherwise users,
 passwords, credentials, sessions or linked accounts; never deletes a role or provider. The one client it deletes
 is one federated to a service account of namespace agents (ours, made from the catalog) that the file no longer
 has: Keycloak finds a federated client by its subject alone, so a stale one sharing a subject would break the
@@ -139,6 +139,29 @@ def sync_roles(adm, roles, have, want, add_path, label):
         print(f"{label}: +{len(add)} -{len(drop)} realm roles")
 
 
+def sync_groups(realm, adm):
+    """The file's top-level groups exist, and each file user already in the realm is in its groups: only
+    ever added to a group (the IdP admin removes people), never created or changed otherwise."""
+    live = {g["name"]: g["id"] for g in adm("GET", "/groups?max=1000") or []}
+    for g in realm.get("groups", []):
+        if g["name"] not in live:
+            adm("POST", "/groups", {"name": g["name"]})
+            live[g["name"]] = next(x["id"] for x in adm("GET", "/groups?exact=true&search=" + urllib.parse.quote(g["name"])) or []
+                                   if x["name"] == g["name"])
+            print(f"group {g['name']}: created")
+    for u in realm.get("users", []):
+        want = [x.lstrip("/") for x in u.get("groups", [])]
+        found = adm("GET", "/users?exact=true&username=" + urllib.parse.quote(u["username"])) if want else []
+        if not found:
+            continue
+        have = {g["name"] for g in adm("GET", f"/users/{found[0]['id']}/groups") or []}
+        add = [n for n in want if n not in have and n in live]
+        for n in add:
+            adm("PUT", f"/users/{found[0]['id']}/groups/{live[n]}")
+        if add:
+            print(f"user {u['username']}: +{len(add)} groups")
+
+
 def mapper_key(m):
     return (m.get("protocol"), m.get("protocolMapper"), json.dumps(m.get("config") or {}, sort_keys=True))
 
@@ -155,6 +178,7 @@ def reconcile(realm, adm):
             adm("PUT", "/roles/" + urllib.parse.quote(r["name"]), {**live[r["name"]], **want})
             print(f"role {r['name']}: updated")
 
+    sync_groups(realm, adm)
     sync_providers(realm, adm)
     check_client_flow(realm, adm)
     scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}
@@ -219,7 +243,7 @@ def main():
     except Failed as e:
         print(f"realm {realm['realm']}: {e}")
         return 1
-    print(f"realm {realm['realm']}: clients, roles and identity providers match the file")
+    print(f"realm {realm['realm']}: clients, roles, groups and identity providers match the file")
     return 0
 
 
