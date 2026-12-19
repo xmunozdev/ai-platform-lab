@@ -109,9 +109,9 @@ flowchart LR
 - **OBO (ADR 0025):** for contoso-hr tools the gateway exchanges the validated user token
   (RFC 8693, client `lab-gateway-exchange`) for an `aud: contoso-hr` one; the server validates
   it and filters rows by subject. `lab-mcp` is FailOpen: a target down hides its tools. CEL
-  rules on the token's realm roles hide and block tools per user (`employee`: Rovo reads, own
+  rules on the token's `groups` (platform roles of `catalog/roles.yaml`, ADR 0046) hide and block tools per user (`employee`: Rovo reads, own
   absences, `web_search`, `web_fetch`; `manager`/`hr`: team absences; `hr`/`finance`: salary bands;
-  `agent-jira-digest`: Jira search and read only).
+  realm role `agent-jira-digest`: Jira search and read only).
 - **Hosted agent (ADR 0032):** client → model `contoso-assistant` on listener `http`, `web` or `eval`
   with the user's `lab-gateway` token → the proxy exchanges it at Keycloak (client
   `lab-gateway-exchange`) and sends only the user's `aud: contoso-assistant` token to the
@@ -213,7 +213,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.14`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.15`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

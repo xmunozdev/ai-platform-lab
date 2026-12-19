@@ -4,9 +4,9 @@
 - Agents' daily token budget: the one bucket line of the gateway's agent budget policy.
 - Users' daily token budget: the default line of the same policy, and per-user overrides (one
   condition block per username, above the default). The username must be a user of contoso.
-- A role on a catalog tool: the tool's line in catalog/mcp/<server>.yaml, then every output
+- A platform role on a catalog tool: the role's `tools` in catalog/roles.yaml, then every output
   catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles).
-  The role must be a realm role of contoso.
+  The role must be a role of catalog/roles.yaml.
 - A new skill: its SKILL.md and inventory line, then every output catalog/mcp.py generates.
 - A new hosted agent: its catalog files (agent file, prompt, inventory entry), then every output
   catalog/mcp.py and catalog/hosted.py generate (Deployment, gateway model, Keycloak client), with
@@ -69,7 +69,7 @@ OVERRIDE = re.compile(
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files catalog/mcp.py reads (plus the kagent manifests the inventory names).
-CATALOG_GLOBS = ("catalog/mcp/*.yaml", "catalog/agents/*.md", "catalog/skills/*/SKILL.md", "catalog/inventory.yaml", mcp.SCHEMA,
+CATALOG_GLOBS = ("catalog/mcp/*.yaml", mcp.ROLES, "catalog/agents/*.md", "catalog/skills/*/SKILL.md", "catalog/inventory.yaml", mcp.SCHEMA,
                  "catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
 HOSTED_GLOBS = (DOC, "catalog/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS)
@@ -207,27 +207,27 @@ def catalog_paths(paths, read):
     return sorted(want)
 
 
-def add_role(text, tool, role):
-    """The catalog file's text with `role` appended to the tool's flow-style roles list."""
-    line = re.compile(rf"^([ \t]*- \{{name: {re.escape(tool)}, .*?roles: \[)([^\]]*)(\].*)$", re.M)
+def add_tool(text, tool, role):
+    """roles.yaml's text with `tool` appended to the role's flow-style tools list."""
+    line = re.compile(rf"^(  {re.escape(role)}:\n(?:    (?:groups|realmRoles): .*\n)*    tools: \[)([^\]]*)(\].*)$", re.M)
     found = line.findall(text)
     if len(found) != 1:
-        raise Refused(f"tool {tool}: not one '- {{name: {tool}, …, roles: […]}}' line in its catalog file")
-    roles = [r.strip() for r in found[0][1].split(",") if r.strip()]
-    if role in roles:
-        raise Refused(f"tool {tool} already has role {role}")
-    return line.sub(lambda m: m.group(1) + ", ".join(roles + [role]) + m.group(3), text)
+        raise Refused(f"role {role}: not one `tools: […]` line in {mcp.ROLES}")
+    tools = [x.strip() for x in found[0][1].split(",") if x.strip()]
+    if tool in tools:
+        raise Refused(f"role {role} already grants tool {tool}")
+    return line.sub(lambda m: m.group(1) + ", ".join(tools + [tool]) + m.group(3), text)
 
 
 def role_change(read, paths, tool, role):
-    """{path: text} adding `role` to `tool`: its catalog file and the regenerated outputs."""
+    """{path: text} letting platform `role` (catalog/roles.yaml) call `tool`: roles.yaml and the regenerated outputs."""
     role = role.strip()
     if not mcp.ROLE.match(role):
         raise Refused(f"role {role!r}: lower-case words joined by '-'")
-    known = realm_roles(read)
-    if role not in known:
-        raise Refused(f"unknown role {role}: realm contoso has {', '.join(sorted(known))}")
     files = {p: read(p) for p in catalog_paths(paths, read)}
+    known = (mcp.yaml.safe_load(files[mcp.ROLES]) or {}).get("roles") or {}
+    if role not in known:
+        raise Refused(f"unknown role {role}: {mcp.ROLES} has {', '.join(sorted(known))}")
     src = [p for p in files if matches(p, "catalog/mcp/*.yaml") and re.search(rf"\{{name: {re.escape(tool)},", files[p])]
     names = {t.get("name") for p in src for t in (mcp.yaml.safe_load(files[p]) or {}).get("tools") or []}
     if len(src) != 1 or tool not in names:
@@ -237,8 +237,8 @@ def role_change(read, paths, tool, role):
         for p, text in files.items():
             (root / p).parent.mkdir(parents=True, exist_ok=True)
             (root / p).write_text(text)
-        new = {src[0]: add_role(files[src[0]], tool, role)}
-        (root / src[0]).write_text(new[src[0]])
+        new = {mcp.ROLES: add_tool(files[mcp.ROLES], tool, role)}
+        (root / mcp.ROLES).write_text(new[mcp.ROLES])
         try:
             out = mcp.outputs(mcp.load_all(root), root)
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # a write tool, a bad role list, …

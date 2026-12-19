@@ -24,7 +24,7 @@ MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfl
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
 WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
-# The catalog's tools and the roles that may call each (catalog/mcp/*.yaml): every expected tool set below.
+# The catalog's tools and the groups (or platform identities' realm roles) that may call each (catalog/roles.yaml): every expected tool set below.
 ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
                              capture_output=True, text=True).stdout, {}) or {}
 ROLES = {t: r for t, r in ROLES.items() if t not in WF_TOOLS}
@@ -198,11 +198,19 @@ ana, luis = ct.mint("ana"), ct.mint("luis")
 # Each user lists exactly the catalog's tools for the roles in their token; a catalog edit needs no
 # change here. Every tool Marta lacks is denied for her at the gateway, and served to a user who has it.
 users = {"marta": ct.token(), "ana": ana, "luis": luis}
-roles = {u: set((jwt_claims(t).get("realm_access") or {}).get("roles", [])) for u, t in users.items()}
+roles = {u: set(jwt_claims(t).get("groups", [])) for u, t in users.items()}  # a person's roles are their groups
 want = {u: {tool for tool, rs in ROLES.items() if roles[u] & set(rs)} for u in users}
 got = {u: tools(t)[0] for u, t in users.items()}
-s.check("Marta, Ana and Luis each list exactly the catalog's tools for the roles in their token",
+s.check("Marta, Ana and Luis each list exactly the catalog's tools for the roles their groups map to",
         bool(ROLES) and got == want, "; ".join(f"{u}: +{sorted(got[u] - want[u])} -{sorted(want[u] - got[u])}" for u in users))
+# A role is honoured on its groups alone: Luis without his realm role `finance` still lists the salary bands (finance-analyst).
+dropped = ct.role("remove", "luis", "finance")
+if dropped:
+    s.on_exit(lambda: ct.role("add", "luis", "finance"))
+bare = tools(ct.mint("luis"))[0]
+ct.role("add", "luis", "finance")
+s.check("Luis lists the salary bands through the finance-analyst role with no realm role finance",
+        dropped and "get_salary_bands" in bare and "get_salary_bands" in got["luis"], f"dropped {dropped}: {sorted(bare)}")
 s.check("every catalog tool's roles match one of Marta, Ana or Luis (no role left unproven)",
         bool(ROLES) and set(ROLES) == set().union(*want.values()), str(sorted(set(ROLES) - set().union(*want.values()))))
 others = sorted(set(ROLES) - want["marta"])
@@ -213,6 +221,21 @@ denied = {t: gw_denied(run(t, {})[2]) for t in others}
 s.denial("Marta's calls of every catalog tool outside her roles are denied at the gateway",
          control=bool(others) and all(ctl.values()), blocked=all(denied.values()), why=str(denied),
          control_why=f"a user with the role didn't get a result: {ctl}")
+# A person in no group holds no role, whatever realm roles they keep: Marta without her groups lists nothing.
+me = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0].get("id", "")
+mine = ct.adm("GET", f"/users/{me}/groups") or []
+membership = lambda method: [ct.adm(method, f"/users/{me}/groups/{g['id']}") for g in mine]
+if me and mine:
+    s.on_exit(lambda: membership("PUT"))
+    membership("DELETE")
+free = ct.mint("marta")
+membership("PUT")
+listing = tools(free)[1] if free else {}
+s.denial("a token whose groups map to no role lists no tool (Marta without her groups, her realm roles kept)",
+         control=bool(got["marta"]) and bool(mine) and bool(free),
+         blocked=((listing.get("result") or {}).get("tools") == []) and "employee" in
+         (jwt_claims(free).get("realm_access") or {}).get("roles", []), why=str(listing)[:160],
+         control_why="Marta lists no tool with her groups, or has none to remove")
 # platform-admin, the lab's try-everything user: a password grant with $PA in the probe.
 pa = (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
                    'username=platform-admin --data-urlencode "password=$PA" "$KC/realms/contoso/protocol/openid-connect/token"',

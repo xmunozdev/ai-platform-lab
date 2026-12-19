@@ -215,9 +215,11 @@ class GitHub(unittest.TestCase):
 
 SCHEMA = ("mcp:\n" + "".join(f"  {f}: d\n" for f in (
     "target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "auth.secret", "auth.secret.name",
-    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access", "tools.roles"))
-    + "agent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
+    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access"))
+    + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\nagent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
         "owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed")))
+ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n"
+              "  hr-partner:\n    groups: [hr]\n    tools: []\n")
 MODELS_YAML = """# The file's header.
 kind: AgentgatewayModel
 metadata: {name: groq-a}
@@ -249,7 +251,8 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
     "catalog/mcp/rovo.yaml": "target: atlassian\ntitle: Rovo\ndescription: Jira\nowner: it\ntier: external\n"
                              "dataClass: internal\nurl: https://mcp.example.com/v2/mcp\n"
                              "auth:\n  secret: {name: rovo, key: authorization}\ntenantBinding: true\ntools:\n"
-                             "  - {name: getJiraIssue, access: read, roles: [employee]}\n",
+                             "  - {name: getJiraIssue, access: read}\n",
+    "catalog/roles.yaml": ROLES_YAML,
     "catalog/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, tools: [atlassian], risk: minimal,"
                                " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills: {}\n"),
     "catalog/agents/helper.md": "---\nmodel: lab/fast\n---\nHi\n",
@@ -322,22 +325,21 @@ class Changes(unittest.TestCase):
             changes.user_budget_remove(self.repo.get, "marta")
 
     def test_role_on_a_tool_changes_its_catalog_file_and_the_generated_outputs(self):
-        files = changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr")
-        self.assertIn("{name: getJiraIssue, access: read, roles: [employee, hr]}",
-                      files["catalog/mcp/rovo.yaml"])
-        self.assertEqual(set(files), {"catalog/mcp/rovo.yaml", "catalog/README.md", changes.mcp.PORTAL,
+        files = changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr-partner")
+        self.assertIn("hr-partner:\n    groups: [hr]\n    tools: [getJiraIssue]", files["catalog/roles.yaml"])
+        self.assertEqual(set(files), {"catalog/roles.yaml", "catalog/README.md", changes.mcp.PORTAL,
                                       "platform/rovo-mcp/manifests/tool-allowlist.yaml"})
         self.assertIn('"employee", "hr"', files["platform/rovo-mcp/manifests/tool-allowlist.yaml"])
 
     def test_unknown_role_present_role_unknown_tool_and_write_tool_are_refused(self):
-        for tool, role, why in (("getJiraIssue", "admin", "unknown role admin"), ("getJiraIssue", "employee", "already"),
-                                ("getJiraIssue", "Bad Role", "lower-case"), ("deleteIssue", "hr", "not in the catalog"),
-                                ("getJiraIssue, access: read", "hr", "not in the catalog")):
+        for tool, role, why in (("getJiraIssue", "admin", "unknown role admin"), ("getJiraIssue", "employee", "already grants"),
+                                ("getJiraIssue", "Bad Role", "lower-case"), ("deleteIssue", "hr-partner", "not in the catalog"),
+                                ("getJiraIssue, access: read", "hr-partner", "not in the catalog")):
             with self.assertRaisesRegex(changes.Refused, why):
                 changes.role_change(self.repo.get, set(self.repo), tool, role)
         self.repo["catalog/mcp/rovo.yaml"] = self.repo["catalog/mcp/rovo.yaml"].replace("access: read", "access: write")
         with self.assertRaisesRegex(changes.Refused, "access write: only"):
-            changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr")
+            changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr-partner")
 
 
 class BuildAgent(unittest.TestCase):
@@ -356,13 +358,14 @@ class BuildAgent(unittest.TestCase):
         self.repo["catalog/skills/notes/SKILL.md"] = "---\nname: notes\ndescription: Take notes\n---\nWrite notes.\n"
         self.repo["catalog/mcp/dev.yaml"] = ("target: dev\ntitle: Dev\ndescription: Code\nowner: it\ntier: internal\n"
                                            "dataClass: public\nurl: https://dev.example.com/mcp\nauth: none\ntenantBinding: false\ntools:\n"
-                                           "  - {name: read_code, access: read, roles: [developer]}\n")
+                                           "  - {name: read_code, access: read}\n")
+        self.repo["catalog/roles.yaml"] = ROLES_YAML + ("  developer:\n    groups: [developer]\n    tools: [read_code, get_me, get_user]\n")
         for target, tool in (("gh", "get_me"), ("gl", "get_user")):
             self.repo[f"catalog/mcp/{target}.yaml"] = (
                 f"target: {target}\ntitle: {target}\ndescription: Code host\nowner: it\ntier: external\n"
                 f"dataClass: internal\nurl: https://{target}.example.com/mcp\n"
                 f"auth:\n  linkedAccount: {'github' if target == 'gh' else 'gitlab'}\ntenantBinding: false\ntools:\n"
-                f"  - {{name: {tool}, access: read, roles: [developer]}}\n")
+                f"  - {{name: {tool}, access: read}}\n")
         self.repo["catalog/inventory.yaml"] = self.repo["catalog/inventory.yaml"].replace(
             "skills:\n", "  coder: {owner: it, tier: internal, purpose: Code, tools: [gh, gl], risk: minimal,"
             " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills:\n")
@@ -512,7 +515,7 @@ class BuildWorkflow(BuildAgent):
             self.flow(**nightly)  # the runner may not call read_code
         self.assertIn("must name workflow-runner", str(e.exception))
         self.repo.update(self.flow())  # a first workflow brings the runner's client and role into the realm
-        self.repo["catalog/mcp/dev.yaml"] = self.repo["catalog/mcp/dev.yaml"].replace("roles: [developer]", "roles: [developer, workflow-runner]")
+        self.repo["catalog/roles.yaml"] += "  runner:\n    realmRoles: [workflow-runner]\n    tools: [read_code]\n"
         timer = self.flow(**nightly)
         self.assertIn("trigger: {schedule: \"0 2 * * *\"}", timer["catalog/workflows/nightly.yaml"])
         self.assertNotIn("role:", timer["catalog/workflows/nightly.yaml"])

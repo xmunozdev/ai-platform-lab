@@ -13,14 +13,12 @@ The golden sets themselves run from the laptop (evals/README.md).
 import argparse
 import importlib.util
 import json
-import re
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CATALOG = REPO / "catalog/mcp"
 REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
 # One cheap read call per MCP target: (tool, arguments). The VM runs main's allowlist, so a probe
 # must be a tool main already allows: a PR that adds the tool can't probe it.
@@ -32,7 +30,6 @@ PROBES = {
 # Targets the eval path doesn't call: the workflows server is a person's approval queue, served by a component
 # the eval endpoint needn't run.
 SKIPPED = {"workflows"}
-TOOL = re.compile(r"\{name: (\w+), access: \w+, roles: \[([^\]]*)\]")
 OPEN = urllib.request.build_opener().open
 
 _spec = importlib.util.spec_from_file_location("ci_proxy", REPO / "evals/ci_proxy.py")
@@ -41,17 +38,12 @@ _spec.loader.exec_module(ci)
 
 
 def catalog():
-    """{tool: (target, roles)} from catalog/mcp/*.yaml; a linkedAccount or service server's tools are only
-    its hosted agents' (the gateway refuses them to an eval identity), so not listed."""
-    out = {}
-    for f in sorted(CATALOG.glob("*.yaml")):
-        text = f.read_text(encoding="utf-8")
-        if re.search(r"^ +(linkedAccount|service):", text, re.M):
-            continue
-        target = re.search(r"^target: *(\S+)", text, re.M).group(1)
-        for name, roles in TOOL.findall(text):
-            out[name] = (target, {r.strip() for r in roles.split(",")})
-    return out
+    """{tool: (target, roles)} from catalog/mcp and catalog/roles.yaml; a linkedAccount or service server's tools
+    are only its hosted agents' (the gateway refuses them to an eval identity), so not listed."""
+    spec = importlib.util.spec_from_file_location("catalog_mcp", REPO / "catalog/mcp.py")
+    mcp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mcp)
+    return {t["name"]: (s["target"], set(t["roles"])) for s in mcp.load_all() if not mcp.agent_only(s) for t in s["tools"]}
 
 
 def roles(identity):

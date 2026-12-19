@@ -13,6 +13,6 @@ auth:
   service: {name: penpot-token, key: token}
 tenantBinding: false
 tools:
-  - {name: list_designs, access: read, roles: [developer]}
-  - {name: get_design, access: read, roles: [developer]}
-  - {name: get_design_tokens, access: read, roles: [developer]}
+  - {name: list_designs, access: read}
+  - {name: get_design, access: read}
+  - {name: get_design_tokens, access: read}
