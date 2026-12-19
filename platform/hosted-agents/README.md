@@ -50,8 +50,9 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   An `approval: {role, text}` step parks the run ("Waiting for approval (run <id>)"; its record is on the PVC `workflows-state`, so it
   survives a restart). A person with that role who isn't the requester decides through the `workflows` MCP server the same pod serves
   behind `/mcp` (`list_pending_approvals`, `approve`, `reject`; the gateway exchanges their token for `aud: workflows`, the runner asks
-  Keycloak's introspection). The steps after it run as the workflow's own client `workflow-<name>` (realm role of the same name, client
-  credentials signed in with the runner's pod token), never as a user; the booking's own log line names requester and approver.
+  Keycloak's introspection). The steps after it run as the approver (ADR 0045): the runner exchanges the approver's token through
+  its client `workflows`, so a tool sees their roles; a tool marked `afterApproval` takes only that token. A refused exchange leaves the
+  run waiting. The booking's own log line names requester, approver and caller.
 - Code: `manifests/agent.py` (standard library, from a ConfigMap; tests `manifests/test_agent.py`,
   `catalog/tests/test_hosted.py`). `stream: true`: a chunk per tool call, then the answer;
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
@@ -63,9 +64,9 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   caller's own; `GET :8081/runs` lists all, for the hub portal pod only (NetworkPolicy). Results are stored as the steps returned them, so confidential tool output (HR data) is kept 30 days and shown to the portal's owner.
 - Any person holding an approval step's role may decide it (not only the requester's own manager), never their own request; approving
   takes a client that calls `/mcp` (no web chat path yet).
-- Accepted risk (owner to confirm): every workflow client is federated to the one runner service account, so the runner can act as
-  any workflow identity; only its code and the NetworkPolicy limit that. A user's text never reaches a workflow-only tool: the steps
-  after an approval are fixed in Git, their arguments come from the requester's message ({{start}}, {{end}}) and the approved text.
+- Accepted risk (owner to confirm): the runner acts as an approver for the steps after their approval; only its code and the
+  NetworkPolicy limit that. A user's text never reaches an `afterApproval` tool: those steps are fixed in Git, their arguments come
+  from the requester's message ({{start}}, {{end}}) and the approved text.
 - Accepted risk (owner to confirm): a caller reaches its sub-agent's tools. contoso-assistant reads HR, Jira and web
   text and can ask contoso-coder, which writes `coder/` PRs for developers; an injected instruction could chain them.
 - Accepted risk (owner decision): contoso-coder reads the user's private GitHub data and also has

@@ -60,7 +60,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(hosted.stale(self.tmp), [])
         flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
         self.assertEqual(sorted(flows), ["workflow-jira-digest", "workflow-leave-request", "workflow-other", "workflow-team-absences"])
-        self.assertEqual(flows["workflow-leave-request"]["identity"], "workflow-leave-request")
+        self.assertNotIn("identity", flows["workflow-leave-request"])  # after its approval it runs as the approver
         self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
                   if d["kind"] == "AgentgatewayModel"]
@@ -68,10 +68,10 @@ class WorkflowTests(unittest.TestCase):
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
         self.assertEqual(scope["roles"], ["employee", "hr", "manager"])  # the workflows' roles and their tools'
-        me = next(c for c in realm["clients"] if c["clientId"] == "workflow-leave-request")  # its own identity
+        self.assertNotIn("workflow-leave-request", [c["clientId"] for c in realm["clients"]] + [r["name"] for r in realm["roles"]["realm"]])
+        me = next(c for c in realm["clients"] if c["clientId"] == "workflow-jira-digest")  # a timer's own identity
         self.assertTrue(me["serviceAccountsEnabled"] and me["clientAuthenticatorType"] == "federated-jwt")
-        self.assertEqual(me["attributes"]["jwt.credential.sub"], "system:serviceaccount:agents:workflows")
-        self.assertIn("workflow-leave-request", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
+        self.assertIn("workflow-jira-digest", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
 
     def test_a_scheduled_workflow_runs_as_its_own_identity_and_is_never_a_chat_model(self):
         flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
@@ -119,13 +119,15 @@ class WorkflowTests(unittest.TestCase):
         self.rejects(GOOD.replace("get_team_absences", "approve"), "only a person calls it")
         self.rejects(GOOD.replace("role: manager", "role: wizard"), "not a realm role")
 
-    def test_after_an_approval_only_tools_of_the_workflow_run(self):
-        # A copy of the leave request: the booking runs as the workflow, so no agent step and no user tool follows.
+    def test_after_an_approval_the_steps_run_as_the_approver(self):
+        # A copy of the leave request: the booking runs as the approver, so its tools need the approval's role.
         leave = (ROOT / workflows.DIR / "leave-request.yaml").read_text()
-        self.put(leave, "leave-request")
-        self.assertIn("leave-request", workflows.load(self.tmp))
-        self.rejects(leave + "  - {id: more, agent: contoso-assistant, ask: hi}\n", "an agent acts as a user", "leave-request")
-        self.rejects(leave + "  - {id: mine, tool: get_my_absences}\n", "as the workflow (after an approval", "leave-request")
+        self.put(leave + "  - {id: more, agent: contoso-assistant, ask: hi}\n", "leave-request")
+        self.assertIn("leave-request", workflows.load(self.tmp))  # an agent asked as the approver
+        self.rejects(leave + "  - {id: mine, tool: get_my_absences}\n", "as the approver (role manager)", "leave-request")
+        self.rejects(leave.replace("approval:\n      role: manager", "approval:\n      role: finance"), "its roles must include finance", "leave-request")
+        before = leave.replace("  - id: approval\n", "  - id: early\n    tool: book_absence\n  - id: approval\n")
+        self.rejects(before, "afterApproval: after an approval step", "leave-request")
         self.rejects(leave.replace("approval:\n      role: manager", "approval:\n      role: wizard"), "approval needs", "leave-request")
         self.rejects(leave.replace("{{approver}}", "{{nobody}}"), "is not an earlier step", "leave-request")
 

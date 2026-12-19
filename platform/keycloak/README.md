@@ -18,8 +18,7 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
 - **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, developer;
   manager of Marta), `marta` (employee, developer), `platform-admin` (the four + `developer` + role
   `platform-admin`: no model budget). `developer` may use `contoso-coder` and lab-gateway's raw aliases.
-  The role `workflow-leave-request` belongs to a workflow's own client, never a user (it alone may call
-  contoso-hr's `book_absence`).
+  `workflow-*` roles belong to a scheduled workflow's own client, never a user.
   Public client `lab-cli` (PKCE S256, loopback redirect, `aud: lab-gateway,
   lab-gateway-exchange`, the four roles + `platform-admin`, `developer`). Token 5 min, SSO idle
   30 min / max 10 h.

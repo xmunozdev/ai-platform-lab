@@ -48,7 +48,12 @@ class Fake:
             elif method == "PUT":
                 self.roles[parts[1]] = body
             return None
+        if parts[0] == "clients" and len(parts) == 2 and method == "DELETE":
+            del self.clients[parts[1]]
+            return None
         if parts[0] == "clients" and len(parts) == 1:
+            if method == "GET" and "clientId=" not in path:
+                return list(self.clients.values())
             if method == "GET":
                 want = path.split("clientId=")[1]
                 return [c for c in self.clients.values() if c["clientId"] == want]
@@ -123,6 +128,15 @@ class Reconcile(unittest.TestCase):
         self.assertIn("id-not-in-git", self.kc.clients)
         self.assertFalse(self.kc.users_touched)
         self.assertFalse([w for w in self.kc.writes if w[0] == "DELETE" and "/clients/" in w[1] and w[1].count("/") == 2])
+
+    def test_a_stale_client_federated_to_an_agents_service_account_is_deleted_and_no_other(self):
+        fed = lambda cid, sub: {"clientId": cid, "clientAuthenticatorType": "federated-jwt", "attributes": {"jwt.credential.sub": sub}}
+        stale = self.kc.add_client(fed("workflow-old", "system:serviceaccount:agents:workflows"))
+        other_ns = self.kc.add_client(fed("someone-elses", "system:serviceaccount:tools:x"))
+        reconcile.reconcile(REALM, self.kc)
+        self.assertNotIn(stale, self.kc.clients)
+        self.assertIn(other_ns, self.kc.clients)
+        self.assertIn("id-not-in-git", self.kc.clients)  # not federated: the owner's or a smoke's
 
     def test_second_run_writes_only_the_client_settings(self):
         reconcile.reconcile(REALM, self.kc)

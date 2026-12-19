@@ -101,8 +101,8 @@ def get_salary_bands() -> list[dict]:
 
 @mcp.tool()
 def book_absence(employee: str, start: str, end: str, requester: str, approver: str) -> dict:
-    """Books an approved vacation (start, end: YYYY-MM-DD) for employee. Only the leave-request workflow may call it."""
-    row = run(hr.book_absence, caller()[1], employee, start, end, requester, approver)
+    """Books an approved vacation (start, end: YYYY-MM-DD) for employee, as its approver: hr, or the employee's manager."""
+    row = run(hr.book_absence, *caller(), employee, start, end, requester, approver)
     audit(row, requester, approver, caller()[0])
     return row
 

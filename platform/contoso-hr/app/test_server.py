@@ -78,39 +78,43 @@ class Rows(unittest.TestCase):
 
 
 class Booking(unittest.TestCase):
-    ROLES = {"workflow-leave-request"}
+    LUIS = ("luis", {"employee", "manager"})  # marta's and jordi's manager
 
     def setUp(self):
         hr.BOOKED.clear()
 
     def test_a_booked_absence_shows_in_the_employees_rows(self):
-        row = hr.book_absence(self.ROLES, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
+        row = hr.book_absence(*self.LUIS, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
         self.assertEqual((row["employee"], row["status"], row["from"]), ("marta", "approved", "2027-01-11"))
         self.assertIn(row["id"], {r["id"] for r in hr.my_absences("marta")})
         self.assertNotIn(row["id"], {r["id"] for r in hr.my_absences("ana")})
 
     def test_booking_the_same_dates_again_is_the_same_booking(self):
-        first = hr.book_absence(self.ROLES, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
-        again = hr.book_absence(self.ROLES, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
+        first = hr.book_absence(*self.LUIS, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
+        again = hr.book_absence(*self.LUIS, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
         self.assertEqual((again["id"], len(hr.BOOKED)), (first["id"], 1))
 
-    def test_only_the_workflow_role_may_book(self):
-        for roles in ({"employee", "manager", "hr", "finance", "platform-admin"}, set()):
-            with self.assertRaises(hr.Forbidden):
-                hr.book_absence(roles, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
+    def test_only_the_employees_manager_or_hr_books_and_only_as_the_approver(self):
+        for user, roles, approver in (("elena", {"manager"}, "elena"),  # not marta's manager
+                                      ("luis", {"employee"}, "luis"),  # her manager in the data, but no manager role
+                                      ("marta", {"employee", "finance", "platform-admin"}, "luis"),
+                                      ("luis", {"manager"}, "ana")):  # someone else named as approver
+            with self.subTest(user=user, roles=roles), self.assertRaises(hr.Forbidden):
+                hr.book_absence(user, roles, "marta", "2027-01-11", "2027-01-15", "marta", approver)
         self.assertEqual(hr.BOOKED, [])
+        self.assertTrue(hr.book_absence("ana", {"hr"}, "pablo", "2027-01-11", "2027-01-15", "pablo", "ana"))
 
     def test_bad_input_is_refused(self):
         for args in (("marta", "soon", "2027-01-15", "marta", "luis"), ("marta", "2027-01-15", "2027-01-11", "marta", "luis"),
-                     ("nobody", "2027-01-11", "2027-01-15", "marta", "luis"), ("marta", "2027-01-11", "2027-01-15", "marta", "marta")):
+                     ("marta", "2027-01-11", "2027-01-15", "nobody", "luis"), ("jordi", "2027-01-11", "2027-01-15", "luis", "luis")):
             with self.subTest(args), self.assertRaises(ValueError):
-                hr.book_absence(self.ROLES, *args)
+                hr.book_absence(*self.LUIS, *args)
 
     def test_the_audit_line_names_requester_and_approver(self):
-        row = hr.book_absence(self.ROLES, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
+        row = hr.book_absence(*self.LUIS, "marta", "2027-01-11", "2027-01-15", "marta", "luis")
         with self.assertLogs("contoso-hr", "WARNING") as logs:
-            server.audit(row, "marta", "luis", "service-account-workflow")
-        self.assertIn("employee=marta requester=marta approver=luis by=service-account-workflow", logs.output[0])
+            server.audit(row, "marta", "luis", "luis")
+        self.assertIn("employee=marta requester=marta approver=luis by=luis", logs.output[0])
 
 
 if __name__ == "__main__":

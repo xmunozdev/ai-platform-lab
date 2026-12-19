@@ -106,7 +106,7 @@ class McpCatalogTests(unittest.TestCase):
         holders = [u["username"] for u in realm["users"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in u.get("realmRoles", []))
                    and not u["username"].startswith("service-account-")]
         mapped = [m["client"] for m in realm["scopeMappings"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in m["roles"])]
-        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflow-leave-request", "workflow-jira-digest"]))  # the exchange, and the workflow itself
+        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflow-jira-digest"]))  # the exchange, and the workflow itself
 
     def test_rejects_tool_on_two_servers(self):
         self.rejects("contoso-hr.yaml: tool getJiraIssue: also on catalog/mcp/atlassian-rovo.yaml",

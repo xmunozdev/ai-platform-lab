@@ -2,11 +2,11 @@
 """/mcp on lab-gateway (ADRs 0019, 0020, 0025): one MCP endpoint federating the Rovo stand-in,
 contoso-hr and web-search (GitHub's tools are contoso-coder's: platform/hosted-agents). The gateway injects the Rovo credential (a client's Authorization never
 reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
-and tools/call follow the read-only allowlist (a workflow's own write tool aside) and the caller's roles (platform-admin lists every
+and tools/call follow the read-only allowlist (the workflow runner's write tool aside) and the caller's roles (platform-admin lists every
 person's tool); contoso-hr gets an exchanged token (it rejects the gateway token) and its outage
 doesn't take Rovo down; a revoked role is
 gone after a token refresh; the unattended jira-digest agent's own client-credentials token gets
-only its two Jira tools; a workflow's own identity books an absence through it that no person's token lists or calls; MCP spans carry the tool and the caller's pseudonymous id, never
+only its two Jira tools; book_absence (the workflow runner's, after an approval) is listed to and called by no person's own token; MCP spans carry the tool and the caller's pseudonymous id, never
 arguments, results, credentials or the user's name; every call leaves one metadata-only audit
 record (allow or deny, the allowlist's refusals included). A Kustomization without the site config
 applies nothing."""
@@ -240,47 +240,14 @@ s.denial("the jira-digest agent's getConfluenceContent is denied at the gateway"
 s.denial("a wrong jira-digest agent secret gets no token", control=bool(agent),
          blocked=not agent_token(secrets.token_hex(12)), control_why="the right secret got no token")
 
-# A workflow's own identity (client credentials, role workflow-leave-request) books an absence through /mcp;
-# no person's token lists or calls that tool. The client is the smoke's own, deleted afterwards.
-def workflow_token():
-    name = f"smoke-gw-{ct.tag}-wf"
-    mapper = lambda aud, kind: {"name": f"audience {aud}", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-                                "config": {f"included.{kind}.audience": aud, "access.token.claim": "true"}}
-    ct.admin("POST", "/contoso/clients", {"clientId": name, "enabled": True, "publicClient": False, "serviceAccountsEnabled": True,
-                                          "standardFlowEnabled": False, "directAccessGrantsEnabled": False, "fullScopeAllowed": True,
-                                          "protocolMappers": [mapper("lab-gateway", "custom"), mapper("lab-gateway-exchange", "client")]})
-    cid = ct._client_id(name)
-    try:
-        user = (ct.adm("GET", f"/clients/{cid}/service-account-user") or {}).get("id", "")
-        role = ct.adm("GET", "/roles/workflow-leave-request")
-        ct.admin("POST", f"/contoso/users/{user}/role-mappings/realm", [role])
-        secret = (ct.adm("GET", f"/clients/{cid}/client-secret") or {}).get("value", "")
-        out = ct._sh('curl -sS -m 30 -u "$1:$2" -d grant_type=client_credentials "$KC/realms/contoso/protocol/openid-connect/token"',
-                     name, secret)
-        return (jload(out, {}) or {}).get("access_token", "")
-    except (KeyError, TypeError):
-        return ""
-
-
-wf_name = f"smoke-gw-{ct.tag}-wf"
-booked, booking = False, {"employee": "marta", "start": "2027-01-11", "end": "2027-01-15", "requester": "marta", "approver": "luis"}
-s.on_exit(lambda: ct.adm("DELETE", "/clients/" + (ct._client_id(wf_name) or "x")))  # the only holder of the write role
-wf = workflow_token()
-msg = run("book_absence", booking, token=wf)[2] if wf else None
-try:  # the returned row, not any older one: the VM's contoso-hr keeps bookings until it restarts
-    made = json.loads(msg["result"]["content"][0]["text"])["id"] if not msg["result"].get("isError") else ""
-except (KeyError, TypeError, IndexError, ValueError):
-    made = ""
-mine = rows(run("get_my_absences", {}, token=ct.token())[2]) or []
-booked = s.check("a workflow identity's book_absence through /mcp books Marta's leave, which her get_my_absences then shows",
-                 bool(made) and made in {r.get("id") for r in mine}, f"token: {bool(wf)}, {text(msg)[:120]}")
-gone = ct._client_id(wf_name)
-if gone:
-    ct.adm("DELETE", "/clients/" + gone)
+# book_absence is written only by the workflow runner after an approval, as the approver (platform/hosted-agents
+# proves that path): nobody's own token lists or calls it, not even a manager's.
+booking = {"employee": "marta", "start": "2027-01-11", "end": "2027-01-15", "requester": "marta", "approver": "luis"}
 luis = ct.mint("luis")
-s.denial("book_absence is not listed to Luis or platform-admin and Luis's call is refused at the gateway", control=booked,
+s.denial("book_absence is not listed to Luis or platform-admin and Luis's own call is refused at the gateway",
+         control=reached(run("get_team_absences", {}, token=luis)[2]),
          blocked=bool(pa) and "book_absence" not in tools(luis)[0] | pa_tools and gw_denied(run("book_absence", booking, token=luis)[2]),
-         why=f"Luis lists it: {'book_absence' in tools(luis)[0]}")
+         why=f"Luis lists it: {'book_absence' in tools(luis)[0]}", control_why="Luis's get_team_absences (same server, his manager role) got no result")
 
 # ---------------------------------------------------------------- audit records (ADR 0036)
 # The gateway's access log, one OTLP record per call; e2e prints them with the collector's debug exporter.

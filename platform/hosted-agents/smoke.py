@@ -29,7 +29,7 @@ GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, com
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
 Workflows (platform/hosted-agents/manifests/workflows): Luis's workflow-team-absences answers with both steps done, Marta gets 403.
-Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking shows in her absences; Luis can't approve his own, Ana can't approve.
+Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
 Workflow timer: workflow-jira-digest started now runs as its own identity (history, its token lists only its role's tool, no chat model).
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
@@ -427,8 +427,8 @@ marta_flow = flow("marta")
 s.denial("Marta (no manager role) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
-# A leave request waits for a manager: Marta asks, the runner restarts, Luis approves, and the booking (made as the
-# workflow's own identity) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
+# A leave request waits for a manager: Marta asks, the runner restarts, Luis approves, and the booking (made as Luis,
+# the approver) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
 LEAVE = "Leave from 2027-02-01 to 2027-02-05 please"
 code, answer = ask(ct.mint("marta"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")
 run_id = (re.search(r"Waiting for approval \(run ([0-9a-f]{8})\)", answer) or [None, ""])[1]
@@ -438,9 +438,17 @@ luis_tok = ct.mint("luis")
 pending = mcp_tool(luis_tok, "list_pending_approvals")
 approved = mcp_tool(luis_tok, "approve", args={"id": run_id}) if run_id else ""
 absences = mcp_tool(ct.mint("marta"), "get_my_absences")
-s.check("Marta's leave request waits; after the runner restarts Luis approves it and the workflow books it for her",
-        code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences,
-        f"HTTP {code} run {run_id!r}: {answer[-120:]}; pending {pending[-100:]}; approve {approved[-120:]}")
+hr_audit = [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
+s.check("Marta's leave request waits; after the runner restarts Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
+        code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
+        and any("employee=marta requester=marta approver=luis by=luis" in l for l in hr_audit),
+        f"HTTP {code} run {run_id!r}: {answer[-120:]}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")
+booking = {"employee": "marta", "start": "2027-02-01", "end": "2027-02-05", "requester": "marta", "approver": "luis"}
+direct = {"his own token": mcp_tool(luis_tok, "book_absence", args=booking),
+          "his contoso-assistant token": mcp_tool(agent_token("contoso-assistant", user="luis"), "book_absence", args=booking)}
+s.denial("book_absence with Luis's own or contoso-assistant token is refused at the gateway: only his approval in the runner books",
+         control="book_absence" in approved, blocked=all("unknown resource" in v for v in direct.values()),
+         why="; ".join(f"{k}: {v[-80:]}" for k, v in direct.items()))
 own = ask(ct.mint("luis"), LEAVE.replace("02-0", "03-0"), pod=client, url=GW + "/chat/completions", model="workflow-leave-request")[1]
 own_id = (re.search(r"run ([0-9a-f]{8})", own) or [None, ""])[1]
 self_try = mcp_tool(luis_tok, "approve", args={"id": own_id}) if own_id else ""

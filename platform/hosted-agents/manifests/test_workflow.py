@@ -21,7 +21,7 @@ WF = {"workflow-team": {"name": "team", "role": "manager", "maxSteps": 4, "steps
     {"id": "found", "if": {"step": "absences", "contains": "ABS-"},
      "then": [{"id": "summary", "agent": "contoso-assistant", "ask": "Summarise: {{absences}}"}],
      "else": [{"id": "none", "agent": "contoso-assistant", "ask": "Say nothing to report."}]}]}}
-LEAVE = {"workflow-leave": {"name": "leave", "role": "employee", "maxSteps": 3, "identity": "workflow-leave", "steps": [
+LEAVE = {"workflow-leave": {"name": "leave", "role": "employee", "maxSteps": 3, "steps": [
     {"id": "approval", "approval": {"role": "manager", "text": "Leave for {{requester}} from {{start}} to {{end}}"}},
     {"id": "book", "tool": "book_absence", "args": {
         "employee": "{{requester}}", "start": "{{start}}", "end": "{{end}}", "requester": "{{requester}}", "approver": "{{approver}}"}}]}}
@@ -43,10 +43,13 @@ class Fake:
         self.roles, self.listed, self.rows, self.agent_code, self.sub, self.name = roles, listed, rows, agent_code, sub, name
         self.asked, self.mcp_calls, self.forms, self.active = [], [], [], True
         self.wf_token = "WORKFLOW-TOKEN"  # what client credentials answer
+        self.exchange_code = 200
 
     def __call__(self, url, data, headers, timeout):
         if url == agent.TOKEN_URL:
             self.forms.append(data.decode())
+            if self.exchange_code != 200 and "token-exchange" in data.decode():
+                return self.exchange_code, {}, "{}"
             if "grant_type=client_credentials" in data.decode():
                 return 200, {}, json.dumps({"access_token": self.wf_token})
             return 200, {}, json.dumps({"access_token": token(self.roles, self.sub, self.name)})
@@ -133,7 +136,7 @@ class Approval(unittest.TestCase):
         return text, next(iter(self.store.runs))
 
     def who(self, roles, sub, name):
-        return {"sub": sub, "name": name, "roles": roles}
+        return {"sub": sub, "name": name, "roles": roles, "token": token(roles, sub, name)}
 
     def decide(self, tool, who, rid, store=None):
         return workflow.decide(LEAVE, store or self.store, who, tool, {"id": rid}, self.fake)
@@ -145,16 +148,25 @@ class Approval(unittest.TestCase):
         self.assertEqual(self.fake.mcp_calls, [])
         self.assertFalse(any("client_credentials" in f for f in self.fake.forms))
 
-    def test_a_manager_approves_and_the_booking_runs_as_the_workflow(self):
+    def test_a_manager_approves_and_the_booking_runs_as_the_approver(self):
         _, rid = self.park()
-        text, err = self.decide("approve", self.who(["manager"], "s-luis", "luis"), rid)
+        luis = self.who(["manager"], "s-luis", "luis")
+        self.fake.roles, self.fake.sub, self.fake.name = ("manager",), "s-luis", "luis"  # what Keycloak's exchange answers for him
+        text, err = self.decide("approve", luis, rid)
         self.assertFalse(err)
-        self.assertEqual(self.fake.mcp_calls, [("WORKFLOW-TOKEN", "book_absence", {
+        self.assertEqual(self.fake.mcp_calls, [(token(["manager"], "s-luis", "luis"), "book_absence", {
             "employee": "marta", "start": "2027-01-11", "end": "2027-01-15", "requester": "marta", "approver": "luis"})])
-        self.assertTrue(any("client_id=workflow-leave" in f and "client_assertion=" in f for f in self.fake.forms))
+        self.assertIn("subject_token=" + luis["token"], self.fake.forms[-1])  # his approve call's token, exchanged
+        self.assertFalse(any("client_credentials" in f for f in self.fake.forms))
         self.assertIn("- book (tool book_absence): done", text)
         self.assertEqual(self.store.runs[rid]["status"], "done")
-        self.assertNotIn("s-marta-token", json.dumps(self.store.runs))  # no user token is kept
+        self.assertNotIn(luis["token"], json.dumps(self.store.runs))  # no token is kept
+
+    def test_a_refused_exchange_leaves_the_run_waiting(self):
+        _, rid = self.park()
+        self.fake.exchange_code = 400
+        self.assertTrue(self.decide("approve", self.who(["manager"], "s-luis", "luis"), rid)[1])
+        self.assertEqual((self.fake.mcp_calls, self.store.runs[rid]["status"]), ([], "waiting"))
 
     def test_nobody_decides_on_their_own_request_or_without_the_role(self):
         _, rid = self.park()

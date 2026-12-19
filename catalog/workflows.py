@@ -19,9 +19,9 @@ never offered as a chat model; its steps are tool steps like those after an appr
   if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
   approval: {role: <realm role>, text: <text>}   park the run until another person with that role approves
 Texts may carry {{<id>}}, the result of an earlier step, or {{requester}}, {{input}} (the user's message), {{start}} and
-{{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. A workflow with an approval has its own
-identity: realm role and Keycloak client `workflow-<name>`; the steps after the approval run as that client, never as a
-user, so they are tool steps on tools whose roles name it (a user's token never reaches them).
+{{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. The steps after an approval run as the
+approver (ADR 0045), so their tools' roles must include the approval's role; a tool marked `afterApproval` (a write)
+runs only there. A scheduled workflow runs as its own identity: realm role and Keycloak client `workflow-<name>`.
 """
 import json
 import pathlib
@@ -52,7 +52,7 @@ BUILTINS = ["requester", "input", "start", "end"]  # {{name}} in any text
 
 
 def identity(name):
-    """The realm role and Keycloak client of a workflow with an approval step: its own identity."""
+    """The realm role and Keycloak client of a scheduled workflow: its own identity."""
     return "workflow-" + name
 
 
@@ -61,7 +61,7 @@ def scheduled(w):
 
 
 def has_identity(w):
-    return scheduled(w) or any("approval" in st for st in w["steps"])
+    return scheduled(w)
 
 
 def chat(loaded):
@@ -125,11 +125,13 @@ def load(root=ROOT):
 
 
 def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
-    """`seen`: the ids so far, plus "approval" once a step parks the run (from then on the steps run as `me`)."""
+    """`seen`: the ids so far, plus MARKER once a step parks the run, or from the start on a timer. From then on the
+    steps run as `me`: the timer's own identity, or the approval's role (the approver)."""
     if not isinstance(steps, list) or not steps:
         fail(file, "steps must be a non-empty list")
     for st in steps:
         after = MARKER in seen
+        timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
         kind = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
         if len(kind) != 1:
             fail(file, f"step {st!r}: a step is one of tool, agent or if")
@@ -143,17 +145,23 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: unknown tool {st['tool']!r} (catalog/mcp)")
             if st["tool"] in mcp.DECISIONS:
                 fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
-            if (me not in tools[st["tool"]]["roles"]) if after else mcp.workflow_only(tools[st["tool"]]):
+            t = tools[st["tool"]]
+            if not after and mcp.workflow_only(t):
+                fail(file, f"step {st['id']}: {st['tool']} is called as the user, so it can't be a tool only a workflow calls"
+                           + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
+            if after and me not in t["roles"]:
                 fail(file, f"step {st['id']}: {st['tool']} is called "
-                           + ("as the workflow (after an approval, or on a timer): its roles must name " + me if after else
-                              "as the user, so it can't be a tool only a workflow's identity may call"))
+                           + (f"as the workflow on a timer: its roles must name {me}" if timer else
+                              f"as the approver (role {me}): its roles must include {me}"))
+            if timer and mcp.after_approval(t):
+                fail(file, f"step {st['id']}: {st['tool']} runs only after an approval (afterApproval)")
             args = st.get("args", {})
             if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
                 fail(file, f"step {st['id']}: args must map names to text")
             texts = list(args.values())
         elif kind == "agent":
-            if after:
-                fail(file, f"step {st['id']}: an agent acts as a user; after an approval, or on a timer, only tools run")
+            if timer:
+                fail(file, f"step {st['id']}: an agent acts as a user; on a timer only tools run")
             if st["agent"] not in agents:
                 fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in catalog/inventory.yaml)")
             if not isinstance(st.get("ask"), str) or not st["ask"].strip():
@@ -178,14 +186,14 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
             if not (isinstance(st.get("then"), list) and st["then"]):
                 fail(file, f"step {st['id']}: if needs a then branch")
-        timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
         known = set(seen) | (set(BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
         for ref in (m for t in texts for m in REF.findall(t)):
             if ref not in known:
                 fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(BUILTINS[:1] if timer else BUILTINS)}")
         seen.append(st["id"])
         if kind == "approval":
-            seen.append(MARKER)  # the marker: the steps from here on run as the workflow
+            seen.append(MARKER)  # the marker: the steps from here on run as the approver
+            me = st["approval"]["role"]
         if kind == "if":
             check_steps(file, st["then"], seen, tools, agents, roles, me)
             if "else" in st:

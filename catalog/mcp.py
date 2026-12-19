@@ -38,16 +38,20 @@ WRITE_TOOLS = {"create_branch": "branch", "create_or_update_file": "branch", "pu
 WRITE_BRANCH = "coder/"
 # Tools of the workflows server that change a run's state (ADR 0042): access write, never a workflow step.
 DECISIONS = {"approve", "reject"}
-# A write tool of a workflow's own identity (ADR 0042): every role it names starts with WORKFLOW_ROLE, a
+# A tool of a scheduled workflow's own identity (ADR 0042): every role it names starts with WORKFLOW_ROLE, a
 # realm role only a workflow's client holds, so the gateway never lists or lets through a user's call.
 WORKFLOW_ROLE = "workflow-"
+# A tool marked `afterApproval: true` (ADR 0045): only the workflow runner's token (azp WORKFLOW_CLIENT) may
+# call it, as the person who approved the run; nobody's own token and no hosted agent's. The one kind of
+# write outside ADR 0037.
+WORKFLOW_CLIENT = "workflows"
 # Write tools' file paths: never under .github/ (a workflow pushed to a coder/ branch would run with
 # the repo's secrets and token, and could push to main itself). The GitHub App has no Workflows
 # permission either (ADR 0037).
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "roles"}
+TOOL_KEYS = {"name", "access", "roles", "afterApproval"}
 PORTAL_TOOL_KEYS = TOOL_KEYS | {"agents"}  # the portal also gets the agents that use a tool (from inventory `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
@@ -159,15 +163,17 @@ def load(path, root=ROOT):
         n = t["name"]
         if set(t) - TOOL_KEYS:
             raise err(f"unknown keys {sorted(set(t) - TOOL_KEYS)}", n)
+        if "afterApproval" in t and t["afterApproval"] is not True:
+            raise err("afterApproval is true or absent", n)
         if t.get("access") == "write" and workflow_only(t):
-            if linked(s):
-                raise err("a workflow's write tool is not on a linkedAccount server", n)
+            if linked(s) or service(s):
+                raise err("a workflow's write tool is not on a linkedAccount or service server", n)
         elif t.get("access") == "write" and n in DECISIONS and not linked(s):
             pass
         elif t.get("access") == "write":
             if n not in WRITE_TOOLS or not linked(s):
                 raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037), "
-                          f"or a tool whose roles are all {WORKFLOW_ROLE}<workflow> (ADR 0042)", n)
+                          f"or a tool marked afterApproval: true (ADR 0045)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
         roles = t.get("roles")
@@ -176,10 +182,16 @@ def load(path, root=ROOT):
     return s
 
 
+def after_approval(t):
+    """True for a tool only the workflow runner calls, after an approval, as the approver."""
+    return t.get("afterApproval") is True
+
+
 def workflow_only(t):
-    """True for a tool only a workflow's own identity may call: every role is a workflow role."""
+    """True for a tool nobody's own token may call: after an approval only, or every role a workflow's own."""
     roles = t.get("roles")
-    return isinstance(roles, list) and bool(roles) and all(isinstance(r, str) and r.startswith(WORKFLOW_ROLE) for r in roles)
+    return after_approval(t) or (isinstance(roles, list) and bool(roles)
+                                 and all(isinstance(r, str) and r.startswith(WORKFLOW_ROLE) for r in roles))
 
 
 def load_all(root=ROOT):
@@ -262,7 +274,9 @@ def grant_tools(servers, agents):
             if target not in by_target:
                 raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: no server {target!r} in catalog/mcp "
                                    f"(servers: {', '.join(sorted(by_target))})")
-            granted = [t for t in by_target[target]["tools"] if not tool or t["name"] == tool]
+            granted = [t for t in by_target[target]["tools"] if (t["name"] == tool if tool else not after_approval(t))]
+            if tool and granted and after_approval(granted[0]):
+                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: only the workflow runner calls it (afterApproval)")
             if not granted:
                 raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: server {target} has no tool {tool!r}")
             for t in granted:
@@ -334,7 +348,7 @@ def allowlist(servers, hosted=()):
     for s in servers:
         for t in s["tools"]:
             refused = tuple(a for a in sorted(hosted) if a not in t.get("agents", []))
-            only = tuple(sorted(t["agents"])) if agent_only(s) else ()
+            only = (WORKFLOW_CLIENT,) if after_approval(t) else tuple(sorted(t["agents"])) if agent_only(s) else ()
             groups.setdefault((tuple(t["roles"]), refused, only, t["access"] == "write"), []).append(t["name"])
     out = ["matchExpressions:"]
     for (roles, refused, only, _), names in groups.items():
@@ -600,7 +614,8 @@ def portal(servers, root=ROOT):
                 else f"Secret {a['secret']['name']}")
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
-                         "tools": [{k: t.get(k, []) for k in PORTAL_TOOL_KEYS} for t in s["tools"]]} for s in servers],
+                         "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
+                                    **({"afterApproval": True} if after_approval(t) else {})} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
                            **({"hosted": {**e["hosted"], "skills": agent_skills(root, n), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}

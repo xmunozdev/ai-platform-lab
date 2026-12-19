@@ -41,8 +41,7 @@
             "approver": "{{approver}}"
           }
         }
-      ],
-      "identity": "workflow-leave-request"
+      ]
     },
     "workflow-team-absences": {
       "name": "team-absences",
