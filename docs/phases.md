@@ -65,32 +65,29 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a card number never reaches the model; a personal email arrives masked and a work
   email intact; a fetched page that says "ignore your instructions" is withheld and the agent
   makes no further tool call; a normal turn passes.
-- **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
-  and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
-  One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
-  run as the user (OBO); on a schedule, as the workflow's own Keycloak client and budget; by a
-  Jira Cloud webhook (HMAC-signed, secret made by the owner) at `api.lab/hooks/<name>`, also as
-  its own identity. An approval step parks the run until a different person with the step's role
-  approves through the `workflows` MCP server on `/mcp`; later steps run as the workflow, and the
-  audit names requester and approver. Every run is kept in a run history (hub portal, and each
-  user's own through `/mcp`). A builder in the hub portal adds and orders steps from catalog parts
-  and opens one PR. Like Copilot Studio agent flows, Foundry workflows, Logic Apps.
-  *Verify:* Marta's leave request from chat waits for Luis's approval, then books the absence
-  (contoso-hr `book_absence`, the workflow's role only); Luis cannot approve his own; a nightly
-  Jira digest runs as its own `sub`; a new Jira issue is triaged, an unsigned call is 401; the
-  builder's PR merges and runs with no owner step but the approval.
-
-- **13b Workflows** (ADR 0042) — a workflow is code in `catalog/workflows/<name>.yaml`: a trigger
-  and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's result).
-  One small runner in the hosted-agents runtime. Triggers: from chat as model `workflow-<name>`,
-  run as the user (OBO); on a schedule, as the workflow's own Keycloak client and budget; by a
-  signed webhook at `api.lab/hooks/<name>` (secret made by the owner), also as its own identity.
-  An approval step parks the run until a different person with the step's role approves through
-  the `workflows` MCP server on `/mcp`. A builder in the hub portal adds and orders steps from
-  catalog parts and opens one PR. Like Copilot Studio agent flows, Foundry workflows, Logic Apps.
-  *Verify:* Ana's leave request from chat waits for Marta's approval, then books the absence; Ana
-  cannot approve her own; a nightly run posts a Jira digest as its own `sub`; an unsigned webhook
-  is 401; the builder's PR merges and runs with no owner step but the approval.
+- **13b Workflows** (ADRs 0042, 0045) — a workflow is code in `catalog/workflows/<name>.yaml`: a
+  trigger and steps (ask a hosted agent, call a `/mcp` tool, wait for approval, branch on a step's
+  result). One small runner in the hosted-agents runtime. Triggers: from chat as model
+  `workflow-<name>`, run as the user (OBO); on a schedule or by a Jira Cloud webhook (HMAC-signed,
+  secret made by the owner) at `api.lab/hooks/<name>`, as the runner's own client `workflows` (role
+  `workflow-runner`, one budget). An approval step parks the run until a different person with the
+  step's role approves through the `workflows` MCP server on `/mcp`; later steps run as the approver,
+  and the audit names requester and approver. Every run is kept in a run history (hub portal, and
+  each user's own through `/mcp`). A builder in the hub portal adds and orders steps from catalog
+  parts and opens one PR; no workflow changes the realm. Like Copilot Studio agent flows, Foundry
+  workflows, Logic Apps.
+  *Verify:* Marta's leave request from chat waits for Luis's approval, then Luis's approval books it
+  (contoso-hr `book_absence`, managers for their direct reports); Luis cannot approve his own; a
+  nightly Jira digest runs as the runner's `sub`; a new Jira issue is triaged, an unsigned call is
+  401; the builder's PR merges and runs with no owner step but the approval.
+- **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
+  `catalog/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
+  generates the gateway's rules; systems of record decide data rules from their own data plus
+  `groups`; the business realm roles go. The hub portal edits roles and opens one PR. Like Entra
+  security groups mapped to app roles.
+  *Verify:* a role added in the portal (group finance → `get_salary_bands`) lets Luis list the tool
+  after its PR merges, with no realm change; a token whose groups map to no role gets no tool and
+  no agent; Ana (`hr`) reads every team, Luis only his reports.
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
