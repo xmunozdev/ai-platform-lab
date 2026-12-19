@@ -454,10 +454,11 @@ def user_budgets(policy):
     return default, sorted(overrides)
 
 
-def realm_users(realm, default, overrides, agent_daily):
+def realm_users(realm, default, overrides, agent_daily, by_role=None):
     """(people, machines) of the realm file: username, realm roles and daily model token budget
     (a person's override, else the default; an agent identity's bucket). Nothing else of a user
-    (no email, name or credential) leaves this function."""
+    (no email, name or credential) leaves this function. A person's groups, and the platform roles
+    (`by_role`: role -> its groups) those groups map to, are listed too."""
     over = dict(overrides)
     people, machines = [], []
     for u in sorted(realm.get("users") or [], key=lambda u: u.get("username", "")):
@@ -467,8 +468,10 @@ def realm_users(realm, default, overrides, agent_daily):
             machines.append({"name": name.removeprefix(MACHINE), "roles": roles,
                              "budget": agent_daily if agent and agent_daily else None})
         else:
+            groups = sorted(g.strip("/") for g in u.get("groups") or [])
             people.append({"name": name, "roles": roles, "budget": over.get(name, default),
-                           "override": name in over})
+                           "override": name in over, "groups": groups,
+                           "platform": sorted(r for r, gs in (by_role or {}).items() if set(gs) & set(groups))})
     return people, machines
 
 
@@ -543,10 +546,17 @@ def agents_page(request):
     return page(request, "agents.html", agents=rows, limits=limits, daily=daily_tokens(policy))
 
 
+def group_roles(text):
+    """{platform role: its groups} of catalog/roles.yaml."""
+    roles = (yaml.safe_load(text) or {}).get("roles") or {}
+    return {n: r["groups"] for n, r in roles.items() if isinstance(r, dict) and r.get("groups")}
+
+
 def users_page(request):
     policy = kube(BUDGET)
     default, overrides = user_budgets(policy)
-    users, error = main_files(lambda f: realm_users(json.loads(f[REALM]), default, overrides, daily_tokens(policy)), REALM)
+    users, error = main_files(lambda f: realm_users(json.loads(f[REALM]), default, overrides, daily_tokens(policy),
+                                                    group_roles(f[changes.mcp.ROLES])), REALM, changes.mcp.ROLES)
     people, machines = users or ([], [])
     return page(request, "users.html", default=default, overrides=overrides, people=people, machines=machines,
                 error=error)
@@ -1034,6 +1044,37 @@ async def workflow_post(request):
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
 
 
+def role_options(files):
+    """What the role form offers: the realm's groups, the catalog's tools, the hosted agents and the workflows."""
+    cat = catalog()
+    return {"groups": sorted(changes.realm_groups(files.get)),
+            "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
+                             if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
+            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a),
+            "workflows": sorted({w for r in (yaml.safe_load(files[changes.mcp.ROLES]) or {}).get("roles", {}).values()
+                                 for w in r.get("workflows") or []})}
+
+
+def role_new_page(request):
+    options, error = main_files(role_options, changes.REALM_FILE, changes.mcp.ROLES)
+    return page(request, "role_new.html", options=options, error=error)
+
+
+async def role_new_post(request):
+    f = await form_lists(request)
+    one = lambda k: f.get(k, [""])[0].strip()
+    name = one("name")
+    pick = lambda k: [x.strip() for x in f.get(k, []) if x.strip()]
+    groups, tools, agents, workflows = pick("groups"), pick("tools"), pick("agents"), pick("workflows")
+
+    def make(snap):
+        files = changes.role_new_change(snap.read, snap.blobs, name, groups, tools, agents, workflows)
+        return (f"New platform role {name}: groups {', '.join(groups)}; grants {len(tools)} tool(s), "
+                f"{len(agents)} agent(s), {len(workflows)} workflow(s)."), files
+    return change(request, lambda what: f"feat(catalog): platform role {name}", make, f"role-{name}",
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
+
+
 def healthz(request):
     return PlainTextResponse("ok")
 
@@ -1048,6 +1089,7 @@ app = Starlette(routes=[
     Route("/workflows", workflow_post, methods=["POST"]), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),
+    Route("/roles/new", role_new_page), Route("/roles", role_new_post, methods=["POST"]),
     Route("/agents/new", agent_new_page), Route("/agents", agent_post, methods=["POST"]),
     Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
 ])

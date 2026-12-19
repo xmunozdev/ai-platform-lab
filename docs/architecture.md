@@ -87,7 +87,7 @@ flowchart LR
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
 | `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` in the catalog lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent | Foundry Agent Service with OBO |
-| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
+| `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, a new platform role, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
 | `clients/lab`, `clients/opencode` | Laptop golden path: setup, login, token proxy to `api.lab` (SSH tunnel as fallback) | `az login` + managed settings |
@@ -213,7 +213,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.16`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.17`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

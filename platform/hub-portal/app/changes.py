@@ -7,6 +7,8 @@
 - A platform role on a catalog tool: the role's `tools` in catalog/roles.yaml, then every output
   catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles).
   The role must be a role of catalog/roles.yaml.
+- A new platform role: its block in catalog/roles.yaml (a realm group, catalog tools, hosted agents, workflows),
+  then every output catalog/mcp.py and catalog/hosted.py generate.
 - A new skill: its SKILL.md and inventory line, then every output catalog/mcp.py generates.
 - A new hosted agent: its catalog files (agent file, prompt, inventory entry), then every output
   catalog/mcp.py and catalog/hosted.py generate (Deployment, gateway model, Keycloak client), with
@@ -394,6 +396,65 @@ def skill_change(read, paths, name, description, instructions, owner, tools, tod
             have = read(p)
         if have != b:
             new[p] = b
+    return new
+
+def realm_groups(read):
+    return {g["name"] for g in json.loads(read(REALM_FILE)).get("groups") or []}
+
+
+def role_text(text, name, groups, grants):
+    """roles.yaml's text with the role `name` added before the first platform identity (else at the end)."""
+    block = f"  {name}:\n    groups: [{', '.join(groups)}]\n" + "".join(
+        f"    {k}: [{', '.join(v)}]\n" for k, v in grants.items() if v)
+    at = re.search(r"^  [a-z-]+:\n    realmRoles:", text, re.M)
+    at = at.start() if at else len(text.rstrip("\n")) + 1
+    return text[:at] + block + text[at:]
+
+
+def role_new_change(read, paths, name, groups, tools, agents, workflows):
+    """{path: text} adding the platform role `name` (catalog/roles.yaml) and the regenerated outputs."""
+    name = str(name).strip()
+    if not mcp.ROLE.match(name) or len(name) > 40:
+        raise Refused(f"name {name!r}: lower-case words joined by '-', at most 40 characters")
+    lists = {"groups": groups, "tools": tools, "agents": agents, "workflows": workflows}
+    for k, v in lists.items():
+        if len(set(v)) != len(v):
+            raise Refused(f"{k}: a name twice")
+    if not groups:
+        raise Refused("a role needs at least one group: the people who hold it")
+    if not (tools or agents or workflows):
+        raise Refused("a role needs at least one tool, agent or workflow to grant")
+    files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
+        matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
+    roles = (mcp.yaml.safe_load(files[mcp.ROLES]) or {}).get("roles") or {}
+    if name in roles:
+        raise Refused(f"role {name} already exists (editing roles isn't a form)")
+    inv = (mcp.yaml.safe_load(files[mcp.INVENTORY]) or {}).get("agents") or {}
+    have = {"groups": realm_groups(read),
+            "tools": {t.get("name") for p, f in files.items() if matches(p, "catalog/mcp/*.yaml")
+                      for t in (mcp.yaml.safe_load(f) or {}).get("tools") or []},
+            "agents": {n for n, e in inv.items() if isinstance(e, dict) and "hosted" in e},
+            "workflows": {p.rsplit("/", 1)[1].removesuffix(".yaml") for p in files if matches(p, "catalog/workflows/*.yaml")}}
+    for k, v in lists.items():
+        bad = [x for x in v if x not in have[k]]
+        if bad:
+            raise Refused(f"unknown {k[:-1]} {', '.join(map(repr, bad))}: {', '.join(sorted(have[k])) or 'none'} exist")
+    new = {mcp.ROLES: role_text(files[mcp.ROLES], name, groups, {k: v for k, v in lists.items() if k != "groups"})}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for p, body in {**files, **new}.items():
+            (root / p).parent.mkdir(parents=True, exist_ok=True)
+            (root / p).write_text(body)
+        try:
+            out = {**mcp.outputs(mcp.load_all(root), root), **hosted.outputs(root)}
+        except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # a tool no agent's users reach, a bad list, …
+            raise Refused(str(e).replace(tmp + "/", "")) from None
+    for p, body in out.items():
+        cur = files.get(p)
+        if cur is None and p in paths:
+            cur = read(p)
+        if cur != body:
+            new[p] = body
     return new
 
 

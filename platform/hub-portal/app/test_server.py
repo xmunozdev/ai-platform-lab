@@ -480,6 +480,26 @@ class BuildAgent(unittest.TestCase):
         self.assertIn("agents: [hr-helper]", self.build(tools=["dev:read_code"], role="developer")[changes.mcp.ROLES])
 
 
+    def test_a_role_adds_its_block_and_regenerates_and_unknown_parts_are_refused(self):
+        realm = json.loads(self.repo[changes.hosted.REALM])
+        self.repo[changes.hosted.REALM] = json.dumps({**realm, "groups": [{"name": "hr"}, {"name": "finance"}]})
+        before = self.repo[changes.mcp.ROLES]
+        files = changes.role_new_change(self.repo.get, set(self.repo), "finance-analyst", ["finance"], ["read_code"], ["helper"], [])
+        self.assertIn("  finance-analyst:\n    groups: [finance]\n    tools: [read_code]\n    agents: [helper]\n", files[changes.mcp.ROLES])
+        self.assertIn(changes.mcp.PORTAL, files)
+        for args, why in ((("finance-analyst", ["hr"], ["read_code"], [], []), "already exists"),
+                          (("new", ["nobody"], ["read_code"], [], []), "unknown group 'nobody'"),
+                          (("new", ["hr"], ["drop_table"], [], []), "unknown tool 'drop_table'"),
+                          (("new", ["hr"], [], ["ghost"], []), "unknown agent 'ghost'"),
+                          (("new", ["hr"], [], [], ["ghost"]), "unknown workflow 'ghost'"),
+                          (("new", [], ["read_code"], [], []), "at least one group"),
+                          (("new", ["hr"], [], [], []), "at least one tool"),
+                          (("Bad Name", ["hr"], ["read_code"], [], []), "lower-case")):
+            self.repo[changes.mcp.ROLES] = files[changes.mcp.ROLES] if "already" in why else before
+            with self.assertRaisesRegex(changes.Refused, why):
+                changes.role_new_change(self.repo.get, set(self.repo), *args)
+
+
 class BuildWorkflow(BuildAgent):
     """The workflow form: a workflow file from catalog parts and the regenerated outputs."""
     ROWS = [{"id": "", "kind": "tool", "target": "read_code", "text": "path=README.md\nref = main"},
@@ -865,20 +885,23 @@ class Pages(unittest.TestCase):
 
     def test_users_page_lists_people_and_machines_with_roles_and_nothing_else(self):
         realm = {"users": [
-            {"username": "marta", "email": "marta@contoso.example", "firstName": "Marta",
+            {"username": "marta", "email": "marta@contoso.example", "firstName": "Marta", "groups": ["/employee", "/finance"],
              "credentials": [{"type": "password", "value": "s3cret"}], "realmRoles": ["employee", "developer"]},
             {"username": "luis", "realmRoles": ["employee"]},
             {"username": "service-account-helper", "realmRoles": ["agent-helper"]},
             {"username": "service-account-ci", "realmRoles": ["eval"]}]}
-        people, machines = server.realm_users(realm, 1000, [("luis", 48)], 500)
-        self.assertEqual(people, [{"name": "luis", "roles": ["employee"], "budget": 48, "override": True},
+        people, machines = server.realm_users(realm, 1000, [("luis", 48)], 500,
+                                                  server.group_roles("roles:\n  employee: {groups: [employee]}\n  finance-analyst: {groups: [finance]}\n  runner: {realmRoles: [r]}\n"))
+        self.assertEqual(people, [{"name": "luis", "roles": ["employee"], "budget": 48, "override": True, "groups": [], "platform": []},
                                   {"name": "marta", "roles": ["developer", "employee"], "budget": 1000,
-                                   "override": False}])
+                                   "override": False, "groups": ["employee", "finance"], "platform": ["employee", "finance-analyst"]}])
         self.assertEqual(machines, [{"name": "ci", "roles": ["eval"], "budget": None},
                                     {"name": "helper", "roles": ["agent-helper"], "budget": 500}])
         html = self.render("users.html", default=1000, overrides=[("luis", 48)], people=people, machines=machines)
         self.assertIn('<tr id="person-marta"><td>marta</td><td><span class="badge">developer</span> '
                       '<span class="badge">employee</span>', html)
+        self.assertRegex(html, r'id="groups-marta">.*employee</span> <span class="badge">finance</span>')
+        self.assertRegex(html, r'id="platform-marta">.*employee</span> <span class="badge">finance-analyst</span>')
         self.assertIn('id="machine-helper"', html)
         for secret in ("s3cret", "contoso.example", "Marta<"):
             self.assertNotIn(secret, html)
