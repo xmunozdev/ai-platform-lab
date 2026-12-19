@@ -22,8 +22,11 @@ mcp:  # catalog/mcp/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR
   tools: The server's tools the gateway lets through; any other tool is refused.
   tools.name: Tool name as the server exposes it; unique across all servers.
   tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037); or write on a tool marked afterApproval (ADR 0045).
-  tools.roles: Realm-contoso roles allowed to call the tool; the gateway refuses everyone else.
   tools.afterApproval: true - only the workflow runner calls it, after an approval, as the approver (whose roles must allow it); nobody's own token or hosted agent (ADR 0045).
+roles:  # a role of catalog/roles.yaml (ADR 0046); the gateway refuses a tool to every token no role grants it to
+  groups: IdP groups (the token's `groups` claim) whose members hold the role.
+  realmRoles: Realm roles of a platform identity (an agent's or the workflow runner's own token) that hold the role.
+  tools: Tools the role grants, by name (any server of catalog/mcp).
 agent:  # front matter of catalog/agents/<name>.md (OpenCode agent file)
   description: What the agent does, shown in OpenCode's agent list.
   mode: primary - a top-level agent the user picks (not a subagent).

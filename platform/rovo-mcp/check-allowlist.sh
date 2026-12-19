@@ -3,7 +3,9 @@
 #   check-allowlist.sh [--names] [file]   (file: manifests/tool-allowlist.yaml)
 # Fails unless the file's one MCP authorization policy is action: Allow and every one of its
 # matchExpressions is exactly
-#   mcp.tool.name in ["<tool>", …] && jwt.realm_access.roles.exists(r, r in ["<role>", …])
+#   mcp.tool.name in ["<tool>", …] && <who>
+# where <who> is `has(jwt.groups) && jwt.groups.exists(g, g in ["<group>", …])`, or
+# `jwt.realm_access.roles.exists(r, r in ["<role>", …])`, or both in parentheses joined by `||`,
 # optionally followed by `&& !(jwt.azp in ["<agent>", …])` (hosted agents refused the tools) or
 # `&& jwt.azp in ["<agent>", …]` (only those hosted agents may call them),
 # and no listed tool starts with a write verb, except WRITE_OK's (catalog/mcp.py WRITE_TOOLS: their
@@ -30,9 +32,11 @@ block="$(awk '/matchExpressions:/ { i = match($0, /[^ ]/); on = 1; next }
   on && /[^[:space:]]/ { if (match($0, /[^ ]/) <= i) exit; print }' "$f")"
 expr="$(tr -d ' \t\n' <<<"$block")"
 name='"[A-Za-z][A-Za-z0-9_]*"' role='"[a-z]+(-[a-z]+)*"'
-rule="-(\|-?)?mcp\.tool\.namein\[$name(,$name)*\]&&jwt\.realm_access\.roles\.exists\(r,rin\[$role(,$role)*\]\)(&&(!\(jwt\.azpin\[$role(,$role)*\]\)|jwt\.azpin\[$role(,$role)*\]))?"
+grp="has\(jwt\.groups\)&&jwt\.groups\.exists\(g,gin\[$role(,$role)*\]\)"
+rls="jwt\.realm_access\.roles\.exists\(r,rin\[$role(,$role)*\]\)"
+rule="-(\|-?)?mcp\.tool\.namein\[$name(,$name)*\]&&($grp|$rls|\($grp\|\|$rls\))(&&(!\(jwt\.azpin\[$role(,$role)*\]\)|jwt\.azpin\[$role(,$role)*\]))?"
 [[ "$expr" =~ ^($rule)+$ ]] ||
-  die "each rule must be: mcp.tool.name in [\"<tool>\", …] && jwt.realm_access.roles.exists(r, r in [\"<role>\", …]); got: $expr"
+  die "each rule must be: mcp.tool.name in [\"<tool>\", …] && <groups and/or realm roles>; got: $expr"
 
 mapfile -t names < <(grep -oE 'mcp\.tool\.namein\[[^]]*\]' <<<"$expr" | grep -oE '"[^"]*"' | tr -d '"')
 ((${#names[@]})) || die "empty allowlist"

@@ -3,8 +3,8 @@
     python3 -m unittest discover -s evals/contoso-hr -p 'test_*.py'
 """
 
+import importlib.util
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -12,7 +12,6 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 HR = REPO / "data/fake-contoso/hr"
 REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
-CATALOG = REPO / "catalog/mcp/contoso-hr.yaml"
 TOOL = {"salary_bands": "get_salary_bands", "team_absences": "get_team_absences", "my_absences": "get_my_absences"}
 LAPTOP_USER = {"employee": "marta", "hr": "ana"}  # as run.py
 
@@ -30,10 +29,11 @@ def realm_roles():
 
 
 def tool_roles():
-    out = {}
-    for m in re.finditer(r"\{name: (\w+), access: \w+, roles: \[([^\]]*)\]", CATALOG.read_text(encoding="utf-8")):
-        out[m.group(1)] = {r.strip() for r in m.group(2).split(",")}
-    return out
+    """{tool: the groups and realm roles that may call it} of contoso-hr, as catalog/roles.yaml grants them."""
+    spec = importlib.util.spec_from_file_location("catalog_mcp", REPO / "catalog/mcp.py")
+    mcp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mcp)
+    return {t["name"]: set(t["roles"]) for s in mcp.load_all() if s["target"] == "contoso-hr" for t in s["tools"]}
 
 
 class Golden(unittest.TestCase):

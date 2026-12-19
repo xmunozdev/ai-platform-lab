@@ -9,7 +9,7 @@ API; ADRs 0019, 0020, 0025). Deps: `agentgateway`, `observability`, `keycloak`, 
 ## How it works
 
 Targets, role rules, tenant-binding skips and token exchanges are generated from
-`catalog/mcp/<server>.yaml` by `python3 catalog/mcp.py` (ADR 0027): edit those, not the
+`catalog/mcp/<server>.yaml` and `catalog/roles.yaml` by `python3 catalog/mcp.py` (ADRs 0027, 0046): edit those, not the
 marked blocks here.
 
 - `manifests/mcp.yaml`: `AgentgatewayBackend lab-mcp` → `mcp.atlassian.com/v2/mcp`;
@@ -32,7 +32,7 @@ marked blocks here.
   `data/fake-contoso` mock exists only in `e2e/` for CI (`flux_check.py`: no e2e object on the VM).
 - Backend credentials are applied per request: a stateful session never carries another
   route's (upstream advisory GHSA-gghm-86rw-mm23).
-- `manifests/tool-allowlist.yaml`: CEL Allow rules by realm role (`jwt.realm_access.roles`) on
+- `manifests/tool-allowlist.yaml`: CEL Allow rules by the token's `groups` (a platform role's groups, `catalog/roles.yaml`; a platform identity's realm role stays `jwt.realm_access.roles`) on
   the tools: `employee` → five Rovo + `get_my_absences` + `web_search` + `web_fetch`; `manager`/`hr` →
   `get_team_absences`; `hr`/`finance` → `get_salary_bands`; `developer` with `azp`
   `contoso-coder` → six GitHub read and four write tools (only the agent holds the token); `agent-jira-digest` (an agent's
@@ -55,6 +55,7 @@ marked blocks here.
   contoso-hr target fails for it and FailOpen hides it (its role has no contoso-hr tool anyway).
 - The listener's retry doesn't re-send a `tools/call` (a 503 reaches the server once, smoke);
   its 30 s timeout applies to `/mcp`.
+- A new role lists its tools at the gateway with no realm change, but contoso-hr still decides salary, team and booking calls from realm roles until its own issue switches it to `groups`.
 - Flux `dependsOn: contoso-hr, web-search`: one that never gets Ready (bad image) also holds back
   changes here, although at runtime FailOpen keeps Rovo up.
 

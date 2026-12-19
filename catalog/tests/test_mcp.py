@@ -20,7 +20,8 @@ import sys
 sys.path.insert(0, str(ROOT / "catalog"))
 import chat_prompt  # noqa: E402
 HR = (ROOT / "catalog/mcp/contoso-hr.yaml").read_text()
-TOOL = "  - {name: get_my_absences, access: read, roles: [employee]}\n"
+TOOL = "  - {name: get_my_absences, access: read}\n"
+ROLES = "catalog/roles.yaml"
 
 
 class McpCatalogTests(unittest.TestCase):
@@ -31,7 +32,7 @@ class McpCatalogTests(unittest.TestCase):
         for d in ("catalog/mcp", "catalog/agents", "catalog/prompts", "catalog/skills", mcp.MANIFESTS, "platform/jira-digest/manifests",
                   "platform/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
-        for f in ("catalog/README.md", mcp.INVENTORY, mcp.SCHEMA):
+        for f in ("catalog/README.md", mcp.INVENTORY, mcp.SCHEMA, mcp.ROLES):
             shutil.copy(ROOT / f, self.tmp / f)
 
     def edit(self, rel, old, new):
@@ -56,7 +57,7 @@ class McpCatalogTests(unittest.TestCase):
         self.assertEqual(mcp.stale(self.tmp), [f"{mcp.MANIFESTS}/tool-allowlist.yaml", "catalog/README.md"])
 
     def test_catalog_edit_without_rerun_is_stale(self):
-        self.edit("catalog/mcp/contoso-hr.yaml", "roles: [hr, finance]", "roles: [hr]")
+        self.edit(ROLES, "    groups: [finance]\n", "    groups: [finance, auditors]\n")
         self.assertIn(f"{mcp.MANIFESTS}/tool-allowlist.yaml", mcp.stale(self.tmp))
         self.assertIn(mcp.PORTAL, mcp.stale(self.tmp))
 
@@ -76,9 +77,22 @@ class McpCatalogTests(unittest.TestCase):
             mcp.load_inventory(self.tmp)
 
     def test_rejects_tool_without_role(self):
-        self.rejects("contoso-hr.yaml: tool get_my_absences: no role", new=TOOL.replace("[employee]", "[]"))
+        self.edit(ROLES, "get_my_absences, ", "")
+        with self.assertRaisesRegex(mcp.CatalogError, "contoso-hr.yaml: tool get_my_absences: no role in catalog/roles.yaml grants it"):
+            mcp.load_all(self.tmp)
         self.setUp()
-        self.rejects("contoso-hr.yaml: tool get_my_absences: no role", new=TOOL.replace(", roles: [employee]", ""))
+        self.edit(ROLES, "get_my_absences, ", "get_my_absences, no_such_tool, ")
+        with self.assertRaisesRegex(mcp.CatalogError, "role employee: no such tool no_such_tool"):
+            mcp.load_all(self.tmp)
+        self.setUp()
+        self.edit(ROLES, "    groups: [finance]\n", "    groups: []\n")
+        with self.assertRaisesRegex(mcp.CatalogError, "role finance-analyst: needs groups"):
+            mcp.load_all(self.tmp)
+
+    def test_a_role_only_in_roles_yaml_grants_its_groups_the_tool_without_a_realm_role(self):
+        self.edit(ROLES, "  finance-analyst:\n    groups: [finance]\n", "  finance-analyst:\n    groups: [finance, auditors]\n")
+        rule = "\n".join(mcp.allowlist(mcp.load_all(self.tmp)))
+        self.assertIn('g in ["hr", "finance", "auditors"]', rule)
 
     def test_rejects_write_tool(self):
         self.rejects("contoso-hr.yaml: tool get_my_absences: access write: only", new=TOOL.replace("read", "write"))
@@ -90,18 +104,16 @@ class McpCatalogTests(unittest.TestCase):
         self.rejects("contoso-hr.yaml: tool updateAbsence: write tool",
                      new=TOOL + TOOL.replace("get_my_absences", "updateAbsence"))
 
-    def test_a_workflows_write_tool_is_nobodys_own_and_needs_only_the_runners_role(self):
-        wf = TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-runner]")
-        self.edit("catalog/mcp/contoso-hr.yaml", TOOL, wf)
+    def test_a_tool_only_the_runners_role_holds_is_nobodys_own(self):
+        self.edit("catalog/mcp/contoso-hr.yaml", TOOL, TOOL + TOOL.replace("get_my_absences", "runner_only"))
+        self.edit(ROLES, "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [", "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [runner_only, ")
         servers = mcp.load_all(self.tmp)
-        self.assertNotIn("book_it", {t["name"] for t in mcp.own_tools(servers)})
-        self.assertNotIn("book_it", "\n".join(mcp.guardrails(servers)).split("# Set cloudId")[0])  # no branch rule
-        self.assertIn('mcp.tool.name in ["book_it"]', "\n".join(mcp.allowlist(servers)))
+        self.assertNotIn("runner_only", {t["name"] for t in mcp.own_tools(servers)})
+        self.assertIn('mcp.tool.name in ["runner_only"]', "\n".join(mcp.allowlist(servers)))
         self.setUp()
-        self.rejects("tool book_it: access write: only",
-                     new=TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-runner, employee]"))
-        self.setUp()
-        self.rejects("tool get_my_absences: a timer runs as the runner's role workflow-runner", new=TOOL.replace("[employee]", "[employee, workflow-x]"))
+        self.edit(ROLES, "realmRoles: [workflow-runner]", "realmRoles: [workflow-runner, workflow-x]")
+        with self.assertRaisesRegex(mcp.CatalogError, "role workflow-runner: a timer runs as the runner's role workflow-runner"):
+            mcp.load_all(self.tmp)
 
     def test_no_user_holds_a_workflow_role(self):
         realm = json.loads((ROOT / "platform/keycloak/manifests/realms/contoso.json").read_text())

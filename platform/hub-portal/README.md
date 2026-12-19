@@ -105,7 +105,7 @@ the job warns and the digest is pinned by hand from its summary.
   holding `app/*` and those three (`python -m unittest test_server`); `check.sh` doesn't.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
-  tool's one-line `- {name: …, roles: […]}`. Reformat those and the form refuses (it says which).
+  role's one-line `tools: […]` in `catalog/roles.yaml`. Reformat those and the form refuses (it says which).
 - A change to `catalog/mcp.py`, `hosted.py`, `workflows.py` or `chat_prompt.py` reaches the forms only with a new image tag.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e

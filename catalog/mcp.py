@@ -51,8 +51,8 @@ WORKFLOW_CLIENT = "workflows"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "roles", "afterApproval"}
-PORTAL_TOOL_KEYS = TOOL_KEYS | {"agents"}  # the portal also gets the agents that use a tool (from inventory `tools`)
+TOOL_KEYS = {"name", "access", "afterApproval"}
+PORTAL_TOOL_KEYS = TOOL_KEYS | {"agents", "roles"}  # the portal also gets the agents that use a tool (from inventory `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -62,6 +62,8 @@ OVERSIGHT = ["human-in-the-loop", "human-on-the-loop", "none"]
 AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
 USER_ROLES = ["employee", "hr", "finance", "manager"]  # what a hosted agent's exchanged user token may carry
 REVIEW_DAYS = 180
+ROLES = "catalog/roles.yaml"  # platform roles: groups -> tools (ADR 0046)
+ROLE_KEYS = {"groups", "realmRoles", "tools"}
 SCHEMA = "catalog/schema.yaml"  # one description per field of the catalog's files
 PORTAL = "platform/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
 INVENTORY = "catalog/inventory.yaml"  # owner and tier of every agent and skill (not in their own files:
@@ -165,7 +167,7 @@ def load(path, root=ROOT):
             raise err(f"unknown keys {sorted(set(t) - TOOL_KEYS)}", n)
         if "afterApproval" in t and t["afterApproval"] is not True:
             raise err("afterApproval is true or absent", n)
-        if t.get("access") == "write" and workflow_only(t):
+        if t.get("access") == "write" and after_approval(t):
             if linked(s) or service(s):
                 raise err("a workflow's write tool is not on a linkedAccount or service server", n)
         elif t.get("access") == "write" and n in DECISIONS and not linked(s):
@@ -176,12 +178,51 @@ def load(path, root=ROOT):
                           f"or a tool marked afterApproval: true (ADR 0045)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
-        roles = t.get("roles")
-        if not roles or not isinstance(roles, list) or not all(isinstance(r, str) and ROLE.match(r) for r in roles):
-            raise err("no role: every tool needs roles: [<realm role>, …]", n)
-        if any(r.startswith("workflow-") and r != WORKFLOW_ROLE for r in roles):
-            raise err(f"a timer runs as the runner's role {WORKFLOW_ROLE}: no other workflow-* role", n)
     return s
+
+
+def load_roles(root=ROOT):
+    """catalog/roles.yaml -> {role: {groups, realmRoles, tools}} (lists, maybe empty). Raises CatalogError."""
+    data = yaml.safe_load((root / ROLES).read_text())
+    roles = data.get("roles") if isinstance(data, dict) and set(data) == {"roles"} else None
+    if not isinstance(roles, dict) or not roles:
+        raise CatalogError(f"{ROLES}: want a mapping `roles:` of role name -> {sorted(ROLE_KEYS)}")
+    out = {}
+    for name, r in roles.items():
+        err = lambda msg: CatalogError(f"{ROLES}: role {name}: {msg}")
+        if not ROLE.match(str(name)) or not isinstance(r, dict):
+            raise err("name is lower-case words joined by '-', its value a mapping")
+        undocumented(root, "roles", r, f"{ROLES}: role {name}")
+        if set(r) - ROLE_KEYS:
+            raise err(f"unknown keys {sorted(set(r) - ROLE_KEYS)}")
+        e = {k: r.get(k) or [] for k in ROLE_KEYS}
+        for k, v in e.items():
+            if not isinstance(v, list) or not all(isinstance(x, str) and (NAME if k == "tools" else ROLE).match(x) for x in v):
+                raise err(f"{k} must be a list of {'tool names' if k == 'tools' else 'lower-case names'}")
+        if not e["groups"] and not e["realmRoles"]:
+            raise err("needs groups (people) or realmRoles (a platform identity)")
+        if any(x.startswith("workflow-") and x != WORKFLOW_ROLE for x in e["realmRoles"]):
+            raise err(f"a timer runs as the runner's role {WORKFLOW_ROLE}: no other workflow-* role")
+        out[name] = e
+    return out
+
+
+def grant_roles(servers, roles):
+    """Sets each tool's `by` (the platform roles granting it), `groups` and `realm` (what a token must
+    carry for one of them) and `roles` (both, as the token names them). A tool no role grants, or a
+    role's tool the catalog lacks, is an error."""
+    known = {t["name"] for s in servers for t in s["tools"]}
+    for name, r in roles.items():
+        if set(r["tools"]) - known:
+            raise CatalogError(f"{ROLES}: role {name}: no such tool {', '.join(sorted(set(r['tools']) - known))} in catalog/mcp")
+    for s in servers:
+        for t in s["tools"]:
+            by = [n for n, r in roles.items() if t["name"] in r["tools"]]
+            if not by:
+                raise CatalogError(f"catalog/mcp/{s['file']}: tool {t['name']}: no role in {ROLES} grants it")
+            uniq = lambda k: list(dict.fromkeys(x for n in by for x in roles[n][k]))
+            t["by"], t["groups"], t["realm"] = by, uniq("groups"), uniq("realmRoles")
+            t["roles"] = t["groups"] + t["realm"]
 
 
 def after_approval(t):
@@ -213,6 +254,7 @@ def load_all(root=ROOT):
     inv = load_inventory(root)
     agents = {n: {**e, "tools": e["tools"] + [r for k in e.get("skills", []) for r in skill_tools(root, k)]}
               for n, e in inv["agents"].items()}
+    grant_roles(servers, load_roles(root))
     grant_tools(servers, agents)
     check_skill_roles(servers, inv, root)
     check_linked_accounts(servers, inv)
@@ -349,10 +391,14 @@ def allowlist(servers, hosted=()):
         for t in s["tools"]:
             refused = tuple(a for a in sorted(hosted) if a not in t.get("agents", []))
             only = (WORKFLOW_CLIENT,) if after_approval(t) else tuple(sorted(t["agents"])) if agent_only(s) else ()
-            groups.setdefault((tuple(t["roles"]), refused, only, t["access"] == "write"), []).append(t["name"])
+            groups.setdefault((tuple(t["groups"]), tuple(t["realm"]), refused, only, t["access"] == "write"), []).append(t["name"])
     out = ["matchExpressions:"]
-    for (roles, refused, only, _), names in groups.items():
-        role_cel = "jwt.realm_access.roles.exists(r, r in [" + ", ".join(f'"{r}"' for r in roles) + "])"
+    for (people, identities, refused, only, _), names in groups.items():
+        quoted = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"
+        # A token without `groups` holds no business role: has() keeps another kind of token from erroring.
+        by = [f"has(jwt.groups) && jwt.groups.exists(g, g in {quoted(people)})"] * bool(people) \
+            + [f"jwt.realm_access.roles.exists(r, r in {quoted(identities)})"] * bool(identities)
+        role_cel = by[0] if len(by) == 1 else "(" + " || ".join(by) + ")"
         if only:
             role_cel += " && jwt.azp in [" + ", ".join(f'"{a}"' for a in only) + "]"
         elif refused:

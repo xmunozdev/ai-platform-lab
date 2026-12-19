@@ -15,13 +15,13 @@ auth:
   linkedAccount: github
 tenantBinding: false
 tools:
-  - {name: get_me, access: read, roles: [developer]}
-  - {name: search_pull_requests, access: read, roles: [developer]}
-  - {name: pull_request_read, access: read, roles: [developer]}
-  - {name: list_issues, access: read, roles: [developer]}
-  - {name: search_repositories, access: read, roles: [developer]}
-  - {name: get_file_contents, access: read, roles: [developer]}
-  - {name: create_branch, access: write, roles: [developer]}
-  - {name: create_or_update_file, access: write, roles: [developer]}
-  - {name: push_files, access: write, roles: [developer]}
-  - {name: create_pull_request, access: write, roles: [developer]}
+  - {name: get_me, access: read}
+  - {name: search_pull_requests, access: read}
+  - {name: pull_request_read, access: read}
+  - {name: list_issues, access: read}
+  - {name: search_repositories, access: read}
+  - {name: get_file_contents, access: read}
+  - {name: create_branch, access: write}
+  - {name: create_or_update_file, access: write}
+  - {name: push_files, access: write}
+  - {name: create_pull_request, access: write}
