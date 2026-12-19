@@ -12,7 +12,8 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
    OpenCode change fast). Product behaves unlike its docs → ask (blocked protocol).
 3. **Requests + limits on every pod** (8 GB VM).
 4. **Fake data, no secrets in Git.** Secrets are made by the owner and referenced by name.
-5. **One issue = one small PR** from a `claude/` branch, Conventional Commits. Never push `main`.
+5. **One issue = one small PR** from a branch named for it (`claude/<issue>-<slug>`, or `claude/<slug>` without an
+   issue), even when the session was given a random branch. Conventional Commits. Never push `main`.
 6. **Prove outcomes, not config:** happy path + a denial with a control per new security
    boundary, in `smoke.py` (e2e on k3d). Don't test what Git, `policy.py` or upstream docs cover;
    `check.sh` rejects smoke reads of images, resources, pins and policy specs (`code_rules.py`).
