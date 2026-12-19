@@ -16,6 +16,21 @@
       ],
       "schedule": "0 2 * * *"
     },
+    "workflow-jira-triage": {
+      "name": "jira-triage",
+      "description": "Reads each newly created Jira issue and keeps it in the run history for triage",
+      "maxSteps": 1,
+      "steps": [
+        {
+          "id": "read",
+          "tool": "getJiraIssue",
+          "args": {
+            "issueIdOrKey": "{{issue}}"
+          }
+        }
+      ],
+      "webhook": "jira"
+    },
     "workflow-leave-request": {
       "name": "leave-request",
       "description": "Book an employee's leave once a manager has approved it",

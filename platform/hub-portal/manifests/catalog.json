@@ -101,7 +101,8 @@
      "name": "getJiraIssue",
      "roles": [
       "employee",
-      "agent-jira-digest"
+      "agent-jira-digest",
+      "workflow-runner"
      ]
     },
     {

@@ -13,7 +13,8 @@ agent's). Writes:
 
 A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`, or
 `{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the runner's own client, with no role and
-never offered as a chat model; its steps are tool steps like those after an approval), maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
+never offered as a chat model; its steps are tool steps like those after an approval; or `{webhook: jira}`: a signed
+POST to api.lab/hooks/<name> starts it the same way, with {{issue}} the new issue's key), maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
   agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
   if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
@@ -22,7 +23,7 @@ Texts may carry {{<id>}}, the result of an earlier step, or {{requester}}, {{inp
 {{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. The steps after an approval run as the
 approver (ADR 0045), so their tools' roles must include the approval's role; a tool marked `afterApproval` (a write)
 runs only there. A scheduled workflow runs as the runner's client `workflows` (ADR 0045): realm role RUNNER_ROLE, the
-same for every timer, so its tools' roles must include it; adding one changes no realm file.
+same for every timer and webhook, so its tools' roles must include it; adding one changes no realm file.
 """
 import json
 import pathlib
@@ -41,6 +42,9 @@ STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
 KEYS = {"description", "role", "trigger", "maxSteps", "steps"}
 TRIGGERS = ["chat", "schedule"]
+HOOK_SOURCES = ["jira"]  # `{webhook: <source>}`: who signs the POSTs (Jira Cloud: X-Hub-Signature, HMAC-SHA256 of the body)
+HOOK_PORT = 8082  # the runner's port for /hooks/<name>, and nothing else
+HOOK_DIR = "/var/run/hooks"  # each webhook workflow's Secret is mounted at HOOK_DIR/<name>/secret
 CRON_FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))  # minute hour day-of-month month day-of-week (0 and 7: Sunday)
 CRON_PART = re.compile(r"^(\*|\d+(-\d+)?)(/[1-9]\d*)?$")
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
@@ -49,14 +53,27 @@ REF = re.compile(r"\{\{\s*([a-z][a-z0-9_]*)\s*\}\}")
 STEP_KEYS = {"tool": {"id", "tool", "args"}, "agent": {"id", "agent", "ask"}, "if": {"id", "if", "then", "else"},
              "approval": {"id", "approval"}}
 MARKER = "(approval)"  # in `seen` once an approval step has been passed
+HOOK = "(webhook)"  # in `seen` from the start of a webhook workflow
 BUILTINS = ["requester", "input", "start", "end"]  # {{name}} in any text
+HOOK_BUILTINS = ["requester", "issue"]  # {{name}} in a webhook workflow's texts: the new issue's key
 
 
 RUNNER_ROLE = mcp.WORKFLOW_ROLE  # the realm role of the runner client's own token: what every timer runs as
 
 
 def scheduled(w):
+    """True for a workflow that runs as the runner's own client (a timer or a webhook), not as a user."""
     return isinstance(w["trigger"], dict)
+
+
+def webhook(w):
+    """The source of a webhook workflow's POSTs, else ''."""
+    return w["trigger"].get("webhook", "") if scheduled(w) else ""
+
+
+def secret_name(name):
+    """The Secret holding webhook workflow `name`'s signing key (key `secret`), made by the owner."""
+    return f"workflow-{name}-hook"
 
 
 def chat(loaded):
@@ -105,15 +122,19 @@ def load(root=ROOT):
         if not isinstance(w["description"], str) or not w["description"].strip():
             fail(file, "description must be a sentence")
         if timer:
-            if set(w["trigger"]) != {"schedule"} or not cron_ok(w["trigger"]["schedule"]):
-                fail(file, "trigger must be chat or {schedule: \"<five cron fields>\"}, e.g. \"0 2 * * *\" (UTC)")
+            tr = w["trigger"]
+            if tr.get("webhook") is not None and set(tr) == {"webhook"}:
+                if tr["webhook"] not in HOOK_SOURCES:
+                    fail(file, f"trigger webhook must be one of {', '.join(HOOK_SOURCES)}")
+            elif set(tr) != {"schedule"} or not cron_ok(tr["schedule"]):
+                fail(file, "trigger must be chat, {schedule: \"<five cron fields>\"} (e.g. \"0 2 * * *\", UTC) or {webhook: jira}")
         elif w["trigger"] not in TRIGGERS[:1]:
-            fail(file, f"unknown trigger {w['trigger']!r} (chat, or {{schedule: <cron>}})")
+            fail(file, f"unknown trigger {w['trigger']!r} (chat, {{schedule: <cron>}} or {{webhook: jira}})")
         if not timer and w["role"] not in roles:
             fail(file, f"role {w['role']!r} is not a realm role in {hosted.REALM}")
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
-        ids = [MARKER] if timer else []  # a timer's steps all run as the workflow
+        ids = ([MARKER] + ([HOOK] if webhook(w) else [])) if timer else []  # a timer's or webhook's steps all run as the workflow
         check_steps(file, w["steps"], ids, tools, agents, roles, RUNNER_ROLE, top=True)
         out[name] = w
     return out
@@ -146,7 +167,7 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                            + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
             if after and me not in t["roles"]:
                 fail(file, f"step {st['id']}: {st['tool']} is called "
-                           + (f"by the runner on a timer: its roles must name {me} (granting it is a catalog change)" if timer else
+                           + (f"by the runner on a timer or webhook: its roles must name {me} (granting it is a catalog change)" if timer else
                               f"as the approver (role {me}): its roles must include {me}"))
             if timer and mcp.after_approval(t):
                 fail(file, f"step {st['id']}: {st['tool']} runs only after an approval (afterApproval)")
@@ -181,10 +202,11 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
             if not (isinstance(st.get("then"), list) and st["then"]):
                 fail(file, f"step {st['id']}: if needs a then branch")
-        known = set(seen) | (set(BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
+        hook = HOOK in seen
+        known = set(seen) | (set(HOOK_BUILTINS if hook else BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
         for ref in (m for t in texts for m in REF.findall(t)):
             if ref not in known:
-                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(BUILTINS[:1] if timer else BUILTINS)}")
+                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(HOOK_BUILTINS if hook else BUILTINS[:1] if timer else BUILTINS)}")
         seen.append(st["id"])
         if kind == "approval":
             seen.append(MARKER)  # the marker: the steps from here on run as the approver
@@ -224,9 +246,59 @@ def runtime(loaded):
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
                        "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps") if k in w},
-                                                **({"schedule": w["trigger"]["schedule"]} if scheduled(w) else {})}
+                                                **({"schedule": w["trigger"]["schedule"]} if scheduled(w) and not webhook(w) else {}),
+                                                **({"webhook": webhook(w)} if webhook(w) else {})}
                                      for n, w in loaded.items()}},
                       indent=2, ensure_ascii=False) + "\n"
+
+
+HOOKS_HOST = "api.lab.xmunoz.dev"
+
+
+def hooks_manifest():
+    """The public path of the webhook workflows: POST api.lab/hooks/<name> -> the runner's hook port. The runner
+    answers 404 to any other name and checks the signature itself; nothing else of it has a route."""
+    return f"""# GENERATED by catalog/hosted.py from catalog/workflows/: edit that, then run it.
+# Webhook workflows: public-gateway sends POST {HOOKS_HOST}/hooks/<name> to the runner's hook port ({HOOK_PORT}), which
+# serves /hooks/<name> only and runs a workflow after checking the request's signature. Every other path of the runner
+# (chat, /mcp, the run history) has no route and no policy for the proxy; other api.lab paths keep their own routes.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {{name: public-gateway-hooks, namespace: platform}}
+spec:
+  parentRefs: [{{name: public-gateway, sectionName: https}}]
+  hostnames: [{HOOKS_HOST}]
+  rules:
+    - matches:
+        - path: {{type: PathPrefix, value: /hooks/}}
+          method: POST
+      # Cross-namespace: the ReferenceGrant below allows it (ADR 0015).
+      backendRefs: [{{name: {RUNNER}, namespace: agents, port: {HOOK_PORT}}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ReferenceGrant
+metadata: {{name: public-gateway-hooks, namespace: agents}}
+spec:
+  from:
+    - {{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: platform}}
+  to:
+    - {{group: "", kind: Service, name: {RUNNER}}}
+---
+# The public-gateway proxy may send to the runner's hook port (its own policy, platform/public-gateway, allows the
+# rest; policies add up).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {{name: public-gateway-to-{RUNNER}-hooks, namespace: platform}}
+spec:
+  podSelector:
+    matchLabels: {{gateway.networking.k8s.io/gateway-name: public-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {{matchLabels: {{kubernetes.io/metadata.name: agents}}}}
+          podSelector: {{matchLabels: {{app: {RUNNER}}}}}
+      ports: [{{port: {HOOK_PORT}, protocol: TCP}}]
+"""
 
 
 def outputs(root=ROOT):
@@ -244,9 +316,13 @@ def outputs(root=ROOT):
 # runs are kept on a claim. The same pod serves the `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 """
     names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
-    return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE)
-            .replace("GENERATED by catalog/hosted.py from catalog/inventory.yaml", "GENERATED by catalog/hosted.py from catalog/workflows/"),
-            f"{OUT}/catalog.json": runtime(loaded)}
+    hooks = sorted(n for n, w in loaded.items() if webhook(w))
+    out = {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE, hooks=hooks)
+           .replace("GENERATED by catalog/hosted.py from catalog/inventory.yaml", "GENERATED by catalog/hosted.py from catalog/workflows/"),
+           f"{OUT}/catalog.json": runtime(loaded)}
+    if hooks:
+        out[f"{OUT}/hooks.yaml"] = hooks_manifest()
+    return out
 
 
 def main():

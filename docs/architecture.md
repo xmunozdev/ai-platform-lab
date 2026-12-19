@@ -141,7 +141,7 @@ flowchart LR
 
 - **Public:** only `public-gateway` (LoadBalancer :80/:443). The internet reaches `lab-gateway`'s
   `http` listener at `api.lab` (contoso users' tokens) and its `eval` listener at `auth.lab/eval`
-  (CI's eval identities, ADR 0030). Keycloak's admin console and realm `master` are at `auth.lab/admin`
+  (CI's eval identities, ADR 0030). POST `api.lab/hooks/<name>` reaches the workflow runner's hook port 8082 (no JWT: an HMAC signature with Secret `workflow-<name>-hook`). Keycloak's admin console and realm `master` are at `auth.lab/admin`
   (TOTP, brute-force lockout; ADR 0033). A fallback gateway path and Keycloak's Service are on
   loopback-only NodePorts 30080/30081, reached over the owner's SSH tunnel.
 - **Internet egress (public :443 only):** gateway proxy, OTel collector, hub portal (Grafana Cloud, GitHub), web-search and its SearXNG (web_fetch also :80), penpot-mcp,

@@ -10,8 +10,10 @@ k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
 flux_installed || { echo "hosted-agents: Flux applies it: install platform/flux first" >&2; exit 1; }
-# e2e: the smoke's outsider policy.
+# e2e: the smoke's outsider policy, and a generated signing key for the webhook workflow (kept across --reuse; never printed).
 if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-hosted-agents -f e2e/network-policies.yaml >/dev/null
+  k -n agents get secret workflow-jira-triage-hook >/dev/null 2>&1 ||
+    openssl rand -hex 32 | k -n agents create secret generic workflow-jira-triage-hook --from-file=secret=/dev/stdin >/dev/null
 fi
 flux_apply platform/hosted-agents
