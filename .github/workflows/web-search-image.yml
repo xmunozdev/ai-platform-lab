@@ -4,6 +4,9 @@
 # a new tag in that manifest. The build runs the server's unit tests.
 # Automerge's GITHUB_TOKEN merges trigger no `push` run; Automerge dispatches this workflow for
 # them, so keep its path filter in sync with the paths below.
+# After pushing a new tag the job opens the PR that pins its digest (branch claude/pin-web-search-<tag>)
+# with Secret PIN_TOKEN: a PR opened with GITHUB_TOKEN starts no CI, so Automerge would never see it.
+# Without the Secret it only warns, and the digest is pinned by hand.
 name: web-search image
 
 on:
@@ -42,6 +45,7 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
       - name: Build and push (unless the tag exists)
+        id: build
         env:
           IMAGE: ${{ steps.tag.outputs.image }}
         run: |
@@ -53,3 +57,22 @@ jobs:
           docker push "$IMAGE"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
           echo "Pushed \`$IMAGE\` → \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
+          echo "digest=${digest#*@}" >>"$GITHUB_OUTPUT"
+      - name: Open the pin PR (new tag only)
+        if: steps.build.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PIN_TOKEN: ${{ secrets.PIN_TOKEN }}
+        run: |
+          [[ -n "$PIN_TOKEN" ]] || { echo "::warning::Secret PIN_TOKEN is missing: pin $IMAGE@$DIGEST by hand"; exit 0; }
+          tag="${IMAGE##*:}"; branch="claude/pin-web-search-$tag"
+          sed -i -E "s|${IMAGE}(@sha256:[0-9a-f]+)?|${IMAGE}@${DIGEST}|" platform/web-search/manifests/web-search.yaml
+          git diff --quiet && { echo "Already pinned."; exit 0; }
+          git checkout -q -b "$branch"
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -qam "chore(web-search): pin image $tag by digest"
+          git push "https://x-access-token:${PIN_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch" ||
+            { echo "::warning::could not push $branch (exists?): pin $IMAGE@$DIGEST by hand"; exit 0; }
+          GH_TOKEN="$PIN_TOKEN" gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="chore(web-search): pin image $tag by digest" \
+            -f head="$branch" -f base=main -f body="Pins \`$IMAGE\` to the digest this workflow pushed. **Owner steps:** none"
