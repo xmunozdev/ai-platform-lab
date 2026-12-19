@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% from "_ui.html" import badge %}
+{% from "_ui.html" import badge, icon %}
 {% block title %}Users{% endblock %}
 {% block main %}
 <div class="page-head"><div><h1>Users</h1>
   <p>Realm <code>contoso</code>'s users and machine identities (from the realm file on main) with their roles,
-  and their daily model token budget at the gateway: one bucket per user, shared by OpenCode and the web chat.</p></div></div>
+  and their daily model token budget at the gateway: one bucket per user, shared by OpenCode and the web chat.</p></div>
+  <div class="actions"><a class="button" href="/roles/new" id="new">{{ icon("plus") }} New role</a></div></div>
 {% if error %}<p class="notice" id="users-error"><strong>{{ error }}</strong></p>{% endif %}
 <div class="stats">
   <div class="stat"><b>{{ people | length }}</b><span>people</span></div>
@@ -14,13 +15,15 @@
 </div>
 <h2>People</h2>
 <div class="table-wrap"><table id="people">
-  <thead><tr><th>User</th><th>Roles</th><th>Daily model tokens</th></tr></thead>
+  <thead><tr><th>User</th><th>Roles</th><th>Groups</th><th>Platform roles</th><th>Daily model tokens</th></tr></thead>
   <tbody>
   {% for u in people %}
     <tr id="person-{{ u.name }}"><td>{{ u.name }}</td><td>{% for r in u.roles %}<span class="badge">{{ r }}</span> {% endfor %}</td>
+      <td id="groups-{{ u.name }}">{% for g in u.groups %}<span class="badge">{{ g }}</span> {% else %}-{% endfor %}</td>
+      <td id="platform-{{ u.name }}">{% for r in u.platform %}<span class="badge">{{ r }}</span> {% else %}-{% endfor %}</td>
       <td>{{ u.budget if u.budget else "-" }} {% if u.override %}<span class="badge warn">override</span>{% else %}<span class="badge">default</span>{% endif %}</td></tr>
   {% else %}
-    <tr><td colspan="3">No users read.</td></tr>
+    <tr><td colspan="5">No users read.</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}New role{% endblock %}
+{% block main %}
+<a class="back" href="/users">{{ icon("back") }} Users</a>
+<div class="page-head"><div><h1>New platform role</h1>
+  <p>The people of the groups hold the role; it grants tools, hosted agents and workflows. One PR changes
+    <code>catalog/roles.yaml</code> and the generated files. Group membership is Keycloak's job.</p></div></div>
+{% if error %}<p class="notice" id="role-error">{{ error }}</p>{% else %}
+<form class="form-page" method="post" action="/roles" id="role-form">
+  <fieldset><legend>Role</legend>
+    <label>Name <input name="name" pattern="[a-z]+(-[a-z]+)*" maxlength="40" placeholder="finance-analyst" required></label></fieldset>
+  <fieldset><legend>Groups <small>their members hold the role</small></legend><div class="choices">
+    {% for g in options.groups %}<label><input type="checkbox" name="groups" value="{{ g }}"> <code>{{ g }}</code></label>{% else %}none{% endfor %}</div></fieldset>
+  <fieldset><legend>Tools</legend><div class="choices">
+    {% for t, roles in options.tools %}<label><input type="checkbox" name="tools" value="{{ t }}"> <span><code>{{ t }}</code> <small>{{ roles | join(", ") }}</small></span></label>{% else %}none{% endfor %}</div></fieldset>
+  <fieldset><legend>Hosted agents</legend><div class="choices">
+    {% for a in options.agents %}<label><input type="checkbox" name="agents" value="{{ a }}"> <code>{{ a }}</code></label>{% else %}none{% endfor %}</div></fieldset>
+  <fieldset><legend>Workflows</legend><div class="choices">
+    {% for w in options.workflows %}<label><input type="checkbox" name="workflows" value="{{ w }}"> <code>{{ w }}</code></label>{% else %}none{% endfor %}</div></fieldset>
+  <div class="form-actions"><button type="submit">Open a PR</button> <a href="/users">Cancel</a></div>
+</form>
+{% endif %}
+{% endblock %}

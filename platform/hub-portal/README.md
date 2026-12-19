@@ -49,6 +49,9 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml`, the role's `workflows` line and every
   output of `catalog/hosted.py`; a timer's tools (and an approval's followers) get the workflow's own role in their catalog file. The realm changes only when its tools
   need a user role the runner's scope lacks (a client or scope), and then the PR waits for `human-approved`. Conditions (`if`) and editing a workflow are not in the form.
+  The role form (`/roles/new` from Users, posting to `/roles`): a name, realm groups, catalog tools, hosted agents and workflows become
+  one block of `catalog/roles.yaml` and every output of `catalog/mcp.py` and `catalog/hosted.py`; an unknown group, tool, agent or
+  workflow, or an existing name, is refused. Group membership stays Keycloak's. `/users` lists each person's groups and the platform roles they map to.
   The skill form opens no realm change, so its PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, platform role, skills, tools, sub-agents and tool-call
   cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `catalog/mcp.py` and

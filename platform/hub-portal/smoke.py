@@ -11,7 +11,7 @@ The activity page shows the gateway's audit records from Grafana Cloud Logs (Mar
 as allow, a decision filter run on the server) and never sends the logs credential to the browser.
 The PRs page lists only portal/ PRs with each check and opens one with its diff; the GitHub App's
 key and tokens stay on the server. A budget form post opens one PR with one file and the portal
-user; so does a user's budget override; an unknown role, an unknown username or a post from another
+user; so does a user's budget override; a new platform role opens one (a tool the catalog lacks opens none); an unknown role, an unknown username or a post from another
 origin opens none (role and budget edits, catalog outputs: unit tests). The status page shows the
 portal's own Flux Kustomization Ready and main's vm-smoke and Edge check, linked; the portal reads
 Flux objects in flux-system but no Secret there.
@@ -321,6 +321,26 @@ r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&role=employe
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "can never carry" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")
+before = len(writes())
+r = post("/roles", "name=payroll-analyst&groups=finance&tools=get_salary_bands&agents=contoso-assistant")
+new = writes()[before:]
+trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
+role_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
+           and "  payroll-analyst:\n    groups: [finance]\n    tools: [get_salary_bands]\n    agents: [contoso-assistant]\n"
+           in trees[0].get("catalog/roles.yaml", "")
+           and "catalog/roles.yaml" in trees[0] and not any(p.startswith("platform/keycloak/") for p in trees[0])
+           and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/role-payroll-analyst-"))
+s.check("creating a platform role opens one portal/ PR with its roles.yaml block and generated files, no realm change",
+        role_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
+before = len(writes())
+r = post("/roles", "name=payroll-spy&groups=finance&tools=get_payroll_secrets")
+s.denial("a role granting a tool the catalog lacks is refused with a message and opens no PR", control=role_pr,
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="a valid role opened no PR")
+s.check("the users page shows each person's groups and the platform roles they map to",
+        users is not None and re.search(r'id="platform-marta">.*?<span class="badge">employee</span>', users.body, re.S) is not None
+        and re.search(r'id="groups-marta">.*?<span class="badge">employee</span>', users.body, re.S) is not None,
+        users.brief() if users else "no session")
 before = len(writes())
 r = post("/skills", "name=meeting-notes&description=Summarise+a+meeting&owner=ai-platform&tools=web-search"
          "&instructions=Write+short+notes.")
