@@ -362,6 +362,14 @@ def audience(name, client=False):
                        "introspection.token.claim": "true"}}
 
 
+def groups_claim():
+    """The mapper that puts the user's groups (names, no path) in the token as `groups`."""
+    return {"name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+            "config": {"claim.name": "groups", "full.path": "false", "multivalued": "true", "jsonType.label": "String",
+                       "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false",
+                       "introspection.token.claim": "true"}}
+
+
 def client(name, linked=None, own=False):
     """Its confidential client, signed in by its pod's service-account token (no secret); with `linked`,
     the one client allowed that provider's stored tokens. own: it also gets a token of its own (client
@@ -378,7 +386,7 @@ def client(name, linked=None, own=False):
                        "access.token.lifespan": "300", "oauth2.device.authorization.grant.enabled": "false",
                        "oidc.ciba.grant.enabled": "false",
                        "external.token.enabled": "true" if linked else "false", "external.token.idp": linked or ""},
-        "protocolMappers": [audience("lab-gateway"), audience(EXCHANGE_CLIENT, client=True)]}
+        "protocolMappers": [audience("lab-gateway"), audience(EXCHANGE_CLIENT, client=True), groups_claim()]}
     if own:
         c.update(name=f"Workflow runner {name}: on-behalf-of token exchange, and its own token for timer runs",
                  serviceAccountsEnabled=True)

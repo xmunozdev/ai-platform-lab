@@ -6,8 +6,8 @@ Issuer for everyone: `https://auth.lab.xmunoz.dev`. Deps: `infra/k3s`, `agentgat
 ## Realms (`manifests/realms/`, imported at first boot)
 
 Realm `contoso` then follows Git: Job `keycloak-realm-contoso` (`manifests/reconcile.py`) applies its
-realm roles, identity providers and clients (settings, `${…}` secrets, protocol mappers, scope mappings, service-account
-roles) whenever the file or script changes. It never touches users, passwords, TOTP or linked
+realm roles, groups (and the file's users' memberships: added, never removed), identity providers and clients (settings, `${…}` secrets, protocol mappers, scope mappings, service-account
+roles) whenever the file or script changes. It otherwise never touches users, passwords, TOTP or linked
 accounts, never deletes a client or role, and leaves clients not in the file alone. Console edits to
 a client in the file are overwritten on the next run (delete the Job to re-run it now).
 
@@ -15,7 +15,9 @@ a client in the file are overwritten on the next run (delete the Job to re-run i
   Client `hub-portal` (hub.lab's oauth2-proxy), confidential, PKCE S256 required. SSO idle
   30 min / max 10 h: the real cap on a hub.lab session (oauth2-proxy's refresh fails once it
   ends). No users in Git: the owner creates theirs with email `owner@lab.xmunoz.dev`, verified.
-- **`contoso`**: fake tenant. Users `ana` (hr, employee), `luis` (finance, employee, developer;
+- **`contoso`**: fake tenant. Business roles are groups (`employee`, `hr`, `finance`, `manager`,
+  `developer`; ADR 0046): every token of a user carries `groups` (names, no path; absent for a user in none),
+  also the ones exchanged for hosted agents, contoso-hr and workflows, and the eval identities'. Users `ana` (hr, employee), `luis` (finance, employee, developer;
   manager of Marta), `marta` (employee, developer), `platform-admin` (the four + `developer` + role
   `platform-admin`: no model budget). `developer` may use `contoso-coder` and lab-gateway's raw aliases.
   `workflow-runner` belongs to the workflow runner's own client `workflows` (timer runs), never a user.

@@ -38,13 +38,15 @@ s.check("the in-cluster Service answers with the public issuer of lab-admin",
 if not started:
     s.bad("realm contoso issues tokens", "couldn't create the smoke's direct-grant copy of lab-cli")
 else:
-    for user, roles in (("marta", "developer,employee"), ("ana", "employee,hr"), ("luis", "developer,employee,finance,manager")):
+    both = {}
+    for user, roles, groups in (("marta", "developer,employee", "developer,employee"), ("ana", "employee,hr", "employee,hr"),
+                                ("luis", "developer,employee,finance,manager", "developer,employee,finance,manager")):
         c = jwt_claims(ct.mint(user))
         aud = c.get("aud") if isinstance(c.get("aud"), list) else [c.get("aud")]
         got = (c.get("iss"), "lab-gateway" in aud, c.get("exp", 0) - c.get("iat", 0),
-               ",".join(sorted(c.get("realm_access", {}).get("roles", []))))
-        s.check(f"{user}'s token: issuer contoso, aud lab-gateway, 5 min, realm roles {roles} only",
-                got == (C_ISSUER, True, 300, roles), str(got))
+               ",".join(sorted(c.get("realm_access", {}).get("roles", []))), ",".join(sorted(c.get("groups", []))))
+        both[user] = s.check(f"{user}'s token: issuer contoso, aud lab-gateway, 5 min, realm roles {roles} only, groups {groups} only",
+                             got == (C_ISSUER, True, 300, roles, groups), str(got))
 
     def exchange(client, audience):
         """RFC 8693 exchange of a fresh token of Marta's: (status, (aud, her sub, <= 5 min) or the error)."""
@@ -58,6 +60,24 @@ else:
     code, got = exchange("lab-gateway-exchange", "contoso-hr")
     swapped = s.check("lab-gateway-exchange swaps Marta's token for aud contoso-hr, her sub, at most 5 min",
                       (code, got) == (200, ("contoso-hr", True, True)), f"{code} {got}")
+    xc = jwt_claims(ct.exchange(ct.mint("marta"))[1].get("access_token", ""))
+    s.check("the token exchanged for contoso-hr carries Marta's groups developer, employee",
+            sorted(xc.get("groups", [])) == ["developer", "employee"], str(xc.get("groups")))
+    # A user in no group: Marta without hers is the case, her own token (above) the control.
+    me = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0].get("id", "")
+    mine = ct.adm("GET", f"/users/{me}/groups") or []
+
+    def membership(method):
+        for g in mine:
+            ct.adm(method, f"/users/{me}/groups/{g['id']}")
+
+    if me and mine:
+        s.on_exit(lambda: membership("PUT"))
+        membership("DELETE")
+    free = jwt_claims(ct.mint("marta"))
+    membership("PUT")
+    s.denial("a user in no group gets a token with no groups", control=both.get("marta") and bool(mine),
+             blocked=bool(free) and not free.get("groups"), why=str(free.get("groups")))
     # A public client may not exchange; contoso-hr is the only audience on offer.
     for client, audience in (("lab-cli", "contoso-hr"), ("lab-gateway-exchange", "account")):
         code, got = exchange(client, audience)

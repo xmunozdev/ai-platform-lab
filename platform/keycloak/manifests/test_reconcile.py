@@ -15,6 +15,7 @@ class Fake:
         self.clients, self.mappers, self.scope, self.sa_roles, self.writes = {}, {}, {}, {}, []
         self.users_touched = False
         self.providers = {}
+        self.groups, self.members = {}, {"marta": ["extra"]}  # group name -> id; username -> its groups
         self.flow = [{"providerId": "client-secret"}, {"providerId": "federated-jwt"}]  # the realm's client authentication flow
 
     def add_client(self, rep, mappers=()):
@@ -36,6 +37,20 @@ class Fake:
                 return self.providers.get(parts[2])
             self.providers[body["alias"]] = body
             return None
+        if parts[0] == "groups":
+            if method == "GET":
+                want = path.split("search=")[1] if "search=" in path else None
+                return [{"name": n, "id": i} for n, i in self.groups.items() if want in (None, n)]
+            self.groups[body["name"]] = "g-" + body["name"]
+            return None
+        if parts[0] == "users" and "groups" in parts:  # /users/<name>/groups[/<gid>]
+            who = self.members.setdefault(parts[1], [])
+            if method == "GET":
+                return [{"name": n} for n in who]
+            who.append(parts[3].removeprefix("g-"))
+            return None
+        if parts[0] == "users" and "exact=true" in path:
+            return [{"id": path.split("username=")[1]}]
         if parts[0] == "users" and "role-mappings" not in path:
             self.users_touched = True
         if parts[0] == "roles":
@@ -101,7 +116,8 @@ REALM = {
         {"clientId": "new-one", "publicClient": True},
     ],
     "scopeMappings": [{"client": "app", "roles": ["employee", "hr"]}],
-    "users": [{"username": "marta"}, {"username": "service-account-app", "serviceAccountClientId": "app", "realmRoles": ["hr"]}],
+    "groups": [{"name": "employee"}, {"name": "hr"}],
+    "users": [{"username": "marta", "groups": ["/employee"]}, {"username": "ana", "groups": ["/employee", "/hr"]}, {"username": "service-account-app", "serviceAccountClientId": "app", "realmRoles": ["hr"]}],
 }
 
 
@@ -128,6 +144,14 @@ class Reconcile(unittest.TestCase):
         self.assertIn("id-not-in-git", self.kc.clients)
         self.assertFalse(self.kc.users_touched)
         self.assertFalse([w for w in self.kc.writes if w[0] == "DELETE" and "/clients/" in w[1] and w[1].count("/") == 2])
+
+    def test_groups_are_created_and_members_added_never_removed(self):
+        reconcile.reconcile(REALM, self.kc)
+        self.assertEqual(sorted(self.kc.groups), ["employee", "hr"])
+        self.assertEqual((self.kc.members["marta"], self.kc.members["ana"]), (["extra", "employee"], ["employee", "hr"]))
+        reconcile.reconcile(REALM, self.kc)
+        self.assertEqual(self.kc.members["marta"], ["extra", "employee"])
+        self.assertFalse([w for w in self.kc.writes if w[0] == "DELETE" and "groups" in w[1]])
 
     def test_a_stale_client_federated_to_an_agents_service_account_is_deleted_and_no_other(self):
         fed = lambda cid, sub: {"clientId": cid, "clientAuthenticatorType": "federated-jwt", "attributes": {"jwt.credential.sub": sub}}
