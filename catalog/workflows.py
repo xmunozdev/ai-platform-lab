@@ -12,7 +12,7 @@ agent's). Writes:
     python3 catalog/workflows.py       # checks the workflow files
 
 A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`, or
-`{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the workflow's own identity, with no role and
+`{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the runner's own client, with no role and
 never offered as a chat model; its steps are tool steps like those after an approval), maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
   agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
@@ -21,7 +21,8 @@ never offered as a chat model; its steps are tool steps like those after an appr
 Texts may carry {{<id>}}, the result of an earlier step, or {{requester}}, {{input}} (the user's message), {{start}} and
 {{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. The steps after an approval run as the
 approver (ADR 0045), so their tools' roles must include the approval's role; a tool marked `afterApproval` (a write)
-runs only there. A scheduled workflow runs as its own identity: realm role and Keycloak client `workflow-<name>`.
+runs only there. A scheduled workflow runs as the runner's client `workflows` (ADR 0045): realm role RUNNER_ROLE, the
+same for every timer, so its tools' roles must include it; adding one changes no realm file.
 """
 import json
 import pathlib
@@ -51,17 +52,11 @@ MARKER = "(approval)"  # in `seen` once an approval step has been passed
 BUILTINS = ["requester", "input", "start", "end"]  # {{name}} in any text
 
 
-def identity(name):
-    """The realm role and Keycloak client of a scheduled workflow: its own identity."""
-    return "workflow-" + name
+RUNNER_ROLE = mcp.WORKFLOW_ROLE  # the realm role of the runner client's own token: what every timer runs as
 
 
 def scheduled(w):
     return isinstance(w["trigger"], dict)
-
-
-def has_identity(w):
-    return scheduled(w)
 
 
 def chat(loaded):
@@ -106,7 +101,7 @@ def load(root=ROOT):
         timer = isinstance(w, dict) and isinstance(w.get("trigger"), dict)
         if not isinstance(w, dict) or set(w) != (KEYS - {"role"} if timer else KEYS):
             fail(file, f"needs exactly {', '.join(sorted(KEYS - {'role'} if timer else KEYS))}"
-                       + (" (a scheduled workflow has no role: it runs as its own identity)" if timer else ""))
+                       + (" (a scheduled workflow has no role: it runs as the runner's client)" if timer else ""))
         if not isinstance(w["description"], str) or not w["description"].strip():
             fail(file, "description must be a sentence")
         if timer:
@@ -119,14 +114,14 @@ def load(root=ROOT):
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
         ids = [MARKER] if timer else []  # a timer's steps all run as the workflow
-        check_steps(file, w["steps"], ids, tools, agents, roles, identity(name), top=True)
+        check_steps(file, w["steps"], ids, tools, agents, roles, RUNNER_ROLE, top=True)
         out[name] = w
     return out
 
 
 def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
     """`seen`: the ids so far, plus MARKER once a step parks the run, or from the start on a timer. From then on the
-    steps run as `me`: the timer's own identity, or the approval's role (the approver)."""
+    steps run as `me`: the runner's role on a timer, or the approval's role (the approver)."""
     if not isinstance(steps, list) or not steps:
         fail(file, "steps must be a non-empty list")
     for st in steps:
@@ -151,7 +146,7 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                            + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
             if after and me not in t["roles"]:
                 fail(file, f"step {st['id']}: {st['tool']} is called "
-                           + (f"as the workflow on a timer: its roles must name {me}" if timer else
+                           + (f"by the runner on a timer: its roles must name {me} (granting it is a catalog change)" if timer else
                               f"as the approver (role {me}): its roles must include {me}"))
             if timer and mcp.after_approval(t):
                 fail(file, f"step {st['id']}: {st['tool']} runs only after an approval (afterApproval)")
@@ -211,7 +206,7 @@ def flat(steps):
 
 def roles(root, w):
     """The realm roles the runner's token needs for this workflow: the user roles its tools need
-    and its own `role` (none for a scheduled workflow: it runs as its own identity)."""
+    and its own `role` (none for a scheduled workflow: it runs as the runner's role)."""
     if scheduled(w):
         return []
     by_name = {t["name"]: t for t in mcp.tools(mcp.load_all(root))}
@@ -229,8 +224,7 @@ def runtime(loaded):
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
                        "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps") if k in w},
-                                                **({"schedule": w["trigger"]["schedule"]} if scheduled(w) else {}),
-                                                **({"identity": identity(n)} if has_identity(w) else {})}
+                                                **({"schedule": w["trigger"]["schedule"]} if scheduled(w) else {})}
                                      for n, w in loaded.items()}},
                       indent=2, ensure_ascii=False) + "\n"
 
@@ -246,8 +240,8 @@ def outputs(root=ROOT):
 # caller's aud {RUNNER} token at Keycloak (its confidential client {RUNNER}, which it signs in to with its pod's
 # service-account token, audience {hosted.ISSUER}: no Secret) for their aud lab-gateway
 # token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
-# approval step the steps run as the workflow's own client; parked runs are kept on a claim. The same pod serves the
-# `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
+# approval step the steps run as the approver, and a timer runs as the runner's own client (role {RUNNER_ROLE}); parked
+# runs are kept on a claim. The same pod serves the `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
 """
     names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
     return {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE)

@@ -38,9 +38,9 @@ WRITE_TOOLS = {"create_branch": "branch", "create_or_update_file": "branch", "pu
 WRITE_BRANCH = "coder/"
 # Tools of the workflows server that change a run's state (ADR 0042): access write, never a workflow step.
 DECISIONS = {"approve", "reject"}
-# A tool of a scheduled workflow's own identity (ADR 0042): every role it names starts with WORKFLOW_ROLE, a
-# realm role only a workflow's client holds, so the gateway never lists or lets through a user's call.
-WORKFLOW_ROLE = "workflow-"
+# The realm role of the workflow runner's own client, which timer runs use (ADR 0045); no user holds it, so a tool
+# whose only role it is is never listed for or let through on a user's call. No other `workflow-*` role exists.
+WORKFLOW_ROLE = "workflow-runner"
 # A tool marked `afterApproval: true` (ADR 0045): only the workflow runner's token (azp WORKFLOW_CLIENT) may
 # call it, as the person who approved the run; nobody's own token and no hosted agent's. The one kind of
 # write outside ADR 0037.
@@ -179,6 +179,8 @@ def load(path, root=ROOT):
         roles = t.get("roles")
         if not roles or not isinstance(roles, list) or not all(isinstance(r, str) and ROLE.match(r) for r in roles):
             raise err("no role: every tool needs roles: [<realm role>, …]", n)
+        if any(r.startswith("workflow-") and r != WORKFLOW_ROLE for r in roles):
+            raise err(f"a timer runs as the runner's role {WORKFLOW_ROLE}: no other workflow-* role", n)
     return s
 
 
@@ -188,10 +190,8 @@ def after_approval(t):
 
 
 def workflow_only(t):
-    """True for a tool nobody's own token may call: after an approval only, or every role a workflow's own."""
-    roles = t.get("roles")
-    return after_approval(t) or (isinstance(roles, list) and bool(roles)
-                                 and all(isinstance(r, str) and r.startswith(WORKFLOW_ROLE) for r in roles))
+    """True for a tool nobody's own token may call: after an approval only, or only the runner's role."""
+    return after_approval(t) or t.get("roles") == [WORKFLOW_ROLE]
 
 
 def load_all(root=ROOT):

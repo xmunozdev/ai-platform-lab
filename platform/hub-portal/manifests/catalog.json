@@ -89,7 +89,7 @@
      "roles": [
       "employee",
       "agent-jira-digest",
-      "workflow-jira-digest"
+      "workflow-runner"
      ]
     },
     {

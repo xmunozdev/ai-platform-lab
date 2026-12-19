@@ -249,10 +249,10 @@ class History(unittest.TestCase):
             self.assertEqual(workflow.Store(d).runs, {})
 
 
-DIGEST = {"workflow-digest": {"name": "digest", "maxSteps": 2, "identity": "workflow-digest", "schedule": "0 2 * * *", "steps": [
+DIGEST = {"workflow-digest": {"name": "digest", "maxSteps": 2, "schedule": "0 2 * * *", "steps": [
     {"id": "updated", "tool": "searchJira", "args": {"jql": "updated >= -1d"}},
     {"id": "banded", "tool": "get_salary_bands"}]}}
-DIGEST_TOKEN = token(["workflow-digest"], "s-wf", "service-account-workflow-digest")
+DIGEST_TOKEN = token(["workflow-runner"], "s-wf", "service-account-workflows")
 
 
 class Scheduled(unittest.TestCase):
@@ -270,15 +270,16 @@ class Scheduled(unittest.TestCase):
                                 ("0 2 5 * 1", mon, True)):  # both day fields given: either matches
             self.assertEqual(workflow.cron_due(expr, at(*when)), due, (expr, when))
 
-    def test_a_timer_run_is_made_as_the_workflows_own_identity_and_recorded_with_its_sub(self):
+    def test_a_timer_run_is_made_as_the_runners_own_client_and_recorded_with_its_sub(self):
         wfs = {"workflow-digest": {**DIGEST["workflow-digest"], "steps": DIGEST["workflow-digest"]["steps"][:1]}}
         [rid] = workflow.run_due(wfs, self.store, only_due=False, post=self.fake)
         self.assertEqual(self.fake.mcp_calls, [(DIGEST_TOKEN, "searchJira", {"jql": "updated >= -1d"})])
         [row] = workflow.history(wfs, self.store)
-        self.assertEqual((row["id"], row["trigger"], row["status"], row["requester"]), (rid, "schedule", "done", "service-account-workflow-digest"))
+        self.assertEqual((row["id"], row["trigger"], row["status"], row["requester"]), (rid, "schedule", "done", "service-account-workflows"))
         self.assertEqual(row["steps"], [{"id": "updated", "kind": "tool searchJira", "status": "done", "result": "ISSUE-1 changed"}])
         self.assertEqual(self.store.runs[rid]["requester"]["sub"], "s-wf")
         self.assertFalse(any("grant_type=urn" in f for f in self.fake.forms))  # no user token was exchanged
+        self.assertTrue(any("grant_type=client_credentials" in f and "client_id=" + workflow.agent.CLIENT_ID in f for f in self.fake.forms))
 
     def test_a_tool_outside_the_workflows_role_is_not_available_and_fails_the_run(self):
         workflow.run_due(DIGEST, self.store, only_due=False, post=self.fake)

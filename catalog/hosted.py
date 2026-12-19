@@ -350,10 +350,10 @@ def audience(name, client=False):
                        "introspection.token.claim": "true"}}
 
 
-def client(name, linked=None, identity=False):
+def client(name, linked=None, own=False):
     """Its confidential client, signed in by its pod's service-account token (no secret); with `linked`,
-    the one client allowed that provider's stored tokens. identity: a workflow's own client (client
-    credentials, its pod being the runner's service account), which gateway and exchange accept."""
+    the one client allowed that provider's stored tokens. own: it also gets a token of its own (client
+    credentials, the workflow runner's timer runs)."""
     c = {
         "clientId": name, "name": f"Hosted {name} agent, on-behalf-of token exchange (confidential)",
         "enabled": True, "protocol": "openid-connect", "publicClient": False, "bearerOnly": False,
@@ -367,11 +367,9 @@ def client(name, linked=None, identity=False):
                        "oidc.ciba.grant.enabled": "false",
                        "external.token.enabled": "true" if linked else "false", "external.token.idp": linked or ""},
         "protocolMappers": [audience("lab-gateway"), audience(EXCHANGE_CLIENT, client=True)]}
-    if identity:
-        c.update(name=f"Workflow identity {name} (client credentials, federated to the runner)",
+    if own:
+        c.update(name=f"Workflow runner {name}: on-behalf-of token exchange, and its own token for timer runs",
                  serviceAccountsEnabled=True)
-        c["attributes"].update({"jwt.credential.sub": f"system:serviceaccount:agents:{workflows.RUNNER}",
-                                "standard.token.exchange.enabled": "false"})
     return c
 
 
@@ -406,28 +404,23 @@ def realm(text, hosted, root):
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
         upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n, h)}, "client")
     flows = workflows.load(root)
-    keep = {workflows.identity(n) for n, w in flows.items() if workflows.has_identity(w)}
-    gone = lambda name: name.startswith(workflows.PREFIX) and name not in keep  # an identity no workflow has any more
+    gone = lambda name: name.startswith(workflows.PREFIX) and name != workflows.RUNNER_ROLE  # a workflow's own, from before
     data["clients"] = [c for c in data["clients"] if not gone(c["clientId"])]
     data["roles"]["realm"] = [r for r in data["roles"]["realm"] if not gone(r["name"])]
     data["users"] = [u for u in data["users"] if not gone(u.get("serviceAccountClientId", ""))]
     data["scopeMappings"] = [dict(m, roles=[r for r in m["roles"] if not gone(r)]) for m in data.get("scopeMappings", [])
                              if not gone(m.get("client", ""))]
-    for n, w in flows.items():
-        if workflows.has_identity(w):  # its own identity: role, client, service account, and the exchange may carry it
-            me = workflows.identity(n)
-            upsert(data["roles"]["realm"], {"name": me, "description": f"Workflow {n}: its own identity"}, "name")
-            upsert(data["clients"], client(me, identity=True), "clientId")
-            upsert(data["users"], {"username": f"service-account-{me}", "enabled": True, "serviceAccountClientId": me,
-                                   "realmRoles": [me]}, "username")
-            upsert(data.setdefault("scopeMappings", []), {"client": me, "roles": [me]}, "client")
-            scope_of = next(m for m in data["scopeMappings"] if m["client"] == EXCHANGE_CLIENT)
-            if me not in scope_of["roles"]:
-                scope_of["roles"].append(me)
-    if flows:  # the workflow runner: one client for every workflow
-        upsert(data["clients"], client(workflows.RUNNER), "clientId")
-        upsert(exchange.setdefault("protocolMappers", []), audience(workflows.RUNNER, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": workflows.RUNNER, "roles": workflows.scope(root, flows)}, "client")
+    if flows:  # the workflow runner: one client for every workflow; its own token (timers) holds RUNNER_ROLE alone
+        me, run = workflows.RUNNER_ROLE, workflows.RUNNER
+        upsert(data["roles"]["realm"], {"name": me, "description": "The workflow runner's own token: timer runs"}, "name")
+        upsert(data["clients"], client(run, own=True), "clientId")
+        upsert(data["users"], {"username": f"service-account-{run}", "enabled": True, "serviceAccountClientId": run,
+                               "realmRoles": [me]}, "username")
+        upsert(exchange.setdefault("protocolMappers", []), audience(run, client=True), "name")
+        upsert(data.setdefault("scopeMappings", []), {"client": run, "roles": workflows.scope(root, flows) + [me]}, "client")
+        scope_of = next(m for m in data["scopeMappings"] if m["client"] == EXCHANGE_CLIENT)
+        if me not in scope_of["roles"]:  # the gateway's exchange (aud of an MCP server) keeps it
+            scope_of["roles"].append(me)
     return dump(data) + "\n"
 
 

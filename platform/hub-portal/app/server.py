@@ -1028,11 +1028,7 @@ async def workflow_post(request):
 
     def make(snap):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
-        me = changes.hosted.workflows.identity(name)
-        grants = sorted(p for p in files if p.startswith("catalog/mcp/"))
-        extra = (f"\n\nIt adds the role and Keycloak client {me} (realm contoso)" + (f" and grants it on tools in {', '.join(grants)}" if grants else "")
-                 + ": the owner approves it.") if me in files.get(changes.hosted.REALM, "") else ""
-        return (f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len([r for r in rows if r['kind']])} step(s)." + extra), files
+        return f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len([r for r in rows if r['kind']])} step(s).", files
     return change(request, lambda what: f"feat(workflows): workflow {name}", make, f"workflow-{name}",
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
 

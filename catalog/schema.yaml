@@ -51,7 +51,7 @@ inventory:  # an agent's or skill's entry in catalog/inventory.yaml
 workflow:  # catalog/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/hosted-agents (ADR 0042)
   description: "What the workflow does, in one sentence."
   role: "Realm role a user needs to run it; others get 403."
-  trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user)."
+  trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user) or {schedule: <cron>} (UTC, as the runner's client, role workflow-runner)."
   maxSteps: "Most steps a run executes (1-20); then it stops with 'Stopped: …'."
   steps: "The steps in order; a failed step ends the run and the rest are skipped."
   steps.id: "Unique name of the step; later texts refer to its result as {{id}}."

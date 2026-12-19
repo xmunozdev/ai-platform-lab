@@ -14,8 +14,7 @@
           }
         }
       ],
-      "schedule": "0 2 * * *",
-      "identity": "workflow-jira-digest"
+      "schedule": "0 2 * * *"
     },
     "workflow-leave-request": {
       "name": "leave-request",

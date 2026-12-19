@@ -1,4 +1,4 @@
-# The nightly Jira digest: a timer run as the workflow's own identity (realm role and client workflow-jira-digest),
+# The nightly Jira digest: a timer run as the runner's own client (realm role workflow-runner),
 # so it only calls tools whose roles name that role. The digest lands in the run history (hub.lab/workflows/runs).
 description: Nightly digest of the Jira issues updated in the last day
 trigger: {schedule: "0 2 * * *"}

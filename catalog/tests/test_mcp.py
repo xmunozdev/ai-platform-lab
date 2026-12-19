@@ -90,8 +90,8 @@ class McpCatalogTests(unittest.TestCase):
         self.rejects("contoso-hr.yaml: tool updateAbsence: write tool",
                      new=TOOL + TOOL.replace("get_my_absences", "updateAbsence"))
 
-    def test_a_workflows_write_tool_is_nobodys_own_and_needs_only_workflow_roles(self):
-        wf = TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-x]")
+    def test_a_workflows_write_tool_is_nobodys_own_and_needs_only_the_runners_role(self):
+        wf = TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-runner]")
         self.edit("catalog/mcp/contoso-hr.yaml", TOOL, wf)
         servers = mcp.load_all(self.tmp)
         self.assertNotIn("book_it", {t["name"] for t in mcp.own_tools(servers)})
@@ -99,14 +99,16 @@ class McpCatalogTests(unittest.TestCase):
         self.assertIn('mcp.tool.name in ["book_it"]', "\n".join(mcp.allowlist(servers)))
         self.setUp()
         self.rejects("tool book_it: access write: only",
-                     new=TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-x, employee]"))
+                     new=TOOL + TOOL.replace("get_my_absences", "book_it").replace("read", "write").replace("[employee]", "[workflow-runner, employee]"))
+        self.setUp()
+        self.rejects("tool get_my_absences: a timer runs as the runner's role workflow-runner", new=TOOL.replace("[employee]", "[employee, workflow-x]"))
 
     def test_no_user_holds_a_workflow_role(self):
         realm = json.loads((ROOT / "platform/keycloak/manifests/realms/contoso.json").read_text())
         holders = [u["username"] for u in realm["users"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in u.get("realmRoles", []))
                    and not u["username"].startswith("service-account-")]
         mapped = [m["client"] for m in realm["scopeMappings"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in m["roles"])]
-        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflow-jira-digest"]))  # the exchange, and the workflow itself
+        self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflows"]))  # the exchange, and the runner itself
 
     def test_rejects_tool_on_two_servers(self):
         self.rejects("contoso-hr.yaml: tool getJiraIssue: also on catalog/mcp/atlassian-rovo.yaml",
