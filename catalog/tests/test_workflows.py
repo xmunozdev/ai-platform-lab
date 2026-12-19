@@ -20,7 +20,6 @@ import mcp  # noqa: E402
 import workflows  # noqa: E402
 
 GOOD = """description: Team absences
-role: manager
 trigger: chat
 maxSteps: 3
 steps:
@@ -41,11 +40,14 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
 
-    def put(self, text, name="other"):
+    def put(self, text, name="other", grant=True):
         (self.tmp / workflows.DIR / f"{name}.yaml").write_text(text)
+        if grant and "trigger: chat" in text and name == "other":  # the manager role may run it
+            roles = (self.tmp / mcp.ROLES).read_text()
+            (self.tmp / mcp.ROLES).write_text(roles.replace("workflows: [team-absences]", "workflows: [team-absences, other]"))
 
-    def rejects(self, text, why, name="other"):
-        self.put(text, name)
+    def rejects(self, text, why, name="other", grant=True):
+        self.put(text, name, grant)
         with self.assertRaises(mcp.CatalogError) as e:
             workflows.load(self.tmp)
         self.assertIn(why, str(e.exception))
@@ -67,7 +69,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])  # not the scheduled one
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
-        self.assertEqual(scope["roles"], ["employee", "hr", "manager", "workflow-runner"])  # the workflows' roles, their tools', the timers'
+        self.assertEqual(scope["roles"], ["hr", "manager", "workflow-runner"])  # the workflows' roles, their tools', the timers'
         own = sorted(n for n in [c["clientId"] for c in realm["clients"]] + [r["name"] for r in realm["roles"]["realm"]] if n.startswith("workflow"))
         self.assertEqual(own, ["workflow-runner", "workflows"])  # no client or role per workflow
         runner = next(c for c in realm["clients"] if c["clientId"] == workflows.RUNNER)
@@ -88,7 +90,7 @@ class WorkflowTests(unittest.TestCase):
         digest = (ROOT / workflows.DIR / "jira-digest.yaml").read_text()
         for bad, why in ((digest.replace("0 2 * * *", "61 2 * * *"), "five cron fields"),
                          (digest.replace("0 2 * * *", "0 2 * *"), "five cron fields"),
-                         (digest.replace("trigger:", "role: employee\ntrigger:"), "has no role"),
+                         (digest.replace("trigger:", "role: employee\ntrigger:"), "needs exactly"),
                          (digest.replace("searchJiraIssuesUsingJql", "get_salary_bands"), "its roles must name workflow-runner"),
                          (digest + "  - id: ask\n    agent: contoso-assistant\n    ask: hi\n", "only tools run"),
                          (digest.replace("updated >= -1d", "{{input}}"), "is not an earlier step or one of requester"),
@@ -122,14 +124,15 @@ class WorkflowTests(unittest.TestCase):
             "rows = [dict(id='approval', kind='approval', target='manager', text='Leave for {{requester}} from {{start}} to {{end}}'),\n"
             "        dict(id='book', kind='tool', target='book_absence', text='employee={{requester}}\\nstart={{start}}\\nend={{end}}\\n"
             "requester={{requester}}\\napprover={{approver}}')]\n"
-            "files = changes.workflow_change(lambda p: open(p).read(), paths, 'leave-request', "
+            "read = lambda p: open(p).read().replace('    workflows: [leave-request]\\n', '') if p == 'catalog/roles.yaml' else open(p).read()\n"
+            "files = changes.workflow_change(read, paths, 'leave-request', "
             "\"Book an employee's leave once a manager has approved it\", 'chat', 'employee', rows, '3')\n"
-            "print(sorted(files)); sys.stdout.write(files['catalog/workflows/leave-request.yaml'])\n")
+            "print(sorted(files)); print(files['catalog/roles.yaml'] == open('catalog/roles.yaml').read()); sys.stdout.write(files['catalog/workflows/leave-request.yaml'])\n")
         out = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
-        listed, _, text = out.stdout.partition("\n")
+        listed, roles_back, text = out.stdout.split("\n", 2)
         self.assertEqual(text, (ROOT / workflows.DIR / "leave-request.yaml").read_text())
-        self.assertEqual(listed, "['catalog/workflows/leave-request.yaml']")  # nothing else changes: the same outputs
+        self.assertEqual((listed, roles_back), ("['catalog/roles.yaml', 'catalog/workflows/leave-request.yaml']", "True"))  # the role's grant, and the same outputs
 
     def test_unknown_tool_agent_step_or_trigger_fails(self):
         self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")
@@ -137,7 +140,13 @@ class WorkflowTests(unittest.TestCase):
         self.rejects(GOOD.replace("    tool: get_team_absences", "    run: rm -rf /"), "one of tool, agent or if")
         self.rejects(GOOD.replace("trigger: chat", "trigger: cron"), "unknown trigger")
         self.rejects(GOOD.replace("get_team_absences", "approve"), "only a person calls it")
-        self.rejects(GOOD.replace("role: manager", "role: wizard"), "not a realm role")
+        self.setUp()  # the grants of the cases above are gone
+        self.rejects(GOOD, "no role in catalog/roles.yaml grants it", grant=False)
+        self.setUp()
+        timer = GOOD.replace("trigger: chat", 'trigger: {schedule: "0 2 * * *"}').replace("get_team_absences", "getJiraIssue").replace(
+            '  - id: summary\n    agent: contoso-assistant\n    ask: "Summarise {{absences}}"\n', "")
+        (self.tmp / mcp.ROLES).write_text((self.tmp / mcp.ROLES).read_text().replace("[team-absences]", "[team-absences, other]"))
+        self.rejects(timer, "a scheduled workflow runs as the runner's client", grant=False)
 
     def test_after_an_approval_the_steps_run_as_the_approver(self):
         # A copy of the leave request: the booking runs as the approver, so its tools need the approval's role.

@@ -14,7 +14,7 @@
 # A hosted agent's `agents` are other hosted agents it calls as tools (`ask_<agent>(query)`, as the
 # same user through lab-gateway, so the callee's role rule, budget and audit apply); one level only.
 # A hosted agent (ADR 0035) adds `hosted: {model: <lab-gateway alias>, maxToolCalls: <1-20>}`,
-# optionally `role` and `linkedAccount` (a realm identity provider whose stored token it fetches; required,
+# optionally `linkedAccount` (a realm identity provider whose stored token it fetches; required,
 # and the only one, when its tools are on a linkedAccount server):
 # `python3 catalog/hosted.py` writes its Deployment, gateway model and Keycloak client.
 agents:
@@ -38,7 +38,7 @@ agents:
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-17
-    hosted: {model: coder, maxToolCalls: 10, role: developer, linkedAccount: github}
+    hosted: {model: coder, maxToolCalls: 10, linkedAccount: github}
   jira-digest:
     owner: ai-platform
     tools: [atlassian:searchJiraIssuesUsingJql, atlassian:getJiraIssue]
@@ -57,7 +57,7 @@ agents:
     risk: limited
     oversight: human-in-the-loop
     reviewed: 2026-12-17
-    hosted: {model: coder, maxToolCalls: 12, role: developer, linkedAccount: github}
+    hosted: {model: coder, maxToolCalls: 12, linkedAccount: github}
 skills:
   cite-sources: {owner: ai-platform, tier: internal}
   web-research: {owner: ai-platform, tier: internal}

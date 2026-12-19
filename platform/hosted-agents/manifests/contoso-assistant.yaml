@@ -43,6 +43,7 @@ spec:
             - {name: AGENT_NAME, value: contoso-assistant}
             - {name: AGENT_MODEL, value: coder}
             - {name: MAX_TOOL_CALLS, value: "8"}
+            - {name: REQUIRED_GROUPS, value: "employee"}
             - {name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}
           ports: [{name: http, containerPort: 8080}]
           resources:

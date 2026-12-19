@@ -16,12 +16,12 @@ import agent  # noqa: E402
 import workflow  # noqa: E402
 from test_agent import jwt  # noqa: E402  (also points agent.py at a fake pod token)
 
-WF = {"workflow-team": {"name": "team", "role": "manager", "maxSteps": 4, "steps": [
+WF = {"workflow-team": {"name": "team", "groups": ["manager"], "maxSteps": 4, "steps": [
     {"id": "absences", "tool": "get_team_absences"},
     {"id": "found", "if": {"step": "absences", "contains": "ABS-"},
      "then": [{"id": "summary", "agent": "contoso-assistant", "ask": "Summarise: {{absences}}"}],
      "else": [{"id": "none", "agent": "contoso-assistant", "ask": "Say nothing to report."}]}]}}
-LEAVE = {"workflow-leave": {"name": "leave", "role": "employee", "maxSteps": 3, "steps": [
+LEAVE = {"workflow-leave": {"name": "leave", "groups": ["employee"], "maxSteps": 3, "steps": [
     {"id": "approval", "approval": {"role": "manager", "text": "Leave for {{requester}} from {{start}} to {{end}}"}},
     {"id": "book", "tool": "book_absence", "args": {
         "employee": "{{requester}}", "start": "{{start}}", "end": "{{end}}", "requester": "{{requester}}", "approver": "{{approver}}"}}]}}
@@ -30,7 +30,7 @@ ASK = [{"role": "user", "content": "Leave from 2027-01-11 to 2027-01-15 please"}
 
 def token(roles, sub="s-marta", name="marta"):
     part = base64.urlsafe_b64encode(json.dumps({"aud": ["contoso-assistant"], "sub": sub, "preferred_username": name,
-                                                "realm_access": {"roles": list(roles)}}).encode()).decode().rstrip("=")
+                                                "groups": list(roles), "realm_access": {"roles": list(roles)}}).encode()).decode().rstrip("=")
     return f"h.{part}.s"
 
 
@@ -216,7 +216,7 @@ class History(unittest.TestCase):
         self.fake = Fake(roles=("employee", "manager"), listed=("get_team_absences", "book_absence"))
 
     def run_as(self, wf, sub, name):
-        claims = {"sub": sub, "preferred_username": name, "realm_access": {"roles": ["employee", "manager"]}}
+        claims = {"sub": sub, "preferred_username": name, "groups": ["employee", "manager"]}
         return workflow.run_started(wf, next(iter(wf)), next(iter(wf.values())), "t", claims, ASK, self.fake, self.store, None)
 
     def mine(self, sub):

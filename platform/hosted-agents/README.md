@@ -2,16 +2,16 @@
 
 Hosted agents (ADRs 0032, 0035, 0038): one runtime, one Deployment, service account and Keycloak client per agent, each an
 OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent
-Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
+Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-coder` (platform role
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `rovo-mcp`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** the hub portal's `/agents/new` form does all of this in one PR (the realm change waits for the owner's `human-approved`); by hand: `catalog/agents/<name>.md`, `catalog/prompts/<name>.md`, an inventory entry with
-  `hosted: {model, maxToolCalls, role?, linkedAccount?}` (`catalog/inventory.yaml`), its `tools` (servers or
+  `hosted: {model, maxToolCalls, linkedAccount?}` (`catalog/inventory.yaml`), a role of `catalog/roles.yaml` listing it in `agents` (who may call it), its `tools` (servers or
   `<server>:<tool>`) in the same entry, then `python3 catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
   `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
   to Keycloak with its pod's service-account token (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
-  `role`, a user without it gets 403 (Open WebUI still lists the model to everyone).
+  a role granting the agent (`agents` in `catalog/roles.yaml`), a user whose token has none of its groups gets 403 (Open WebUI still lists the model to everyone).
 - Gateway route (model `<agent>`, ns `platform`): listeners `http`, `web` and `eval` (CI's eval
   identities; the agent's own calls still go to `http`, so they count against its per-`sub` user
   bucket, not `eval.yaml`'s); the proxy exchanges the caller's `lab-gateway` token (client
@@ -41,7 +41,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
   user's exchanged token, so the callee's role rule, budget and audit records apply under the user's `sub`;
   a user the callee refuses (401/403) gets "Not available to you" and the callee runs nothing. One level: the
   catalog rejects a callee that itself lists `agents`. `agent_tools: {"contoso-coder": false}` drops it.
-- Workflows (ADR 0042): `catalog/workflows/<name>.yaml` (trigger `chat` or `{schedule: "<cron>"}` (no role), steps `tool` / `agent` / `if`, a `role`) is model
+- Workflows (ADR 0042): `catalog/workflows/<name>.yaml` (trigger `chat` or `{schedule: "<cron>"}` (no role), steps `tool` / `agent` / `if`; a role of `catalog/roles.yaml` lists it in `workflows`) is model
   `workflow-<name>` on lab-gateway, served by one runner Deployment `workflows` (`manifests/workflows/workflow.py` on agent.py;
   `python3 catalog/hosted.py` writes its manifests, models and its Keycloak client, federated like an agent's). It exchanges the
   caller's `aud: workflows` token for their lab-gateway token, 403 without the workflow's role, and runs each step as the user: a tool
@@ -59,7 +59,7 @@ Service with OBO). Agents: `contoso-assistant` (everyone), `contoso-coder` (role
 
 ## Gotchas
 - A Deployment with a claim keeps `type: RollingUpdate` with `maxSurge: 0, maxUnavailable: 1`: Flux's dry-run refused a switch to `Recreate` on the live Deployment (its rollingUpdate stays).
-- Timer: a workflow with `trigger: {schedule: "<cron>"}` (five fields, UTC) runs at that minute as the runner's own client `workflows` (realm role `workflow-runner`, shared by every timer; tool steps whose roles name it; granting it a tool is a catalog change, the hub portal's builder grants nothing), has no `role` and is never a chat model; its runs are in the history with trigger `schedule`. A minute missed while the pod is down is not caught up. `kill -USR1 1` in the runner starts every timer workflow now (the smoke). A scheduled workflow has no agent steps (so no model budget to spend). Runs start one after another: a run over a minute long delays the next minute's.
+- Timer: a workflow with `trigger: {schedule: "<cron>"}` (five fields, UTC) runs at that minute as the runner's own client `workflows` (realm role `workflow-runner`, shared by every timer; tool steps whose roles name it; granting it a tool is a catalog change, the hub portal's builder grants nothing), has no role and is never a chat model; its runs are in the history with trigger `schedule`. A minute missed while the pod is down is not caught up. `kill -USR1 1` in the runner starts every timer workflow now (the smoke). A scheduled workflow has no agent steps (so no model budget to spend). Runs start one after another: a run over a minute long delays the next minute's.
 - Webhook: `trigger: {webhook: jira}` (`catalog/workflows/jira-triage.yaml`) runs on a signed POST to `api.lab/hooks/<name>` as the same client and role as a timer, tool steps only, `{{issue}}` the new issue's key. The runner checks `X-Hub-Signature: sha256=<HMAC-SHA256 of the raw body>` with Secret `workflow-<name>-hook` (key `secret`, made by the owner; without it every request is 401), answers 202 at once, runs one delivery per `X-Atlassian-Webhook-Identifier` (kept 30 days) and ignores events other than `jira:issue_created`. Its port 8082 serves only `/hooks/<name>`; public-gateway's route sends only POST `/hooks/` there, and only that proxy's NetworkPolicy reaches the port. Rotating the key: replace the Secret (the pod sees it within a minute).
 - History: every run is kept 30 days on the claim (trigger, steps with status and result, requester, approver). `my_runs` lists the
   caller's own; `GET :8081/runs` lists all, for the hub portal pod only (NetworkPolicy). Results are stored as the steps returned them, so confidential tool output (HR data) is kept 30 days and shown to the portal's owner.

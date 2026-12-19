@@ -299,12 +299,12 @@ s.denial("an unknown role on a catalog tool is refused with a message and opens 
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown role not-a-realm-role" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="a valid budget change opened no PR")
 before = len(writes())
-r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role=hr&cap=6&skills=absence-summary"
+r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role=hr-partner&cap=6&skills=absence-summary"
          "&tools=contoso-hr%3Aget_my_absences&agents=contoso-coder")
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-         and {"catalog/agents/hr-helper.md", "catalog/inventory.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
+         and {"catalog/agents/hr-helper.md", "catalog/inventory.yaml", "catalog/roles.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
               "platform/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
@@ -314,10 +314,10 @@ r = post("/agents", "name=gh-planner&purpose=Plans+GitHub+work&model=fast&role=d
          "&tools=github%3Asearch_pull_requests&tools=web-search")
 inv = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "catalog/inventory.yaml"]
 s.check("an agent built with GitHub tools gets the user's linked GitHub account",
-        r is not None and r.st == 200 and len(inv) == 1 and "role: developer, linkedAccount: github}" in inv[0],
+        r is not None and r.st == 200 and len(inv) == 1 and "linkedAccount: github}" in inv[0],
         f"{r.brief() if r else 'no session'}; inventory written {len(inv)}")
 before = len(writes())
-r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&cap=4&tools=github%3Aget_me")
+r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&role=employee&cap=4&tools=github%3Aget_me")
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "can never carry" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")

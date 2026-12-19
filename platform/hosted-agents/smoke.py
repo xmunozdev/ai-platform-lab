@@ -262,7 +262,7 @@ s.denial("Marta asking contoso-coder, which lists no absence skill, gets no get_
          control=marta_gw and called0 == "get_my_absences",
          blocked=code == 200 and "get_my_absences" not in (called or "").split(","), why=f"HTTP {code}, tools {called!r}")
 code, _, _ = coder("ana", "Use web_search for: kubernetes release")
-s.denial("Ana (no developer role) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
+s.denial("Ana (not in group developer) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
 # Ana may not call a raw alias (platform/agentgateway's smoke), but the agent's own coder call for her is allowed.
 code, answer = ask(ct.mint("ana"), "Reply with one word: ok", pod=client, url=GW + "/chat/completions")[:2]
 s.check("Ana's contoso-assistant call on listener http answers (its coder call, azp the agent, is allowed)",
@@ -431,7 +431,7 @@ luis_flow = s.check("a manager's workflow-team-absences reads the team's absence
                     code == 200 and "- absences (tool get_team_absences): done" in answer
                     and "- summary (agent contoso-assistant): done" in answer, f"HTTP {code}: {str(answer)[-200:]}")
 marta_flow = flow(ct.mint("marta"))
-s.denial("Marta (no manager role) asking workflow-team-absences gets 403", control=luis_flow,
+s.denial("Marta (not in group manager) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
 # A leave request waits for a manager: Marta asks, the runner restarts, Luis approves, and the booking (made as Luis,

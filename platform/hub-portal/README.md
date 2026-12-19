@@ -37,21 +37,21 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
   `platform/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
   line, and one condition block per override on a realm-contoso user's username, added above the
-  `# Users` comment or removed) and a realm-contoso role on a catalog tool
-  (`/mcp`: its `catalog/mcp/*.yaml` line plus every output of `catalog/mcp.py`, which is in the image
+  `# Users` comment or removed) and a platform role on a catalog tool
+  (`/mcp`: the role's `tools` in `catalog/roles.yaml` plus every output of `catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR.
   Creating something is a "New …" button in the page header that opens its own page (`/agents/new`, `/skills/new`);
   changing an existing value is a compact inline form next to it. Both end in "Open a PR".
   The skill form (`/skills/new`, posting to `/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
   its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
-  The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a role, or a cron on a timer) and up to 8 ordered
-  steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml` and every
-  output of `catalog/hosted.py`; a timer's tools (and an approval's followers) get the workflow's own role in their catalog file. The realm changes
-  (a client), so the PR waits for `human-approved`. Conditions (`if`) and editing a workflow are not in the form.
+  The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a platform role of `catalog/roles.yaml`, or a cron on a timer) and up to 8 ordered
+  steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml`, the role's `workflows` line and every
+  output of `catalog/hosted.py`; a timer's tools (and an approval's followers) get the workflow's own role in their catalog file. The realm changes only when its tools
+  need a user role the runner's scope lacks (a client or scope), and then the PR waits for `human-approved`. Conditions (`if`) and editing a workflow are not in the form.
   The skill form opens no realm change, so its PR automerges; no agent lists the skill until the agent form or a change does.
-  The agent builder (`/agents/new`): name, purpose, model alias, role, skills, tools, sub-agents and tool-call
-  cap become the agent file, prompt and inventory entry, then every output of `catalog/mcp.py` and
+  The agent builder (`/agents/new`): name, purpose, model alias, platform role, skills, tools, sub-agents and tool-call
+  cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `catalog/mcp.py` and
   `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
   a tool the role can never carry, is refused before any PR. Tools on a linked-account server (GitHub) give the agent
   that `linkedAccount`; tools of two different ones are refused. The realm changes, so the PR waits for `human-approved`. A post whose

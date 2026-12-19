@@ -1,7 +1,6 @@
 # Workflow team-absences (ADR 0042): a manager's team absences, then a short summary. Runs as the
 # user who asks, as model workflow-team-absences. Edit this file, then run `python3 catalog/hosted.py`.
 description: Read the manager's team absences and summarise them
-role: manager
 trigger: chat
 maxSteps: 4
 steps:

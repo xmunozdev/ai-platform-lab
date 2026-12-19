@@ -36,7 +36,7 @@
     {% if a.kind == "hosted" %}
     <dt>Live state</dt><dd>{{ a.rollout }}</dd>
     <dt>Use it in</dt><dd>{% for where, what in a.surfaces %}{{ where }}: <code>{{ what }}</code>{% if not loop.last %} · {% endif %}{% endfor %}</dd>
-    <dt>Who can use it</dt><dd>{% if a.role %}role <code>{{ a.role }}</code> (others get 403){% else %}every signed-in employee{% endif %}</dd>
+    <dt>Who can use it</dt><dd>groups <code>{{ a.groups | join(", ") }}</code> (others get 403)</dd>
     {% endif %}
     <dt>Model alias</dt><dd>{{ a.model }}</dd>
     <dt>Identity</dt><dd>{{ a.identity }}</dd>

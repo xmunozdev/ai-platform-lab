@@ -1,6 +1,6 @@
 """The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
 One Deployment per agent (catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
-AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_ROLE (optional) the realm role a
+AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_GROUPS (optional, comma-separated) the groups one of which a
 user needs (else 403, read from the token Keycloak's exchange returns). LINKED_ACCOUNT (optional) is
 a realm identity provider: after the exchange the agent fetches the user's stored token for it
 (Keycloak's Identity Brokering API V2, POST /broker/<alias>/token as its own client and with the
@@ -54,7 +54,7 @@ CLIENT_ID = os.environ["AGENT_NAME"]
 CLIENT_TOKEN_FILE = os.environ.get("CLIENT_TOKEN_FILE", "/var/run/secrets/keycloak/token")
 MODEL = os.environ.get("AGENT_MODEL", "coder")
 MAX_TOOL_CALLS = int(os.environ.get("MAX_TOOL_CALLS", "8"))
-REQUIRED_ROLE = os.environ.get("REQUIRED_ROLE", "")
+REQUIRED_GROUPS = [g for g in os.environ.get("REQUIRED_GROUPS", "").split(",") if g]
 LINKED_ACCOUNT = os.environ.get("LINKED_ACCOUNT", "")
 LINK_ANSWER = os.environ.get("LINK_ANSWER", f"Link {LINKED_ACCOUNT} in your Keycloak account.")
 BROKER_URL = TOKEN_URL.replace("/protocol/openid-connect/token", f"/broker/{LINKED_ACCOUNT}/token")
@@ -78,7 +78,7 @@ class Refused(Exception):
 
 
 class Forbidden(Exception):
-    """The caller lacks the agent's REQUIRED_ROLE (→ 403)."""
+    """The caller lacks a group of the agent's REQUIRED_GROUPS (→ 403)."""
 
 
 class Upstream(Exception):
@@ -146,9 +146,9 @@ def exchange(subject_token, post=http):
         tok = None
     if not tok:
         raise Upstream(f"token endpoint answered {code}")
-    # Keycloak's own answer: its realm roles are the user's (within this client's scope).
-    if REQUIRED_ROLE and REQUIRED_ROLE not in (claims(tok).get("realm_access") or {}).get("roles", []):
-        raise Forbidden(f"role {REQUIRED_ROLE} is required")
+    # Keycloak's own answer: its groups are the user's.
+    if REQUIRED_GROUPS and not set(REQUIRED_GROUPS) & set(claims(tok).get("groups") or []):
+        raise Forbidden(f"a group of {', '.join(REQUIRED_GROUPS)} is required")
     return tok
 
 

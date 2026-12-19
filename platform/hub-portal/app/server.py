@@ -177,7 +177,7 @@ def agents(cat, items, models, limits, deployments=None):
                      "ready": ready, "rollout": detail,
                      "model": h.get("model", "-"), "tools": [t["name"] for t in tools_of(name)],
                      "catalogued": True, "skills": h.get("skills", []), "maxToolCalls": h.get("maxToolCalls", "-"),
-                     "role": h.get("role", ""), "linkedAccount": h.get("linkedAccount", ""),
+                     "groups": h.get("groups", []), "linkedAccount": h.get("linkedAccount", ""),
                      "identity": "the signed-in user's (token exchange)",
                      "surfaces": [("Contoso chat", f"model {name}"), ("OpenCode", f"lab/{name}")],
                      "budget": ["the signed-in user's daily model tokens (Users)"]})
@@ -976,18 +976,18 @@ async def role_post(request):
 
 
 def build_options(files):
-    """What the agent form offers: realm roles, skills (the inventory's), the catalog's tools as
+    """What the agent form offers: platform roles, skills (the inventory's), the catalog's tools as
     `<server>:<tool>` with their roles, and the hosted agents that call no agent (one level only)."""
     inv = yaml.safe_load(files[changes.mcp.INVENTORY]) or {}
     cat = catalog()
-    return {"roles": sorted(r for r in changes.realm_roles(files.get) if not r.startswith("agent-")), "skills": sorted(inv.get("skills") or {}),
+    return {"roles": changes.platform_roles(files.get), "skills": sorted(inv.get("skills") or {}),
             "models": sorted(changes.hosted.ALIASES),
             "tools": [(f"{s['target']}:{t['name']}", s["title"], t["roles"]) for s in cat["servers"] for t in s["tools"]],
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a and not a["hosted"].get("agents"))}
 
 
 def agent_new_page(request):
-    options, error = main_files(build_options, changes.mcp.INVENTORY, changes.REALM_FILE)
+    options, error = main_files(build_options, changes.mcp.INVENTORY, changes.mcp.ROLES)
     return page(request, "build.html", options=options, error=error, cap_max=changes.MAX_CAP)
 
 
@@ -999,7 +999,7 @@ async def agent_post(request):
     def make(snap):
         files = changes.agent_change(snap.read, snap.blobs, name, one("purpose"), one("model"), one("role"),
                                      f.get("skills", []), f.get("tools", []), f.get("agents", []), one("cap"))
-        return (f"New hosted agent {name}: {' '.join(one('purpose').split())} Model {one('model')}, role {one('role') or 'none'}, "
+        return (f"New hosted agent {name}: {' '.join(one('purpose').split())} Model {one('model')}, role {one('role')}, "
                 f"at most {one('cap')} tool calls.\n\nIt adds a Keycloak client (realm contoso): the owner approves it."), files
     return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}", changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
@@ -1007,14 +1007,15 @@ async def agent_post(request):
 def workflow_options(files):
     """What the workflow form offers: roles of users, the catalog's tools by name with their roles, the hosted agents."""
     cat = catalog()
-    return {"roles": sorted(r for r in changes.realm_roles(files.get) if not r.startswith(("agent-", "workflow-"))),
+    return {"roles": changes.platform_roles(files.get),
+            "approvers": sorted(r for r in changes.realm_roles(files.get) if not r.startswith(("agent-", "workflow-"))),
             "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
                              if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a), "rows": range(changes.MAX_STEPS)}
 
 
 def workflow_new_page(request):
-    options, error = main_files(workflow_options, changes.REALM_FILE)
+    options, error = main_files(workflow_options, changes.REALM_FILE, changes.mcp.ROLES)
     return page(request, "workflow_new.html", options=options, error=error)
 
 

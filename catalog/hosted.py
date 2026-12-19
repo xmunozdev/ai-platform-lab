@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hosted agents from the catalog: an agent file (catalog/agents/<name>.md), its prompt
 (catalog/prompts/<name>.md) and an inventory entry with `hosted: {model, maxToolCalls}`, an
-optional `role`, the realm role a user needs (else the runtime answers 403) (ADR 0035), and an
 optional `linkedAccount`, the alias of a realm identity provider whose stored token the agent
-fetches per run (only that agent's client may: Keycloak's Identity Brokering API V2).
+fetches per run (only that agent's client may: Keycloak's Identity Brokering API V2). Who may call it
+is a role of catalog/roles.yaml listing it in `agents` (else the runtime answers 403, ADRs 0035, 0046).
 Every hosted agent runs the one runtime (platform/hosted-agents/manifests/agent.py) as its own
 Deployment, its own service account and its own Keycloak client, which it signs in to with its pod's
 service-account token (federated client authentication, ADR 0040): no client Secret. Writes:
@@ -53,7 +53,7 @@ LINKED_ACCOUNTS_URL = "https://auth.lab.xmunoz.dev/realms/contoso/account/accoun
 
 def agents(root=ROOT):
     """{name: hosted settings} of the inventory's hosted agents, validated."""
-    out = {}
+    out, roles = {}, mcp.load_roles(root)
     hosted = {n: e for n, e in mcp.load_inventory(root)["agents"].items() if "hosted" in e}
     if hosted and K8S_PROVIDER not in identity_providers(root):
         raise mcp.CatalogError(f"{REALM}: no identity provider {K8S_PROVIDER!r}, which signs the hosted agents in")
@@ -64,12 +64,13 @@ def agents(root=ROOT):
         where = f"{mcp.INVENTORY}: agent {name}: hosted"
         if not NAME.match(name) or len(name) > 40:
             raise mcp.CatalogError(f"{where}: the name must be lowercase words joined by '-', ≤ 40 chars")
-        if not isinstance(h, dict) or set(h) - {"role", "linkedAccount"} != {"model", "maxToolCalls"}:
-            raise mcp.CatalogError(f"{where}: needs model and maxToolCalls, and optionally role and linkedAccount")
+        if not isinstance(h, dict) or set(h) - {"linkedAccount"} != {"model", "maxToolCalls"}:
+            raise mcp.CatalogError(f"{where}: needs model and maxToolCalls, and optionally linkedAccount (who may call it is catalog/roles.yaml)")
         if "linkedAccount" in h and h["linkedAccount"] not in identity_providers(root):
             raise mcp.CatalogError(f"{where}: linkedAccount {h['linkedAccount']!r} is not an identity provider in {REALM}")
-        if "role" in h and h["role"] not in realm_roles(root):
-            raise mcp.CatalogError(f"{where}: role {h['role']!r} is not a realm role in {REALM}")
+        by, groups = mcp.granted(roles, "agents", name)
+        if not groups:
+            raise mcp.CatalogError(f"{where}: no role in {mcp.ROLES} grants it (a role lists it in `agents`)")
         if h["model"] not in ALIASES:
             raise mcp.CatalogError(f"{where}: model {h['model']!r} is not one of {sorted(ALIASES)}")
         if type(h["maxToolCalls"]) is not int or not 1 <= h["maxToolCalls"] <= 20:
@@ -80,7 +81,10 @@ def agents(root=ROOT):
         cap = CAP_LINE.search(prompt.read_text())
         if cap and int(cap.group(1)) != h["maxToolCalls"]:
             raise mcp.CatalogError(f"{where}: the prompt says {cap.group(1)} tool calls, maxToolCalls is {h['maxToolCalls']}")
-        out[name] = h
+        out[name] = {**h, "groups": groups}
+    stray = sorted({a for r in roles.values() for a in r["agents"]} - set(out))
+    if stray:
+        raise mcp.CatalogError(f"{mcp.ROLES}: agents: {', '.join(stray)} is no hosted agent of {mcp.INVENTORY}")
     return out
 
 
@@ -94,11 +98,10 @@ def identity_providers(root):
             for p in json.loads((root / REALM).read_text()).get("identityProviders", [])}
 
 
-def scope(root, name, h):
-    """The realm roles an agent's exchanged user token may carry: the user roles its tools need,
-    and its own `role`."""
+def scope(root, name):
+    """The realm roles an agent's exchanged user token may carry: the user roles its tools need."""
     need = {r for t in mcp.tools(mcp.load_all(root)) if name in t.get("agents", []) for r in t["roles"]}
-    return [r for r in ROLES if r in need] + ([h["role"]] if h.get("role") else [])
+    return [r for r in ROLES if r in need]
 
 
 def agent_servers(root, name):
@@ -213,7 +216,7 @@ spec:
             - {{name: PYTHONDONTWRITEBYTECODE, value: "1"}}
             - {{name: PYTHONUNBUFFERED, value: "1"}}
             - {{name: AGENT_NAME, value: {name}}}
-{agent_env}{f"            - {{name: REQUIRED_ROLE, value: {h['role']}}}" + chr(10) if h.get("role") else ""}{link_env}            - {{name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}}{state_env}
+{agent_env}{f'            - {{name: REQUIRED_GROUPS, value: "{",".join(h["groups"])}"}}' + chr(10) if h.get("groups") else ""}{link_env}            - {{name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}}{state_env}
           ports: [{{name: http, containerPort: 8080}}{history_port}{hook_port}]
           resources:
             requests: {{cpu: 10m, memory: 32Mi}}
@@ -422,7 +425,7 @@ def realm(text, hosted, root):
     for n, h in hosted.items():
         upsert(data["clients"], client(n, h.get("linkedAccount")), "clientId")
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n, h)}, "client")
+        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n)}, "client")
     flows = workflows.load(root)
     gone = lambda name: name.startswith(workflows.PREFIX) and name != workflows.RUNNER_ROLE  # a workflow's own, from before
     data["clients"] = [c for c in data["clients"] if not gone(c["clientId"])]

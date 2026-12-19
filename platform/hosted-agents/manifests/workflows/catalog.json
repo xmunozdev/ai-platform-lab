@@ -4,6 +4,7 @@
     "workflow-jira-digest": {
       "name": "jira-digest",
       "description": "Nightly digest of the Jira issues updated in the last day",
+      "groups": [],
       "maxSteps": 2,
       "steps": [
         {
@@ -19,6 +20,7 @@
     "workflow-jira-triage": {
       "name": "jira-triage",
       "description": "Reads each newly created Jira issue and keeps it in the run history for triage",
+      "groups": [],
       "maxSteps": 1,
       "steps": [
         {
@@ -34,7 +36,9 @@
     "workflow-leave-request": {
       "name": "leave-request",
       "description": "Book an employee's leave once a manager has approved it",
-      "role": "employee",
+      "groups": [
+        "employee"
+      ],
       "maxSteps": 3,
       "steps": [
         {
@@ -60,7 +64,9 @@
     "workflow-team-absences": {
       "name": "team-absences",
       "description": "Read the manager's team absences and summarise them",
-      "role": "manager",
+      "groups": [
+        "manager"
+      ],
       "maxSteps": 4,
       "steps": [
         {

@@ -1,6 +1,5 @@
 # Workflow leave-request (ADR 0042). Edit this file, then run `python3 catalog/hosted.py`.
 description: Book an employee's leave once a manager has approved it
-role: employee
 trigger: chat
 maxSteps: 3
 steps:

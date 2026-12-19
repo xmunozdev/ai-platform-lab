@@ -11,8 +11,8 @@ agent's). Writes:
     python3 catalog/hosted.py          # rewrites everything generated from the catalog, these too
     python3 catalog/workflows.py       # checks the workflow files
 
-A workflow file: description, role (the realm role a user needs; others get 403), trigger (`chat`, or
-`{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the runner's own client, with no role and
+A workflow file: description, trigger (`chat`, or
+`{schedule: "<cron>"}`: five fields, UTC, runs on the timer as the runner's own client, with no caller (catalog/roles.yaml grants it to nobody) and
 never offered as a chat model; its steps are tool steps like those after an approval; or `{webhook: jira}`: a signed
 POST to api.lab/hooks/<name> starts it the same way, with {{issue}} the new issue's key), maxSteps (1-20: the run stops after that many steps) and steps, each with an `id` and one of
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
@@ -40,7 +40,7 @@ OUT = "platform/hosted-agents/manifests/workflows"
 RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak client
 STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
-KEYS = {"description", "role", "trigger", "maxSteps", "steps"}
+KEYS = {"description", "trigger", "maxSteps", "steps"}
 TRIGGERS = ["chat", "schedule"]
 HOOK_SOURCES = ["jira"]  # `{webhook: <source>}`: who signs the POSTs (Jira Cloud: X-Hub-Signature, HMAC-SHA256 of the body)
 HOOK_PORT = 8082  # the runner's port for /hooks/<name>, and nothing else
@@ -109,6 +109,7 @@ def load(root=ROOT):
     tools = {t["name"]: t for t in mcp.tools(servers)}
     agents = set(hosted.agents(root))
     roles = hosted.realm_roles(root)
+    platform = mcp.load_roles(root)
     out = {}
     for path in sorted((root / DIR).glob("*.yaml")):
         file, name = path.name, path.stem
@@ -116,9 +117,8 @@ def load(root=ROOT):
         if not NAME.match(name) or len(name) > 40:
             fail(file, "the name must be lowercase words joined by '-', ≤ 40 chars")
         timer = isinstance(w, dict) and isinstance(w.get("trigger"), dict)
-        if not isinstance(w, dict) or set(w) != (KEYS - {"role"} if timer else KEYS):
-            fail(file, f"needs exactly {', '.join(sorted(KEYS - {'role'} if timer else KEYS))}"
-                       + (" (a scheduled workflow has no role: it runs as the runner's client)" if timer else ""))
+        if not isinstance(w, dict) or set(w) != KEYS:
+            fail(file, f"needs exactly {', '.join(sorted(KEYS))} (who may run it is catalog/roles.yaml)")
         if not isinstance(w["description"], str) or not w["description"].strip():
             fail(file, "description must be a sentence")
         if timer:
@@ -130,13 +130,19 @@ def load(root=ROOT):
                 fail(file, "trigger must be chat, {schedule: \"<five cron fields>\"} (e.g. \"0 2 * * *\", UTC) or {webhook: jira}")
         elif w["trigger"] not in TRIGGERS[:1]:
             fail(file, f"unknown trigger {w['trigger']!r} (chat, {{schedule: <cron>}} or {{webhook: jira}})")
-        if not timer and w["role"] not in roles:
-            fail(file, f"role {w['role']!r} is not a realm role in {hosted.REALM}")
+        by, groups = mcp.granted(platform, "workflows", name)
+        if timer and groups:
+            fail(file, f"a scheduled workflow runs as the runner's client: {', '.join(by)} can't grant it")
+        if not timer and not groups:
+            fail(file, f"no role in {mcp.ROLES} grants it (a role lists it in `workflows`)")
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
         ids = ([MARKER] + ([HOOK] if webhook(w) else [])) if timer else []  # a timer's or webhook's steps all run as the workflow
         check_steps(file, w["steps"], ids, tools, agents, roles, RUNNER_ROLE, top=True)
-        out[name] = w
+        out[name] = {**w, "groups": groups}
+    stray = sorted({x for r in platform.values() for x in r["workflows"]} - set(out))
+    if stray:
+        fail("roles.yaml", f"workflows: {', '.join(stray)} is no workflow file")
     return out
 
 
@@ -228,12 +234,12 @@ def flat(steps):
 
 def roles(root, w):
     """The realm roles the runner's token needs for this workflow: the user roles its tools need
-    and its own `role` (none for a scheduled workflow: it runs as the runner's role)."""
+    (none for a scheduled workflow: it runs as the runner's role)."""
     if scheduled(w):
         return []
     by_name = {t["name"]: t for t in mcp.tools(mcp.load_all(root))}
     need = {r for st in flat(w["steps"]) if "tool" in st for r in by_name[st["tool"]]["roles"]}
-    return [r for r in mcp.USER_ROLES if r in need] + [w["role"]]
+    return [r for r in mcp.USER_ROLES if r in need]
 
 
 def scope(root, loaded):
@@ -245,7 +251,7 @@ def scope(root, loaded):
 def runtime(loaded):
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
-                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "role", "maxSteps", "steps") if k in w},
+                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "groups", "maxSteps", "steps") if k in w},
                                                 **({"schedule": w["trigger"]["schedule"]} if scheduled(w) and not webhook(w) else {}),
                                                 **({"webhook": webhook(w)} if webhook(w) else {})}
                                      for n, w in loaded.items()}},

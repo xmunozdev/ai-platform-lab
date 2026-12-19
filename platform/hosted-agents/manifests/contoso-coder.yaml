@@ -45,7 +45,7 @@ spec:
             - {name: AGENT_NAME, value: contoso-coder}
             - {name: AGENT_MODEL, value: coder}
             - {name: MAX_TOOL_CALLS, value: "10"}
-            - {name: REQUIRED_ROLE, value: developer}
+            - {name: REQUIRED_GROUPS, value: "developer"}
             - {name: LINKED_ACCOUNT, value: github}
             - {name: LINK_ANSWER, value: "Link GitHub: https://auth.lab.xmunoz.dev/realms/contoso/account/account-security/linked-accounts"}
             - {name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}
