@@ -49,6 +49,16 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   MCP gateway that enforces the allowlist and binds the tenant. Shared identity is the honest
   interim until per-user OBO.
 
+## Phase 5 — Identity (2026-12-12)
+- The gateway validates JWTs offline against Keycloak's JWKS: no JWKS → fail closed; revocation
+  and key rotation lag up to 5 minutes. Offline validation trades instant revocation for speed.
+- Both touchpoints (OpenCode and the web chat) act as the user, so one `sub` carries one budget
+  and one trace everywhere; a shared chat credential would have hidden who did what.
+- A public admin console is protected by its login (password, TOTP, lockout), not the network;
+  a lockout can be used to lock the owner out for a while, so a break-glass account matters.
+- **Takeaway:** identity is the user's token end to end, like Entra tokens through APIM; every
+  shortcut (shared keys, a forwarded token) loses the user or widens the blast radius.
+
 ## Phase 6 — MCP gateway (2026-12-05)
 - Three authorization levels, each tested with a denial: the gateway hides and blocks tools by
   role (CEL), token exchange narrows the token to one server, the server filters by subject.
@@ -62,7 +72,25 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
 - **Takeaway:** tools sit behind the same front door as models, with the user's identity carried
   end to end and enforced at the gateway and again at the server.
 
-## Phase 9 — Evals and governance (open)
+## Phase 7 — Catalog (2026-12-16)
+- The catalog is code: one reviewed PR per tool change generates gateway targets, role rules and
+  agent tool lists, and `check.sh` fails on a stale generated file. A registry product wasn't
+  needed until it could feed the gateway.
+- A hosted agent keeps the user through two token exchanges (two-hop OBO); forwarding the user's
+  gateway token would let any holder replay it with another prompt.
+- A chat's own instructions are preferences, never rules: only tools, roles and budgets hold
+  whatever the text says.
+- **Takeaway:** like API Center/APIOps: the inventory, the policy and the agent definitions come
+  from one source, so they can't disagree.
+
+## Phase 8 — Autonomous agent (2026-12-07)
+- An unattended agent has its own client and role (client credentials), like a service principal
+  with an app role: traces name the agent, and it never borrows a person's rights.
+- kagent 0.10.x has no A2A auth, so the NetworkPolicy is the boundary; a per-`sub` budget and a
+  step cap stop a runaway loop.
+- **Takeaway:** human-on-the-loop needs identity, budget and a step cap, not just a prompt.
+
+## Phase 9 — Evals and governance (2026-12-16)
 - First AI inventory review: every agent kept its purpose, risk and oversight. Reading HR data
   by role isn't an employment decision, so the assistant is limited risk, not high; the
   unattended agent is human-on-the-loop (traces, budget, step cap), not in the loop. The review
@@ -74,3 +102,50 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   doesn't exist"). Free tiers limit tokens per minute, so the judge waits and retries on 429.
 - **Takeaway:** an LLM judge is a model too: measure it against human labels before it gates
   anything, and per answering model, because the alias fails over.
+
+## Phase 10 — Hub portal (2026-12-15)
+- The portal changes the platform only by opening PRs: slower than a button, but every change is
+  reviewed, checked and applied by Flux. Its GitHub write credential is the thing to guard.
+- Forms validate with the same code as `check.sh`, so a form can't open a PR CI would refuse.
+- **Takeaway:** an internal developer portal is a front end to GitOps, not a second control plane.
+
+## Phase 11 — Coding agent (2026-12-16)
+- Hosted agents share one runtime, each with its own client: a new agent costs one small pod.
+- The coding agent writes as the user and only through PRs from `coder/` branches, never merges;
+  branch protection on the default branch stays the repo owner's job.
+- **Takeaway:** let an agent propose, and keep the merge with a person.
+
+## Phase 11a — Composable agents (2026-12-17)
+- An agent lists its tools, skills and agents; servers don't list their agents, so adding a tool
+  to one agent touches one line.
+- Agents sign in with their pod's service-account token (federated client authentication): no
+  Secret per agent, but a read token works until it expires.
+- One agent asking another widens what an injected page can reach; the user's role and the
+  `coder/` branch rule still bound it.
+- **Takeaway:** like Entra workload identity federation: no stored secrets, short-lived tokens.
+
+## Phase 11b — Design tool (Penpot) (2026-12-18)
+- A SaaS without user OAuth gets one service identity, pinned to one team over fake data; the
+  gateway's trace still names the user even when the SaaS audit shows one account.
+- **Takeaway:** when the vendor can't do OBO, narrow the service identity and audit at the gateway.
+
+## Phase 12 — Audit trail (2026-12-15)
+- The audit trail is the gateway's access log: no new pod, one record per call. Calls that skip the
+  gateway leave none, so NetworkPolicies must keep it the only path.
+- **Takeaway:** one choke point gives audit for free; any bypass is an audit gap.
+
+## Phase 13 — Guardrails (2026-12-17)
+- Block high-risk data (cards, IBANs, DNI/NIE), mask the rest, withhold injected tool results so
+  the run goes on. The webhook fails closed, so it sits on every model call's path.
+- Pattern rules miss paraphrased injections; prompts stay the second defence.
+- **Takeaway:** like Prompt Shields and PII detection behind APIM: guardrails are a gateway
+  policy, measured by what they let through and what they wrongly stop.
+
+## Phase 13b — Workflows (2026-12-19)
+- Workflows are code run by one small runner; each step goes through the gateway's role rules,
+  budget and audit like any other call.
+- Workflows act as people (the requester, then the approver); only timers and webhooks use the
+  runner's identity, so a new workflow never changes the realm.
+- GitOps can't always change a live object's shape: Flux's dry-run refused switching the runner's
+  Deployment to `Recreate`, so a pod with a volume claim rolls with no surge instead.
+- **Takeaway:** like Copilot Studio agent flows: approvals are an identity hand-off, not a flag.
