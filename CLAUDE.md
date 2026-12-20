@@ -47,7 +47,8 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
 
 ## Workflow
 
-Issues: `ready` → `/implement <n>` (or `/nightly`) → PR → Automerge → Flux. `blocked` = one
+Issues: `ready` → `/implement <n>` (or `/nightly`) → PR → Automerge → Flux; a phase's last issue
+deployed → close its milestone, move it to Done in `docs/phases.md` (`steward`). `blocked` = one
 question for the owner; `human-task` = owner only (Claude writes steps, never does them).
 Guarded paths (list: `.github/workflows/guard.yml`) get `needs-human` and wait for the owner's
 `human-approved`; never add that label yourself. Skills: `implement`, `steward`, `nightly`,
