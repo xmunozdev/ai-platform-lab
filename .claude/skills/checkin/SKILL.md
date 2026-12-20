@@ -15,6 +15,6 @@ Data from GitHub, not memory. Body ≤ 20 lines, phone-readable:
 2. **Waiting on you:** `needs-human` PRs, `human-task` and `blocked` issues (one line each).
 3. **Next:** `ready` count, next 3, current phase and % closed.
 4. **Lessons added:** one line each for rules added this week to Gotchas, skills or
-   `CLAUDE.md` (from the merged diffs).
+   `CLAUDE.md` (from the merged diffs); flag `fix:` PRs merged with neither a lesson nor a reason.
 5. **Worth reading:** 1–2 PRs, one line on the enterprise lesson.
 6. **Suggestions:** ≤ 3 yes/no proposals.
