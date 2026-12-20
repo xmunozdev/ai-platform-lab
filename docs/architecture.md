@@ -7,7 +7,7 @@ Constraints: €0, fake data only, one 4 vCPU / 8 GB VM (k3s), a Windows + WSL2 
 
 ## Overview
 
-Solid = live, dashed = planned `[phase]`. Every lab namespace is default-deny (DNS only) with
+Every lab namespace is default-deny (DNS only) with
 Pod Security `baseline`; each arrow is an allow policy shipped with its component.
 
 ```mermaid
@@ -20,6 +20,7 @@ flowchart LR
 
   subgraph vm["VM · k3s · Flux pulls main"]
     subgraph platform["platform"]
+      gr["guardrails webhook<br/>mask PII · withhold injections"]
       gw["lab-gateway (agentgateway)<br/>model aliases + failover · /mcp<br/>JWT auth · CEL tool allowlist"]
       pgw["public-gateway<br/>:443 TLS · only public entry"]
     end
@@ -30,7 +31,8 @@ flowchart LR
       owui["Open WebUI"]
       ka["kagent<br/>A2A from labelled agents pods"]
       jd["jira-digest agent<br/>+ token proxy (own identity)"]
-      ca["contoso-assistant<br/>hosted agent (user's identity)"]
+      ca["hosted agents<br/>contoso-assistant · contoso-coder<br/>(user's identity)"]
+      wf["workflows runner<br/>chat · timer · Jira webhook<br/>approvals · run history"]
     end
     hub["portal: hub portal<br/>oauth2-proxy + app · forms open PRs"]
     hr["tools: contoso-hr MCP<br/>own token · rows by user"]
@@ -41,7 +43,8 @@ flowchart LR
 
   subgraph saas["SaaS (free)"]
     llm["Groq · Gemini · OpenRouter"]
-    atl["Atlassian (fake data)<br/>Rovo MCP"]
+    atl["Atlassian (fake data)<br/>Rovo MCP · Jira webhooks"]
+    gh["GitHub<br/>user's token, coder/ branches"]
     graf["Grafana Cloud"]
   end
 
@@ -49,6 +52,7 @@ flowchart LR
   lab -- "login (PKCE)" --> pgw
   ph -- "HTTPS" --> pgw --> kc
   pgw -- "contoso login" --> owui -- "contoso JWT (models, web)" --> gw
+  gw -- "every model call (fail closed)" --> gr
   gw --> llm
   gw -- "read-only token, 6 tools" --> atl
   gw -- "token exchange" --> hr
@@ -63,6 +67,10 @@ flowchart LR
   gw -- "model contoso-assistant (exchanged token)" --> ca
   ca -- "exchange (OBO)" --> kc
   ca -- "user's token: coder, /mcp" --> gw
+  gw -- "contoso-coder only" --> gh
+  gw -- "model workflow-name · workflows MCP" --> wf
+  atl -- "signed POST /hooks/name" --> pgw --> wf
+  wf -- "as the user or its own client" --> gw
   pgw -- "hub.lab, lab-admin login" --> hub
   hub -- "redeem, JWKS" --> kc
   hub -- "token use (read-only)" --> graf
@@ -86,7 +94,7 @@ flowchart LR
 | `platform/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs; agent activity dashboard in Git), metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` in the catalog lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent | Foundry Agent Service with OBO |
+| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` in the catalog lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent. The `workflows` runner serves `catalog/workflows/` (chat, timer and signed Jira webhook triggers; tool, agent, `if` and approval steps; an approval waits for another person with the step's role, later steps run as the approver; run history on a PVC) | Foundry Agent Service with OBO; Copilot Studio agent flows / Logic Apps |
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, a new platform role, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
@@ -120,6 +128,12 @@ flowchart LR
   (contoso-hr's exchange follows as in OBO). Only the `lab-gateway` proxy reaches the agent.
   `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
   The agent reports zero usage: the budget counts its inner model calls once.
+- **Workflow (ADRs 0042, 0045):** from chat, model `workflow-<name>` with the user's token → the
+  runner exchanges it for theirs and runs each step as the user (403 without the workflow's role);
+  a timer or a signed Jira webhook runs as the runner's client `workflows`. An approval step parks
+  the run; a different person with the step's role approves through the `workflows` MCP server on
+  `/mcp`, and later steps run as the approver. Every run (requester, approver, each step) is kept
+  in the run history.
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
