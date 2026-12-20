@@ -62,21 +62,50 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   after its PR merges, with no realm change; a token whose groups map to no role gets no tool and
   no agent; Ana (`hr`) reads every team, Luis only his reports.
 
+- **13d Headroom** — the collector adds pod memory and CPU use (kubelet stats, metadata only) to
+  Grafana Cloud with a dashboard of use against limits; limits and requests are cut to measured
+  peaks plus a margin until headroom is back at 1.5 GB. Web search stays in the cluster as it is.
+  Like Azure Advisor right-sizing.
+  *Verify:* the dashboard shows every lab pod's use and limit; the limits table in
+  `docs/architecture.md` totals ≤ 5 GiB; `vm-smoke` stays green with no OOM kill for a week.
+- **13e Persistent state** — one small Postgres (own namespace, a database and login per service,
+  its own limits) holds runtime data: contoso-hr reads and writes it, and the workflow runner keeps
+  its run history there. `data/fake-contoso` stays in Git as seed data, loaded by an idempotent
+  Job that fills only empty tables, on a new install and in e2e. Like a system of record behind
+  its API, with Git holding only the platform.
+  *Verify:* a leave booked through a workflow survives a contoso-hr restart; a fresh install
+  serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login cannot read
+  the runner's database.
+- **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
+  from catalog parts (tool, agent, approval, condition), connect them, branch on a step's result,
+  open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
+  writes the same `catalog/workflows/<name>.yaml` and opens one PR as the form does today. No new
+  pod, no build step (a pinned, vendored library or plain JS). Like Copilot Studio's or Logic
+  Apps' designer.
+  *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a graph
+  with a cycle or an approval without a role opens no PR; opening and saving an existing workflow
+  gives an empty diff.
+- **13g Public demo** — `lab.xmunoz.dev` shows an animated walkthrough of one request (login,
+  token exchange, guardrail, tool call, answer) with the fake users, generated from Git as the
+  landing page is; no prompt text, no secret, no login. Like a product tour.
+  *Verify:* the page loads signed out; each step names the component that does it; Marta's and
+  Ana's paths differ where their roles do.
+
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
 Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 GB today, under the
-1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): make room before 14 and 15 add pods.
-- **14 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
-  allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
-  `embed`, one Postgres with pgvector shared with 15 (a database each). Search filters by the
-  caller's roles before ranking; answers cite the document.
-  *Verify:* Marta's search finds a manager-only policy; Ana's same query does not; the answer
-  names its source.
-- **15 Memory** — `memory` MCP server (`remember`, `recall`, `forget_me`), rows keyed by the
-  token's `sub`, written and read only as the user through `/mcp`; entries expire; hosted agents
-  load the user's memories at the start of a chat.
+1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): 13d makes room before 13e, 14 and 15 add pods.
+- **14 Memory** — `memory` MCP server (`remember`, `recall`, `forget_me`) on 13e's Postgres (its
+  own database), rows keyed by the token's `sub`, written and read only as the user through
+  `/mcp`; entries expire; hosted agents load the user's memories at the start of a chat.
   *Verify:* a preference Marta states is recalled in a new chat from OpenCode and the web chat;
   Ana recalls nothing of Marta's; after `forget_me`, Marta recalls nothing.
+- **15 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
+  allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
+  `embed`, pgvector in 13e's Postgres (its own database). Search filters by the caller's roles
+  before ranking; answers cite the document.
+  *Verify:* Marta's search finds a manager-only policy; Ana's same query does not; the answer
+  names its source.
 - **16 Feedback loop** — a rating on any answer (web chat thumbs, `lab feedback` in OpenCode),
   stored with the turn under the user's `sub` for 30 days; a laptop job turns low-rated turns
   into golden-set candidates the owner accepts by PR; quality per agent next to cost in Grafana.
