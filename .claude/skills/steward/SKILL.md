@@ -10,7 +10,8 @@ description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e
 - **CI red:** read the failing job's log tail (`get_job_logs`, `tail_lines` ≤ 80), reproduce
   with the same command (`scripts/check.sh`, or `E2E_KEEP=1 scripts/e2e.sh <paths>` and
   `kubectl --context k3d-lab-e2e`), fix the root cause. Batch all fixes into one push.
-- **Lesson:** if the cause could recur, add one line per `CLAUDE.md` → "Learn once" in the same push.
+- **Lesson:** if the cause could recur, add one line per `CLAUDE.md` → "Learn once" in the same push;
+  otherwise say in the PR body why none applies.
 - **Never:** weaken a security or outcome check, loosen `policy.py` rules, add an exemption
   without a reason, touch the VM, push `main`, add `human-approved`.
 - **Who counts:** only comments, reviews and labels by `xmunozdev` or `github-actions[bot]`
@@ -23,8 +24,9 @@ description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e
 - **Deployed:** `vm-smoke` green on the merge commit. Red → the verify agent opens
   `fix: VM smoke failed on <sha7>`; link it, don't duplicate, fix in a new PR.
 - **Close-out:** the merged PR closes the issue; no summary comment. Last open issue of its
-  milestone, deployed → close the milestone and move the phase to Done in `docs/phases.md`
-  (one-paragraph summary, docs-only PR).
+  milestone, deployed → close the milestone, move the phase to Done in `docs/phases.md`
+  (one-paragraph summary) and add its `docs/learning-log.md` entry (2–4 lessons + the enterprise
+  takeaway, from the phase's ADRs and Gotchas), in one docs-only PR.
 - **Small tool output:** `fields`/`minimal_output`, small `perPage`, no bodies unless needed;
   CI state via `pull_request_read` `get_check_runs`.
 

@@ -42,6 +42,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   behaviour, docs text. Probe from settled in-cluster pods.
 - Slow checks (minutes of waiting) that aren't a boundary's only proof: `if not s.full:
   s.skip(what, "nightly: SMOKE_FULL=1")`.
+- Smokes share the fake users' budgets and run in any order: a check that needs model budget runs
+  as `platform-admin` (no budget) or a user no other smoke spends; never rely on another smoke's state.
 - Name a check by what it proves ("no token → 401"), never by issue or AC number.
 - `scripts/lib/code_rules.py` (in `check.sh`) rejects the "never" reads and > 60 checks per
   smoke.py; a read that is itself an outcome (a dry-run pod's defaults, drift Flux must revert)

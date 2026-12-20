@@ -24,6 +24,7 @@ except through the blocked protocol (`steward` skill). GitHub: `gh` if present, 
    boundary, ≤ 5), each named by its outcome; no issue/AC numbers in code or comments. Update the component README and `docs/architecture.md` only where the
    change makes them wrong (tables are generated). New capability, flag or script → grep the area's
    name in `README.md`, `docs/architecture.md` (map rows) and its own README; fix each stale line.
+   New pod, external service or request path → add it to the overview diagram and Key flows.
 5. **Verify:** `scripts/check.sh` green (commit the regenerated tables). PR CI deploys without
    smoke; the nightly runs smoke.py, so new checks are first proven there.
 6. **Review** (only for a new component, a new security boundary, or a guarded path): `reviewer`
