@@ -99,6 +99,8 @@ secrets: a fine-grained token with Contents and Pull requests write, since a `GI
 the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
+
+- `scripts/check.sh` doesn't run `app/test_server.py` (the image build does, in e2e): after changing the realm file, `catalog/` or `app/`, run `python3 -m unittest -q test_server` in `app/`.
 - The form parser drops blank fields, so a smoke post needs a value in every step column.
 - A form opens its PR through several GitHub calls: oauth2-proxy needs `--upstream-timeout=120s`, its 30 s default cuts the post.
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its

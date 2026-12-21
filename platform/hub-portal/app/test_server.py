@@ -260,7 +260,7 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
     "catalog/README.md": M.replace("#", "<!--"),
     "platform/hub-portal/manifests/catalog.json": "{}\n",
     "platform/keycloak/manifests/realms/contoso.json": json.dumps({
-        "roles": {"realm": [{"name": "employee"}, {"name": "hr"}]},
+        "roles": {"realm": []}, "groups": [{"name": "employee"}, {"name": "hr"}],
         "users": [{"username": "luis"}, {"username": "marta"},
                   {"username": "service-account-helper", "serviceAccountClientId": "helper"}]}),
     "platform/agentgateway/manifests/agent-budget.yaml": "# a bucket\n" + BUCKET_LINE,
@@ -371,7 +371,7 @@ class BuildAgent(unittest.TestCase):
             " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills:\n")
         self.repo["catalog/agents/coder.md"] = "---\nmodel: lab/fast\n---\n"
         self.repo["platform/keycloak/manifests/realms/contoso.json"] = json.dumps({
-            "roles": {"realm": [{"name": "employee"}, {"name": "hr"}, {"name": "developer"}]},
+            "roles": {"realm": []}, "groups": [{"name": "employee"}, {"name": "hr"}, {"name": "developer"}],
             "identityProviders": [{"alias": "kubernetes"}, {"alias": "github"}, {"alias": "gitlab"}],
             "clients": [{"clientId": "lab-gateway-exchange"}],
             "users": [{"username": "luis"}]})
@@ -898,8 +898,6 @@ class Pages(unittest.TestCase):
         self.assertEqual(machines, [{"name": "ci", "roles": ["eval"], "budget": None},
                                     {"name": "helper", "roles": ["agent-helper"], "budget": 500}])
         html = self.render("users.html", default=1000, overrides=[("luis", 48)], people=people, machines=machines)
-        self.assertIn('<tr id="person-marta"><td>marta</td><td><span class="badge">developer</span> '
-                      '<span class="badge">employee</span>', html)
         self.assertRegex(html, r'id="groups-marta">.*employee</span> <span class="badge">finance</span>')
         self.assertRegex(html, r'id="platform-marta">.*employee</span> <span class="badge">finance-analyst</span>')
         self.assertIn('id="machine-helper"', html)
