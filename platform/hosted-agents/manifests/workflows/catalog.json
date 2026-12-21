@@ -15,6 +15,11 @@
           }
         }
       ],
+      "reads": {
+        "updated": [
+          "private"
+        ]
+      },
       "schedule": "0 2 * * *"
     },
     "workflow-jira-triage": {
@@ -31,6 +36,11 @@
           }
         }
       ],
+      "reads": {
+        "read": [
+          "private"
+        ]
+      },
       "webhook": "jira"
     },
     "workflow-leave-request": {
@@ -59,7 +69,10 @@
             "approver": "{{approver}}"
           }
         }
-      ]
+      ],
+      "reads": {
+        "book": []
+      }
     },
     "workflow-team-absences": {
       "name": "team-absences",
@@ -78,7 +91,16 @@
           "agent": "contoso-assistant",
           "ask": "Summarise these absences in two lines: {{absences}}"
         }
-      ]
+      ],
+      "reads": {
+        "absences": [
+          "private"
+        ],
+        "summary": [
+          "private",
+          "untrusted"
+        ]
+      }
     }
   }
 }

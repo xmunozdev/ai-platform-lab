@@ -70,12 +70,12 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
 - Accepted risk (owner to confirm): the runner acts as an approver for the steps after their approval; only its code and the
   NetworkPolicy limit that. A user's text never reaches an `afterApproval` tool: those steps are fixed in Git, their arguments come
   from the requester's message ({{start}}, {{end}}) and the approved text.
-- Accepted risk (owner to confirm): a caller reaches its sub-agent's tools. contoso-assistant reads HR, Jira and web
-  text and can ask contoso-coder, which writes `coder/` PRs for developers; an injected instruction could chain them.
-- Accepted risk (owner decision): contoso-coder reads the user's private GitHub data and also has
-  `web_search`/`web_fetch`. An instruction planted in an issue, PR, file or web page could make the
-  model put private content in a search query or fetch URL. Only the prompt defends; the GitHub
-  token itself never reaches the model.
+- Rule of Two (ADR 0048): each tool's `flow` in `catalog/mcp/<server>.yaml` says whether its result is `untrusted` or `private`
+  and whether it is `egress`. A run that has read both kinds is offered no egress tool any more; a call to one is refused before
+  `/mcp` and the answer names it (a model that just stops is only told to say why). A sub-agent has the flags of its own tools;
+  it and a workflow's agent step start from what their caller read (`agent_reads`).
+  Per run: the next message starts afresh, with earlier answers (not tool results) in its history. GitHub content counts as private
+  only, so an instruction planted in an issue is still up to the prompt.
 - The VM's realm isn't re-imported: the reconcile Job applies a new client and the `kubernetes` identity
   provider. It fails (naming the flow) if the realm's client authentication flow lacks "Signed JWT -
   Federated": Authentication → duplicate the flow, add that execution (alternative), bind it to Clients.

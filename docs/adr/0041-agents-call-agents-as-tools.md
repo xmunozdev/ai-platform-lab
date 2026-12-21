@@ -1,6 +1,6 @@
 # ADR 0041: A hosted agent calls another as a tool, as the same user
 
-**Status:** Accepted · 2026-12-17 (amends ADR 0039)
+**Status:** Accepted · 2026-12-17 (amends ADR 0039; the accepted risk: ADR 0048)
 
 **Context:** agents that combine (a general assistant handing a coding question to the coding agent) must not
 widen anyone's access: the callee's role rule, budget and audit records have to apply to the person asking.

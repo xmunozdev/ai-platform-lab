@@ -38,6 +38,8 @@
 //  its text reply, so a hosted agent's run spends it once, on its last round.
 //  A last user text saying "what you heard" appends " (heard: <first 80 chars of that text>)" (what the
 //  gateway let through); "stream: true" gets the text as SSE chunks; "leak a card" makes the reply carry a card number (a guardrail test).
+// Both: a last user text with 'call in order [["<tool>", {<args>}], …]' (JSON) makes one of those calls per turn, offered or
+//  not (a model that ignores its tool list), then the text reply about the last tool result.
 // Both: with $hang = 1 (/tmp/hang-<model>), the reply is sent only after 120 s; a request whose
 //  text says "pause <n> seconds" (n ≤ 25) gets each reply after n s (a slow step, under the 30 s timeout).
 function err(r, code, msg) {
@@ -53,6 +55,12 @@ function hang(r, f) {
   if (!ms) return false;
   setTimeout(function () { f(r); }, ms);
   return true;
+}
+// The next call of a "call in order […]" text after `done` calls, or undefined.
+function scripted(said, done) {
+  var m = String(said || '').match(/\bcall in order (\[\[[\s\S]*\]\])/);
+  if (!m) return undefined;
+  try { return JSON.parse(m[1])[done]; } catch (e) { return undefined; }
 }
 function gemini(r) {
   if (hang(r, reply_gemini)) return;
@@ -90,7 +98,11 @@ function reply_gemini(r) {
         JSON.stringify(call && call.thoughtSignature) + ')');
     }
     var last_said = parts.filter(function (p) { return p.text; }).pop();
-    if (req.tools && last_said && last_said.text.indexOf('again and again') >= 0) {
+    var made = parts.filter(function (p) { return p.functionCall; }).length;
+    var next = scripted(last_said && last_said.text, made);
+    if (next) {
+      reply = [{functionCall: {name: next[0], args: next[1]}, thoughtSignature: 'mock-sig-' + m + '-' + (made + 1)}];
+    } else if (req.tools && last_said && last_said.text.indexOf('again and again') >= 0) {
       var rounds = parts.filter(function (p) { return p.functionCall; }).length;
       reply = [{functionCall: call.functionCall, thoughtSignature: 'mock-sig-' + m + '-' + (rounds + 1)}];
     } else {
@@ -101,11 +113,12 @@ function reply_gemini(r) {
     var fds = req.tools[0].functionDeclarations || [];
     var said = parts.filter(function (p) { return p.text; }).pop();
     var words = ((said && said.text) || '').match(/\w+/g) || [];
+    var first = scripted(said && said.text, 0);
     var fd = fds.filter(function (f) {
       return words.some(function (w) { return f.name === w || f.name.slice(-w.length - 1) === '_' + w; });
     })[0] || fds[0] || {name: 'none'};
     var params = fds.filter(function (f) { return f.parameters; }).map(function (f) { return f.name; }).join(',');
-    reply = [{functionCall: {name: fd.name, args: {n: 2, params: params, query: (said && said.text) || ''}},
+    reply = [{functionCall: first ? {name: first[0], args: first[1]} : {name: fd.name, args: {n: 2, params: params, query: (said && said.text) || ''}},
       thoughtSignature: 'mock-sig-' + m}];
   } else {
     var text = 'mock ' + m + (JSON.stringify(contents).indexOf('exclusiveMinimum') >= 0 ? ' saw literal' : '');
@@ -167,6 +180,8 @@ function reply_openai(r) {
   var asked = msgs.filter(function (x) { return x && x.role === 'user'; }).pop() || {};
   if (last.role === 'tool' && String(last.tool_call_id).indexOf('mock-call-') === 0) {
     var prevCall = ((prev || {}).tool_calls || [])[0];
+    var made = parseInt(String(last.tool_call_id).slice(10), 10), next = scripted(text(asked.content), made);
+    if (next) return answer(r, m, scriptedCall(next, made + 1), 'tool_calls');
     if (req.tools && prevCall && text(asked.content).indexOf('again and again') >= 0) {
       var n = parseInt(String(last.tool_call_id).slice(10), 10) + 1;
       var calls = [{id: 'mock-call-' + n, type: 'function', function: prevCall.function}];
@@ -177,6 +192,8 @@ function reply_openai(r) {
     }
     return answer(r, m, {role: 'assistant', content: 'mock ' + m + ' digest: ' + text(last.content)}, 'stop');
   }
+  var first = last.role === 'user' && scripted(text(last.content), 0);
+  if (first) return answer(r, m, scriptedCall(first, 1), 'tool_calls');
   var use = last.role === 'user' && text(last.content).match(/\buse (\w+)/);
   var fn = use && (req.tools || []).map(function (t) { return t.function || {}; })
     .filter(function (f) { return f.name === use[1]; })[0];
@@ -200,6 +217,10 @@ function reply_openai(r) {
   if (last.role === 'user' && text(last.content).indexOf('leak a card') >= 0) saw += ' card 4111 1111 1111 1111';
   var spend = last.role === 'user' && text(last.content).match(/\bspend (\d+) tokens\b/);
   answer(r, m, {role: 'assistant', content: 'mock ' + m + saw}, 'stop', spend ? parseInt(spend[1], 10) : 5);
+}
+function scriptedCall(call, n) {
+  return {role: 'assistant', content: null, tool_calls: [{id: 'mock-call-' + n, type: 'function',
+    function: {name: call[0], arguments: JSON.stringify(call[1])}}]};
 }
 // A message's text: a string, or the text parts of a content array.
 function text(c) {

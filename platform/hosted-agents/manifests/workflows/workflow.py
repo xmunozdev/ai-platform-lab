@@ -195,7 +195,9 @@ class Run:
         return not text.startswith("Tool error:"), text
 
     def ask(self, st):
-        answer = agent.ask_agent(self.token, st["agent"], {"query": self.fill(st["ask"])}, self.post)
+        # The agent's run starts from what the steps so far have read (Rule of Two, ADR 0048).
+        reads = {x for sid, _, _ in self.steps for x in self.wf.get("reads", {}).get(sid, [])}
+        answer = agent.ask_agent(self.token, st["agent"], {"query": self.fill(st["ask"])}, self.post, reads)
         return answer != agent.NOT_AVAILABLE and not answer.startswith("Tool error:"), \
             NOT_AVAILABLE if answer == agent.NOT_AVAILABLE else answer
 

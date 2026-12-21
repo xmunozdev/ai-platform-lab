@@ -12,9 +12,9 @@ auth:
   obo: {audience: contoso-hr}
 tenantBinding: false
 tools:
-  - {name: get_my_absences, access: read}
-  - {name: get_team_absences, access: read}
-  - {name: get_salary_bands, access: read}
+  - {name: get_my_absences, access: read, flow: [private]}
+  - {name: get_team_absences, access: read, flow: [private]}
+  - {name: get_salary_bands, access: read, flow: [private]}
   # Written only by the workflow runner after an approval, as the approver (ADR 0045): the gateway hides it
   # from everyone's own token and every hosted agent; contoso-hr books only for the caller's direct reports (hr: anyone).
-  - {name: book_absence, access: write, afterApproval: true}
+  - {name: book_absence, access: write, flow: [egress], afterApproval: true}

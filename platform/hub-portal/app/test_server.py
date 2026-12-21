@@ -215,7 +215,7 @@ class GitHub(unittest.TestCase):
 
 SCHEMA = ("mcp:\n" + "".join(f"  {f}: d\n" for f in (
     "target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "auth.secret", "auth.secret.name",
-    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access"))
+    "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access", "tools.flow"))
     + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\n  agents: d\n  workflows: d\nagent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
         "owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed")))
 ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n    agents: [helper]\n"
@@ -251,7 +251,7 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
     "catalog/mcp/rovo.yaml": "target: atlassian\ntitle: Rovo\ndescription: Jira\nowner: it\ntier: external\n"
                              "dataClass: internal\nurl: https://mcp.example.com/v2/mcp\n"
                              "auth:\n  secret: {name: rovo, key: authorization}\ntenantBinding: true\ntools:\n"
-                             "  - {name: getJiraIssue, access: read}\n",
+                             "  - {name: getJiraIssue, access: read, flow: [private]}\n",
     "catalog/roles.yaml": ROLES_YAML,
     "catalog/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, tools: [atlassian], risk: minimal,"
                                " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills: {}\n"),
@@ -358,14 +358,14 @@ class BuildAgent(unittest.TestCase):
         self.repo["catalog/skills/notes/SKILL.md"] = "---\nname: notes\ndescription: Take notes\n---\nWrite notes.\n"
         self.repo["catalog/mcp/dev.yaml"] = ("target: dev\ntitle: Dev\ndescription: Code\nowner: it\ntier: internal\n"
                                            "dataClass: public\nurl: https://dev.example.com/mcp\nauth: none\ntenantBinding: false\ntools:\n"
-                                           "  - {name: read_code, access: read}\n")
+                                           "  - {name: read_code, access: read, flow: [private]}\n")
         self.repo["catalog/roles.yaml"] = ROLES_YAML + ("  developer:\n    groups: [developer]\n    tools: [read_code, get_me, get_user]\n")
         for target, tool in (("gh", "get_me"), ("gl", "get_user")):
             self.repo[f"catalog/mcp/{target}.yaml"] = (
                 f"target: {target}\ntitle: {target}\ndescription: Code host\nowner: it\ntier: external\n"
                 f"dataClass: internal\nurl: https://{target}.example.com/mcp\n"
                 f"auth:\n  linkedAccount: {'github' if target == 'gh' else 'gitlab'}\ntenantBinding: false\ntools:\n"
-                f"  - {{name: {tool}, access: read}}\n")
+                f"  - {{name: {tool}, access: read, flow: [private]}}\n")
         self.repo["catalog/inventory.yaml"] = self.repo["catalog/inventory.yaml"].replace(
             "skills:\n", "  coder: {owner: it, tier: internal, purpose: Code, tools: [gh, gl], risk: minimal,"
             " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills:\n")
