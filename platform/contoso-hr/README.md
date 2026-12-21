@@ -19,7 +19,7 @@ validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloa
   names requester and approver.
 - Network: only the `lab-gateway` proxy in `platform` connects; egress to Keycloak and the
   collector (OTLP HTTP; spans carry method and tool names, no arguments).
-- Unit tests (`app/test_server.py`) run in the image build.
+- Unit tests (`app/test_server.py`) run in `scripts/check.sh` and in the image build.
 
 ## Image
 

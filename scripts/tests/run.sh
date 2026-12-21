@@ -364,21 +364,6 @@ else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf 
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
-# --- clients/lab: lab setup / tunnel / doctor against a fake HOME, stub opencode + ssh + HTTP ---
-if labout="$(python3 -m unittest discover -s clients/lab -p 'test_*.py' 2>&1)"; then
-  pass "clients/lab unit tests ($(grep -o 'Ran [0-9]* tests' <<<"$labout"))"
-else fail "clients/lab unit tests" "$labout"; fi
-
-# --- catalog/agents: frontmatter valid for OpenCode 1.19.5, lab-tools only on the allowlist, no writes ---
-if agout="$(python3 -m unittest discover -s catalog/tests -p 'test_*.py' 2>&1)"; then
-  pass "catalog agents ($(grep -o 'Ran [0-9]* tests' <<<"$agout"))"
-else fail "catalog agents" "$agout"; fi
-
-# --- platform/landing: page current, every public hostname has a site, no secrets ---
-if lpout="$(python3 -m unittest discover -s platform/landing -p 'test_*.py' 2>&1)"; then
-  pass "landing page ($(grep -o 'Ran [0-9]* tests' <<<"$lpout"))"
-else fail "landing page" "$lpout"; fi
-
 # --- platform/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
 if fd="$(scripts/render.sh platform/kagent-crds vm 2>/dev/null |
   python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer)" &&
@@ -386,28 +371,22 @@ if fd="$(scripts/render.sh platform/kagent-crds vm 2>/dev/null |
   pass "hub-portal field-docs.json matches the pinned kagent CRDs"
 else fail "hub-portal field-docs.json matches the pinned kagent CRDs" "regenerate it (platform/hub-portal/README.md)"; fi
 
-# --- platform/hosted-agents: token exchange, catalog prompt and tools only, tool-call cap ---
-if caout="$(python3 -m unittest discover -s platform/hosted-agents/manifests -p 'test_*.py' 2>&1)"; then
-  pass "hosted agent runtime ($(grep -o 'Ran [0-9]* tests' <<<"$caout"))"
-else fail "hosted agent runtime" "$caout"; fi
-
-# --- platform/keycloak: realm contoso's clients and roles reconciled from the file, users untouched ---
-if kcout="$(python3 -m unittest discover -s platform/keycloak/manifests -p 'test_*.py' 2>&1)"; then
-  pass "keycloak realm reconcile ($(grep -o 'Ran [0-9]* tests' <<<"$kcout"))"
-else fail "keycloak realm reconcile" "$kcout"; fi
-
-# --- data/fake-contoso: Jira/Confluence fixtures schema, coverage, fake emails only ---
-if fcout="$(python3 -m unittest discover -s data/fake-contoso -p 'test_*.py' 2>&1)"; then
-  pass "fake-contoso fixtures ($(grep -o 'Ran [0-9]* tests' <<<"$fcout"))"
-else fail "fake-contoso fixtures" "$fcout"; fi
-
-# --- evals/*: each golden set matches its fixtures; each runner scored on fixed answers ---
-for ev in $(dirname evals/*/test_*.py | sort -u); do  # not __pycache__
-  ev="$(basename "$ev")"
-  if evout="$(python3 -m unittest discover -s "evals/$ev" -p 'test_*.py' 2>&1)"; then
-    pass "$ev evals ($(grep -o 'Ran [0-9]* tests' <<<"$evout"))"
-  else fail "$ev evals" "$evout"; fi
-done
+# --- scripts/lib/unit_tests.py: finds every test_*.py by itself; one failing or empty suite fails the stage ---
+ut="$tmp/ut"; mkdir -p "$ut/new/folder" "$ut/other"; git -C "$ut" init -q
+printf 'import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(1, %s)\n' 1 >"$ut/new/folder/test_a.py"
+utout="$(python3 scripts/lib/unit_tests.py "$ut" 2>&1)" && grep -q '^ok   new/folder/test_a.py (1 tests' <<<"$utout" &&
+  pass "unit_tests: a new folder's passing test runs and passes (control)" || fail "unit_tests: a new folder's passing test runs and passes (control)" "$utout"
+sed 's/(1, 1)/(1, 2)/' "$ut/new/folder/test_a.py" >"$ut/other/test_b.py"
+if utout="$(python3 scripts/lib/unit_tests.py "$ut" 2>&1)"; then fail "unit_tests: a failing test fails the stage" "$utout"
+elif grep -q '^FAIL other/test_b.py' <<<"$utout" && grep -q '^ok   new/folder/test_a.py' <<<"$utout"; then pass "unit_tests: a failing test fails the stage"
+else fail "unit_tests: a failing test fails the stage" "$utout"; fi
+echo 'import unittest' >"$ut/other/test_b.py"
+python3 scripts/lib/unit_tests.py "$ut" >/dev/null 2>&1 && fail "unit_tests: a file without tests fails the stage" ||
+  pass "unit_tests: a file without tests fails the stage"
+rm "$ut/other/test_b.py"; echo ./no-such-package >"$ut/new/folder/requirements.txt"
+if utout="$(XDG_CACHE_HOME="$tmp/utcache" python3 scripts/lib/unit_tests.py "$ut" 2>&1)"; then fail "unit_tests: requirements that don't install fail the stage" "$utout"
+elif grep -q 'no-such-package' <<<"$utout"; then pass "unit_tests: requirements that don't install fail the stage"
+else fail "unit_tests: requirements that don't install fail the stage" "$utout"; fi
 
 # --- deploy/verify.sh: fake kubectl, stub GitHub API + artifact, fake tree ---
 if vout="$(scripts/tests/verify.sh 2>&1)"; then pass "verify agent ($(grep -c '^ok' <<<"$vout") checks)"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static checks: what CI runs before e2e (ADR 0009). Runs every step, then fails if any failed.
-#   ShellCheck · Python compiles · code rules · dashboard fields · tooling self-tests · per component: contract files, render, policy, kubeconform
+#   ShellCheck · Python compiles · code rules · dashboard fields · tooling self-tests · unit tests · per component: contract files, render, policy, kubeconform
 #   · clusters/vm (Flux root) · vendored Flux export unedited
 #   · generated tables in docs/architecture.md · Mermaid diagrams render · gitleaks
 # Env: CHECK_SKIP_MERMAID=1 skips the diagram render (needs Node + a Chrome for puppeteer).
@@ -30,6 +30,9 @@ python3 scripts/lib/dashboard_fields.py || fail "dashboard fields (scripts/lib/d
 step "tooling self-tests"
 if scripts/tests/run.sh >/tmp/lab-selftests.log 2>&1; then tail -1 /tmp/lab-selftests.log
 else cat /tmp/lab-selftests.log; fail "self-tests"; fi
+
+step "unit tests (every test_*.py; an app's in a venv with its requirements.txt)"
+python3 scripts/lib/unit_tests.py || fail "unit tests (scripts/lib/unit_tests.py)"
 
 # Schemas: Kubernetes built-ins, then the CRDs of our pinned charts (scripts/lib/crd_schemas.py),
 # then the community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it

@@ -22,4 +22,4 @@ ATLASSIAN_SITE=x.atlassian.net ATLASSIAN_EMAIL=... ATLASSIAN_API_TOKEN=... pytho
 ```
 
 Use a write token that expires in 1 day; the platform only holds the read-only one. REST can't
-set dates, so pages start with `Last updated: <date>`. Tests: `scripts/tests/run.sh`.
+set dates, so pages start with `Last updated: <date>`. Tests: `scripts/check.sh`.

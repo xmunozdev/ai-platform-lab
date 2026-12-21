@@ -6,7 +6,7 @@ holding one service token (like APIM in front of a SaaS API that has no user OAu
 call the tools; a person's own token and other agents get none. Deps: `agentgateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on `:8080/mcp`.
-  Code `app/`; unit tests (against a Penpot stand-in) run in the image build.
+  Code `app/`; unit tests (against a Penpot stand-in) run in `scripts/check.sh` and in the image build.
 - `list_designs()`: files of the pinned team (id, name, project), ≤ 50.
 - `get_design(file_id)`: pages, frames with their texts, components; capped (10 pages, 50 frames,
   40 texts of ≤ 300 chars per frame, 100 components).
