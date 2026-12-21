@@ -34,7 +34,7 @@ jobs:
           PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
         run: |
           source scripts/lib/automerge.sh
-          if gh api "$PR_FILES" --paginate --jq '.[].filename' | eval_gated; then
+          if gh api "$PR_FILES" --paginate --jq '.[] | .filename, (.previous_filename // empty)' | eval_gated; then
             echo run=true >>"$GITHUB_OUTPUT"
           else echo "No path that can change an agent's answers: no evals."; fi
       - name: Image tag bumped with the image's code?

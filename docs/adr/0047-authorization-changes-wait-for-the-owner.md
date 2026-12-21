@@ -8,9 +8,10 @@ role should have a tool: an agent's PR could widen its own access and deploy it.
 **Decision:** these also need `human-approved`: `catalog/roles.yaml`, `catalog/mcp/`, every component's
 `manifests/network-policies.yaml`, `infra/k3s/manifests/`, realm `contoso`, the guardrail rules and the MCP tool
 allowlist. The list is `scripts/lib/guarded.sh`; the guard reads it from the PR's base, so a PR can't shorten it for
-itself (the workflow does run from the PR, but Automerge's token can't merge a workflow change). The ruleset `main` requires
+itself. The guard workflow does run from the PR, so Automerge, which runs from `main`, checks the list and the label again
+and leaves every PR that changes `.github/` for the owner to merge. The ruleset `main` requires
 a PR with green `check`, `e2e` and `guard`: the portal's and Actions' tokens can't skip it. The owner, and any token acting
-as the owner, can bypass it on a PR.
+as the owner, can bypass it on a PR. The gate checks that the label is there, not who added it: agents may not add it (`CLAUDE.md`).
 Rejected: detecting RBAC changes by content (rules miss intent).
 
 **Consequences:** a new tool, role or hosted agent waits for the owner, from the hub portal too. NetworkPolicies in other

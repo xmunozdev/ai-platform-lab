@@ -486,6 +486,25 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
 ) && pass "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't" ||
   fail "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't"
 
+# --- automerge.sh: PRs Automerge leaves to the owner, whatever Guard says ---
+(
+  # shellcheck source=scripts/lib/automerge.sh
+  source scripts/lib/automerge.sh
+  # shellcheck source=scripts/lib/guarded.sh
+  source scripts/lib/guarded.sh
+  ok=0
+  held() { [[ -n "$(printf 'README.md\n%s\n' "$2" | owner_hold "$1" 2 2)" ]]; }
+  held true .github/workflows/guard.yml || ok=1
+  held false .github/workflows/guard.yml || ok=1
+  held false catalog/roles.yaml || ok=1
+  held "" catalog/roles.yaml || ok=1
+  held true catalog/roles.yaml && ok=1
+  held false catalog/prompts/x.md && ok=1
+  [[ -n "$(owner_hold true 0 0 </dev/null)" && -n "$(owner_hold true 3001 3000 <<<README.md)" && -n "$(owner_hold true "" "" <<<README.md)" ]] || ok=1
+  exit "$ok"
+) && pass "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge" ||
+  fail "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge"
+
 # --- dashboard_fields.py: a dashboard field the access log stops emitting fails the check ---
 cp platform/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"
 python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing-same.yaml" >/dev/null &&
