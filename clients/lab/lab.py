@@ -41,7 +41,7 @@ TEMPLATE = REPO / "clients/opencode/opencode.json.example"
 VERSION_FILE = REPO / "clients/opencode/VERSION"
 AGENTS = REPO / "tenants/contoso/agents"  # with skills/
 # Folders our links point to in any checkout, the older layout too: only those links are ours to relink or remove.
-OURS = (("contoso", "agents"), ("agents", "skills"), ("catalog", "agents"), ("catalog", "skills"))
+OURS = (("contoso", "agents"), ("contoso", "agents", "skills"), ("catalog", "agents"), ("catalog", "skills"))
 MODELS = ("coder", "fast", "judge")
 FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak NodePort
 DEFAULTS = {
@@ -173,6 +173,10 @@ def catalog_links() -> list[tuple[Path, Path]]:
             + [(d, oc_dir() / "skills" / d.name) for d in skills])
 
 
+def ours(target: Path) -> bool:
+    return any(target.parent.parts[-len(tail):] == tail for tail in OURS)
+
+
 def link_catalog() -> list[tuple[str, str]]:
     """Symlink catalog agents and skills; never touch a real file or directory of the same name."""
     results = []
@@ -180,7 +184,7 @@ def link_catalog() -> list[tuple[str, str]]:
     for d in (oc_dir() / "agents", oc_dir() / "skills"):
         for link in sorted(d.glob("*")) if d.is_dir() else []:
             target = Path(os.readlink(link)) if link.is_symlink() else None
-            if target and not link.exists() and target.parts[-3:-1] in OURS:
+            if target and not link.exists() and ours(target):
                 link.unlink()
                 results.append((f"~/{link.relative_to(home())}", "removed (no longer in the catalog)"))
     for src, dst in catalog_links():
@@ -190,7 +194,7 @@ def link_catalog() -> list[tuple[str, str]]:
             if target == src:
                 results.append((name, "unchanged"))
                 continue
-            if target.parts[-3:-1] not in OURS or target.name != src.name:
+            if not ours(target) or target.name != src.name:
                 results.append((name, f"WARN: symlink to {target}, left alone"))
                 continue
             dst.unlink()  # our link from an old checkout path

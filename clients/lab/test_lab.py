@@ -372,12 +372,17 @@ class TestCatalogLinks(LabTest):
             self.assertIn(f"~/{dst.relative_to(self.home)}: unchanged", r.stdout)
 
     def test_stale_link_replaced(self):
-        src, dst = self.links()[0]
-        dst.parent.mkdir(parents=True)
-        dst.symlink_to(self.home / "old-checkout/catalog/agents" / src.name)
-        r = self.lab("setup")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(dst.resolve(), src.resolve())
+        agent, skill = self.links()[0], self.links()[-1]
+        for d in (agent[1].parent, skill[1].parent):
+            d.mkdir(parents=True)
+        for agents, skills in (("catalog/agents", "catalog/skills"), ("tenants/contoso/agents", "tenants/contoso/agents/skills")):
+            for (src, dst), folder in ((agent, agents), (skill, skills)):
+                dst.unlink(missing_ok=True)
+                dst.symlink_to(self.home / "old-checkout" / folder / src.name)
+            r = self.lab("setup")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            for src, dst in (agent, skill):
+                self.assertEqual(dst.resolve(), src.resolve())
 
     def test_link_gone_from_catalog_removed(self):
         _, dst = self.links()[0]
@@ -400,6 +405,14 @@ class TestCatalogLinks(LabTest):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(os.readlink(dst), str(self.home / "my-agents/mine.md"))
         self.assertIn("WARN", next(x for x in r.stdout.splitlines() if x.startswith(f"~/{dst.relative_to(self.home)}:")))
+
+    def test_a_users_own_skill_of_the_same_name_left_alone(self):
+        src, dst = self.links()[-1]
+        dst.parent.mkdir(parents=True)
+        dst.symlink_to(self.home / "agents/skills" / src.name)
+        r = self.lab("setup")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.readlink(dst), str(self.home / "agents/skills" / src.name))
 
     def test_real_file_and_dir_left_alone(self):
         links = self.links()

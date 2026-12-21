@@ -71,7 +71,8 @@ OVERRIDE = re.compile(
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files platform/catalog/mcp.py reads (plus the kagent manifests the inventory names).
-CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, "tenants/contoso/agents/*.md", "tenants/contoso/agents/skills/*/SKILL.md", "tenants/contoso/agents/inventory.yaml", mcp.SCHEMA,
+CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, "tenants/contoso/agents/*.md", "tenants/contoso/agents/skills/*/SKILL.md",
+                 mcp.INVENTORY, mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
 HOSTED_GLOBS = (DOC, "tenants/contoso/agents/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS)
