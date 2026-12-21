@@ -87,7 +87,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
 - e2e: a stand-in Agent + ModelConfig (no kagent controller), fake Secrets (the App key is made
   by `install.sh`), Prometheus and GitHub API stand-ins with fixed answers (`e2e/api-mock.yaml`;
   GitHub's main is this checkout's files, `e2e/repo-fixtures.py`, and it logs the writes it gets);
-  app logic is unit tested in the image build, the smoke proves login, pages, forms and boundaries.
+  app logic is unit tested in `scripts/check.sh` and the image build, the smoke proves login, pages, forms and boundaries.
 
 ## Image
 
@@ -100,15 +100,14 @@ the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
 
-- `scripts/check.sh` doesn't run `app/test_server.py` (the image build does, in e2e): after changing the realm file, `catalog/` or `app/`, run `python3 -m unittest -q test_server` in `app/`.
 - The form parser drops blank fields, so a smoke post needs a value in every step column.
 - A form opens its PR through several GitHub calls: oauth2-proxy needs `--upstream-timeout=120s`, its 30 s default cuts the post.
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
 - A new file `catalog/mcp.py` writes into `platform/rovo-mcp/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
-- That test also asserts `catalog/mcp.py`'s refusal messages: after changing mcp.py, run it in a temp dir
-  holding `app/*` and those three (`python -m unittest test_server`); `check.sh` doesn't.
+- That test also asserts `catalog/mcp.py`'s refusal messages: `check.sh` runs it on the repo's
+  tree, only the image build proves the files it needs are in the image.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   role's one-line `tools: […]` in `catalog/roles.yaml`. Reformat those and the form refuses (it says which).

@@ -43,12 +43,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
         run: gh api "$PR_FILES" --paginate --jq '.[]' | python3 scripts/lib/image_tags.py
+      # The Python of the app images: unit tests run on it, app venvs are cached per version.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13.18"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cache/ai-platform-lab
             ~/.cache/puppeteer
-          key: check-${{ hashFiles('scripts/check.sh') }}
+          key: check-${{ hashFiles('scripts/check.sh', 'scripts/lib/unit_tests.py', '**/requirements.txt') }}
       - name: Install pinned tools
         run: |
           ./scripts/install-tools.sh

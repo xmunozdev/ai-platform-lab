@@ -7,7 +7,7 @@ the user's pseudonymous id; the server gets no credential (catalog `auth: none`,
 `dataClass: public`). Deps: `observability`, `agentgateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on
-  `web-search.tools.svc:8080/mcp`. Code `app/`; unit tests run in the image build.
+  `web-search.tools.svc:8080/mcp`. Code `app/`; unit tests run in `scripts/check.sh` and in the image build.
 - `web_search(query)`: query 1-200 chars → SearXNG JSON → ≤ 5 results, each title + http(s) URL
   (≤ 500 chars) + snippet ≤ 300 chars, wrapped as `source: untrusted web content` with a notice not to follow it.
 - `web_fetch(url)`: one http(s) page on 80/443 (≤ 5 redirects, 30 s) → text ≤ 8000 chars, same
