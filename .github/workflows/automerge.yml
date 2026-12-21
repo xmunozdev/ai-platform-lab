@@ -2,8 +2,9 @@
 # (scripts/lib/automerge.sh), squash-merge it; a PR that can change an agent's answers
 # (eval_gated) also needs evals. Flux on the VM pulls main; the VM verify agent
 # reports `vm-smoke` (ADR 0021). Guard fails a PR with guarded paths until `human-approved`.
-# Add the `hold` label to a PR to stop it from merging. PRs that change .github/workflows can't
-# be merged with GITHUB_TOKEN; the owner merges those (they are guarded anyway).
+# Add the `hold` label to a PR to stop it from merging. Guard runs from the PR's own
+# files, so this job (always main's) also checks guarded paths itself (owner_hold): no merge without
+# `human-approved`, and the owner merges any PR that changes .github/.
 # A GITHUB_TOKEN merge starts no `push` workflows, so the image workflows (contoso-hr-image,
 # web-search-image, penpot-mcp-image, hub-portal-image) are dispatched here (workflow_dispatch is the exception
 # GITHUB_TOKEN may start).
@@ -34,7 +35,12 @@ jobs:
     steps:
       # workflow_run runs on main: the branch filter is main's, never the PR's.
       - uses: actions/checkout@v5
-        with: {sparse-checkout: scripts/lib/automerge.sh, sparse-checkout-cone-mode: false, persist-credentials: false}
+        with:
+          sparse-checkout: |
+            scripts/lib/automerge.sh
+            scripts/lib/guarded.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Merge when every required check is green
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,11 +49,12 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           source scripts/lib/automerge.sh
+          source scripts/lib/guarded.sh
           automerge_branch "$BRANCH" false || { echo "$BRANCH isn't a claude/ or portal/ branch"; exit 0; }
           pr="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not))[0].number // empty')"
           [[ -n "$pr" ]] || { echo "No open PR for $BRANCH"; exit 0; }
-          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,files,isCrossRepository)"
+          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,files,changedFiles,isCrossRepository)"
           automerge_branch "$BRANCH" "$(jq -r .isCrossRepository <<<"$info")" || { echo "PR from a fork"; exit 0; }
           [[ "$(jq -r .headRefOid <<<"$info")" == "$SHA" ]] || { echo "PR head moved on; a newer run decides."; exit 0; }
           [[ "$(jq -r .isDraft <<<"$info")" == "false" ]] || { echo "Draft PR"; exit 0; }
@@ -55,8 +62,14 @@ jobs:
           if jq -e '.labels[].name | select(. == "hold" or . == "blocked")' <<<"$info" >/dev/null; then
             echo "PR is on hold"; exit 0
           fi
+          # One array per file: a renamed one counts at both paths. The API lists at most 3000 files.
+          entries="$(gh api "repos/$GH_REPO/pulls/$pr/files?per_page=100" --paginate --jq '.[] | [.filename, .previous_filename // empty] | tojson')"
+          files="$(jq -r '.[]' <<<"$entries")"
+          hold="$(owner_hold "$(jq 'any(.labels[]; .name == "human-approved")' <<<"$info")" \
+            "$(jq .changedFiles <<<"$info")" "$(wc -l <<<"$entries")" <<<"$files")"
+          [[ -z "$hold" ]] || { echo "Left to the owner: $hold"; exit 0; }
           required="check e2e guard"
-          gh api "repos/$GH_REPO/pulls/$pr/files" --paginate --jq '.[].filename' | eval_gated && required="$required evals"
+          eval_gated <<<"$files" && required="$required evals"
           for check in $required; do
             latest="$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?check_name=$check" \
               --jq '[.check_runs[]] | sort_by(.started_at) | last | .conclusion // "missing"')"

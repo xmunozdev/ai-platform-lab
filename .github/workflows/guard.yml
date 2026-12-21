@@ -3,7 +3,8 @@
 # the approved ones (merges from the base don't count); otherwise it is removed again.
 # Agents must never add `human-approved` themselves.
 # What is guarded: scripts/lib/guarded.sh (ADRs 0023, 0047), read from the PR's base: a PR can't
-# shorten the list for itself. This workflow does run from the PR; Automerge's token can't merge a change to it.
+# shorten the list for itself. This workflow does run from the PR, so
+# Automerge (main's) checks guarded paths too and never merges a change to .github/.
 # The rest of the infra merges on green CI: scripts/policy.py rejects dangerous
 # RBAC and open NetworkPolicies unless an owner-approved policy-exemptions entry allows them.
 name: Guard

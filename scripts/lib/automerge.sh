@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Which PRs Automerge (.github/workflows/automerge.yml) may merge: a head branch of this repo
 # (not a fork's) named claude/<…> (Claude's work) or portal/<…> (the hub portal's forms, ADR 0029).
-# Guard still holds back guarded paths until `human-approved`. Self-tested in scripts/tests/run.sh.
+# Source scripts/lib/guarded.sh too (owner_hold uses it). Self-tested in scripts/tests/run.sh.
 automerge_branch() {  # <branch> <is cross-repository: true|false>
   [[ "$2" == false && "$1" =~ ^(claude|portal)/[^/] ]]
 }
@@ -10,4 +10,14 @@ automerge_branch() {  # <branch> <is cross-repository: true|false>
 # golden sets (CI job `evals`) and Automerge requires that check too.
 eval_gated() {
   grep -qE '^(catalog|platform/agentgateway|platform/rovo-mcp|evals)/'
+}
+
+# Why Automerge must leave a PR to the owner; prints nothing when it may merge. Changed paths on stdin.
+# Guard runs from the PR's own workflow files, so its green proves nothing when the PR changes .github/:
+# the owner merges those. Any other guarded path needs the label here too, whatever Guard says.
+owner_hold() {  # <has human-approved: true|false> <files the PR changes> <files listed>
+  local files; files="$(cat)"
+  if [[ -z "$files" || -z "$2" || "$2" != "$3" ]]; then echo "changed files not listed in full (${3:-0} of ${2:-?})"
+  elif LC_ALL=C grep -qE '^"?\.github/' <<<"$files"; then echo "changes .github/: the owner merges it"
+  elif [[ "$1" != true && -n "$(guarded_paths <<<"$files")" ]]; then echo "guarded paths without human-approved"; fi
 }

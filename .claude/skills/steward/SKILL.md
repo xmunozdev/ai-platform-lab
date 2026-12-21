@@ -5,7 +5,7 @@ description: Drive an ai-platform-lab PR to merged and deployed - CI failures, e
 
 # Steward
 
-- **Merge:** Automerge squash-merges green `claude/` and `portal/` PRs (`check`, `e2e`, `guard`). Never merge
+- **Merge:** Automerge squash-merges green `claude/` and `portal/` PRs (`check`, `e2e`, `guard`); one that changes `.github/` waits for the owner to merge it. Never merge
   yourself. Conflict → merge `origin/main` into the branch (no rebase, no force-push).
 - **CI red:** read the failing job's log tail (`get_job_logs`, `tail_lines` ≤ 80), reproduce
   with the same command (`scripts/check.sh`, or `E2E_KEEP=1 scripts/e2e.sh <paths>` and
