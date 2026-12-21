@@ -1,0 +1,18 @@
+# Full lock (pip freeze of a clean Python 3.13 venv); installed with --no-deps, so every package is here.
+# Top level: pyyaml, common-expression-language (cel-rust, the engine agentgateway forks).
+annotated-doc==0.0.7
+annotated-types==0.8.0
+common-expression-language==0.10.0
+markdown-it-py==4.4.0
+mdurl==0.1.2
+prompt_toolkit==3.0.53
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+PyYAML==6.0.5
+rich==15.0.0
+shellingham==1.5.4
+typer==0.29.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+wcwidth==0.9.6

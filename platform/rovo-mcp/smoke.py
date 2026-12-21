@@ -2,11 +2,10 @@
 """/mcp on lab-gateway (ADRs 0019, 0020, 0025): one MCP endpoint federating the Rovo stand-in,
 contoso-hr and web-search (GitHub's tools are contoso-coder's: platform/hosted-agents). The gateway injects the Rovo credential (a client's Authorization never
 reaches upstream) and binds every call to the configured site; clients can't bypass it; tools/list
-and tools/call follow the read-only allowlist (the workflow runner's write tool aside) and the caller's roles (platform-admin lists every
-person's tool); contoso-hr gets an exchanged token (it rejects the gateway token) and its outage
+and tools/call follow the read-only allowlist (the workflow runner's write tool aside) and the caller's roles; contoso-hr gets an exchanged token (it rejects the gateway token) and its outage
 doesn't take Rovo down; a revoked role is
-gone after a token refresh; the unattended jira-digest agent's own client-credentials token gets
-only its two Jira tools; book_absence (the workflow runner's, after an approval) is listed to and called by no person's own token; MCP spans carry the tool and the caller's pseudonymous id, never
+gone after a token refresh; the unattended jira-digest agent's own client-credentials token calls
+no tool outside its role; book_absence (the workflow runner's, after an approval) is listed to and called by no person's own token; MCP spans carry the tool and the caller's pseudonymous id, never
 arguments, results, credentials or the user's name; every call leaves one metadata-only audit
 record (allow or deny, the allowlist's refusals included). A Kustomization without the site config
 applies nothing."""
@@ -36,8 +35,7 @@ c = s.probe(P, "smoke-mcp-client", {"lab.ai/gateway-client": "true"}, image=s.CU
 direct = s.probe(P, "smoke-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # e2e/: may reach the stand-in
 s.ready(c, direct)
 ct = Contoso(s, "rovo-mcp")
-if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret"),
-                 secret_env("PA", "keycloak-contoso-users", "platform-admin")]):
+if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
     s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
 
 
@@ -195,16 +193,15 @@ mine = rows(msg)
 hr_ok = s.check("tools/call get_my_absences through /mcp returns Marta's rows only",
                 mine is not None and {r["employee"] for r in mine} == {"marta"}, f"{st} {str(msg)[:160]}")
 ana, luis = ct.mint("ana"), ct.mint("luis")
-# Each user lists exactly the catalog's tools for the roles in their token; a catalog edit needs no
-# change here. Every tool Marta lacks is denied for her at the gateway, and served to a user who has it.
+# Every role's tools are proven by catalog/tests/gateway_rules; here the gateway agrees with it, one denial
+# per kind of rule (group, realm role, client). A catalog edit needs no change here. Every tool Marta lacks is
+# denied for her at the gateway, and served to a user who has it.
 users = {"marta": ct.token(), "ana": ana, "luis": luis}
 roles = {u: set(jwt_claims(t).get("groups", [])) for u, t in users.items()}  # a person's roles are their groups
 want = {u: {tool for tool, rs in ROLES.items() if roles[u] & set(rs)} for u in users}
 got = {u: tools(t)[0] for u, t in users.items()}
 s.check("Marta, Ana and Luis each list exactly the catalog's tools for the roles their groups map to",
         bool(ROLES) and got == want, "; ".join(f"{u}: +{sorted(got[u] - want[u])} -{sorted(want[u] - got[u])}" for u in users))
-s.check("every catalog tool's roles match one of Marta, Ana or Luis (no role left unproven)",
-        bool(ROLES) and set(ROLES) == set().union(*want.values()), str(sorted(set(ROLES) - set().union(*want.values()))))
 others = sorted(set(ROLES) - want["marta"])
 reached = lambda msg: "result" in (msg or {})  # the server answered; a gateway denial is a JSON-RPC error
 served = {t: next((u for u in ("ana", "luis") if t in want[u]), None) for t in others}
@@ -213,29 +210,6 @@ denied = {t: gw_denied(run(t, {})[2]) for t in others}
 s.denial("Marta's calls of every catalog tool outside her roles are denied at the gateway",
          control=bool(others) and all(ctl.values()), blocked=all(denied.values()), why=str(denied),
          control_why=f"a user with the role didn't get a result: {ctl}")
-# A person in no group holds no role: Marta without her groups lists nothing.
-me = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0].get("id", "")
-mine = ct.adm("GET", f"/users/{me}/groups") or []
-membership = lambda method: [ct.adm(method, f"/users/{me}/groups/{g['id']}") for g in mine]
-if me and mine:
-    s.on_exit(lambda: membership("PUT"))
-    membership("DELETE")
-free = ct.mint("marta")
-membership("PUT")
-listing = tools(free)[1] if free else {}
-s.denial("a token whose groups map to no role lists no tool (Marta without her groups)",
-         control=bool(got["marta"]) and bool(mine) and bool(free),
-         blocked=((listing.get("result") or {}).get("tools") == []) and not jwt_claims(free).get("groups"), why=str(listing)[:160],
-         control_why="Marta lists no tool with her groups, or has none to remove")
-# platform-admin, the lab's try-everything user: a password grant with $PA in the probe.
-pa = (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
-                   'username=platform-admin --data-urlencode "password=$PA" "$KC/realms/contoso/protocol/openid-connect/token"',
-                   f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
-people = {t for t, rs in ROLES.items() if not all(r.startswith("agent-") for r in rs)}  # tools some person may call
-pa_tools, hr_only = tools(pa)[0] if pa else set(), {"get_salary_bands", "get_team_absences"}
-s.denial("platform-admin lists every person's catalog tool, salary bands and team absences included; Marta lists neither",
-         control=bool(people) and pa_tools == people, blocked=hr_only <= people and not hr_only & got["marta"],
-         why=str(sorted(hr_only & got["marta"])), control_why=f"platform-admin: +{sorted(pa_tools - people)} -{sorted(people - pa_tools)}")
 # The unattended agent calls /mcp as itself: client credentials of jira-digest-agent ($JD in the probe).
 def agent_token(secret=""):
     out = ct._sh('s="${1:-$JD}"; curl -sS -m 30 -u "jira-digest-agent:$s" -d grant_type=client_credentials '
@@ -244,13 +218,10 @@ def agent_token(secret=""):
 
 
 agent = agent_token()
-agent_tools = tools(agent)[0] if agent else set()
-s.check("the jira-digest agent's own token lists only searchJiraIssuesUsingJql and getJiraIssue",
-        agent_tools == {"searchJiraIssuesUsingJql", "getJiraIssue"}, f"token: {bool(agent)}, tools: {sorted(agent_tools)}")
-s.denial("the jira-digest agent's getConfluenceContent is denied at the gateway",
-         control=reached(run("getConfluenceContent", {}, token=ct.token())[2]),
-         blocked=bool(agent) and gw_denied(run("getConfluenceContent", {}, token=agent)[2]),
-         control_why="Marta (employee) didn't get a result")
+s.denial("the jira-digest agent's own token calls getJiraIssue, and its getConfluenceContent is denied at the gateway",
+         control=bool(agent) and reached(run("getJiraIssue", {}, token=agent)[2]),
+         blocked=gw_denied(run("getConfluenceContent", {}, token=agent)[2]),
+         control_why="its getJiraIssue got no result")
 s.denial("a wrong jira-digest agent secret gets no token", control=bool(agent),
          blocked=not agent_token(secrets.token_hex(12)), control_why="the right secret got no token")
 
@@ -258,9 +229,9 @@ s.denial("a wrong jira-digest agent secret gets no token", control=bool(agent),
 # proves that path): nobody's own token lists or calls it, not even a manager's.
 booking = {"employee": "marta", "start": "2027-01-11", "end": "2027-01-15", "requester": "marta", "approver": "luis"}
 luis = ct.mint("luis")
-s.denial("book_absence is not listed to Luis or platform-admin and Luis's own call is refused at the gateway",
+s.denial("book_absence is not listed to Luis and his own call is refused at the gateway",
          control=reached(run("get_team_absences", {}, token=luis)[2]),
-         blocked=bool(pa) and "book_absence" not in tools(luis)[0] | pa_tools and gw_denied(run("book_absence", booking, token=luis)[2]),
+         blocked="book_absence" not in tools(luis)[0] and gw_denied(run("book_absence", booking, token=luis)[2]),
          why=f"Luis lists it: {'book_absence' in tools(luis)[0]}", control_why="Luis's get_team_absences (same server, his manager role) got no result")
 
 # ---------------------------------------------------------------- audit records (ADR 0036)
