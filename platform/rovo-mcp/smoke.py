@@ -333,19 +333,19 @@ g = ct.grant("ana")
 old, refresh = g.get("access_token", ""), g.get("refresh_token", "")
 if not (old and refresh and rows(run("get_salary_bands", {}, token=old)[2])):
     s.skip("role revocation after a token refresh", "control: Ana's token can't call get_salary_bands")
-elif not ct.role("remove", "ana", "hr"):
-    s.bad("role revocation after a token refresh", "couldn't remove Ana's hr role")
+elif not ct.group("remove", "ana", "hr"):
+    s.bad("role revocation after a token refresh", "couldn't remove Ana from group hr")
 else:
-    s.on_exit(lambda: ct.role("add", "ana", "hr"))
+    s.on_exit(lambda: ct.group("add", "ana", "hr"))
     new = ct.renew(refresh)
     nlist = tools(new)[0]
-    s.denial("after removing Ana's hr role her refreshed token neither lists nor calls get_salary_bands",
+    s.denial("after removing Ana from group hr her refreshed token neither lists nor calls get_salary_bands",
              control=bool(new) and "get_my_absences" in nlist,
              blocked="get_salary_bands" not in nlist and gw_denied(run("get_salary_bands", {}, token=new)[2]),
              why=str(sorted(nlist)), control_why="the refreshed token doesn't list her tools")
     s.check("Ana's token minted before the change still calls get_salary_bands until it expires",
             "get_salary_bands" in tools(old)[0] and rows(run("get_salary_bands", {}, token=old)[2]))
-    ct.role("add", "ana", "hr")
+    ct.group("add", "ana", "hr")
 
 # ---------------------------------------------------------------- retries: models only
 # A tool call may not be idempotent: the gateway sends it once. Model requests on the same

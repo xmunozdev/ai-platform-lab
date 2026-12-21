@@ -73,11 +73,11 @@ s.check("the MCP page lists every catalog tool with the roles allowed to call it
 
 # ---------------------------------------------------------------- catalog files, explained
 with open(os.path.join(ROOT, "catalog", "schema.yaml")) as f:
-    roles_doc = html.escape(re.search(r"^  tools\.roles: (.*)$", f.read(), re.M)[1], quote=False)
+    after_doc = html.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1], quote=False)
 hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
 shown = (hr is not None and hr.st == 200 and "<code>catalog/mcp/contoso-hr.yaml</code>" in hr.body
-         and re.search(r"roles: \[employee\].*?<td>[^<]*roles: " + re.escape(roles_doc), hr.body, re.S) is not None)
-s.check("contoso-hr's catalog file shows from main with each line explained: its roles with their description",
+         and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + re.escape(after_doc), hr.body, re.S) is not None)
+s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")
 outside = [br.get("user", f"https://{HUB}{p}") for p in ("/mcp/agent-budget/source", "/agents/nobody/source")] \
     if step == "home" else []

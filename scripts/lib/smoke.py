@@ -353,6 +353,15 @@ class Contoso:
                  [{"id": r["id"], "name": r["name"]}])
         return True
 
+    def group(self, action, user, group):
+        """add|remove a user's membership of a group (a role's IdP group); False if the user or group isn't found."""
+        u = self.adm("GET", f"/users?username={user}&exact=true") or []
+        g = [x for x in self.adm("GET", "/groups?exact=true&search=" + group) or [] if x["name"] == group]
+        if not u or not g:
+            return False
+        self.adm("PUT" if action == "add" else "DELETE", f"/users/{u[0]['id']}/groups/{g[0]['id']}")
+        return True
+
 
 # ---------------------------------------------------------------- browser on the public entry
 class Response:

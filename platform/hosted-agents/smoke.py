@@ -527,7 +527,7 @@ s.denial("workflow-jira-digest is no chat model: asking for it is refused", cont
 # A webhook workflow starts from a signed POST at api.lab/hooks/<name>, from "the internet" (a hostNetwork pod calling the
 # LoadBalancer): the runner checks X-Hub-Signature against the owner's Secret, runs once per delivery identifier, as its own client.
 API = "api.lab.xmunoz.dev"
-hook_secret = s.secret("agents", "workflow-jira-triage-hook", "secret").encode()
+hook_secret = s.secret("agents", "workflow-jira-triage-hook", "secret").strip().encode()
 HOOK = f"https://{API}/hooks/jira-triage"
 RUN = f"smoke-{os.getpid()}"  # a delivery identifier is never reused (--reuse)
 EVENT = json.dumps({"webhookEvent": "jira:issue_created", "issue": {"key": f"CI-{os.getpid()}"}})
