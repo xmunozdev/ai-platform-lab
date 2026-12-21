@@ -50,6 +50,10 @@ kubeconform_args=(-strict -summary -ignore-missing-schemas
   -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
 
+step "component folder names are unique (Flux names a Kustomization after the folder)"
+dups="$(duplicate_names)"
+if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "two components share a folder name"; fi
+
 for c in $(list_components); do
   step "component $c"
   for f in README.md install.sh smoke.py; do [[ -f "$c/$f" ]] || fail "$c: missing $f"; done

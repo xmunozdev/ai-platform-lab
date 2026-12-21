@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A PR that changes what goes into a component's image must bump the image tag in its manifest.
 
-The image workflows never overwrite a pushed tag, so code under `platform/<c>/app/` (tests
+The image workflows never overwrite a pushed tag, so code under a component's `app/` (tests
 excluded; plus what its Dockerfile copies from elsewhere, see EXTRA) that ships with the old tag reaches no cluster.
 Reads the PR files API as one JSON object per line (`gh api .../files --paginate --jq '.[]'`);
 prints one line per component whose code changed and whose tag didn't, and exits 1 then.
@@ -13,7 +13,8 @@ import sys
 # Copied into the image besides app/ (their Dockerfiles' COPY lines).
 EXTRA = {"contoso-hr": ("data/fake-contoso/hr/",),
          "hub-portal": ("catalog/mcp.py", "catalog/hosted.py", "catalog/chat_prompt.py")}
-SHIPS = re.compile(r"^platform/([a-z0-9-]+)/app/(?!(?:.*/)?(?:test_[^/]*\.py|__pycache__/))")
+COMPONENT = r"(?:platform|tenants/[a-z0-9-]+)/(?:[a-z0-9-]+/)??([a-z0-9-]+)"  # flat, or in a slice (ADR 0049)
+SHIPS = re.compile(rf"^{COMPONENT}/app/(?!(?:.*/)?(?:test_[^/]*\.py|__pycache__/))")
 
 
 def tag_of(line, component):
@@ -23,7 +24,7 @@ def tag_of(line, component):
 
 def unbumped(files):
     """Components whose shipped files changed in `files` without a changed tag in their manifest."""
-    code, patches = set(), {}
+    code, patches = set(), {}  # image names; image name -> its manifest's patch
     for f in files:
         name = f["filename"]
         if m := SHIPS.match(name):
@@ -31,7 +32,7 @@ def unbumped(files):
         for c, prefixes in EXTRA.items():
             if name.startswith(prefixes):
                 code.add(c)
-        if m := re.fullmatch(r"platform/([a-z0-9-]+)/manifests/\1\.yaml", name):
+        if m := re.fullmatch(rf"{COMPONENT}/manifests/\1\.yaml", name):
             patches[m[1]] = f.get("patch")
     out = []
     for c in sorted(code):
@@ -48,6 +49,6 @@ def unbumped(files):
 if __name__ == "__main__":
     bad = unbumped([json.loads(l) for l in sys.stdin if l.strip()])
     for c in bad:
-        print(f"{c}: its image code changed but the tag in platform/{c}/manifests/{c}.yaml didn't; "
+        print(f"{c}: its image code changed but the tag in its manifests/{c}.yaml didn't; "
               "bump the tag (and drop the digest), or the new code never ships")
     sys.exit(1 if bad else 0)

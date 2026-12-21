@@ -3,7 +3,7 @@
 usage: flux_check.py [<repo root>]   prints one `error:` line per broken rule, exit 1 if any.
 Walks what Flux applies on the VM, from clusters/vm through every Kustomization path:
   - a component listed in clusters/vm/components has one top-level Kustomization named after it
-    (infra/k3s -> infra-k3s, platform/x -> x) whose dependsOn equals its deps file;
+    (infra/k3s -> infra-k3s, platform/x and platform/<slice>/x -> x) whose dependsOn equals its deps file;
   - no other Kustomization or HelmRelease has dependsOn (Flux can't depend across kinds, so the
     order lives on the top-level Kustomization only);
   - every Namespace, CRD and PersistentVolumeClaim carries kustomize.toolkit.fluxcd.io/prune:
@@ -46,7 +46,7 @@ def build(path):
 
 
 def flux_name(c):
-    return c.removeprefix("platform/").replace("/", "-")
+    return c.replace("/", "-") if c.startswith("infra/") else c.rsplit("/", 1)[-1]
 
 
 def deps_of(c):

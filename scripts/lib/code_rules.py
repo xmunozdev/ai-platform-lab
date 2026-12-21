@@ -19,7 +19,7 @@ import pathlib, re, subprocess, sys
 
 ISSUE_REF = re.compile(r"(?<![\w&$/{])#\d{1,4}\b|\bAC\d+\b")
 # Vendored upstream files, and the ADRs (history is their job).
-SKIP = re.compile(r"^(docs/adr/|platform/agentgateway-crds/manifests/gateway-api-v|platform/flux/manifests/gotk-components)")
+SKIP = re.compile(r"^(docs/adr/|platform/([^/]+/)?(agentgateway-crds/manifests/gateway-api-v|flux/manifests/gotk-components))")
 # What a smoke.py must not read back from the cluster: (pattern, what it is).
 CONFIG_READS = [
     (re.compile(r"\]\.image\b|\.containers\[[^]]*\]\.image|\{\.image\}"), "a container image (Git pins it)"),
@@ -31,7 +31,7 @@ CONFIG_READS = [
     (re.compile(r"kustomize\\?\.toolkit\\?\.fluxcd\\?\.io/(prune|force)"), "a Flux annotation (flux_check.py checks it)"),
     (re.compile(r"pod-security\\?\.kubernetes\\?\.io/"), "Pod Security labels (admit or reject a pod instead)"),
 ]
-SMOKE = re.compile(r"^(infra|platform)/[^/]+/smoke\.py$")
+SMOKE = re.compile(r"^(infra|platform|tenants)/([^/]+/){1,3}smoke\.py$")
 LINT_OK = re.compile(r"#\s*lint-ok:\s*\S")
 OK_CHECK = re.compile(r"\bs\.(check|denial|internet|ok)\(")
 MAX_CHECKS = 60

@@ -39,8 +39,7 @@ def kubectl(*args):
 
 
 def flux_name(c):
-    c = c.removeprefix("platform/")
-    return c.replace("/", "-")
+    return c.replace("/", "-") if c.startswith("infra/") else c.rsplit("/", 1)[-1]
 
 
 def cond(obj, kind):
