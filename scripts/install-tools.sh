@@ -65,7 +65,7 @@ if want_tool flux && ! have "${FLUX_VERSION#v}" flux --version; then
   fetch "https://github.com/fluxcd/flux2/releases/download/$FLUX_VERSION/flux_${FLUX_VERSION#v}_linux_amd64.tar.gz" "$FLUX_SHA256" "$tmp/flux.tgz"
   tar -xzf "$tmp/flux.tgz" -C "$tmp" flux && install -m 755 "$tmp/flux" "$BIN_DIR/flux"
 fi
-! want_tool pyyaml || python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
+! want_tool pyyaml || python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q "PyYAML==$PYYAML_VERSION" 2>/dev/null ||
   python3 -m pip install -q --user --break-system-packages "PyYAML==$PYYAML_VERSION"
 
 # Cloud sessions ship the Docker CLI without a running daemon: start it.

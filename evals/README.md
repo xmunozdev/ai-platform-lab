@@ -28,7 +28,7 @@ python3 evals/jira-scout/run.py --show
 
 Prints one row per case and `score: n/10 (min 8)`; `--show` adds each answer and the names of the
 tools it called, as for every runner. `--only <id> --min 1` reruns one case (free
-tiers rate-limit). Unit tests run in `scripts/tests/run.sh`.
+tiers rate-limit). Unit tests run in `scripts/check.sh`.
 
 **`web-research/`** (open public questions, skill `web-research`): 5 cases. Two live searches must
 cite ≥ 2 sites; three read fake stand-in pages (`pages/`, a fictional project, so the model can't
