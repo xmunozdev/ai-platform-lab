@@ -451,6 +451,27 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
 ) && pass "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't" ||
   fail "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't"
 
+# --- guarded.sh: which changed paths wait for the owner ---
+(
+  # shellcheck source=scripts/lib/guarded.sh
+  source scripts/lib/guarded.sh
+  ok=0
+  for f in catalog/roles.yaml catalog/mcp/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
+    infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/keycloak/manifests/realms/contoso.json \
+    platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/rovo-mcp/manifests/tool-allowlist.yaml \
+    .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
+    platform/flux/README.md platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
+    $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"catalog/mcp/a\"b.yaml"'; do
+    [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }
+  done
+  for f in catalog/prompts/x.md docs/x.md docs/adr/0029-x.md catalog/mcp.py catalog/roles.yaml.md platform/x/e2e/network-policies.yaml \
+    platform/x/flux/e2e/kustomization.yaml platform/x/manifests/x.yaml scripts/tests/run.sh docs/catalog/mcp/x.md; do
+    [[ -z "$(guarded_paths <<<"$f")" ]] || { echo "guarded: $f"; ok=1; }
+  done
+  exit "$ok"
+) && pass "guarded_paths: automation and authorization paths wait for the owner; prompts, docs and app manifests don't" ||
+  fail "guarded_paths: automation and authorization paths wait for the owner; prompts, docs and app manifests don't"
+
 # --- automerge.sh: which changed paths need the eval gate ---
 (
   # shellcheck source=scripts/lib/automerge.sh

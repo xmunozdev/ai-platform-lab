@@ -1,6 +1,6 @@
 # ADR 0029: The hub portal changes the platform only by opening PRs
 
-**Status:** Accepted · 2026-12-07
+**Status:** Accepted · 2026-12-07 (`main` is now protected by a ruleset: ADR 0047)
 
 **Context:** the owner wants one admin website for the hub: agents, MCP servers and tools, costs,
 and changes to them. Git is the only way into the cluster (ADR 0021); kagent's UI and
@@ -14,7 +14,7 @@ realm `lab-admin` (owner only, TOTP).
 - Writes: forms change files and open a PR from a `portal/` branch through a GitHub App installed
   on this repo only (contents + pull requests). No Kubernetes write; the portal only creates new
   `portal/` branches and never updates `main` (enforced in its code: the repo is private on GitHub
-  Free, so GitHub doesn't enforce branch protection; accepted by the owner).
+  Free, so GitHub doesn't enforce branch protection; accepted by the owner; superseded by the ruleset, ADR 0047).
 - Portal PRs automerge once `check`, `e2e` and `guard` are green; guarded paths still wait for
   `human-approved`. The PR body names the portal user.
 - Rejected: Backstage (≥ 1 GiB, plugin sprawl on an 8 GB VM); kagent UI or agentregistry as the

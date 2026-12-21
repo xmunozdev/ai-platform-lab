@@ -1,11 +1,11 @@
 # ADR 0023: Guard the automation, not the infra
 
-**Status:** Accepted · 2026-11-17 (narrows ADR 0007)
+**Status:** Accepted · 2026-11-17 (narrows ADR 0007; authorization paths guarded too: ADR 0047)
 
 **Context:** with infra guarded, most PRs waited for `human-approved`; the label became routine.
 
 **Decision:**
-- **Guarded** (source of truth `.github/workflows/guard.yml`): CI, `.claude/`, `CLAUDE.md`, ADRs
+- **Guarded** (source of truth `scripts/lib/guarded.sh`): CI, `.claude/`, `CLAUDE.md`, ADRs
   0007/0023, `deploy/`, `clusters/`, every `flux/` folder but the e2e overlays (`flux/e2e/`),
   check tooling but its self-tests (`scripts/tests/`), `policy-exemptions` files,
   `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`, and realm `contoso` in a `portal/` PR (the agent builder adds a Keycloak client; the same file in a `claude/` PR stays proven by rules). A push keeps the approval only if the

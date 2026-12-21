@@ -47,12 +47,12 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
   The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a platform role of `catalog/roles.yaml`, or a cron on a timer) and up to 8 ordered
   steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml`, the role's `workflows` line and every
-  output of `catalog/hosted.py`; a timer's tools (and an approval's followers) get the workflow's own role in their catalog file. The realm changes only when its tools
-  need a user role the runner's scope lacks (a client or scope), and then the PR waits for `human-approved`. Conditions (`if`) and editing a workflow are not in the form.
+  output of `catalog/hosted.py`; it grants no tool: one whose catalog roles don't name the timer's runner (or, after an approval, the approver) is refused. A chat workflow's PR waits for
+  `human-approved` (it changes `catalog/roles.yaml`); a timer's only when the realm changes (its tools need a scope the runner lacks). Conditions (`if`) and editing a workflow are not in the form.
   The role form (`/roles/new` from Users, posting to `/roles`): a name, realm groups, catalog tools, hosted agents and workflows become
   one block of `catalog/roles.yaml` and every output of `catalog/mcp.py` and `catalog/hosted.py`; an unknown group, tool, agent or
-  workflow, or an existing name, is refused. Group membership stays Keycloak's. `/users` lists each person's groups and the platform roles they map to.
-  The skill form opens no realm change, so its PR automerges; no agent lists the skill until the agent form or a change does.
+  workflow, or an existing name, is refused; the PR waits for `human-approved`. Group membership stays Keycloak's. `/users` lists each person's groups and the platform roles they map to.
+  The skill form changes no guarded path, so its PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, platform role, skills, tools, sub-agents and tool-call
   cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `catalog/mcp.py` and
   `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
@@ -65,8 +65,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   for `/status`, write contents and pull requests for the forms (1 h, renewed before expiry); key, JWT and
   tokens stay on the server. The portal user is the PR body's `Portal-User: <email>` line.
   Automerge merges a green portal PR like a `claude/` one; guarded paths wait for `human-approved`.
-- Accepted risk: the repo stays private on GitHub Free, where branch protection isn't enforced, so
-  GitHub would let the write token update `main`. The boundary is the portal's code: it only
+- The write token can't update `main`: the repo's ruleset `main` takes changes only through a PR with green `check`, `e2e` and
+  `guard`, and allows no force push or deletion (only the owner can bypass it, on a PR). Other branches: the portal's code only
   creates new `refs/heads/portal/*` refs (`open_pr` refuses any other), never updates a ref, never
   merges; plus the pod's isolation (oauth2-proxy in front, edge-only ingress, token on the server).
 - Costs: `sum by (caller, alias, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1d|7d]))`
