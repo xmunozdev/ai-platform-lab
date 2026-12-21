@@ -501,7 +501,9 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     tenants/acme/tools/x/flux/sync.yaml tenants/acme/tools/x/manifests/network-policies.yaml platform/delivery/flux/README.md \
     platform/delivery/flux/e2e/source.yaml platform/flux/e2e/source.yaml platform/ai-gateway/guardrails/manifests/rules.yaml \
     platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml platform/identity/keycloak/manifests/realms/contoso.json \
-    platform/identity/keycloak/manifests/realms/lab-admin.json \
+    platform/identity/keycloak/manifests/realms/lab-admin.json infra/k3s/manifests/flux/e2e/x.yaml \
+    platform/flux/manifests/flux/e2e/x.yaml platform/flux/e2e/flux/e2e/x.yaml platform/x/flux/flux/e2e/x.yaml \
+    platform/x/manifests/flux/e2e/policy-exemptions platform/x/app/flux/e2e/policy-exemptions \
     $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"catalog/mcp/a\"b.yaml"'; do
     [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }
   done

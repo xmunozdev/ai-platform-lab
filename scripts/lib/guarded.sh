@@ -22,8 +22,9 @@ AUTHORIZATION+='|platform/([^/]+/)?mcp-gateway/manifests/tool-allowlist\.yaml"?$
 # The guarded ones of the changed paths on stdin (one per line; git quotes an unusual name,
 # hence the optional quotes; LC_ALL=C: grep drops a name that isn't valid UTF-8 otherwise).
 # Not guarded: the e2e Flux overlays (`<component>/flux/e2e/`, they reach only the throwaway cluster),
-# but component flux's own e2e/ folder is (in slice delivery it has the same shape).
+# except what only looks like one: component flux's own e2e/ in slice delivery, a flux/e2e/ inside a
+# component's manifests/ or flux/, a policy-exemptions file.
 guarded_paths() {
   LC_ALL=C grep -E "^\"?($AUTOMATION|$AUTHORIZATION)" |
-    LC_ALL=C sed -E "/^platform\/delivery\/flux\//b; \\#^$COMPONENT/flux/e2e/#d" || true
+    LC_ALL=C sed -E "/^platform\/delivery\/flux\//b; \\#/(flux|manifests)/(.*/)?flux/e2e/#b; /policy-exemptions$/b; \\#^$COMPONENT/flux/e2e/#d" || true
 }
