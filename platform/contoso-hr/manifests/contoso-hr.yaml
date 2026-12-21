@@ -1,6 +1,6 @@
 # contoso-hr (ADR 0025): our MCP server, Streamable HTTP (stateless, JSON) on :8080/mcp. Accepts
 # only realm-contoso tokens with aud contoso-hr (validated offline against the realm's JWKS from
-# Keycloak's Service) and filters rows by the token's preferred_username. Code: app/; data:
+# Keycloak's Service) and filters rows by the token's preferred_username and groups. Code: app/; data:
 # data/fake-contoso/hr (baked in). The tag names the image; .github/workflows/contoso-hr-image.yml
 # pushes it from main and never overwrites a tag, so change app/ or the data → bump it here. The
 # digest pins it (ADR 0025): the one the workflow's job summary prints for that tag.
@@ -34,7 +34,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: contoso-hr
-          image: ghcr.io/xmunozdev/contoso-hr:0.3.0@sha256:4760188ceb203665ad3c47f1c2f3257790844065ed394242f3932f96da5dbe5b
+          image: ghcr.io/xmunozdev/contoso-hr:0.4.0
           imagePullPolicy: IfNotPresent
           env:
             - {name: ISSUER, value: https://auth.lab.xmunoz.dev/realms/contoso}

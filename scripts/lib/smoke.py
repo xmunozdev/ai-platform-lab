@@ -343,16 +343,6 @@ class Contoso:
                        '"$KC/realms/contoso/protocol/openid-connect/token"', f"smoke-gw-{self.tag}", refresh_token)
         return (jload(out, {}) or {}).get("access_token", "")
 
-    def role(self, action, user, role):
-        """add|remove a realm role of a user; False if the user or role isn't found."""
-        u = self.adm("GET", f"/users?username={user}&exact=true") or []
-        r = self.adm("GET", "/roles/" + role) or {}
-        if not u or not r.get("id"):
-            return False
-        self.adm("POST" if action == "add" else "DELETE", f"/users/{u[0]['id']}/role-mappings/realm",
-                 [{"id": r["id"], "name": r["name"]}])
-        return True
-
     def group(self, action, user, group):
         """add|remove a user's membership of a group (a role's IdP group); False if the user or group isn't found."""
         u = self.adm("GET", f"/users?username={user}&exact=true") or []

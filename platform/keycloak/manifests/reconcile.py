@@ -5,7 +5,8 @@ their description), groups (created) and the file's users' memberships of them (
 clients (created, or updated in place: settings, secret, attributes), each client's protocol mappers, its realm-role scope mappings and its service account's realm
 roles (missing ones added, extra ones among the file's realm roles removed), and its identity
 providers (created, or updated in place: settings and config). Never otherwise users,
-passwords, credentials, sessions or linked accounts; never deletes a role or provider. The one client it deletes
+passwords, credentials, sessions or linked accounts; never deletes a provider, and a role only if it is RETIRED (the business
+roles that are groups now: deleting one drops it from every user, client scope and service account). The one client it deletes
 is one federated to a service account of namespace agents (ours, made from the catalog) that the file no longer
 has: Keycloak finds a federated client by its subject alone, so a stale one sharing a subject would break the
 live one. Other clients that aren't in the file (the owner's, a smoke's) are left alone.
@@ -27,6 +28,7 @@ import urllib.request
 KC = os.environ.get("KC", "http://keycloak:8080").rstrip("/")
 REALM_FILE = os.environ.get("REALM_FILE", "/realms/contoso.json")
 VAR = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
+RETIRED = {"employee", "hr", "finance", "manager", "developer"}  # business roles that are groups now (ADR 0046)
 AGENTS_SUBJECT = "system:serviceaccount:agents:"  # a federated client of this subject is ours
 
 
@@ -179,6 +181,11 @@ def reconcile(realm, adm):
             print(f"role {r['name']}: updated")
 
     sync_groups(realm, adm)
+    for name in sorted(RETIRED & set(live) - roles):
+        adm("DELETE", "/roles/" + urllib.parse.quote(name))
+        live.pop(name)
+        print(f"role {name}: deleted (retired)")
+
     sync_providers(realm, adm)
     check_client_flow(realm, adm)
     scope = {m["client"]: m.get("roles", []) for m in realm.get("scopeMappings", []) if "client" in m}

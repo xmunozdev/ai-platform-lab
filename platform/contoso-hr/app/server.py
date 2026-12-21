@@ -53,7 +53,7 @@ class JwtVerifier:
 
 def caller() -> tuple[str, set[str]]:
     c = get_access_token().claims
-    return c["preferred_username"], set(c.get("realm_access", {}).get("roles", []))
+    return c["preferred_username"], set(c.get("groups", []))
 
 
 log = logging.getLogger("contoso-hr")
@@ -89,7 +89,7 @@ def get_my_absences() -> list[dict]:
 
 @mcp.tool()
 def get_team_absences() -> list[dict]:
-    """Absences of your direct reports (managers) or of every team (HR)."""
+    """Absences of your direct reports, or of every team (HR)."""
     return run(hr.team_absences, *caller())
 
 

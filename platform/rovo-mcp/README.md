@@ -55,7 +55,7 @@ marked blocks here.
   contoso-hr target fails for it and FailOpen hides it (its role has no contoso-hr tool anyway).
 - The listener's retry doesn't re-send a `tools/call` (a 503 reaches the server once, smoke);
   its 30 s timeout applies to `/mcp`.
-- A new role lists its tools at the gateway with no realm change, but contoso-hr still decides salary, team and booking calls from realm roles until its own issue switches it to `groups`.
+- A new role lists its tools at the gateway with no realm change; contoso-hr decides salary, team and booking calls from `groups` and its own data.
 - Flux `dependsOn: contoso-hr, web-search`: one that never gets Ready (bad image) also holds back
   changes here, although at runtime FailOpen keeps Rovo up.
 

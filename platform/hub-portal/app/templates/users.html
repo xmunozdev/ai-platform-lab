@@ -15,15 +15,15 @@
 </div>
 <h2>People</h2>
 <div class="table-wrap"><table id="people">
-  <thead><tr><th>User</th><th>Roles</th><th>Groups</th><th>Platform roles</th><th>Daily model tokens</th></tr></thead>
+  <thead><tr><th>User</th><th>Groups</th><th>Platform roles</th><th>Daily model tokens</th></tr></thead>
   <tbody>
   {% for u in people %}
-    <tr id="person-{{ u.name }}"><td>{{ u.name }}</td><td>{% for r in u.roles %}<span class="badge">{{ r }}</span> {% endfor %}</td>
+    <tr id="person-{{ u.name }}"><td>{{ u.name }}</td>
       <td id="groups-{{ u.name }}">{% for g in u.groups %}<span class="badge">{{ g }}</span> {% else %}-{% endfor %}</td>
       <td id="platform-{{ u.name }}">{% for r in u.platform %}<span class="badge">{{ r }}</span> {% else %}-{% endfor %}</td>
       <td>{{ u.budget if u.budget else "-" }} {% if u.override %}<span class="badge warn">override</span>{% else %}<span class="badge">default</span>{% endif %}</td></tr>
   {% else %}
-    <tr><td colspan="5">No users read.</td></tr>
+    <tr><td colspan="4">No users read.</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

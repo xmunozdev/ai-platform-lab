@@ -25,7 +25,9 @@ def read(name):
 
 
 def realm_roles():
-    return {u["username"]: set(u.get("realmRoles", [])) for u in json.loads(REALM.read_text(encoding="utf-8"))["users"]}
+    """{user: the groups and realm roles their token carries}."""
+    return {u["username"]: {g.strip("/") for g in u.get("groups", [])} | set(u.get("realmRoles", []))
+            for u in json.loads(REALM.read_text(encoding="utf-8"))["users"]}
 
 
 def tool_roles():

@@ -5,7 +5,7 @@
 # matchExpressions is exactly
 #   mcp.tool.name in ["<tool>", …] && <who>
 # where <who> is `has(jwt.groups) && jwt.groups.exists(g, g in ["<group>", …])`, or
-# `jwt.realm_access.roles.exists(r, r in ["<role>", …])`, or both in parentheses joined by `||`,
+# `has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r in ["<role>", …])`, or both in parentheses joined by `||`,
 # optionally followed by `&& !(jwt.azp in ["<agent>", …])` (hosted agents refused the tools) or
 # `&& jwt.azp in ["<agent>", …]` (only those hosted agents may call them),
 # and no listed tool starts with a write verb, except WRITE_OK's (catalog/mcp.py WRITE_TOOLS: their
@@ -33,7 +33,7 @@ block="$(awk '/matchExpressions:/ { i = match($0, /[^ ]/); on = 1; next }
 expr="$(tr -d ' \t\n' <<<"$block")"
 name='"[A-Za-z][A-Za-z0-9_]*"' role='"[a-z]+(-[a-z]+)*"'
 grp="has\(jwt\.groups\)&&jwt\.groups\.exists\(g,gin\[$role(,$role)*\]\)"
-rls="jwt\.realm_access\.roles\.exists\(r,rin\[$role(,$role)*\]\)"
+rls="has\(jwt\.realm_access\)&&jwt\.realm_access\.roles\.exists\(r,rin\[$role(,$role)*\]\)"
 rule="-(\|-?)?mcp\.tool\.namein\[$name(,$name)*\]&&($grp|$rls|\($grp\|\|$rls\))(&&(!\(jwt\.azpin\[$role(,$role)*\]\)|jwt\.azpin\[$role(,$role)*\]))?"
 [[ "$expr" =~ ^($rule)+$ ]] ||
   die "each rule must be: mcp.tool.name in [\"<tool>\", …] && <groups and/or realm roles>; got: $expr"

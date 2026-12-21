@@ -262,9 +262,9 @@ s.check("the users page lists the users' default daily budget and Luis's overrid
         users.brief() if users else "no session")
 with open(os.path.join(ROOT, "platform", "keycloak", "manifests", "realms", "contoso.json")) as f:
     marta = next(u for u in json.load(f)["users"] if u["username"] == "marta")
-listed = users is not None and all(f'<span class="badge">{r}</span>' in (re.search(
-    r'<tr id="person-marta">(.*?)</tr>', users.body, re.S) or [None, ""])[1] for r in marta["realmRoles"])
-s.check("the users page lists Marta with her realm roles (employee, developer) from the realm file on main", listed,
+listed = users is not None and all(f'<span class="badge">{g.strip("/")}</span>' in (re.search(
+    r'<tr id="person-marta">(.*?)</tr>', users.body, re.S) or [None, ""])[1] for g in marta["groups"])
+s.check("the users page lists Marta with her groups (employee, developer) from the realm file on main", listed,
         users.brief() if users else "no session")
 s.denial("the users page shows none of Marta's other realm fields: no email, name or password",
          control=listed, blocked=users is not None and not any(

@@ -30,7 +30,7 @@ ASK = [{"role": "user", "content": "Leave from 2027-01-11 to 2027-01-15 please"}
 
 def token(roles, sub="s-marta", name="marta"):
     part = base64.urlsafe_b64encode(json.dumps({"aud": ["contoso-assistant"], "sub": sub, "preferred_username": name,
-                                                "groups": list(roles), "realm_access": {"roles": list(roles)}}).encode()).decode().rstrip("=")
+                                                "groups": list(roles)}).encode()).decode().rstrip("=")
     return f"h.{part}.s"
 
 
@@ -136,7 +136,7 @@ class Approval(unittest.TestCase):
         return text, next(iter(self.store.runs))
 
     def who(self, roles, sub, name):
-        return {"sub": sub, "name": name, "roles": roles, "token": token(roles, sub, name)}
+        return {"sub": sub, "name": name, "groups": roles, "token": token(roles, sub, name)}
 
     def decide(self, tool, who, rid, store=None):
         return workflow.decide(LEAVE, store or self.store, who, tool, {"id": rid}, self.fake)
@@ -203,7 +203,7 @@ class Approval(unittest.TestCase):
 
     def test_the_mcp_server_takes_only_live_tokens_issued_for_it(self):
         who = workflow.introspect(token(["manager"], "s-luis", "luis"), self.fake)
-        self.assertEqual((who["name"], who["roles"]), ("luis", ["manager"]))
+        self.assertEqual((who["name"], who["groups"]), ("luis", ["manager"]))
         self.fake.active = False
         self.assertIsNone(workflow.introspect(token(["manager"]), self.fake))
         self.fake.active = True
@@ -220,7 +220,7 @@ class History(unittest.TestCase):
         return workflow.run_started(wf, next(iter(wf)), next(iter(wf.values())), "t", claims, ASK, self.fake, self.store, None)
 
     def mine(self, sub):
-        text, _ = workflow.decide(WF, self.store, {"sub": sub, "name": sub, "roles": ["employee"]}, "my_runs", {}, self.fake)
+        text, _ = workflow.decide(WF, self.store, {"sub": sub, "name": sub, "groups": ["employee"]}, "my_runs", {}, self.fake)
         return json.loads(text)
 
     def test_every_run_is_kept_with_its_steps_status_and_result_and_only_the_requester_sees_it(self):

@@ -42,6 +42,9 @@ s.check("Marta's contoso-hr token: get_my_absences returns only her rows", mine 
 team = (call(hrtok["luis"], "get_team_absences"), call(hrtok["ana"], "get_team_absences"))
 s.check("get_team_absences: Luis gets his reports only, Ana (hr) every team",
         team == ((200, "jordi,marta"), (200, "ana,carmen,elena,jordi,luis,marta,pablo")), str(team))
+direct = call(hrtok["marta"], "get_team_absences")
+s.denial("Marta's direct get_team_absences call is refused by contoso-hr itself (no reports, not hr), Luis as control",
+         control=team[0] == (200, "jordi,marta"), blocked=direct[0] == 200 and str(direct[1]).startswith("refused:"), why=str(direct))
 # book_absence books as its caller, the run's approver: hr, or the employee's own manager (same dates again: the same row).
 leave = lambda who: {"employee": who, "start": "2027-04-05", "end": "2027-04-09", "requester": who, "approver": "luis"}
 own_report, other = call(hrtok["luis"], "book_absence", leave("jordi")), call(hrtok["luis"], "book_absence", leave("pablo"))

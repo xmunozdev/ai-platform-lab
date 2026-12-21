@@ -37,11 +37,18 @@ def load_sites(root=ROOT):
     return sites
 
 
+GROUPS = {"employee": "Every Contoso employee", "hr": "Human resources", "finance": "Finance",
+          "manager": "Has direct reports (Luis manages Marta)", "developer": "May use the contoso-coder agent"}  # the realm's groups
+
+
 def people(root=ROOT):
-    """[(username, [role, ...])] of realm contoso's people (no service accounts), and {role: description}."""
+    """[(username, [role, ...])] of realm contoso's people (no service accounts), and {role: description}.
+    A person's roles are their groups plus the realm roles they hold (platform-admin)."""
     realm = json.loads((root / REALM).read_text())
-    users = [(u["username"], sorted(u.get("realmRoles", []))) for u in realm["users"] if "serviceAccountClientId" not in u]
-    return users, {r["name"]: r.get("description", "") for r in realm["roles"]["realm"]}
+    users = [(u["username"], sorted({g.strip("/") for g in u.get("groups", [])} | set(u.get("realmRoles", []))))
+             for u in realm["users"] if "serviceAccountClientId" not in u]
+    return users, {**{g["name"]: GROUPS.get(g["name"], "") for g in realm["groups"]},
+                   **{r["name"]: r.get("description", "") for r in realm["roles"]["realm"]}}
 
 
 def public_hosts(root=ROOT):

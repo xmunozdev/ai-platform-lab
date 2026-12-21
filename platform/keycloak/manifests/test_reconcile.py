@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import unittest
+from unittest import mock
 
 import reconcile
 
@@ -62,6 +63,11 @@ class Fake:
                 self.roles[body["name"]] = body
             elif method == "PUT":
                 self.roles[parts[1]] = body
+            elif method == "DELETE":
+                del self.roles[parts[1]]
+                for table in (self.scope, self.sa_roles):
+                    for cid in table:
+                        table[cid] = [r for r in table[cid] if r["name"] != parts[1]]
             return None
         if parts[0] == "clients" and len(parts) == 2 and method == "DELETE":
             del self.clients[parts[1]]
@@ -144,6 +150,16 @@ class Reconcile(unittest.TestCase):
         self.assertIn("id-not-in-git", self.kc.clients)
         self.assertFalse(self.kc.users_touched)
         self.assertFalse([w for w in self.kc.writes if w[0] == "DELETE" and "/clients/" in w[1] and w[1].count("/") == 2])
+
+    def test_a_retired_role_is_deleted_everywhere_and_another_role_is_kept(self):
+        self.kc.roles["old"] = {"name": "old"}
+        self.kc.roles["owner-made"] = {"name": "owner-made"}
+        self.kc.scope[self.app].append(self.kc.roles["old"])
+        with mock.patch.object(reconcile, "RETIRED", {"old"}):
+            reconcile.reconcile(REALM, self.kc)
+        self.assertNotIn("old", self.kc.roles)
+        self.assertIn("owner-made", self.kc.roles)
+        self.assertNotIn("old", [r["name"] for r in self.kc.scope[self.app]])
 
     def test_groups_are_created_and_members_added_never_removed(self):
         reconcile.reconcile(REALM, self.kc)

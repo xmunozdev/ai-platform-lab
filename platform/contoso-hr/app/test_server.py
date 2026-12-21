@@ -28,7 +28,7 @@ class FakeJwks:
 def token(key=REALM, **over):
     now = int(time.time())
     c = {"iss": server.ISSUER, "aud": "contoso-hr", "sub": "s-marta", "preferred_username": "marta",
-         "iat": now, "exp": now + 300, "typ": "Bearer", "azp": "lab-gateway-exchange", "realm_access": {"roles": ["employee"]}}
+         "iat": now, "exp": now + 300, "typ": "Bearer", "azp": "lab-gateway-exchange", "groups": ["employee"]}
     return jwt.encode({k: v for k, v in (c | over).items() if v is not None}, key, algorithm="RS256")
 
 
@@ -62,23 +62,23 @@ class Rows(unittest.TestCase):
         self.assertTrue(rows)
         self.assertEqual({r["employee"] for r in rows}, {"marta"})
 
-    def test_manager_sees_reports_only(self):
-        self.assertEqual({r["employee"] for r in hr.team_absences("luis", {"employee", "manager"})}, {"marta", "jordi"})
+    def test_a_manager_sees_reports_only_from_the_data_whatever_the_groups(self):
+        self.assertEqual({r["employee"] for r in hr.team_absences("luis", {"employee"})}, {"marta", "jordi"})
 
     def test_hr_sees_every_team(self):
         teams = {e["team"] for e in hr.EMPLOYEES.values()}
         self.assertEqual({r["team"] for r in hr.team_absences("ana", {"employee", "hr"})}, teams)
 
-    def test_role_needed(self):
+    def test_group_or_reports_needed(self):
         with self.assertRaises(hr.Forbidden):
-            hr.team_absences("marta", {"employee"})
+            hr.team_absences("marta", {"employee", "manager"})  # no direct reports in the data
         with self.assertRaises(hr.Forbidden):
             hr.salary_bands({"employee", "manager"})
         self.assertTrue(hr.salary_bands({"finance"}))
 
 
 class Booking(unittest.TestCase):
-    LUIS = ("luis", {"employee", "manager"})  # marta's and jordi's manager
+    LUIS = ("luis", {"employee"})  # marta's and jordi's manager
 
     def setUp(self):
         hr.BOOKED.clear()
@@ -95,12 +95,11 @@ class Booking(unittest.TestCase):
         self.assertEqual((again["id"], len(hr.BOOKED)), (first["id"], 1))
 
     def test_only_the_employees_manager_or_hr_books_and_only_as_the_approver(self):
-        for user, roles, approver in (("elena", {"manager"}, "elena"),  # not marta's manager
-                                      ("luis", {"employee"}, "luis"),  # her manager in the data, but no manager role
-                                      ("marta", {"employee", "finance", "platform-admin"}, "luis"),
-                                      ("luis", {"manager"}, "ana")):  # someone else named as approver
-            with self.subTest(user=user, roles=roles), self.assertRaises(hr.Forbidden):
-                hr.book_absence(user, roles, "marta", "2027-01-11", "2027-01-15", "marta", approver)
+        for user, groups, approver in (("elena", {"employee"}, "elena"),  # not marta's manager
+                                       ("marta", {"employee", "finance"}, "luis"),
+                                       ("luis", {"employee"}, "ana")):  # someone else named as approver
+            with self.subTest(user=user, groups=groups), self.assertRaises(hr.Forbidden):
+                hr.book_absence(user, groups, "marta", "2027-01-11", "2027-01-15", "marta", approver)
         self.assertEqual(hr.BOOKED, [])
         self.assertTrue(hr.book_absence("ana", {"hr"}, "pablo", "2027-01-11", "2027-01-15", "pablo", "ana"))
 

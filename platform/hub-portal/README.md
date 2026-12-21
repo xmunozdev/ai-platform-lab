@@ -14,7 +14,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `lab/<agent>`, required role, model alias, linked account, skills, tool-call cap and tools; then kagent
   Agents and ModelConfigs; for each, catalog tools and inventory fields: purpose,
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
-  contoso's people and machine identities with their realm roles (username and roles only, from the
+  contoso's people with their groups and machine identities with their realm roles (username, groups and roles only, from the
   realm file on main) and the users' daily model token budget (default and per-user overrides),
   `/skills` each catalog skill (description, owner, tier, tools, the agents that list it; `/skills/<name>/source` shows its `SKILL.md` like the agents' files),
   `/models` each model alias's failover chain (provider, model, eviction, the file's notes) and

@@ -305,7 +305,7 @@ TOOLS = [
 
 
 def introspect(token, post=agent.http):
-    """The caller (sub, name, roles) of a token Keycloak says is live and issued for this runner, else None."""
+    """The caller (sub, name, groups) of a token Keycloak says is live and issued for this runner, else None."""
     form = urllib.parse.urlencode({"token": token, **agent.client_auth()}).encode()
     code, _, text = post(INTROSPECT_URL, form, {"Content-Type": "application/x-www-form-urlencoded"}, 30)
     if code != 200:
@@ -318,7 +318,7 @@ def introspect(token, post=agent.http):
         return None
     c = agent.claims(token)
     return {"sub": c.get("sub", ""), "name": c.get("preferred_username") or c.get("sub", ""),
-            "roles": (c.get("realm_access") or {}).get("roles", [])}
+            "groups": c.get("groups") or []}
 
 
 def decide(workflows, store, who, name, args, post=agent.http):
@@ -328,7 +328,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
             rows = [{"id": r["id"], "workflow": workflows[r["model"]]["name"], "requester": r["requester"]["name"],
                      "text": r["text"], "since": r["created"]}
                     for r in store.runs.values()
-                    if r["model"] in workflows and r["status"] == "waiting" and r["role"] in who["roles"] and r["requester"]["sub"] != who["sub"]]
+                    if r["model"] in workflows and r["status"] == "waiting" and r["role"] in who["groups"] and r["requester"]["sub"] != who["sub"]]
         return json.dumps(rows), False
     if name == "my_runs":
         return json.dumps(history(workflows, store, who["sub"])), False
@@ -337,7 +337,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
         return "Tool error: unknown tool or the id is missing", True
     with store.lock:
         rec = store.runs.get(rid)
-        if not rec or rec["status"] != "waiting" or rec["role"] not in who["roles"]:
+        if not rec or rec["status"] != "waiting" or rec["role"] not in who["groups"]:
             return NOT_AVAILABLE + ": no such approval waiting for you", True  # the same answer: nothing leaks
         if not who["sub"] or not rec["requester"]["sub"] or rec["requester"]["sub"] == who["sub"]:
             return "You can't decide on your own request", True

@@ -552,7 +552,7 @@ class BuildWorkflow(BuildAgent):
                           ({"rows": [{"kind": "shell", "target": "rm", "text": "x"}]}, "kind"),
                           ({"rows": [{"id": "a: b", "kind": "tool", "target": "read_code", "text": ""}]}, "an id is lowercase"),
                           ({"rows": [{"kind": "tool", "target": "read_code", "text": "a b=c"}]}, "name=value"),
-                          ({"rows": [{"kind": "approval", "target": "agent-x", "text": "ok"}]}, "a realm role of users"),
+                          ({"rows": [{"kind": "approval", "target": "agent-x", "text": "ok"}]}, "a group of users"),
                           ({"max_steps": "40"}, "maxSteps must be 1-20"),
                           ({"trigger": "0 2 * * *", "rows": [{"kind": "agent", "target": "helper", "text": "hi"}]}, "only tools run")):
             with self.assertRaises(changes.Refused, msg=over) as e:
@@ -883,17 +883,17 @@ class Pages(unittest.TestCase):
         self.assertRegex(html, r'<a href="/models" aria-current="page"><svg class="icon"[^>]*>.*?</svg>Models</a>')
         self.assertRegex(html, r'<a href="/users"><svg class="icon"[^>]*>.*?</svg>Users</a>')
 
-    def test_users_page_lists_people_and_machines_with_roles_and_nothing_else(self):
+    def test_users_page_lists_people_with_groups_and_machines_with_roles_and_nothing_else(self):
         realm = {"users": [
             {"username": "marta", "email": "marta@contoso.example", "firstName": "Marta", "groups": ["/employee", "/finance"],
-             "credentials": [{"type": "password", "value": "s3cret"}], "realmRoles": ["employee", "developer"]},
-            {"username": "luis", "realmRoles": ["employee"]},
+             "credentials": [{"type": "password", "value": "s3cret"}]},
+            {"username": "luis"},
             {"username": "service-account-helper", "realmRoles": ["agent-helper"]},
             {"username": "service-account-ci", "realmRoles": ["eval"]}]}
         people, machines = server.realm_users(realm, 1000, [("luis", 48)], 500,
                                                   server.group_roles("roles:\n  employee: {groups: [employee]}\n  finance-analyst: {groups: [finance]}\n  runner: {realmRoles: [r]}\n"))
-        self.assertEqual(people, [{"name": "luis", "roles": ["employee"], "budget": 48, "override": True, "groups": [], "platform": []},
-                                  {"name": "marta", "roles": ["developer", "employee"], "budget": 1000,
+        self.assertEqual(people, [{"name": "luis", "budget": 48, "override": True, "groups": [], "platform": []},
+                                  {"name": "marta", "budget": 1000,
                                    "override": False, "groups": ["employee", "finance"], "platform": ["employee", "finance-analyst"]}])
         self.assertEqual(machines, [{"name": "ci", "roles": ["eval"], "budget": None},
                                     {"name": "helper", "roles": ["agent-helper"], "budget": 500}])
