@@ -13,8 +13,8 @@ AUTOMATION+="|$COMPONENT/flux/"
 AUTOMATION+='|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|platform/([^/]+/)?keycloak/manifests/realms/lab-admin\.json"?$'
 AUTOMATION+='|([^/]+/)*policy-exemptions"?$'
 # Authorization: who may call what (roles, MCP servers and tools, the gateway's allowlist), who may
-# connect (NetworkPolicies, the cluster baseline), realm contoso, the guardrail rules.
-AUTHORIZATION='catalog/roles\.yaml"?$|catalog/mcp/|infra/k3s/manifests/'
+# connect (NetworkPolicies, the flows they may open, the cluster baseline), realm contoso, the guardrail rules.
+AUTHORIZATION='catalog/roles\.yaml"?$|catalog/mcp/|infra/k3s/manifests/|docs/flows\.yaml"?$'
 AUTHORIZATION+="|$COMPONENT/manifests/network-policies\.yaml\"?\$"
 AUTHORIZATION+='|platform/([^/]+/)?keycloak/manifests/realms/contoso\.json"?$|platform/([^/]+/)?guardrails/manifests/rules\.yaml"?$'
 AUTHORIZATION+='|platform/([^/]+/)?mcp-gateway/manifests/tool-allowlist\.yaml"?$'

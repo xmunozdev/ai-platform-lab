@@ -15,6 +15,7 @@ as the owner, can bypass it on a PR. The gate checks that the label is there, no
 Rejected: detecting RBAC changes by content (rules miss intent).
 
 **Consequences:** a new tool, role or hosted agent waits for the owner, from the hub portal too. NetworkPolicies in other
-files (a hosted agent's generated manifest) still merge on green CI; its realm client and allowlist entry wait.
+files (a hosted agent's generated manifest) merge on green CI only while they open no new flow: `check` compares them
+with `docs/flows.yaml`, which is guarded too. The agent's realm client and allowlist entry wait.
 
 **Enterprise:** two-person rule on IAM changes: CODEOWNERS on role definitions, Entra PIM approvals.
