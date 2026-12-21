@@ -35,9 +35,9 @@ file ≤ 60 lines: merge or drop old rules rather than grow.
 
 ## Map
 
-`infra/k3s`, `platform/<name>` (components, contract: `k8s-component` skill) · `clusters/vm`
-(Flux root) · `clients/` (laptop) · `catalog/` · `evals/` · `data/fake-contoso` ·
-`deploy/` (VM bootstrap, verify agent) · `scripts/` · `docs/`
+Vertical slices (ADR 0049 maps each old path): `platform/<slice>/<name>` (components, contract: `k8s-component`
+skill), `tenants/contoso/` (workloads, catalog content, evals, fake data), `platform/catalog/` (generators). Not moved yet: flat `platform/<name>`, `catalog/`, `evals/`, `data/`.
+`infra/k3s` · `clusters/vm` (Flux root) · `clients/` (laptop) · `deploy/` (VM bootstrap, verify agent) · `scripts/` · `docs/`
 
 | Task | Command |
 |---|---|
