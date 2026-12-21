@@ -264,7 +264,7 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
         "users": [{"username": "luis"}, {"username": "marta"},
                   {"username": "service-account-helper", "serviceAccountClientId": "helper"}]}),
     "platform/agentgateway/manifests/agent-budget.yaml": "# a bucket\n" + BUCKET_LINE,
-    **{f"platform/rovo-mcp/manifests/{f}.yaml": M for f in ("mcp", "tool-allowlist", "tenant-binding", "token-exchange", "linked-accounts")},
+    **{f"platform/mcp-gateway/manifests/{f}.yaml": M for f in ("mcp", "tool-allowlist", "tenant-binding", "token-exchange", "linked-accounts")},
 }
 
 
@@ -328,8 +328,8 @@ class Changes(unittest.TestCase):
         files = changes.role_change(self.repo.get, set(self.repo), "getJiraIssue", "hr-partner")
         self.assertIn("hr-partner:\n    groups: [hr]\n    tools: [getJiraIssue]", files["catalog/roles.yaml"])
         self.assertEqual(set(files), {"catalog/roles.yaml", "catalog/README.md", changes.mcp.PORTAL,
-                                      "platform/rovo-mcp/manifests/tool-allowlist.yaml"})
-        self.assertIn('"employee", "hr"', files["platform/rovo-mcp/manifests/tool-allowlist.yaml"])
+                                      "platform/mcp-gateway/manifests/tool-allowlist.yaml"})
+        self.assertIn('"employee", "hr"', files["platform/mcp-gateway/manifests/tool-allowlist.yaml"])
 
     def test_unknown_role_present_role_unknown_tool_and_write_tool_are_refused(self):
         for tool, role, why in (("getJiraIssue", "admin", "unknown role admin"), ("getJiraIssue", "employee", "already grants"),
@@ -438,7 +438,7 @@ class BuildAgent(unittest.TestCase):
         self.assertEqual(set(files), {
             "catalog/inventory.yaml", "catalog/agents/hr-helper.md", "catalog/prompts/hr-helper.md", "catalog/README.md",
             changes.mcp.ROLES, changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
-            "platform/rovo-mcp/manifests/tool-allowlist.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
+            "platform/mcp-gateway/manifests/tool-allowlist.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
             "platform/hosted-agents/manifests/hr-helper.json", "platform/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
         self.assertIn("| platform/hosted-agents | helper 32Mi/96Mi, hr-helper 32Mi/96Mi | 192 MiB |", files[changes.DOC])

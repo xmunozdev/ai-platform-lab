@@ -4,7 +4,7 @@
 # text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
 # pseudonymous id. Two default attributes can carry upstream or client text, and v1.8.1's standard
 # attribute agentgateway.user is the token's email (coalesce(jwt.email, jwt.sub, …)), so those
-# are removed (below; the rovo-mcp smoke proves it).
+# are removed (below; the mcp-gateway smoke proves it).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-tracing}

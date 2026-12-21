@@ -14,7 +14,7 @@ ns="${1:?usage: check-site.sh <namespace> | --value <cloudId>}"
 v="$(kubectl --context "$KUBE_CONTEXT" -n "$ns" get configmap lab-settings -o jsonpath='{.data.cloudId}' 2>/dev/null || true)"
 if ! valid "$v"; then
   echo "ERROR: ConfigMap lab-settings in namespace $ns is missing, or its key cloudId isn't the Atlassian site's UUID ('$v')." >&2
-  echo "Create it on the VM (see platform/rovo-mcp/README.md, Configuration)." >&2
+  echo "Create it on the VM (see platform/mcp-gateway/README.md, Owner config)." >&2
   exit 1
 fi
 echo "$v"

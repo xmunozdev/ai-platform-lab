@@ -23,7 +23,7 @@ Azure Monitor agent). Metadata only, no prompt text (ADR 0014). Deps: `infra/k3s
   {service_name="lab-gateway"} | agent="contoso-assistant" | sub="<keycloak-user-uuid>"
   sum by (tool, decision) (count_over_time({service_name="lab-gateway"} | agent="contoso-assistant" | sub="<keycloak-user-uuid>" [24h]))
   ```
-- e2e: logs go to a detailed `debug` exporter (the collector's own log), read by the rovo-mcp smoke.
+- e2e: logs go to a detailed `debug` exporter (the collector's own log), read by the mcp-gateway smoke.
 - Clients: label pods `lab.ai/otel-client=true`. The gateway proxy has its own rule (4317 only).
 - `metric_relabel_configs` drop whole metric names to stay < 1000 series (each rule commented).
 - Egress: public :443 only, plus 15020 to the gateway proxy.

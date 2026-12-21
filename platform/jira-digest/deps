@@ -1,3 +1,3 @@
 platform/kagent # the agent runtime and its default ModelConfig (lab-gateway listener chat)
-platform/rovo-mcp # lab-gateway's /mcp and the agent role's tool allowlist
+platform/mcp-gateway # lab-gateway's /mcp and the agent role's tool allowlist
 platform/keycloak # client jira-digest-agent, the agent's identity

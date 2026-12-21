@@ -3,7 +3,7 @@
 # backoff lets the 429's eviction land before the retry. Bodies are replayed up to the frontend
 # buffer limit, capped at 2Mi below (README). Policies
 # can't target an AgentgatewayModel, so this covers both listeners: `http` and `chat`.
-# A `/mcp` tools/call is still sent once: the MCP backend doesn't replay it (rovo-mcp smoke).
+# A `/mcp` tools/call is still sent once: the MCP backend doesn't replay it (mcp-gateway smoke).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-retry}

@@ -11,11 +11,11 @@
 # substituted build with the plain one).
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
-metadata: {name: rovo-mcp}
+metadata: {name: mcp-gateway}
 spec:
   dependsOn: [{name: agentgateway}, {name: observability}, {name: keycloak}, {name: contoso-hr}, {name: web-search}, {name: penpot-mcp}]
   sourceRef: {kind: GitRepository, name: lab}
-  path: ./platform/rovo-mcp/manifests
+  path: ./platform/mcp-gateway/manifests
   prune: true
   deletionPolicy: Orphan
   wait: true

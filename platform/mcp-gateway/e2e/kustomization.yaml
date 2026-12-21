@@ -6,5 +6,5 @@ kind: Kustomization
 namespace: platform
 resources: [secrets.yaml, mock.yaml, network-policies.yaml]
 configMapGenerator:
-  - name: rovo-mcp-mock
+  - name: mcp-mock
     files: [nginx.conf, mock.js]

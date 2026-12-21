@@ -13,7 +13,7 @@ AUTOMATION+='|([^/]+/)*policy-exemptions"?$'
 # connect (NetworkPolicies, the cluster baseline), realm contoso, the guardrail rules.
 AUTHORIZATION='catalog/roles\.yaml"?$|catalog/mcp/|(infra|platform)/[^/]+/manifests/network-policies\.yaml"?$|infra/k3s/manifests/'
 AUTHORIZATION+='|platform/keycloak/manifests/realms/contoso\.json"?$|platform/guardrails/manifests/rules\.yaml"?$'
-AUTHORIZATION+='|platform/rovo-mcp/manifests/tool-allowlist\.yaml"?$'
+AUTHORIZATION+='|platform/mcp-gateway/manifests/tool-allowlist\.yaml"?$'
 
 # The guarded ones of the changed paths on stdin (one per line; git quotes an unusual name,
 # hence the optional quotes; LC_ALL=C: grep drops a name that isn't valid UTF-8 otherwise).

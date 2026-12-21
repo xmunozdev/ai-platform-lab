@@ -74,7 +74,7 @@ function mcp(r) {
     case 'initialize':
       r.headersOut['Mcp-Session-Id'] = 'mock-session-' + Date.now();
       return result(r, req.id, {protocolVersion: p.protocolVersion || '2025-06-18',
-        capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'rovo-mcp-mock', version: '0.0.1'}});
+        capabilities: {tools: {listChanged: false}}, serverInfo: {name: 'mcp-mock', version: '0.0.1'}});
     case 'ping':
       return result(r, req.id, {});
     case 'tools/list':

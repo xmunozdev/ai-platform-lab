@@ -35,6 +35,6 @@ job summary.
   from the job summary. Automerge dispatches `web-search-image` (its path list must match).
 - `policy-exemptions` exempts all of NetworkPolicy/web-search: keep its internet rule at :80/:443.
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff`, Kustomization
-  `web-search` not Ready and `rovo-mcp` (which depends on it) held back.
+  `web-search` not Ready and `mcp-gateway` (which depends on it) held back.
 
 Docs: https://py.sdk.modelcontextprotocol.io/v2/ · https://docs.searxng.org/dev/search_api.html

@@ -7,7 +7,7 @@ kind: Kustomization
 namespace: flux-system
 resources: [../sync.yaml]
 patches:
-  - target: {kind: Kustomization, name: rovo-mcp}
+  - target: {kind: Kustomization, name: mcp-gateway}
     patch: |-
       - op: replace
         path: /spec/sourceRef/kind
@@ -17,10 +17,10 @@ patches:
         value:
           - target: {kind: AgentgatewayBackend, name: lab-mcp}
             patch: |-
-              - {op: replace, path: /spec/mcp/targets/0/static/host, value: rovo-mcp-mock.platform.svc.cluster.local}
+              - {op: replace, path: /spec/mcp/targets/0/static/host, value: mcp-mock.platform.svc.cluster.local}
               - {op: replace, path: /spec/mcp/targets/0/static/port, value: 8080}
               - {op: remove, path: /spec/mcp/targets/0/static/policies/tls}
               - {op: test, path: /spec/mcp/targets/2/name, value: github}
-              - {op: replace, path: /spec/mcp/targets/2/static/host, value: rovo-mcp-mock.platform.svc.cluster.local}
+              - {op: replace, path: /spec/mcp/targets/2/static/host, value: mcp-mock.platform.svc.cluster.local}
               - {op: replace, path: /spec/mcp/targets/2/static/port, value: 8080}
               - {op: remove, path: /spec/mcp/targets/2/static/policies}

@@ -23,7 +23,7 @@ AGENTS = ROOT / "catalog" / "agents"
 PROMPTS = ROOT / "catalog" / "prompts"
 SKILLS = ROOT / "catalog" / "skills"
 CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
-ALLOWLIST = ROOT / "platform" / "rovo-mcp" / "check-allowlist.sh"
+ALLOWLIST = ROOT / "platform" / "mcp-gateway" / "check-allowlist.sh"
 SERVER = "lab-tools"
 HOSTED = "contoso-assistant"  # the hosted agent every touchpoint uses
 # Hosted agents (catalog/hosted.py): their OpenCode files are only these keys.

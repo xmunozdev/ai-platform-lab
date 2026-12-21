@@ -2,7 +2,7 @@
 
 Unattended agent (kagent `Agent`, Go runtime) that answers Jira questions over A2A as its own
 identity, like a Foundry agent with a managed identity and an app role. Deps: `kagent`,
-`rovo-mcp`, `keycloak`.
+`mcp-gateway`, `keycloak`.
 
 - A2A: `http://kagent-controller.agents:8083/api/a2a/agents/jira-digest/` (see `platform/kagent`).
 - Models and tools: `ModelConfig jira-digest-model` (alias `fast`) and `RemoteMCPServer

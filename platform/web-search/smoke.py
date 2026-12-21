@@ -5,7 +5,7 @@ most 5 short results (title, http(s) URL, snippet <= 300 chars) labelled untrust
 egress allows them can't connect to web-search or SearXNG unless they are the proxy in platform.
 web_fetch returns a page's readable text (the stand-in's, through a redirect) labelled untrusted;
 it refuses the metadata IP and a redirect to a cluster Service, and the web-search pod can't open
-a TCP connection to a private pod IP on :80, its own egress port. The call through /mcp with a user's token, without one, and its trace: platform/rovo-mcp."""
+a TCP connection to a private pod IP on :80, its own egress port. The call through /mcp with a user's token, without one, and its trace: platform/mcp-gateway."""
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "lib"))
 from smoke import Smoke, jload
