@@ -1,15 +1,22 @@
 # shellcheck shell=bash
 # Component discovery and dependency resolution (see .claude/skills/k8s-component/SKILL.md).
-# A component is a directory with an install.sh under infra/, platform/ or the e2e test fixtures.
+# A component is a directory with an install.sh under infra/, platform/, tenants/ (flat or in a slice's
+# folder, ADR 0049) or the e2e test fixtures.
 
 LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # All component paths, relative to the repo root.
 list_components() {
   local roots=() r
-  for r in infra platform scripts/tests/fixtures; do [[ -d "$LAB_ROOT/$r" ]] && roots+=("$r"); done
+  for r in infra platform tenants scripts/tests/fixtures; do [[ -d "$LAB_ROOT/$r" ]] && roots+=("$r"); done
   ((${#roots[@]})) || return 0 # find fails on a missing root, which kills callers under set -e
   (cd "$LAB_ROOT" && find "${roots[@]}" -name install.sh -not -path '*/e2e/*' -exec dirname {} \; | sort)
+}
+
+# Component folder names used more than once: "<name>: <path> <path> …" per line, nothing when all are
+# unique. Flux names a component's Kustomization after its folder, so two would be one object.
+duplicate_names() {
+  list_components | awk -F/ '{n[$NF]++; at[$NF] = at[$NF] " " $0} END {for (k in n) if (n[k] > 1) print k ":" at[k]}' | sort
 }
 
 # Direct dependencies of one component (its deps file, comments and blanks ignored).

@@ -16,8 +16,8 @@ realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 
 A component is one folder in its owner's slice (ADR 0049): `platform/<slice>/<name>/` (`edge`, `identity`,
 `ai-gateway`, `agent-runtime`, `experience`, `observability`, `delivery`, `tools`) or
-`tenants/contoso/<systems|tools|agents>/<name>/`. Until the tooling and the guard support nested folders and a slice has
-moved, its components stay, and new ones go, at `platform/<name>/`. A slice reads another only through
+`tenants/contoso/<systems|tools|agents>/<name>/`. Until a slice has moved, its components stay, and
+new ones go, at `platform/<name>/`. A slice reads another only through
 `deps`, labels, generated catalog output and Flux wiring; `<name>` is unique in the repo (Flux's name).
 
 ```

@@ -54,6 +54,33 @@ echo "# docs" >"$repo/platform/d/README.md"
 [[ "$(changed_direct "$base" | tr '\n' ' ')" == "platform/b " ]] &&
   pass "changed_direct ignores Markdown-only changes" || fail "changed_direct ignores Markdown-only changes" "$(changed_direct "$base")"
 rm "$repo/platform/d/README.md"
+# A component in a slice's folder (ADR 0049) works like a flat one.
+nest="$tmp/nest"; mkdir -p "$nest/scripts/lib" "$nest/infra/k3s" "$nest/platform/flat" "$nest/platform/edge/web/manifests" "$nest/tenants/acme/tools/calc"
+cp scripts/lib/components.sh scripts/lib/flux.sh "$nest/scripts/lib/"; cp scripts/render.sh "$nest/scripts/"
+for c in infra/k3s platform/flat platform/edge/web tenants/acme/tools/calc; do touch "$nest/$c/install.sh"; done
+echo platform/flat >"$nest/platform/edge/web/deps"; echo platform/edge/web >"$nest/tenants/acme/tools/calc/deps"
+echo 'resources: [d.yaml]' >"$nest/platform/edge/web/manifests/kustomization.yaml"
+grep -v '^#' scripts/tests/policy/no-limits.yaml >"$nest/platform/edge/web/manifests/d.yaml"
+git -C "$nest" init -q && git -C "$nest" add -A && git -C "$nest" -c user.email=t@t -c user.name=t commit -qm init
+nested() { (cd "$nest" && bash -c 'source scripts/lib/components.sh; source scripts/lib/flux.sh; eval "$1"' _ "$1"); }
+[[ "$(nested list_components | tr '\n' ' ')" == "infra/k3s platform/edge/web platform/flat tenants/acme/tools/calc " ]] &&
+  pass "list_components finds flat, sliced and tenant components" || fail "list_components finds flat, sliced and tenant components" "$(nested list_components)"
+[[ "$(nested 'resolve_order tenants/acme/tools/calc' | tr '\n' ' ')" == "platform/flat platform/edge/web tenants/acme/tools/calc " ]] &&
+  pass "resolve_order crosses slices" || fail "resolve_order crosses slices"
+# shellcheck disable=SC2016 # expanded by nested's bash
+[[ "$(nested 'list_components | while read -r c; do flux_name "$c"; done' | tr '\n' ' ')" == "infra-k3s web flat calc " ]] &&
+  pass "flux_name is the folder name in any slice" || fail "flux_name is the folder name in any slice"
+echo "# x" >>"$nest/platform/edge/web/manifests/d.yaml"
+git -C "$nest" -c user.email=t@t -c user.name=t commit -qam change
+[[ "$(nested 'changed_components HEAD~1' | tr '\n' ' ')" == "platform/edge/web tenants/acme/tools/calc " ]] &&
+  pass "changed_components finds a sliced component and its dependents" ||
+  fail "changed_components finds a sliced component and its dependents" "$(nested 'changed_components HEAD~1')"
+nestout="$("$nest/scripts/render.sh" platform/edge/web vm | python3 scripts/policy.py --env vm)"
+grep -q '^error: \[resources\]' <<<"$nestout" && pass "a sliced component is rendered and policy-checked" || fail "a sliced component is rendered and policy-checked" "$nestout"
+[[ -z "$(nested duplicate_names)" ]] && pass "duplicate_names: unique folder names pass" || fail "duplicate_names: unique folder names pass"
+mkdir -p "$nest/tenants/acme/agents/web"; touch "$nest/tenants/acme/agents/web/install.sh"
+[[ "$(nested duplicate_names)" == "web: platform/edge/web tenants/acme/agents/web" ]] &&
+  pass "duplicate_names: two components with one folder name are named" || fail "duplicate_names: two components with one folder name are named" "$(nested duplicate_names)"
 [[ "$(smoke_plan targets platform/c | tr '\n' ' ')" == "skip infra/a skip platform/b smoke platform/c " ]] &&
   pass "smoke_plan smokes targets, skips deps" || fail "smoke_plan smokes targets, skips deps" "$(smoke_plan targets platform/c)"
 [[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&
@@ -218,6 +245,10 @@ ns() { printf 'apiVersion: v1\nkind: Namespace\nmetadata: {name: b%s}\n' "$1" >"
 sync ', dependsOn: [{name: infra-a}], wait: true'; ns ', annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)" && pass "flux_check: dependsOn = deps, annotated Namespace" ||
   fail "flux_check: dependsOn = deps, annotated Namespace" "$fco"
+cp -r "$fc" "$tmp/fcs"; mkdir "$tmp/fcs/platform/edge"; mv "$tmp/fcs/platform/b" "$tmp/fcs/platform/edge/b"
+sed -i 's|platform/b/|platform/edge/b/|' "$tmp/fcs/clusters/vm/components/kustomization.yaml" "$tmp/fcs/platform/edge/b/flux/sync.yaml"
+fco="$(python3 scripts/lib/flux_check.py "$tmp/fcs" 2>&1)" && pass "flux_check: a sliced component keeps its folder name as Flux name" ||
+  fail "flux_check: a sliced component keeps its folder name as Flux name" "$fco"
 sync ', wait: true'
 fco="$(python3 scripts/lib/flux_check.py "$fc" 2>&1)"
 [[ $? == 1 && "$fco" == *"dependsOn [] must equal the deps of platform/b"* ]] && pass "flux_check: dependsOn missing a dep fails" ||
@@ -420,6 +451,11 @@ cr_run platform/x/smoke.py >/dev/null && fail "code rules reject a NetworkPolicy
 printf 'v = s.out("get", "pod", "p", "-o", "jsonpath={.spec.containers[0].resources.limits.memory}")  # lint-ok: the default the LimitRange set\n' >"$cr/platform/x/smoke.py"
 cr_run platform/x/smoke.py >/dev/null && pass "code rules accept a config read marked lint-ok" || fail "code rules accept a config read marked lint-ok"
 for i in $(seq 1 61); do echo "s.check(\"check $i\", True)"; done >"$cr/platform/x/smoke.py"
+mkdir -p "$cr/platform/edge/x" "$cr/tenants/acme/tools/x"
+for f in platform/edge/x/smoke.py tenants/acme/tools/x/smoke.py; do
+  cp "$cr/platform/x/smoke.py" "$cr/$f"
+  cr_run "$f" >/dev/null && fail "code rules cover $f" || pass "code rules cover $f"
+done
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
@@ -461,11 +497,17 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/flux/README.md platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
+    platform/edge/x/flux/sync.yaml platform/edge/x/manifests/network-policies.yaml platform/edge/x/policy-exemptions \
+    tenants/acme/tools/x/flux/sync.yaml tenants/acme/tools/x/manifests/network-policies.yaml platform/delivery/flux/README.md \
+    platform/delivery/flux/e2e/source.yaml platform/flux/e2e/source.yaml platform/ai-gateway/guardrails/manifests/rules.yaml \
+    platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml platform/identity/keycloak/manifests/realms/contoso.json \
+    platform/identity/keycloak/manifests/realms/lab-admin.json \
     $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"catalog/mcp/a\"b.yaml"'; do
     [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }
   done
   for f in catalog/prompts/x.md docs/x.md docs/adr/0029-x.md catalog/mcp.py catalog/roles.yaml.md platform/x/e2e/network-policies.yaml \
-    platform/x/flux/e2e/kustomization.yaml platform/x/manifests/x.yaml scripts/tests/run.sh docs/catalog/mcp/x.md; do
+    platform/x/flux/e2e/kustomization.yaml platform/x/manifests/x.yaml platform/edge/x/flux/e2e/kustomization.yaml \
+    tenants/acme/tools/x/flux/e2e/kustomization.yaml platform/edge/x/manifests/x.yaml scripts/tests/run.sh docs/catalog/mcp/x.md; do
     [[ -z "$(guarded_paths <<<"$f")" ]] || { echo "guarded: $f"; ok=1; }
   done
   exit "$ok"
@@ -478,7 +520,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   source scripts/lib/automerge.sh
   ok=0
   for f in catalog/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
-    platform/mcp-gateway/install.sh evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
+    platform/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
   for f in README.md platform/contoso-hr/app/server.py docs/catalog/x.md clients/lab/lab.py platform/agentgateway-x/a \
     .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done
   eval_gated </dev/null && ok=1
@@ -526,6 +568,11 @@ files "$code" "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_ta
   fail "image_tags: the same tag with a new digest fails" || pass "image_tags: the same tag with a new digest fails"
 files "$code" "${manifest/@TAG@/0.2.0}" | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: app code with a bumped tag passes (control)" || fail "image_tags: app code with a bumped tag passes (control)"
+sliced() { sed 's|platform/hub-portal/|platform/experience/hub-portal/|'; }
+files "$code" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
+  fail "image_tags: a sliced component's code needs a bump" || pass "image_tags: a sliced component's code needs a bump"
+files "$code" "${manifest/@TAG@/0.2.0}" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
+  pass "image_tags: a sliced component with a bumped tag passes (control)" || fail "image_tags: a sliced component with a bumped tag passes (control)"
 echo '{"filename":"catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a catalog file the image copies needs a bump" || pass "image_tags: a catalog file the image copies needs a bump"
 files '{"filename":"platform/hub-portal/app/test_server.py"}' '{"filename":"platform/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
