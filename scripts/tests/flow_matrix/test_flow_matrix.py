@@ -43,8 +43,8 @@ OBJECTS = [
 ]
 MATRIX = {
     "pods": {"kube-system/kube-dns": {"k8s-app": "kube-dns"}},
-    "flows": {"x/api": {8080: ["x/web"]}, "kube-system/kube-dns": {53: ["x/*"], "*": ["any-ip"]},
-              "any-ip": {"*": ["kube-system/kube-dns"]}},
+    "flows": {"x/api": {8080: ["x/web"]}, "kube-system/kube-dns": {53: ["x/*"]},
+              "kube-system/*": {"*": ["any-ip"]}, "default/*": {"*": ["any-ip"]}, "any-ip": {"*": ["kube-system/*", "default/*"]}},
 }
 
 
@@ -107,9 +107,44 @@ class FlowMatrix(unittest.TestCase):
         self.fails("x/web2 -> x/api : 8080 is allowed", OBJECTS + own, agents)
         out_all = policy("all", {}, None, [rule("to", DNS_PEER, 54)])
         out_all["spec"]["podSelector"] = {"matchExpressions": [{"key": "app", "operator": "Exists"}]}
-        matrix = {**agents, "flows": {**MATRIX["flows"], "kube-system/kube-dns": {53: ["x/*"], 54: ["x/any-app"], "*": ["any-ip"]}}}
+        matrix = {**agents, "flows": {**MATRIX["flows"], "kube-system/kube-dns": {53: ["x/*"], 54: ["x/any-app"]}}}
         rc, out = self.run_check(OBJECTS + [out_all], matrix)
         self.assertEqual(rc, 0, out)
+
+    def test_a_label_set_through_a_gateway_or_an_agent_grants_its_flow(self):
+        client = policy("clients", {"matchLabels": {"client": "true"}}, None, [rule("to", app("api"), 8080)])
+        admit = policy("admit", app("api")["podSelector"], [rule("from", {"podSelector": {"matchLabels": {"client": "true"}}}, 8080)])
+        meta, template = {"name": "gw", "namespace": "x"}, {"metadata": {"labels": {"client": "true"}}}
+        gateway = [{"kind": "Gateway", "metadata": meta, "spec": {"gatewayClassName": "c", "infrastructure": {"parametersRef": {"name": "gw"}}}},
+                   {"kind": "AgentgatewayParameters", "metadata": meta, "spec": {"deployment": {"spec": {"template": template}}}}]
+        agent = {"kind": "Agent", "metadata": {"name": "bot", "namespace": "x"},
+                 "spec": {"declarative": {"deployment": {"labels": {"client": "true"}}}}}
+        self.fails("x/gw -> x/api : 8080 is allowed", OBJECTS + [client, admit, *gateway])
+        self.fails("x/bot -> x/api : 8080 is allowed", OBJECTS + [client, admit, agent])
+
+    def test_admitting_a_namespace_without_policies_fails(self):
+        def admit(values):
+            sel = {"matchExpressions": [{"key": flow_matrix.NS_LABEL, "operator": "In", "values": values}]} if values else {}
+            objects = [o for o in OBJECTS if o["metadata"]["name"] != "api" or o["kind"] == "Deployment"]
+            return objects + [policy("api", app("api")["podSelector"], [rule("from", {"namespaceSelector": sel, **app("web")}, 8080)])]
+        self.assertEqual(self.run_check(admit(["x"]))[0], 0)
+        self.fails("default/* -> x/api : 8080 is allowed", admit(["x", "default"]))
+        self.fails("default/* -> x/api : 8080 is allowed", admit(None))
+        self.fails("unknown namespace typo", admit(["x", "typo"]))
+
+    def test_an_extra_port_on_one_side_fails(self):
+        extra = rule("from", app("web"), 8080)
+        extra["ports"].append({"port": 9999})
+        self.fails(": 9999 opens nothing", OBJECTS + [policy("i", app("api")["podSelector"], [extra])])
+
+    def test_udp_ports(self):
+        udp = lambda side, name, port: {side: [app(name)], "ports": [{"protocol": "UDP", **port}]}
+        self.fails("x/web -> x/api : 99/UDP is allowed", OBJECTS + [
+            policy("o", app("web")["podSelector"], None, [udp("to", "api", {})]),
+            policy("i", app("api")["podSelector"], [udp("from", "web", {"port": 99})])])
+
+    def test_two_pods_of_one_name_are_refused(self):
+        self.fails("two pods of that name", OBJECTS + [{**pod("api"), "kind": "Job"}])
 
     def test_named_ports_are_refused(self):
         self.fails("by its number", OBJECTS + [policy("i", app("api")["podSelector"], [rule("from", app("web"), "http")])])

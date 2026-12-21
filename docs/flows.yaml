@@ -2,19 +2,10 @@
 # NetworkPolicies (scripts/lib/flow_matrix.py: what the names mean, --print) and fails on any difference,
 # so a new flow is always a line in the diff. A port is TCP unless it says otherwise.
 
-# Pods that no render holds: what a controller creates, and one stand-in per client label a policy admits
+# Pods that no render shows: what other controllers create, and one stand-in per client label a policy admits
 # (whoever carries the label gets its flows: smoke probes, a new client).
 pods:
-  platform/lab-gateway:
-    gateway.networking.k8s.io/gateway-name: lab-gateway
-    gateway.networking.k8s.io/gateway-class-name: agentgateway
-    lab.ai/keycloak-client: "true"
-  platform/public-gateway:
-    gateway.networking.k8s.io/gateway-name: public-gateway
-    gateway.networking.k8s.io/gateway-class-name: agentgateway
-    lab.ai/keycloak-client: "true"
   platform/acme-solver: {acme.cert-manager.io/http01-solver: "true"}
-  agents/jira-digest: {app: kagent, kagent: jira-digest}
   kube-system/kube-dns: {k8s-app: kube-dns}
   kube-system/svclb-public-gateway: {svccontroller.k3s.cattle.io/svcname: public-gateway}
   platform/gateway-client: {lab.ai/gateway-client: "true"}
@@ -49,12 +40,14 @@ flows:
     8081: [portal/hub-portal]
     8082: [platform/public-gateway]
   any-ip:
-    '*': [kube-system/kube-dns, kube-system/svclb-public-gateway]
+    '*': [default/*, kube-system/*, lab-smoke/*]
     6443: [agents/kagent-controller, cert-manager/cert-manager, cert-manager/cert-manager-cainjector, cert-manager/cert-manager-startupapicheck,
       cert-manager/cert-manager-webhook, flux-system/helm-controller, flux-system/kustomize-controller, flux-system/source-controller,
       identity/keycloak, platform/agentgateway, portal/hub-portal]
   cert-manager/cert-manager-webhook:
     10250: [node]
+  default/*:
+    '*': [any-ip]
   flux-system/source-controller:
     9090: [flux-system/helm-controller, flux-system/kustomize-controller]
   identity/keycloak:
@@ -68,13 +61,15 @@ flows:
     80: [cert-manager/cert-manager, tools/web-search]
     443: [cert-manager/cert-manager, flux-system/source-controller, identity/keycloak, observability/otel-collector,
       platform/lab-gateway, portal/hub-portal, tools/penpot-mcp, tools/searxng, tools/web-search]
-  kube-system/kube-dns:
+  kube-system/*:
     '*': [any-ip]
+  kube-system/kube-dns:
     53: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
     53/UDP: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
   kube-system/svclb-public-gateway:
-    '*': [any-ip]
     80: [cert-manager/cert-manager]
+  lab-smoke/*:
+    '*': [any-ip]
   observability/otel-collector:
     4317: [agents/otel-client, identity/otel-client, observability/otel-client, platform/lab-gateway, platform/otel-client,
       tools/contoso-hr, tools/web-search]
