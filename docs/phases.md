@@ -53,6 +53,17 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
 
 ## Next
+- **13h Delivery hardening** — `main` takes changes only through PRs with green checks; secret
+  scanning and push protection on; every unit test gates the PR; authorization paths (roles, MCP
+  catalog, NetworkPolicies, the contoso realm, guardrail rules) wait for the owner; a hosted-agent
+  run that read untrusted content and private data loses its write and egress tools (Meta's Rule
+  of Two); role rules and network flows proven by unit tests, e2e kept to boundary contracts; one
+  authored file per agent; actions pinned by SHA with Renovate. Like a platform team's release
+  gates and two-person rule on IAM changes.
+  *Verify:* a direct push to `main` is refused; a PR breaking a hub-portal unit test fails before
+  merge; a PR changing `catalog/roles.yaml` waits for `human-approved`; the nightly finishes in
+  < 15 min; a new hosted agent is one authored file.
+
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
   `catalog/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
   generates the gateway's rules; systems of record decide data rules from their own data plus
