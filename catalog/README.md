@@ -40,6 +40,8 @@ audience, a Secret name, or `none`, only for `dataClass: public`), tenant bindin
 It rejects a tool with no role, any other write tool, a tool name on two servers, an inline credential
 and `auth: none` on non-public data.
 `tests/test_mcp.py` fails if a generated file is stale (hand-edited or not regenerated).
+`tests/gateway_rules/` evaluates the generated tool allowlist for every role, client and tool; its `CONFINED` names the
+only groups that may ever hold a write or confidential tool, so a role edit past it (from the hub portal too) fails `check`.
 Every field of a server file, an agent's front matter and an inventory entry has a one-line
 description in `schema.yaml`; `catalog/mcp.py` rejects a field without one.
 
