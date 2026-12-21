@@ -36,5 +36,44 @@
   },
   "agents": {
     "contoso-coder": "ask_contoso_coder"
+  },
+  "flow": {
+    "searchJiraIssuesUsingJql": [
+      "private"
+    ],
+    "getJiraIssue": [
+      "private"
+    ],
+    "atlassianUserInfo": [
+      "private"
+    ],
+    "searchConfluence": [
+      "private"
+    ],
+    "getConfluenceContent": [
+      "private"
+    ],
+    "get_my_absences": [
+      "private"
+    ],
+    "get_team_absences": [
+      "private"
+    ],
+    "get_salary_bands": [
+      "private"
+    ],
+    "web_search": [
+      "untrusted",
+      "egress"
+    ],
+    "web_fetch": [
+      "untrusted",
+      "egress"
+    ],
+    "ask_contoso_coder": [
+      "egress",
+      "private",
+      "untrusted"
+    ]
   }
 }

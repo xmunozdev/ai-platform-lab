@@ -28,6 +28,8 @@ no other target (the Rovo stand-in counts any that does); her own lab-gateway to
 GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, commits and opens a PR; merge is
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
+Rule of Two: Marta's contoso-coder run that fetched a page and read a private repo can't open a PR (nothing reaches GitHub,
+the answer says why); the same run without the fetch opens it.
 Workflows (platform/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
 Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model).
@@ -130,10 +132,9 @@ s.check("lab-gateway's /v1/models lists contoso-assistant", code == 200 and "con
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
 code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
 called0 = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True)[2]
-marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only: the gateway exchanged her token",
-                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3", f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
-s.check("that answer's X-Agent-Tools, through lab-gateway, names the tool the agent called",
-        called == "get_my_absences", f"X-Agent-Tools {called!r}")
+marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only (the gateway exchanged her token), X-Agent-Tools naming the tool called",
+                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3" and called == "get_my_absences",
+                   f"HTTP {code}, X-Agent-Tools {called!r}, rows {rows(answer)}: {str(answer)[-160:]}")
 code, answer = via("ana")
 s.check("Ana asking the same gets her row (ABS-7), not Marta's", code == 200 and rows(answer) == "ABS-7",
         f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
@@ -373,10 +374,9 @@ design = s.check("Marta asking contoso-coder to use list_designs gets 'Leave req
 cc_list = mcp_tool(agent_token("contoso-coder"))
 pp_own, pp_ca = mcp_tool(own, "list_designs"), mcp_tool(ca_tok, "list_designs")
 pp_ctl = design and '"list_designs"' in cc_list
-s.denial("Marta's own lab-gateway token is offered no Penpot tool and can't call list_designs",
-         control=pp_ctl, blocked='"list_designs"' not in mcp_tool(own) and "Leave request" not in pp_own, why=pp_own[-160:])
-s.denial("Marta's token exchanged by contoso-assistant is offered no Penpot tool and can't call list_designs",
-         control=pp_ctl, blocked='"list_designs"' not in mcp_tool(ca_tok) and "Leave request" not in pp_ca, why=pp_ca[-160:])
+s.denial("Marta's own lab-gateway token, or hers exchanged by contoso-assistant, is offered no Penpot tool and can't call list_designs",
+         control=pp_ctl, blocked=all('"list_designs"' not in mcp_tool(t) for t in (own, ca_tok))
+         and "Leave request" not in pp_own + pp_ca, why=f"own: {pp_own[-120:]}; contoso-assistant: {pp_ca[-120:]}")
 
 # GitHub writes: contoso-coder's token only, only to coder/ branches; merge is never offered.
 MOCK = "http://rovo-mcp-mock.platform.svc:8080"
@@ -412,6 +412,23 @@ s.denial("its create_or_update_file to branch main is refused at the gateway (co
 s.denial("its push_files of a workflow (.github/) to coder/fix-typo is refused at the gateway",
          control=opened, blocked="under .github/ are not allowed" in workflow and reached("push_files", after, last) == 0,
          why=f"reached GitHub {reached('push_files', after, last)}x: {workflow[-160:]}")
+# Rule of Two (ADR 0048): the mock model makes these calls in order, whatever the run offers it.
+page = ["web_fetch", {"url": "http://searxng-mock.tools.svc.cluster.local/page.html"}]
+steps = [["get_file_contents", {**repo, "path": "README.md"}], ["create_pull_request", pr_args]]
+in_order = lambda *calls_: coder("marta", "Please call in order " + json.dumps(calls_))
+seen = [calls()]
+code, answer, called = in_order(*steps)
+seen.append(calls())
+private_only = s.check("Marta's contoso-coder run that only read her private repo opens its PR (GitHub stand-in's write log)",
+                       code == 200 and reached("create_pull_request", *seen) == 1,
+                       f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+code, answer, called = in_order(page, *steps)
+seen.append(calls())
+s.denial("the same run after fetching a web page gets no create_pull_request to GitHub, and its answer says why",
+         control=private_only,
+         blocked=code == 200 and called == "web_fetch,get_file_contents,create_pull_request"
+         and reached("get_file_contents", *seen[1:]) == 1 and reached("create_pull_request", *seen[1:]) == 0
+         and "untrusted content and private data" in str(answer), why=f"HTTP {code}, tools {called!r}: {str(answer)[-200:]}")
 others = {"contoso-assistant": agent_token("contoso-assistant"), "own lab-gateway": ct.mint("marta"),
           "Ana's contoso-coder": agent_token("contoso-coder", user="ana")}
 tried = {k: mcp_tool(t, "create_pull_request", GH_TOKEN, pr_args) for k, t in others.items()}

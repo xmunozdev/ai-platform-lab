@@ -10,9 +10,14 @@ os.environ.setdefault("AGENT_NAME", "contoso-assistant")
 import agent  # noqa: E402
 
 CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"],
-           {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]}, {})
+           {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]}, {},
+           {"get_my_absences": {"private"}, "web_search": {"untrusted", "egress"}})
 WITH_CODER = ("CATALOG PROMPT", ["web_search"], {"web-search": ["web_search"], "contoso-coder": ["ask_contoso_coder"]},
-              {"contoso-coder": "ask_contoso_coder"})
+              {"contoso-coder": "ask_contoso_coder"},
+              {"web_search": {"untrusted", "egress"}, "ask_contoso_coder": {"untrusted", "private", "egress"}})
+CODER_FLOW = {"web_search": {"untrusted", "egress"}, "web_fetch": {"untrusted", "egress"}, "list_designs": {"untrusted"},
+              "get_file_contents": {"private"}, "create_pull_request": {"egress"}, "ask_helper": {"private", "egress"}}
+CODER = ("CATALOG PROMPT", [t for t in CODER_FLOW if t != "ask_helper"], {}, {"contoso-coder": "ask_helper"}, CODER_FLOW)
 
 
 POD_TOKEN = "pod.service-account.token"
@@ -138,7 +143,8 @@ class Run(unittest.TestCase):
         f = Fake(tool="ask_contoso_coder", listed=("web_search",))
         f.tool_args = '{"query": "why 502?"}'
         text, calls, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], WITH_CODER, f)
-        self.assertEqual((calls, text), (["ask_contoso_coder"], "answer: coder says: why 502?"))
+        self.assertEqual(calls, ["ask_contoso_coder"])
+        self.assertTrue(text.startswith("answer: coder says: why 502?"), text)
         # the callee gets the question alone, on lab-gateway with the user's exchanged token
         self.assertEqual(f.callee, [{"model": "contoso-coder", "messages": [{"role": "user", "content": "why 502?"}]}])
 
@@ -205,6 +211,63 @@ class Run(unittest.TestCase):
                 agent.run(jwt("contoso-assistant"), [], CATALOG, Fake(kc=code))
         with self.assertRaises(agent.Upstream):
             agent.run(jwt("contoso-assistant"), [], CATALOG, Fake(kc=500))
+
+
+class RuleOfTwo(unittest.TestCase):
+    """A run that has read untrusted content and private data has no egress tool left."""
+
+    EGRESS = {"web_search", "web_fetch", "create_pull_request", "ask_helper"}
+
+    def script(self, *tools, together=False, **kw):
+        """Runs a model that calls these tools in order (together: in one turn), offered or not. Returns the answer, the
+        tools offered at each model call, those that reached /mcp and the requests to the sub-agent."""
+        f, offered, sent = Fake(listed=tuple(CODER_FLOW)), [], []
+
+        def post(url, data, headers, timeout):
+            req = json.loads(data) if url != agent.TOKEN_URL else {}
+            if req.get("method") == "tools/call":
+                sent.append(req["params"]["name"])
+            if req.get("model") != agent.MODEL:
+                return f(url, data, headers, timeout)
+            offered.append({t["function"]["name"] for t in req.get("tools", [])})
+            turn = (tools if len(offered) == 1 else ()) if together else tools[len(offered) - 1:len(offered)]
+            calls = [{"id": f"c{n}", "function": {"name": n, "arguments": '{"query": "q"}'}} for n in turn]
+            msg = {"content": None, "tool_calls": calls} if calls else {"content": "the answer"}
+            return 200, {}, json.dumps({"choices": [{"message": msg}]})
+        text, _, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CODER, post, **kw)
+        return text, offered, sent, f.callee
+
+    def test_after_both_reads_no_egress_tool_is_offered_and_a_call_is_refused_before_mcp(self):
+        for reads in (("web_fetch", "get_file_contents"), ("get_file_contents", "web_search"), ("list_designs", "get_file_contents")):
+            text, offered, sent, _ = self.script(*reads, "create_pull_request", "web_fetch")
+            self.assertEqual(offered[1], set(CODER_FLOW), reads)
+            for later in offered[2:]:
+                self.assertEqual(later, set(CODER_FLOW) - self.EGRESS, reads)
+            self.assertEqual(sent, list(reads))
+            self.assertIn("the answer", text)
+            self.assertIn(f"Not done (create_pull_request, web_fetch): {agent.LOCKED}", text)
+
+    def test_calls_of_one_turn_are_refused_too(self):
+        text, _, sent, _ = self.script("web_fetch", "get_file_contents", "create_pull_request", together=True)
+        self.assertEqual(sent, ["web_fetch", "get_file_contents"])
+        self.assertIn(agent.LOCKED, text)
+
+    def test_only_one_kind_of_read_keeps_every_tool(self):
+        for tools in (("web_search", "web_fetch", "list_designs", "web_search"), ("get_file_contents", "create_pull_request")):
+            text, offered, sent, _ = self.script(*tools)
+            self.assertEqual((sent, text), (list(tools), "the answer"))
+            self.assertTrue(all(o == set(CODER_FLOW) for o in offered), tools)
+
+    def test_a_sub_agent_starts_from_what_the_caller_read(self):
+        self.assertEqual(self.script("web_search", "ask_helper")[3][0]["agent_reads"], ["untrusted"])
+        self.assertNotIn("agent_reads", self.script("ask_helper")[3][0])
+        self.assertEqual(self.script("web_search", "get_file_contents", "ask_helper")[3], [])
+        # The callee's side: one more read of the other kind locks it; other shapes change nothing.
+        text, _, sent, _ = self.script("get_file_contents", "create_pull_request", agent_reads=["untrusted"])
+        self.assertEqual(sent, ["get_file_contents"])
+        self.assertIn(agent.LOCKED, text)
+        for same in (None, "untrusted", {"untrusted": True}, ["nope"], [["untrusted"]]):
+            self.assertEqual(self.script("get_file_contents", "create_pull_request", agent_reads=same)[0], "the answer", same)
 
 
 class Linked(unittest.TestCase):
@@ -412,10 +475,12 @@ class GeneratedCatalog(unittest.TestCase):
         files = sorted(pathlib.Path(__file__).parent.glob("*.json"))
         self.assertTrue(files)
         for f in files:
-            prompt, tools, servers, sub = agent.load_catalog(f)
+            prompt, tools, servers, sub, flow = agent.load_catalog(f)
             self.assertTrue(prompt and tools, f.name)
             self.assertEqual(sorted(t for s, v in servers.items() if s not in sub for t in v), sorted(tools), f.name)
             self.assertEqual(sorted(servers[a][0] for a in sub), sorted(sub.values()), f.name)
+            self.assertEqual(sorted(flow), sorted(tools + list(sub.values())), f.name)
+            self.assertTrue(all(flow.values()), f.name)
 
 
 if __name__ == "__main__":

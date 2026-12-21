@@ -127,7 +127,8 @@ flowchart LR
   `aud: lab-gateway, lab-gateway-exchange` token → model `coder` and `/mcp` on listener `http`
   (contoso-hr's exchange follows as in OBO). Only the `lab-gateway` proxy reaches the agent.
   `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
-  The agent reports zero usage: the budget counts its inner model calls once.
+  The agent reports zero usage: the budget counts its inner model calls once. A run that has read untrusted
+  content and private data loses its write and web tools (Rule of Two, ADR 0048).
 - **Workflow (ADRs 0042, 0045):** from chat, model `workflow-<name>` with the user's token → the
   runner exchanges it for theirs and runs each step as the user (403 without the workflow's role);
   a timer or a signed Jira webhook runs as the runner's client `workflows`. An approval step parks
@@ -227,7 +228,7 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.18`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.19`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
@@ -246,5 +247,3 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
   outside `contoso-assistant` (the hosted agent, which uses only `web_search`/`web_fetch` on `/mcp`).
 - Catalog → OpenCode sync: `arctl configure` doesn't list OpenCode (P7).
 - Do Atlassian Free plans support space-level restrictions?
-- contoso-coder holds the user's GitHub data and outbound web tools in one run: prompt injection
-  could exfiltrate through `web_fetch`/`web_search` (accepted risk, hosted-agents Gotchas).

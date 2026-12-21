@@ -14,7 +14,7 @@ auth:
 tenantBinding: false
 tools:
   # Callable by anyone: what a person sees or may decide depends on the role each approval step names.
-  - {name: list_pending_approvals, access: read}
-  - {name: my_runs, access: read}
-  - {name: approve, access: write}
-  - {name: reject, access: write}
+  - {name: list_pending_approvals, access: read, flow: [private]}
+  - {name: my_runs, access: read, flow: [private]}
+  - {name: approve, access: write, flow: [egress]}
+  - {name: reject, access: write, flow: [egress]}

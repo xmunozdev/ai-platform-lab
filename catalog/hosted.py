@@ -107,13 +107,21 @@ def callees(root, name):
     return {c: mcp.callee_tool(c) for c in mcp.load_inventory(root)["agents"][name].get("agents", [])}
 
 
+def flows(root, name):
+    """{tool: its flow flags} of the agent's MCP tools and sub-agents (ADR 0048). Asking a sub-agent may do
+    whatever that agent's own tools do."""
+    out = {t["name"]: t["flow"] for s in agent_servers(root, name) for t in s["tools"] if name in t["agents"]}
+    return {**out, **{tool: sorted({x for f in flows(root, c).values() for x in f}) for c, tool in callees(root, name).items()}}
+
+
 def catalog(root, name):
     servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in agent_servers(root, name)}
     sub = callees(root, name)
     return json.dumps({"_generated": "by catalog/hosted.py from catalog/: edit those, then run it",
                        "prompt": chat_prompt.prompt(name, root),
                        "tools": [t for v in servers.values() for t in v],
-                       "servers": {**servers, **{c: [t] for c, t in sub.items()}}, "agents": sub},
+                       "servers": {**servers, **{c: [t] for c, t in sub.items()}}, "agents": sub,
+                       "flow": flows(root, name)},
                       indent=2, ensure_ascii=False) + "\n"
 
 

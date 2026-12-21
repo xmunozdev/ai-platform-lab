@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, str(ROOT / "catalog"))
 import chat_prompt  # noqa: E402
 HR = (ROOT / "catalog/mcp/contoso-hr.yaml").read_text()
-TOOL = "  - {name: get_my_absences, access: read}\n"
+TOOL = "  - {name: get_my_absences, access: read, flow: [private]}\n"
 ROLES = "catalog/roles.yaml"
 
 
@@ -103,6 +103,15 @@ class McpCatalogTests(unittest.TestCase):
         self.setUp()
         self.rejects("contoso-hr.yaml: tool updateAbsence: write tool",
                      new=TOOL + TOOL.replace("get_my_absences", "updateAbsence"))
+
+    def test_every_tool_says_what_it_does_to_a_run(self):
+        for new, want in ((TOOL.replace(", flow: [private]", ""), "flow must list one or more of"),
+                          (TOOL.replace("[private]", "[secret]"), "flow must list one or more of"),
+                          (TOOL.replace("[private]", "[egress]"), "a read tool's result is untrusted, private or both")):
+            self.rejects(want, new=new)
+            self.edit("catalog/mcp/contoso-hr.yaml", new, TOOL)
+        self.rejects("a write tool is egress", rel="catalog/mcp/github.yaml", old="create_branch, access: write, flow: [egress]",
+                     new="create_branch, access: write, flow: [private]")
 
     def test_a_tool_only_the_runners_role_holds_is_nobodys_own(self):
         self.edit("catalog/mcp/contoso-hr.yaml", TOOL, TOOL + TOOL.replace("get_my_absences", "runner_only"))

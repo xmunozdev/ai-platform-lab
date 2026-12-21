@@ -23,7 +23,11 @@ listener http with the exchanged token (so its role rule, budget and audit apply
 to you", any other failure → a tool error), one level only (the callee's own sub-agents are not offered); its system text (an Open WebUI project's
 instructions) follows the prompt as fenced, capped user preferences that can't change rules, tools
 or citations (the prompt's own rules and the tool list don't depend on them). A run ends after MAX_TOOL_CALLS
-tool calls. The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
+tool calls. Rule of Two (ADR 0048): each tool's flags (catalog.json `flow`) say whether its result is untrusted or
+private and whether it is egress (a write, or arguments sent outside); once the run has read both kinds, its egress
+tools are no longer offered, a call to one is refused before /mcp and the answer says why. A sub-agent has the
+flags of its own tools and starts from what the caller's run has read (`agent_reads` in the request: like
+agent_tools it only narrows). The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
 the catalog as `other`), so evals can check them. With `stream: true` the headers and a first chunk
 go out once the exchange succeeds, a chunk follows each tool call and the answer ends the stream, so
 a run longer than lab-gateway's 30 s backend timeout (to headers) isn't cut and retried; streamed
@@ -59,6 +63,9 @@ LINKED_ACCOUNT = os.environ.get("LINKED_ACCOUNT", "")
 LINK_ANSWER = os.environ.get("LINK_ANSWER", f"Link {LINKED_ACCOUNT} in your Keycloak account.")
 BROKER_URL = TOKEN_URL.replace("/protocol/openid-connect/token", f"/broker/{LINKED_ACCOUNT}/token")
 MAX_BODY = 1 << 20
+TAINTS = {"untrusted", "private"}  # a run that has read both kinds loses its egress tools
+LOCKED = ("this run has read both untrusted content and private data, so its write and web tools are off "
+          "until a new question")
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
 DISPLAY_HEADER = "X-Agent-Display"
@@ -92,7 +99,8 @@ class Gone(Exception):
 def load_catalog(path):
     with open(path) as f:
         c = json.load(f)
-    return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}, dict(c.get("agents", {}))
+    return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}, dict(c.get("agents", {})), \
+        {k: set(v) for k, v in c["flow"].items()}
 
 
 def claims(token):
@@ -291,14 +299,15 @@ def ask_tools(sub, off):
                                               "parameters": ASK_PARAMS}} for agent, tool in sub.items() if tool not in off]
 
 
-def ask_agent(token, agent, args, post=http):
+def ask_agent(token, agent, args, post=http, reads=()):
     """The answer of the hosted agent `agent` to args['query'], asked as the same user: a model call on
     lab-gateway with the user's token, which exchanges it for the callee's own. The callee refuses a user
-    without its role (403) before it runs anything."""
+    without its role (403) before it runs anything. reads: what the asking run has read (TAINTS)."""
     question = args.get("query")
     if not isinstance(question, str) or not question.strip():
         return "Tool error: query must be a non-empty string"
-    body = {"model": agent, "messages": [{"role": "user", "content": question[:4000]}]}
+    body = {"model": agent, "messages": [{"role": "user", "content": question[:4000]}],
+            **({"agent_reads": sorted(reads)} if reads else {})}
     code, _, text = post(GATEWAY + "/v1/chat/completions", json.dumps(body).encode(),
                          {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, 35)  # lab-gateway gives up at 30 s
     if code in (401, 403):
@@ -321,11 +330,12 @@ def switched_off(agent_tools, servers):
     return {t for s, v in agent_tools.items() if v is False for t in servers.get(s, [])}
 
 
-def run(user_token, messages, catalog, post=http, started=None, calling=None, step=None, agent_tools=None):
+def run(user_token, messages, catalog, post=http, started=None, calling=None, step=None, agent_tools=None,
+        agent_reads=None):
     """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
     succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
     streamed answer's progress; name as in TOOLS_HEADER)."""
-    prompt, allowed, servers, sub = catalog
+    prompt, allowed, servers, sub, flow = catalog
     off = switched_off(agent_tools, servers)
     allowed = [t for t in allowed if t not in off]
     asked = {tool: agent for agent, tool in sub.items() if tool not in off}
@@ -340,15 +350,20 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     tools = function_tools(mcp.start(), allowed) + ask_tools(sub, off)
     names = {t["function"]["name"] for t in tools}
     convo, calls, usage = conversation(messages, prompt), [], {}
+    reads = {r for r in agent_reads if r in TAINTS} if isinstance(agent_reads, list) and all(isinstance(r, str) for r in agent_reads) else set()
+    egress = {n for n in names if "egress" in flow[n]}
+    stopped = []  # egress tools refused in this run
+    said = lambda text: text + (f"\n\nNot done ({', '.join(dict.fromkeys(stopped))}): {LOCKED}." if stopped else "")
     while True:
-        msg, u = model(token, convo, tools, post)
+        locked = reads >= TAINTS
+        msg, u = model(token, convo, [t for t in tools if not (locked and t["function"]["name"] in egress)], post)
         for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
             usage[k] = usage.get(k, 0) + int(u.get(k) or 0)
         tcs = msg.get("tool_calls") or []
         if not tcs:
-            return msg.get("content") or "", calls, usage
+            return said(msg.get("content") or ""), calls, usage
         if len(calls) + len(tcs) > MAX_TOOL_CALLS:
-            return STOPPED, calls, usage
+            return said(STOPPED), calls, usage
         convo.append({"role": "assistant", "content": msg.get("content"), "tool_calls": tcs})
         for tc in tcs:
             fn = tc.get("function") or {}
@@ -357,17 +372,25 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
             except ValueError:
                 args = None
             name = fn.get("name") if fn.get("name") in allowed or fn.get("name") in asked else "other"
-            refused = fn.get("name") not in names or not isinstance(args, dict)
+            barred = reads >= TAINTS and fn.get("name") in egress
+            refused = barred or fn.get("name") not in names or not isinstance(args, dict)
             if calling and not refused:
                 calling(name, args)
             if fn.get("name") not in names:
                 result = "Tool error: not available"
+            elif barred:
+                stopped.append(name)
+                result = f"Tool error: refused: {LOCKED}"
             elif not isinstance(args, dict):
                 result = "Tool error: arguments are not a JSON object"
-            elif fn["name"] in asked:
-                result = ask_agent(token, asked[fn["name"]], args, post)
             else:
-                result = mcp.call(fn["name"], args)
+                sub_agent = fn["name"] in asked
+                result = ask_agent(token, asked[fn["name"]], args, post, reads) if sub_agent else mcp.call(fn["name"], args)
+                before = reads >= TAINTS
+                if not (sub_agent and result == NOT_AVAILABLE):  # refused: the callee ran nothing
+                    reads |= flow[fn["name"]] & TAINTS
+                if reads >= TAINTS and not before and egress:
+                    result += f"\n\n[Platform notice: {LOCKED}. Tell the user if they asked for one.]"
             calls.append(name)
             convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
             if step:
@@ -437,7 +460,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.stream(auth[7:].strip(), req, base, self.headers.get(DISPLAY_HEADER, "") == "web")
         try:
             text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.post,
-                                     agent_tools=req.get("agent_tools"))
+                                     agent_tools=req.get("agent_tools"), agent_reads=req.get("agent_reads"))
         except Refused as e:
             return self.error(401, str(e))
         except Forbidden as e:
@@ -485,6 +508,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 text, calls, usage = run(token, req.get("messages"), self.catalog, self.post,
                                          started=started, step=after, agent_tools=req.get("agent_tools"),
+                                         agent_reads=req.get("agent_reads"),
                                          calling=lambda name, args: event({}, status=(step_title(name, args), False)))
                 self.done(calls, usage)
             except Refused as e:

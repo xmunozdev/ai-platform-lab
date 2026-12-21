@@ -25,5 +25,33 @@
       "web_fetch"
     ]
   },
-  "agents": {}
+  "agents": {},
+  "flow": {
+    "get_me": [
+      "private"
+    ],
+    "search_pull_requests": [
+      "private"
+    ],
+    "pull_request_read": [
+      "private"
+    ],
+    "list_issues": [
+      "private"
+    ],
+    "search_repositories": [
+      "private"
+    ],
+    "get_file_contents": [
+      "private"
+    ],
+    "web_search": [
+      "untrusted",
+      "egress"
+    ],
+    "web_fetch": [
+      "untrusted",
+      "egress"
+    ]
+  }
 }

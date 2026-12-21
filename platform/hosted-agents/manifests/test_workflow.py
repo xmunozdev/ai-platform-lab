@@ -67,6 +67,7 @@ class Fake:
             return 202, {}, ""
         body = json.loads(data)
         self.asked.append((body["model"], body["messages"][0]["content"]))
+        self.agent_reads = body.get("agent_reads")
         if self.agent_code != 200:
             return self.agent_code, {}, "{}"
         return 200, {}, json.dumps({"choices": [{"message": {"content": "agent: " + body["messages"][0]["content"]}}]})
@@ -85,6 +86,19 @@ class RunTests(unittest.TestCase):
         self.assertIn("- found (if): then", text)
         self.assertIn("- summary (agent contoso-assistant): done", text)
         self.assertTrue(text.endswith("agent: Summarise: ABS-4 luis-report"))
+
+    def test_an_agent_step_starts_from_what_the_steps_before_it_read(self):
+        catalog = workflow.load_workflows(HERE / "workflows/catalog.json")
+        f = Fake()
+        workflow.run(catalog, "workflow-team-absences", jwt(["contoso-assistant"]), None, f)
+        self.assertEqual((len(f.asked), f.agent_reads), (1, ["private"]))
+        for name, wf in catalog.items():  # every tool or agent step says what it reads
+            ids = lambda steps: {x for st in steps for x in (ids(st["then"] + st.get("else", [])) if "if" in st else
+                                                             {st["id"]} if "approval" not in st else ())}
+            self.assertEqual(set(wf["reads"]), ids(wf["steps"]), name)
+        f = Fake()  # control: nothing read before the agent step
+        self.run_wf(f, {"workflow-team": {**WF["workflow-team"], "reads": {"summary": ["private"]}}})
+        self.assertIsNone(f.agent_reads)
 
     def test_if_takes_the_else_branch_when_the_result_lacks_the_text(self):
         f = Fake(rows="nothing")

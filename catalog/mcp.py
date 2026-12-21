@@ -51,8 +51,9 @@ WORKFLOW_CLIENT = "workflows"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "afterApproval"}
-PORTAL_TOOL_KEYS = TOOL_KEYS | {"agents", "roles"}  # the portal also gets the agents that use a tool (from inventory `tools`)
+TOOL_KEYS = {"name", "access", "flow", "afterApproval"}
+FLOWS = {"untrusted", "private", "egress"}  # what a call does to a hosted agent's run (ADR 0048)
+PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from inventory `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -179,6 +180,13 @@ def load(path, root=ROOT):
                           f"or a tool marked afterApproval: true (ADR 0045)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
+        flow = t.get("flow")
+        if not isinstance(flow, list) or not flow or not all(isinstance(x, str) for x in flow) or set(flow) - FLOWS:
+            raise err(f"flow must list one or more of {', '.join(sorted(FLOWS))} (ADR 0048)", n)
+        if t.get("access") == "write" and "egress" not in flow:
+            raise err("flow: a write tool is egress (ADR 0048)", n)
+        if t.get("access") == "read" and not {"untrusted", "private"} & set(flow):
+            raise err("flow: a read tool's result is untrusted, private or both (ADR 0048)", n)
     return s
 
 
