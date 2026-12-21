@@ -16,7 +16,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 POLICY = ROOT / "platform/agentgateway/manifests/tracing.yaml"
 DASHBOARDS = sorted((ROOT / "platform/observability/dashboards").glob("*.json"))
-# v1.8.1 default access-log fields the dashboards may read (the rovo-mcp smoke reads them). Re-check
+# v1.8.1 default access-log fields the dashboards may read (the mcp-gateway smoke reads them). Re-check
 # them against the access-log docs when the agentgateway pin moves.
 DEFAULTS = {"http.response.status_code", "agw.ai.original_model", "gen_ai.tool.name"}
 # Stream labels and record fields Loki adds itself: service.name (lab-gateway) and the trace ID.

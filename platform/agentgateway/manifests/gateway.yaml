@@ -23,7 +23,7 @@ spec:
       template:
         metadata:
           # The proxy calls Keycloak's token endpoint for the MCP token exchange
-          # (platform/rovo-mcp token-exchange.yaml); Keycloak admits pods with this label.
+          # (platform/mcp-gateway token-exchange.yaml); Keycloak admits pods with this label.
           labels: {lab.ai/keycloak-client: "true"}
         spec:
           securityContext:

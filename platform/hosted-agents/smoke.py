@@ -55,7 +55,7 @@ client = s.probe("platform", "smoke-ca-client", {"lab.ai/gateway-client": "true"
 evalpod = s.probe("platform", "smoke-ca-eval", {"gateway.networking.k8s.io/gateway-name": "public-gateway",
                                                 "smoke-role": "contoso-assistant-eval"}, image=s.CURL)
 br = Browser(s, "smoke-ca-node")  # Marta links GitHub through the public sign-in
-direct = s.probe("platform", "smoke-ca-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # rovo-mcp e2e/: the stand-in
+direct = s.probe("platform", "smoke-ca-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # mcp-gateway e2e/: the stand-in
 s.ready(gw, outsider, client, evalpod, direct)
 ct = Contoso(s, "ca")
 if not ct.start(extra_env=[secret_env("GX", "keycloak-gateway-exchange", "client-secret"),
@@ -184,7 +184,7 @@ marta_id = ((ct.adm("GET", "/users?username=marta&exact=true") or [{}])[0]).get(
 unlink = lambda: ct.adm("DELETE", f"/users/{marta_id}/federated-identity/github") if marta_id else None
 unlink()  # a rerun's leftover link
 # Requests that carried a GitHub token to the Rovo stand-in so far (a reused cluster keeps counts).
-leaks = lambda: jload(s.curl(direct, "http://rovo-mcp-mock.platform.svc:8080/leaks", timeout=5)[1], None)
+leaks = lambda: jload(s.curl(direct, "http://mcp-mock.platform.svc:8080/leaks", timeout=5)[1], None)
 leaks_before = leaks()
 s.on_exit(unlink)
 code, answer, called = coder("marta", "Use web_search for: kubernetes release")
@@ -379,7 +379,7 @@ s.denial("Marta's own lab-gateway token, or hers exchanged by contoso-assistant,
          and "Leave request" not in pp_own + pp_ca, why=f"own: {pp_own[-120:]}; contoso-assistant: {pp_ca[-120:]}")
 
 # GitHub writes: contoso-coder's token only, only to coder/ branches; merge is never offered.
-MOCK = "http://rovo-mcp-mock.platform.svc:8080"
+MOCK = "http://mcp-mock.platform.svc:8080"
 calls = lambda: jload(s.curl(direct, MOCK + "/calls", timeout=5)[1], {}) or {}
 repo = {"owner": GH_LOGIN, "repo": "demo"}
 pr_args = {**repo, "title": "Fix README typo", "head": "coder/fix-typo", "base": "main"}

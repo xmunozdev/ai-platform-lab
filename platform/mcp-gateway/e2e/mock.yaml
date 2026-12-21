@@ -3,13 +3,13 @@
 # The same server plays GitHub's MCP server on /mcp/ (mock.js).
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: rovo-mcp-mock, labels: {app: rovo-mcp-mock}}
+metadata: {name: mcp-mock, labels: {app: mcp-mock}}
 spec:
   replicas: 1
   revisionHistoryLimit: 1
-  selector: {matchLabels: {app: rovo-mcp-mock}}
+  selector: {matchLabels: {app: mcp-mock}}
   template:
-    metadata: {labels: {app: rovo-mcp-mock}}
+    metadata: {labels: {app: mcp-mock}}
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
@@ -34,14 +34,14 @@ spec:
             - {name: jira, mountPath: /etc/nginx/jira, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
-        - {name: conf, configMap: {name: rovo-mcp-mock}}
+        - {name: conf, configMap: {name: mcp-mock}}
         # data/fake-contoso/jira.json, made by install.sh (outside this kustomization's root).
-        - {name: jira, configMap: {name: rovo-mcp-jira}}
+        - {name: jira, configMap: {name: mcp-mock-jira}}
         - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: rovo-mcp-mock}
+metadata: {name: mcp-mock}
 spec:
-  selector: {app: rovo-mcp-mock}
+  selector: {app: mcp-mock}
   ports: [{name: http, port: 8080, targetPort: http}]

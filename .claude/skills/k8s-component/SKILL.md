@@ -92,4 +92,7 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   mirrors, stand-in endpoints and the e2e issuer; differences from the VM go there.
 - No object of a listed component's `e2e/` (stand-ins, fake Secrets, smoke helpers) may be in
   the VM build: `flux_check.py` fails on one.
+- Renaming a component takes two deployed PRs: first its objects (their Kustomization prunes the old names), then the
+  folder and Kustomization, with no object renamed: `Orphan` would leave the old object unmanaged. Merge the second
+  only when `vm-smoke` is green on the first.
 - To remove a component's objects, empty its path (`resources: []`), don't delete the folder.

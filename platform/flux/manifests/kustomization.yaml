@@ -58,7 +58,7 @@ patches:
         value: --override-manager=lab-agentgateway
       - op: add
         path: /spec/template/spec/containers/0/args/-
-        value: --override-manager=lab-rovo-mcp
+        value: --override-manager=lab-mcp-gateway
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --override-manager=lab-keycloak

@@ -10,7 +10,7 @@ resources:
   - ../../../platform/observability/flux
   - ../../../platform/guardrails/flux
   - ../../../platform/agentgateway/flux
-  - ../../../platform/rovo-mcp/flux
+  - ../../../platform/mcp-gateway/flux
   - ../../../platform/keycloak/flux
   - ../../../platform/open-webui/flux
   - ../../../platform/public-gateway/flux

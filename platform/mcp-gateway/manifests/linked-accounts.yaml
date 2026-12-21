@@ -12,7 +12,6 @@ metadata: {name: lab-mcp-linked-accounts}
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: mcp-gateway}
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: rovo-mcp}
   traffic:
     transformation:
       request:

@@ -458,7 +458,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   ok=0
   for f in catalog/roles.yaml catalog/mcp/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
     infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/keycloak/manifests/realms/contoso.json \
-    platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/rovo-mcp/manifests/tool-allowlist.yaml \
+    platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/flux/README.md platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
     $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"catalog/mcp/a\"b.yaml"'; do
@@ -478,13 +478,13 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   source scripts/lib/automerge.sh
   ok=0
   for f in catalog/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
-    platform/rovo-mcp/install.sh evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
+    platform/mcp-gateway/install.sh evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
   for f in README.md platform/contoso-hr/app/server.py docs/catalog/x.md clients/lab/lab.py platform/agentgateway-x/a \
     .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done
   eval_gated </dev/null && ok=1
   exit "$ok"
-) && pass "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't" ||
-  fail "eval_gated: catalog, agentgateway, rovo-mcp and evals changes run the evals; others don't"
+) && pass "eval_gated: catalog, agentgateway, mcp-gateway and evals changes run the evals; others don't" ||
+  fail "eval_gated: catalog, agentgateway, mcp-gateway and evals changes run the evals; others don't"
 
 # --- automerge.sh: PRs Automerge leaves to the owner, whatever Guard says ---
 (

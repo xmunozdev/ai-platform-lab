@@ -16,7 +16,7 @@ from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 P, O, F = "platform", "observability", "flux-system"
 HERE = os.path.dirname(os.path.abspath(__file__))
 URL = f"http://lab-gateway.{P}.svc/mcp"
-MOCK = f"http://rovo-mcp-mock.{P}.svc:8080"
+MOCK = f"http://mcp-mock.{P}.svc:8080"
 HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
 MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
               "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
@@ -29,12 +29,12 @@ ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "ca
 ROLES = {t: r for t, r in ROLES.items() if t not in WF_TOOLS}
 FAKE_SITE = re.search(r"cloudId: *([0-9a-f-]+)", open(os.path.join(HERE, "e2e", "lab-settings.yaml")).read()).group(1)
 FAKE_AUTH = re.search(r'authorization: "Basic (.*)"', open(os.path.join(HERE, "e2e", "secrets.yaml")).read()).group(1)
-s = Smoke("platform/rovo-mcp")
+s = Smoke("platform/mcp-gateway")
 
 c = s.probe(P, "smoke-mcp-client", {"lab.ai/gateway-client": "true"}, image=s.CURL)
 direct = s.probe(P, "smoke-mcp-direct", {"smoke-role": "mcp-direct"}, image=s.CURL)  # e2e/: may reach the stand-in
 s.ready(c, direct)
-ct = Contoso(s, "rovo-mcp")
+ct = Contoso(s, "mcp-gateway")
 if not ct.start([secret_env("JD", "jira-digest-agent-client", "client-secret")]):
     s.bad("smoke clients for Marta's tokens in realm contoso", "couldn't create them")
 
@@ -398,37 +398,37 @@ s.check("tools/list hides the cloudId parameter (models never fill it in)", bool
 
 
 def nosite():
-    """A throwaway copy of rovo-mcp in tools (no lab-settings there): (Ready, message, inventory)."""
-    o = s.get("-n", F, "kustomization", "rovo-mcp")
+    """A throwaway copy of mcp-gateway in tools (no lab-settings there): (Ready, message, inventory)."""
+    o = s.get("-n", F, "kustomization", "mcp-gateway")
     spec = o.get("spec", {})
     spec.pop("dependsOn", None)
     spec["sourceRef"]["namespace"], spec["targetNamespace"], spec["prune"] = F, "tools", False
     s.k("apply", "-f", "-", input=json.dumps({"apiVersion": o["apiVersion"], "kind": o["kind"],
-                                               "metadata": {"name": "smoke-rovo-nosite", "namespace": "tools"}, "spec": spec}))
+                                               "metadata": {"name": "smoke-mcp-nosite", "namespace": "tools"}, "spec": spec}))
     cond = {}
     for _ in range(60):
-        st = s.get("-n", "tools", "kustomization", "smoke-rovo-nosite").get("status", {})
+        st = s.get("-n", "tools", "kustomization", "smoke-mcp-nosite").get("status", {})
         cond = next((x for x in st.get("conditions", []) if x["type"] == "Ready"), {})
         if cond.get("status") == "False":
             break
         time.sleep(2)
-    s.k("-n", "tools", "delete", "kustomization", "smoke-rovo-nosite", "--ignore-not-found", "--timeout=60s")
+    s.k("-n", "tools", "delete", "kustomization", "smoke-mcp-nosite", "--ignore-not-found", "--timeout=60s")
     return cond.get("status"), cond.get("message", ""), (st.get("inventory") or {}).get("entries")
 
 
-s.on_exit(lambda: s.k("-n", "tools", "delete", "kustomization", "smoke-rovo-nosite", "configmap/lab-settings",
+s.on_exit(lambda: s.k("-n", "tools", "delete", "kustomization", "smoke-mcp-nosite", "configmap/lab-settings",
                       "--ignore-not-found", "--timeout=60s"))
-ready = any(x["type"] == "Ready" and x["status"] == "True" for x in s.get("-n", F, "kustomization", "rovo-mcp").get("status", {}).get("conditions", []))
+ready = any(x["type"] == "Ready" and x["status"] == "True" for x in s.get("-n", F, "kustomization", "mcp-gateway").get("status", {}).get("conditions", []))
 got = nosite() if ready else None
 s.denial("without ConfigMap lab-settings the Kustomization is not Ready, applies nothing and names it", control=ready,
          blocked=got and got[0] == "False" and "lab-settings" in got[1] and not got[2], why=str(got)[:200],
-         control_why="rovo-mcp itself isn't Ready")
+         control_why="mcp-gateway itself isn't Ready")
 s.k("-n", "tools", "create", "configmap", "lab-settings", "--from-literal=otherKey=x")
 got = nosite() if ready else None
 s.k("-n", "tools", "delete", "configmap", "lab-settings", "--ignore-not-found")
 s.denial("with lab-settings lacking key cloudId the Kustomization is not Ready, applies nothing and names it", control=ready,
          blocked=got and got[0] == "False" and "cloudId" in got[1] and not got[2], why=str(got)[:200],
-         control_why="rovo-mcp itself isn't Ready")
+         control_why="mcp-gateway itself isn't Ready")
 
 # ---------------------------------------------------------------- web_search
 tid3 = secrets.token_hex(16)

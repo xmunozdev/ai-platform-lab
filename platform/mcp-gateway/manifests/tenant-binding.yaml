@@ -12,7 +12,7 @@
 #  - trace attributes are captured before the transform: the site never reaches a trace.
 #
 # ${cloudId} below is substituted by Flux from ConfigMap flux-system/lab-settings, key cloudId
-# (platform/rovo-mcp/flux/sync.yaml). Without it the Flux build fails: nothing applies.
+# (platform/mcp-gateway/flux/sync.yaml). Without it the Flux build fails: nothing applies.
 # It is the only ${…} allowed in manifests/; a literal one would be written $${…}.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

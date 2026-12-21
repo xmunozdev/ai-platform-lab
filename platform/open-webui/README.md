@@ -2,7 +2,7 @@
 
 Hosted chat for the phone, in `agents` (ADRs 0018, 0026). A thin, untrusted client, like the
 Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agentgateway`,
-`contoso-assistant` (the default model; brings `rovo-mcp`, `contoso-hr`), `public-gateway`.
+`contoso-assistant` (the default model; brings `mcp-gateway`, `contoso-hr`), `public-gateway`.
 
 - Config is env only (`ENABLE_PERSISTENT_CONFIG=false`); admin UI changes vanish on restart.
 - Login: `code.lab` → public-gateway → Open WebUI (route here; ingress admits only the edge and

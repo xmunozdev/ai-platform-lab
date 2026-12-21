@@ -60,8 +60,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   of Two); role rules and network flows proven by unit tests, e2e kept to boundary contracts; one
   authored file per agent; actions pinned by SHA with Renovate. The repo is laid out in vertical
   slices: platform capabilities by namespace domain, Contoso's workloads and catalog content in
-  `tenants/contoso/`; `rovo-mcp` becomes `mcp-gateway` and in-cluster tools register with it from
-  their own slice; `check` rejects a cross-slice read outside contracts. Like a platform team's
+  `tenants/contoso/`; in-cluster tools register with `mcp-gateway` from their own slice; `check` rejects a cross-slice read outside contracts. Like a platform team's
   release gates, two-person rule on IAM changes, and platform/tenant repo boundaries.
   *Verify:* a direct push to `main` is refused; a PR breaking a hub-portal unit test fails before
   merge; a PR changing `catalog/roles.yaml` waits for `human-approved`; the nightly finishes in

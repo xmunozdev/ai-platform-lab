@@ -1,4 +1,4 @@
-# rovo-mcp
+# mcp-gateway
 
 `lab-gateway`'s `/mcp` (listeners `http` and `eval`, contoso JWT required): one MCP endpoint federating
 Atlassian Rovo, our `contoso-hr`, GitHub (as the user) and our `web-search`. Config only, no pods. Clients hold no
@@ -60,6 +60,9 @@ marked blocks here.
   changes here, although at runtime FailOpen keeps Rovo up.
 
 ## Owner config
+
+Only the Rovo target (`atlassian`) uses Secret `atlassian-mcp`, `check-site.sh`, ConfigMap key `cloudId` and the
+tenant binding in `manifests/tenant-binding.yaml` (that file also holds the GitHub write guardrails).
 
 - Secret `platform/atlassian-mcp`, key `authorization` = `Basic base64(email:token)`,
   read-only scoped token, 90-day expiry. Expired token → Rovo's tools fail on /mcp: renew it first.

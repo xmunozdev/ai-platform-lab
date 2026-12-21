@@ -3,21 +3,21 @@
 # directly as the control.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: lab-gateway-proxy-e2e-rovo-mock}
+metadata: {name: lab-gateway-proxy-e2e-mcp-mock}
 spec:
   podSelector:
     matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}
   policyTypes: [Egress]
   egress:
-    - to: [{podSelector: {matchLabels: {app: rovo-mcp-mock}}}]
+    - to: [{podSelector: {matchLabels: {app: mcp-mock}}}]
       ports: [{port: 8080, protocol: TCP}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: rovo-mcp-mock}
+metadata: {name: mcp-mock}
 spec:
   podSelector:
-    matchLabels: {app: rovo-mcp-mock}
+    matchLabels: {app: mcp-mock}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -33,5 +33,5 @@ spec:
     matchLabels: {smoke-role: mcp-direct}
   policyTypes: [Egress]
   egress:
-    - to: [{podSelector: {matchLabels: {app: rovo-mcp-mock}}}]
+    - to: [{podSelector: {matchLabels: {app: mcp-mock}}}]
       ports: [{port: 8080, protocol: TCP}]
