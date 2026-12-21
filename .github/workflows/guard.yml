@@ -2,15 +2,15 @@
 # A new push keeps the label only if the PR's own changes to guarded files are byte-identical to
 # the approved ones (merges from the base don't count); otherwise it is removed again.
 # Agents must never add `human-approved` themselves.
-# This file is the source of truth for what is guarded (ADR 0023, CLAUDE.md).
-# Guarded = what controls the automation itself. Infra (namespaces, NetworkPolicies, RBAC, CRDs,
-# Keycloak) is not guarded here: scripts/policy.py rejects dangerous RBAC and open NetworkPolicies
-# unless an owner-approved policy-exemptions entry allows them, and e2e proves each boundary.
+# What is guarded: scripts/lib/guarded.sh (ADRs 0023, 0047), read from the PR's base: a PR can't
+# shorten the list for itself. This workflow does run from the PR; Automerge's token can't merge a change to it.
+# The rest of the infra merges on green CI: scripts/policy.py rejects dangerous
+# RBAC and open NetworkPolicies unless an owner-approved policy-exemptions entry allows them.
 name: Guard
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited] # edited: a retargeted PR has another base
 
 permissions:
   contents: read
@@ -30,35 +30,21 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BEFORE: ${{ github.event.before }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           HAS_APPROVAL: ${{ contains(github.event.pull_request.labels.*.name, 'human-approved') }}
         run: |
-          # CI; Claude's config, instructions and the ADRs that define this gate; the deploy path;
-          # Flux, its cluster root and every component's Flux objects (applied as cluster-admin,
-          # never seen by policy.py); the checks and their exemptions; the lab-smoke admission
-          # policy (the only limit on a PSA-privileged namespace); the owner's own login realm. A `portal/` PR (a form of the hub portal) also guards realm
-          # contoso: an agent it builds adds a Keycloak client.
-          # Not guarded: the e2e Flux overlays (`<component>/flux/e2e/`, reach only the throwaway
-          # k3d cluster) and the tooling self-tests (`scripts/tests/`: the checks they test stay
-          # guarded).
-          guard_filter() {
-            local paths; paths="$(cat)"
-            if [[ "$HEAD_REF" == portal/* ]]; then
-              grep -E '^platform/keycloak/manifests/realms/contoso\.json$' <<<"$paths" || true
-            fi
-            grep -E '^(\.github/|\.claude/|CLAUDE\.md$|docs/adr/(0007|0023)-|deploy/|platform/flux/|(infra|platform)/[^/]+/flux/|clusters/|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|infra/k3s/manifests/lab-smoke\.yaml$|platform/keycloak/manifests/realms/lab-admin\.json$)|(^|/)policy-exemptions$' <<<"$paths" \
-              | grep -vE '^(infra|platform)/[^/]+/flux/e2e/' || true
-          }
+          # Without the file in the base, every path is guarded (fail closed).
+          if lib="$(git show "$BASE:scripts/lib/guarded.sh")"; then eval "$lib"; else guarded_paths() { cat; }; fi
           # The PR's own guarded changes at a commit: names, then a hash of their patch from the
           # merge base. --no-renames: a file moved out of a guarded path shows as a deletion there.
-          guarded_at() { git diff --name-only --no-renames "$(git merge-base "$BASE" "$1")" "$1" | guard_filter; }
+          guarded_at() { git -c core.quotePath=false diff --name-only --no-renames "$(git merge-base "$BASE" "$1")" "$1" | guarded_paths; }
           patch_hash() {
-            local files; files="$(guarded_at "$1")"
-            [[ -z "$files" ]] && { echo none; return; }
-            # shellcheck disable=SC2086
-            git diff --no-renames "$(git merge-base "$BASE" "$1")" "$1" -- $files | sha256sum | cut -d' ' -f1
+            local files; mapfile -t files < <(guarded_at "$1")
+            [[ ${#files[@]} -eq 0 ]] && { echo none; return; }
+            # A name git quotes can't be passed back as a path: never equal, so it needs a new approval.
+            if printf '%s\n' "${files[@]}" | grep -q '^"'; then echo "unhashable at $1"; return; fi
+            git --literal-pathspecs diff --no-renames "$(git merge-base "$BASE" "$1")" "$1" -- "${files[@]}" | sha256sum | cut -d' ' -f1
           }
           guarded="$(guarded_at "$HEAD")"
           if [[ -z "$guarded" ]]; then echo "No guarded changes."; exit 0; fi

@@ -60,7 +60,7 @@ Claude builds the lab from GitHub issues (ADR 0007):
 3. Flux on the VM pulls `main`; the VM posts `vm-smoke` (deployed) or opens a `fix:` issue.
 
 You only: answer `blocked` questions, do `human-task` issues, add `human-approved` to
-`needs-human` PRs (CI, Claude config, deploy, Flux wiring). `/checkin` posts a weekly summary;
+`needs-human` PRs (CI, Claude config, deploy, Flux wiring, roles and other authorization). `/checkin` posts a weekly summary;
 `/roadmap` to change the plan.
 
 **VM setup and ops:** [`deploy/README.md`](deploy/README.md).
