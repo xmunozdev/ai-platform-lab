@@ -165,7 +165,7 @@ def mcp(token, *msgs, base=EVAL):
 
 LIST = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 names = lambda m: {t.get("name") for t in ((m.get("result") or {}).get("tools") or [])}
-rovo = s.k("-n", P, "get", "httproute", "rovo-mcp")[0] == 0  # /mcp's targets ship with platform/rovo-mcp
+rovo = s.k("-n", P, "get", "httproute", "mcp-gateway")[0] == 0  # /mcp's targets ship with platform/rovo-mcp
 
 # ---------------------------------------------------------------- api.lab: contoso users' tokens, from anywhere
 APIURL = f"https://{API}"

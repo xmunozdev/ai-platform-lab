@@ -16,7 +16,7 @@
 # It is the only ${…} allowed in manifests/; a literal one would be written $${…}.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
-metadata: {name: rovo-mcp-tenant}
+metadata: {name: lab-mcp-guardrails}
 spec:
   targetRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: lab-mcp}]
   backend:

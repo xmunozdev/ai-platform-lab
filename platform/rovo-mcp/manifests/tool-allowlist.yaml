@@ -12,7 +12,7 @@
 # [...])` and no tool name starts with a write verb (create, edit, update, delete, …).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
-metadata: {name: rovo-mcp-read-tools}
+metadata: {name: lab-mcp-tools}
 spec:
   targetRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: lab-mcp}]
   backend:

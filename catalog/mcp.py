@@ -495,6 +495,8 @@ def linked_accounts(servers):
         return []
     out = ["apiVersion: agentgateway.dev/v1alpha1", "kind: AgentgatewayPolicy",
            "metadata: {name: lab-mcp-linked-accounts}", "spec:", "  targetRefs:",
+           "    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: mcp-gateway}",
+           # The route's previous name: until Flux prunes that route, it too must drop the header.
            "    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: rovo-mcp}", "  traffic:",
            "    transformation:", "      request:", "        metadata:"]
     for a in aliases:
