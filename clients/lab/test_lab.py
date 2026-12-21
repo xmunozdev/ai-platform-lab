@@ -23,8 +23,8 @@ HERE = Path(__file__).resolve().parent
 LAB = HERE / "lab.py"
 REPO = HERE.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
-AGENTS = sorted((REPO / "catalog/agents").glob("*.md"))
-SKILLS = sorted(d.parent for d in (REPO / "catalog/skills").glob("*/SKILL.md"))
+AGENTS = sorted((REPO / "tenants/contoso/agents").glob("*.md"))
+SKILLS = sorted(d.parent for d in (REPO / "tenants/contoso/agents/skills").glob("*/SKILL.md"))
 INIT_RESULT = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                "serverInfo": {"name": "stub-mcp", "version": "0"}}
 PINNED = (REPO / "clients/opencode/VERSION").read_text().strip()

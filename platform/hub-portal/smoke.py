@@ -64,7 +64,7 @@ s.check("a lab-admin user logs in (password + TOTP) and sees the catalog's hoste
         "and the cluster's Agent with its model alias, its "
         "inventory fields (purpose, risk, oversight, reviewed) and the gateway's live agent budget", step == "home" and not missing,
         f"stopped after '{step}', missing {missing}")
-roles = json.loads(subprocess.run([sys.executable, os.path.join(ROOT, "catalog", "mcp.py"), "--roles"],
+roles = json.loads(subprocess.run([sys.executable, os.path.join(ROOT, "platform", "catalog", "mcp.py"), "--roles"],
                                   capture_output=True, text=True).stdout or "{}")
 mcp = br.get("user", f"https://{HUB}/mcp") if step == "home" else None
 absent = [t for t, r in roles.items() if mcp is None or f"<td><code>{t}</code></td><td>{', '.join(r)}</td>" not in mcp.body]
@@ -72,10 +72,10 @@ s.check("the MCP page lists every catalog tool with the roles allowed to call it
         f"missing {absent[:5]}" if mcp else "no session")
 
 # ---------------------------------------------------------------- catalog files, explained
-with open(os.path.join(ROOT, "catalog", "schema.yaml")) as f:
+with open(os.path.join(ROOT, "platform", "catalog", "schema.yaml")) as f:
     after_doc = html.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1], quote=False)
 hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
-shown = (hr is not None and hr.st == 200 and "<code>catalog/mcp/contoso-hr.yaml</code>" in hr.body
+shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/tools/contoso-hr.yaml</code>" in hr.body
          and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + re.escape(after_doc), hr.body, re.S) is not None)
 s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")
@@ -304,7 +304,7 @@ r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-         and {"catalog/agents/hr-helper.md", "catalog/inventory.yaml", "catalog/roles.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
+         and {"tenants/contoso/agents/hr-helper.md", "tenants/contoso/agents/inventory.yaml", "tenants/contoso/roles.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
               "platform/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
@@ -312,7 +312,7 @@ s.check("building hr-helper from catalog parts opens one portal/ PR with its age
 before = len(writes())
 r = post("/agents", "name=gh-planner&purpose=Plans+GitHub+work&model=fast&role=developer&cap=4"
          "&tools=github%3Asearch_pull_requests&tools=web-search")
-inv = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "catalog/inventory.yaml"]
+inv = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "tenants/contoso/agents/inventory.yaml"]
 s.check("an agent built with GitHub tools gets the user's linked GitHub account",
         r is not None and r.st == 200 and len(inv) == 1 and "linkedAccount: github}" in inv[0],
         f"{r.brief() if r else 'no session'}; inventory written {len(inv)}")
@@ -327,8 +327,8 @@ new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 role_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
            and "  payroll-analyst:\n    groups: [finance]\n    tools: [get_salary_bands]\n    agents: [contoso-assistant]\n"
-           in trees[0].get("catalog/roles.yaml", "")
-           and "catalog/roles.yaml" in trees[0] and not any(p.startswith("platform/keycloak/") for p in trees[0])
+           in trees[0].get("tenants/contoso/roles.yaml", "")
+           and "tenants/contoso/roles.yaml" in trees[0] and not any(p.startswith("platform/keycloak/") for p in trees[0])
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/role-payroll-analyst-"))
 s.check("creating a platform role opens one portal/ PR with its roles.yaml block and generated files, no realm change",
         role_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
@@ -347,7 +347,7 @@ r = post("/skills", "name=meeting-notes&description=Summarise+a+meeting&owner=ai
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 skill_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-            and sorted(trees[0]) == ["catalog/README.md", "catalog/inventory.yaml", "catalog/skills/meeting-notes/SKILL.md"]
+            and sorted(trees[0]) == ["platform/catalog/README.md", "tenants/contoso/agents/inventory.yaml", "tenants/contoso/agents/skills/meeting-notes/SKILL.md"]
             and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/skill-meeting-notes-"))
 s.check("adding a skill opens one portal/ PR with its SKILL.md, inventory line and regenerated catalog file",
         skill_pr, f"{r.brief() if r else 'no session'}; files {trees}")
@@ -364,9 +364,9 @@ r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+appr
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and {"catalog/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
+           and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
            and "platform/keycloak/manifests/realms/contoso.json" not in trees[0]
-           and "approval:\n      role: manager" in trees[0].get("catalog/workflows/hr-leave-demo.yaml", "")
+           and "approval:\n      role: manager" in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
 s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")

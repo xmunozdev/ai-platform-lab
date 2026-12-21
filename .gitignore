@@ -22,4 +22,4 @@ __pycache__/
 .venv/
 
 # Eval outputs
-evals/results/
+tenants/contoso/evals/results/

@@ -47,9 +47,9 @@ and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tun
 (import `platform/observability/dashboards/agent-activity.json`) or Explore → Logs, filter on `sub`,
 `agent`, `tool`, `decision`.
 
-**Evals:** `python3 evals/jira-scout/run.py --show`, `evals/web-research/run.py` or
-`evals/contoso-hr/run.py --identity employee|hr` (permissions); add `--judge` to the first two
-for the LLM verdict (`lab login` + `lab proxy` up). Details: `evals/README.md`.
+**Evals:** `python3 tenants/contoso/evals/jira-scout/run.py --show`, `tenants/contoso/evals/web-research/run.py` or
+`tenants/contoso/evals/contoso-hr/run.py --identity employee|hr` (permissions); add `--judge` to the first two
+for the LLM verdict (`lab login` + `lab proxy` up). Details: `tenants/contoso/evals/README.md`.
 
 ## How work happens
 

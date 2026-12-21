@@ -9,7 +9,7 @@ automerge_branch() {  # <branch> <is cross-repository: true|false>
 # Changed paths (stdin, one per line) that can change an agent's answers: such a PR runs the
 # golden sets (CI job `evals`) and Automerge requires that check too.
 eval_gated() {
-  grep -qE '^(catalog|platform/([^/]+/)?(agentgateway|mcp-gateway)|evals)/'
+  grep -qE '^(platform/(catalog|([^/]+/)?(agentgateway|mcp-gateway))/|tenants/[^/]+/((agents|workflows|evals)/|tools/[^/]+$|roles\.yaml$))'
 }
 
 # Why Automerge must leave a PR to the owner; prints nothing when it may merge. Changed paths on stdin.

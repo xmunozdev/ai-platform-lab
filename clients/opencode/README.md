@@ -17,7 +17,7 @@ The aliases are for builders (group `developer` or role `platform-admin`); anyon
 
 **MCP `lab-tools`** = the gateway's `/mcp` (`oauth: false`). Denied for every agent
 (`"lab-tools_*": "deny"`), so no agent carries the schemas; `contoso-assistant` calls the tools
-inside the hosted agent, as the signed-in user. `catalog/tests` enforces this.
+inside the hosted agent, as the signed-in user. `platform/catalog/tests` enforces this.
 Try it: `opencode run --agent contoso-assistant "my open issues"`.
 
 `baseURL` must end in `/v1`. Force a 429 to watch failover: ~40 quick `fast` requests through

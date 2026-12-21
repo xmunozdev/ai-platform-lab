@@ -22,7 +22,7 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
 - MCP server and sub-agent menus: each hosted agent shows one On/Off menu per MCP server or sub-agent it uses (all On); Off sends
   `agent_tools: {"<server>": false}` and the agent drops that server's tools. Model controls live in the
   DB (table `model`, no env var): `manifests/seed.py` upserts the rows (`models.json`, generated from
-  the catalog by `catalog/hosted.py`) at each start, beside Open WebUI; a row without base model
+  the catalog by `platform/catalog/hosted.py`) at each start, beside Open WebUI; a row without base model
   overrides the gateway's model of the same id.
 - No admin: v0.13.3 lets any admin read every user's folders and files whatever `ENABLE_ADMIN_CHAT_ACCESS`
   says (`routers/folders.py`, `routers/files.py`), so `OAUTH_ADMIN_ROLES` is empty and `platform-admin` is

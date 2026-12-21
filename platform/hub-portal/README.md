@@ -29,33 +29,33 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   activity dashboard (`GRAFANA_UI`), and `/workflows/runs` every workflow run of the last 30 days (trigger, requester, approver,
   each step's status and result) from the runner's `GET :8081/runs` (`WORKFLOW_RUNS`; its NetworkPolicy admits only this pod).
 - Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
-  `catalog/agents/<name>.md`), `/skills/<name>/source` and `/mcp/<target>/source` (its `catalog/mcp/*.yaml`) show the file at
+  `tenants/contoso/agents/<name>.md`), `/skills/<name>/source` and `/mcp/<target>/source` (its `tenants/contoso/tools/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
-  (`app/field-docs.json`), else its `catalog/schema.yaml` entry, else its comment. Any other name: 404.
+  (`app/field-docs.json`), else its `platform/catalog/schema.yaml` entry, else its comment. Any other name: 404.
   After a kagent-crds bump, regenerate (the tooling self-tests fail while it's stale):
   `scripts/render.sh platform/kagent-crds vm | python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/hub-portal/app/field-docs.json`
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
   `platform/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
   line, and one condition block per override on a realm-contoso user's username, added above the
   `# Users` comment or removed) and a platform role on a catalog tool
-  (`/mcp`: the role's `tools` in `catalog/roles.yaml` plus every output of `catalog/mcp.py`, which is in the image
+  (`/mcp`: the role's `tools` in `tenants/contoso/roles.yaml` plus every output of `platform/catalog/mcp.py`, which is in the image
   and validates as in CI). Each reads main through the Git data API and opens one commit on main's
   head as a PR from `portal/<form>-<time>-<rand>`; invalid input gets a 400 and no PR.
   Creating something is a "New …" button in the page header that opens its own page (`/agents/new`, `/skills/new`);
   changing an existing value is a compact inline form next to it. Both end in "Open a PR".
-  The skill form (`/skills/new`, posting to `/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `catalog/skills/<name>/SKILL.md`,
-  its inventory line and every output of `catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
-  The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a platform role of `catalog/roles.yaml`, or a cron on a timer) and up to 8 ordered
-  steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `catalog/workflows/<name>.yaml`, the role's `workflows` line and every
-  output of `catalog/hosted.py`; it grants no tool: one whose catalog roles don't name the timer's runner (or, after an approval, the approver) is refused. A chat workflow's PR waits for
-  `human-approved` (it changes `catalog/roles.yaml`); a timer's only when the realm changes (its tools need a scope the runner lacks). Conditions (`if`) and editing a workflow are not in the form.
+  The skill form (`/skills/new`, posting to `/skills`): name, description, instructions, an owner already in the catalog and catalog tools become `tenants/contoso/agents/skills/<name>/SKILL.md`,
+  its inventory line and every output of `platform/catalog/mcp.py`; a `---` line in the instructions, an unknown tool or owner, or an existing name is refused.
+  The workflow form (`/workflows/new`, posting to `/workflows`): name, description, a trigger (chat with a platform role of `tenants/contoso/roles.yaml`, or a cron on a timer) and up to 8 ordered
+  steps (tool with `name=value` arguments, agent with its question, approval with its role and text) become `tenants/contoso/workflows/<name>.yaml`, the role's `workflows` line and every
+  output of `platform/catalog/hosted.py`; it grants no tool: one whose catalog roles don't name the timer's runner (or, after an approval, the approver) is refused. A chat workflow's PR waits for
+  `human-approved` (it changes `tenants/contoso/roles.yaml`); a timer's only when the realm changes (its tools need a scope the runner lacks). Conditions (`if`) and editing a workflow are not in the form.
   The role form (`/roles/new` from Users, posting to `/roles`): a name, realm groups, catalog tools, hosted agents and workflows become
-  one block of `catalog/roles.yaml` and every output of `catalog/mcp.py` and `catalog/hosted.py`; an unknown group, tool, agent or
+  one block of `tenants/contoso/roles.yaml` and every output of `platform/catalog/mcp.py` and `platform/catalog/hosted.py`; an unknown group, tool, agent or
   workflow, or an existing name, is refused; the PR waits for `human-approved`. Group membership stays Keycloak's. `/users` lists each person's groups and the platform roles they map to.
   The skill form changes no guarded path, so its PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, platform role, skills, tools, sub-agents and tool-call
-  cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `catalog/mcp.py` and
-  `catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
+  cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `platform/catalog/mcp.py` and
+  `platform/catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
   a tool the role can never carry, is refused before any PR. Tools on a linked-account server (GitHub) give the agent
   that `linkedAccount`; tools of two different ones are refused. The realm changes, so the PR waits for `human-approved`. A post whose
   `Origin` isn't the portal's gets a 403 (the cookie is SameSite=Lax).
@@ -77,7 +77,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   "no price", never 0.
 - Activity: `{service_name="lab-gateway"} | agent="…" | sub="…" | decision="…"` on Grafana Cloud
   Logs' `query_range` (limit 100, backward), from the server only, like the costs query.
-- Catalog: `manifests/catalog.json`, written by `catalog/mcp.py` (never by hand); a change rolls
+- Catalog: `manifests/catalog.json`, written by `platform/catalog/mcp.py` (never by hand); a change rolls
   the pod.
 - RBAC: get/list Agents, ModelConfigs and Deployments in `agents`, get `lab-gateway-agent-budget` in
   `platform`, get/list Flux Kustomizations and HelmReleases in `flux-system` (no Secrets). Nothing
@@ -102,16 +102,16 @@ the job warns and the digest is pinned by hand from its summary.
 
 - The form parser drops blank fields, so a smoke post needs a value in every step column.
 - A form opens its PR through several GitHub calls: oauth2-proxy needs `--upstream-timeout=120s`, its 30 s default cuts the post.
-- `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
+- `app/test_server.py` runs inside the image build, which has only `app/` and `platform/catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
-- A new file `catalog/mcp.py` writes into `platform/mcp-gateway/manifests/` must join that test's
+- A new file `platform/catalog/mcp.py` writes into `platform/mcp-gateway/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
-- That test also asserts `catalog/mcp.py`'s refusal messages: `check.sh` runs it on the repo's
+- That test also asserts `platform/catalog/mcp.py`'s refusal messages: `check.sh` runs it on the repo's
   tree, only the image build proves the files it needs are in the image.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
-  role's one-line `tools: […]` in `catalog/roles.yaml`. Reformat those and the form refuses (it says which).
-- A change to `catalog/mcp.py`, `hosted.py`, `workflows.py` or `chat_prompt.py` reaches the forms only with a new image tag.
+  role's one-line `tools: […]` in `tenants/contoso/roles.yaml`. Reformat those and the form refuses (it says which).
+- A change to `platform/catalog/mcp.py`, `hosted.py`, `workflows.py` or `chat_prompt.py` reaches the forms only with a new image tag.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e
   uses a stand-in. After a gateway or collector upgrade, run the README query in Grafana Explore once.

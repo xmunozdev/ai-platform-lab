@@ -492,7 +492,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   # shellcheck source=scripts/lib/guarded.sh
   source scripts/lib/guarded.sh
   ok=0
-  for f in docs/flows.yaml catalog/roles.yaml catalog/mcp/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
+  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
     infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/keycloak/manifests/realms/contoso.json \
     platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
@@ -504,12 +504,13 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     platform/identity/keycloak/manifests/realms/lab-admin.json infra/k3s/manifests/flux/e2e/x.yaml \
     platform/flux/manifests/flux/e2e/x.yaml platform/flux/e2e/flux/e2e/x.yaml platform/x/flux/flux/e2e/x.yaml \
     platform/x/manifests/flux/e2e/policy-exemptions platform/x/app/flux/e2e/policy-exemptions \
-    $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"catalog/mcp/a\"b.yaml"'; do
+    $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"tenants/contoso/tools/a\"b.yaml"'; do
     [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }
   done
-  for f in docs/flows.yaml.md catalog/prompts/x.md docs/x.md docs/adr/0029-x.md catalog/mcp.py catalog/roles.yaml.md platform/x/e2e/network-policies.yaml \
+  for f in docs/flows.yaml.md tenants/contoso/agents/prompts/x.md docs/x.md docs/adr/0029-x.md platform/catalog/mcp.py tenants/contoso/roles.yaml.md platform/x/e2e/network-policies.yaml \
     platform/x/flux/e2e/kustomization.yaml platform/x/manifests/x.yaml platform/edge/x/flux/e2e/kustomization.yaml \
-    tenants/acme/tools/x/flux/e2e/kustomization.yaml platform/edge/x/manifests/x.yaml scripts/tests/run.sh docs/catalog/mcp/x.md; do
+    tenants/acme/tools/x/flux/e2e/kustomization.yaml platform/edge/x/manifests/x.yaml scripts/tests/run.sh docs/tenants/contoso/tools/x.yaml \
+    tenants/contoso/tools/x/app/server.py tenants/contoso/agents/x.md; do
     [[ -z "$(guarded_paths <<<"$f")" ]] || { echo "guarded: $f"; ok=1; }
   done
   exit "$ok"
@@ -521,14 +522,14 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   # shellcheck source=scripts/lib/automerge.sh
   source scripts/lib/automerge.sh
   ok=0
-  for f in catalog/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
-    platform/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
-  for f in README.md platform/contoso-hr/app/server.py docs/catalog/x.md clients/lab/lab.py platform/agentgateway-x/a \
+  for f in tenants/contoso/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
+    platform/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
+  for f in README.md platform/contoso-hr/app/server.py docs/tenants/contoso/agents/x.md tenants/contoso/tools/x/app/server.py clients/lab/lab.py platform/agentgateway-x/a \
     .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done
   eval_gated </dev/null && ok=1
   exit "$ok"
-) && pass "eval_gated: catalog, agentgateway, mcp-gateway and evals changes run the evals; others don't" ||
-  fail "eval_gated: catalog, agentgateway, mcp-gateway and evals changes run the evals; others don't"
+) && pass "eval_gated: catalog, agent, tool, gateway and evals changes run the evals; others don't" ||
+  fail "eval_gated: catalog, agent, tool, gateway and evals changes run the evals; others don't"
 
 # --- automerge.sh: PRs Automerge leaves to the owner, whatever Guard says ---
 (
@@ -540,10 +541,10 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   held() { [[ -n "$(printf 'README.md\n%s\n' "$2" | owner_hold "$1" 2 2)" ]]; }
   held true .github/workflows/guard.yml || ok=1
   held false .github/workflows/guard.yml || ok=1
-  held false catalog/roles.yaml || ok=1
-  held "" catalog/roles.yaml || ok=1
-  held true catalog/roles.yaml && ok=1
-  held false catalog/prompts/x.md && ok=1
+  held false tenants/contoso/roles.yaml || ok=1
+  held "" tenants/contoso/roles.yaml || ok=1
+  held true tenants/contoso/roles.yaml && ok=1
+  held false tenants/contoso/agents/prompts/x.md && ok=1
   [[ -n "$(owner_hold true 0 0 </dev/null)" && -n "$(owner_hold true 3001 3000 <<<README.md)" && -n "$(owner_hold true "" "" <<<README.md)" ]] || ok=1
   exit "$ok"
 ) && pass "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge" ||
@@ -575,7 +576,7 @@ files "$code" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a sliced component's code needs a bump" || pass "image_tags: a sliced component's code needs a bump"
 files "$code" "${manifest/@TAG@/0.2.0}" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: a sliced component with a bumped tag passes (control)" || fail "image_tags: a sliced component with a bumped tag passes (control)"
-echo '{"filename":"catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
+echo '{"filename":"platform/catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a catalog file the image copies needs a bump" || pass "image_tags: a catalog file the image copies needs a bump"
 files '{"filename":"platform/hub-portal/app/test_server.py"}' '{"filename":"platform/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: tests and docs need no bump" || fail "image_tags: tests and docs need no bump"

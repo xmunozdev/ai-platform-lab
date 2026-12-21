@@ -1,6 +1,6 @@
 # Full lock (pip freeze of a clean Python 3.13 venv); installed with --no-deps, so every package is
 # here. Top level: starlette, uvicorn, jinja2, cryptography (RS256 for the GitHub App's JWT), PyYAML
-# (catalog/mcp.py).
+# (platform/catalog/mcp.py).
 anyio==4.16.0
 cffi==2.1.1
 click==8.5.1

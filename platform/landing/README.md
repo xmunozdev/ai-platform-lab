@@ -13,7 +13,7 @@ python3 platform/landing/gen.py
 ```
 
 Sources: `sites.yaml` (hand-edited: the sites and their access), realm `contoso`'s people and roles
-(`platform/keycloak/manifests/realms/contoso.json`) and the MCP catalog (`catalog/mcp/*.yaml`).
+(`platform/keycloak/manifests/realms/contoso.json`) and the MCP catalog (`tenants/contoso/tools/*.yaml`).
 `scripts/check.sh` (unit tests, `test_gen.py`) fails when the page is stale, when a public-gateway
 HTTPRoute serves a hostname `sites.yaml` doesn't list, or when a site names an unknown role. A new
 public site: add its route, its entry in `sites.yaml`, re-run the generator.

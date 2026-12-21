@@ -8,7 +8,7 @@
 # `has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r in ["<role>", …])`, or both in parentheses joined by `||`,
 # optionally followed by `&& !(jwt.azp in ["<agent>", …])` (hosted agents refused the tools) or
 # `&& jwt.azp in ["<agent>", …]` (only those hosted agents may call them),
-# and no listed tool starts with a write verb, except WRITE_OK's (catalog/mcp.py WRITE_TOOLS: their
+# and no listed tool starts with a write verb, except WRITE_OK's (platform/catalog/mcp.py WRITE_TOOLS: their
 # branch is checked by the guardrail in tenant-binding.yaml), each only in a rule of its own kind that
 # ends with `&& jwt.azp in [...]`. Any other shape (an `||`, a rule without roles, a
 # Deny rule) fails too, so the rules can't be widened around this check.

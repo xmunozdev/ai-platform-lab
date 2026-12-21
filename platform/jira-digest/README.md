@@ -10,7 +10,7 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   gets the client-credentials token of `jira-digest-agent` (role `agent-jira-digest`, 5 min,
   cached until 30 s before expiry) and sends it on every call; no token is stored. The gateway
   allows that role `searchJiraIssuesUsingJql` and `getJiraIssue` only
-  (`catalog/mcp/atlassian-rovo.yaml`); `catalog/mcp.py` writes the Agent's `toolNames` from it.
+  (`tenants/contoso/tools/atlassian-rovo.yaml`); `platform/catalog/mcp.py` writes the Agent's `toolNames` from it.
 - Network: only the agent pod (`kagent=jira-digest`) reaches the proxy; the proxy reaches
   `lab-gateway`'s listener `http` and Keycloak only. Tool discovery is off
   (`kagent.dev/discovery: disabled`), so the controller never calls the proxy.
@@ -19,7 +19,7 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   a run cap in the proxy: parallel tool calls off, and a model request with 8 tool results since
   the last user message gets "Stopped: … limit of 8 tool calls" without reaching the model
   (kagent 0.10.7 has no step cap).
-- Catalog: owner, tier and AI Act fields in `catalog/inventory.yaml` (`manifest:` points here).
+- Catalog: owner, tier and AI Act fields in `tenants/contoso/agents/inventory.yaml` (`manifest:` points here).
 
 ## Gotchas
 

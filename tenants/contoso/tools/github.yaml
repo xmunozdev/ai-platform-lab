@@ -1,0 +1,27 @@
+# GitHub's MCP server (SaaS), behind lab-gateway's /mcp. No credential of its own: the caller's
+# GitHub token, which only a hosted agent with linkedAccount github can fetch from Keycloak, reaches
+# this target alone (linked-accounts.yaml). The server offers more tools than listed here: the
+# allowlist hides and refuses the rest (merge, delete, settings). Writes go only to `coder/`
+# branches (tenant-binding.yaml), so they reach main only through a PR a person merges (ADR 0037).
+# Edit this file, then run `python3 platform/catalog/mcp.py`.
+target: github
+title: GitHub
+description: The signed-in user's repositories, pull requests and issues, as that user; writes only to coder/ branches and opens PRs, never merges
+owner: ai-platform
+tier: external
+dataClass: internal
+url: https://api.githubcopilot.com/mcp/
+auth:
+  linkedAccount: github
+tenantBinding: false
+tools:
+  - {name: get_me, access: read, flow: [private]}
+  - {name: search_pull_requests, access: read, flow: [private]}
+  - {name: pull_request_read, access: read, flow: [private]}
+  - {name: list_issues, access: read, flow: [private]}
+  - {name: search_repositories, access: read, flow: [private]}
+  - {name: get_file_contents, access: read, flow: [private]}
+  - {name: create_branch, access: write, flow: [egress]}
+  - {name: create_or_update_file, access: write, flow: [egress]}
+  - {name: push_files, access: write, flow: [egress]}
+  - {name: create_pull_request, access: write, flow: [egress]}
