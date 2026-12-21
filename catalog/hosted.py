@@ -40,12 +40,11 @@ NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 EXCHANGE_CLIENT = "lab-gateway-exchange"
 K8S_PROVIDER = "kubernetes"  # the realm's Kubernetes identity provider: who a service-account token is
 ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"  # the realm's issuer: the audience of that token
-ROLES = mcp.USER_ROLES  # what an agent's exchanged user token may carry
 WIDTH = 110  # contoso.json: lists and list items this short stay on one line
 ALIASES = {"coder", "fast", "judge"}  # lab-gateway's aliases (platform/agentgateway/manifests/models.yaml)
 MODELS = "platform/agentgateway/manifests/models.yaml"  # each concrete model's rule on who may use the aliases
 EVAL_CLIENTS = ["eval-ci-employee", "eval-ci-hr"]  # CI's eval identities (platform/agentgateway/manifests/eval.yaml)
-BUILDER_ROLES = ["developer", "platform-admin"]
+BUILDER_GROUPS = ["developer"]  # people who may use the raw aliases; platform-admin (a realm role) and agents too
 CAP_LINE = re.compile(r"You have (\d+) tool calls")
 # Where a user links an account (Account Console, realm contoso).
 LINKED_ACCOUNTS_URL = "https://auth.lab.xmunoz.dev/realms/contoso/account/account-security/linked-accounts"
@@ -88,20 +87,14 @@ def agents(root=ROOT):
     return out
 
 
-def realm_roles(root):
-    return {r["name"] for r in json.loads((root / REALM).read_text())["roles"]["realm"]}
+def realm_groups(root):
+    return {g["name"] for g in json.loads((root / REALM).read_text())["groups"]}
 
 
 def identity_providers(root):
     """{alias: display name} of the realm's identity providers."""
     return {p["alias"]: p.get("displayName") or p["alias"]
             for p in json.loads((root / REALM).read_text()).get("identityProviders", [])}
-
-
-def scope(root, name):
-    """The realm roles an agent's exchanged user token may carry: the user roles its tools need."""
-    need = {r for t in mcp.tools(mcp.load_all(root)) if name in t.get("agents", []) for r in t["roles"]}
-    return [r for r in ROLES if r in need]
 
 
 def agent_servers(root, name):
@@ -425,7 +418,7 @@ def realm(text, hosted, root):
     for n, h in hosted.items():
         upsert(data["clients"], client(n, h.get("linkedAccount")), "clientId")
         upsert(exchange.setdefault("protocolMappers", []), audience(n, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": scope(root, n)}, "client")
+        upsert(data.setdefault("scopeMappings", []), {"client": n, "roles": []}, "client")  # its user's groups ride in `groups`
     flows = workflows.load(root)
     gone = lambda name: name.startswith(workflows.PREFIX) and name != workflows.RUNNER_ROLE  # a workflow's own, from before
     data["clients"] = [c for c in data["clients"] if not gone(c["clientId"])]
@@ -440,7 +433,7 @@ def realm(text, hosted, root):
         upsert(data["users"], {"username": f"service-account-{run}", "enabled": True, "serviceAccountClientId": run,
                                "realmRoles": [me]}, "username")
         upsert(exchange.setdefault("protocolMappers", []), audience(run, client=True), "name")
-        upsert(data.setdefault("scopeMappings", []), {"client": run, "roles": workflows.scope(root, flows) + [me]}, "client")
+        upsert(data.setdefault("scopeMappings", []), {"client": run, "roles": [me]}, "client")
         scope_of = next(m for m in data["scopeMappings"] if m["client"] == EXCHANGE_CLIENT)
         if me not in scope_of["roles"]:  # the gateway's exchange (aud of an MCP server) keeps it
             scope_of["roles"].append(me)
@@ -453,8 +446,9 @@ def alias_rule(names):
     return ["- >-",
             "  !has(jwt.iss)",
             f"  || (has(jwt.azp) && jwt.azp in {q(names + EVAL_CLIENTS)})",
+            f"  || (has(jwt.groups) && jwt.groups.exists(g, g in {q(BUILDER_GROUPS)}))",
             "  || (has(jwt.realm_access) && jwt.realm_access.roles.exists(r,",
-            f"  r in {q(BUILDER_ROLES)} || r.startsWith(\"agent-\")))"]
+            "  r == \"platform-admin\" || r.startsWith(\"agent-\")))"]
 
 
 def replace_block(text, lines, where):

@@ -90,7 +90,7 @@ flowchart LR
 | `platform/penpot-mcp` | Our MCP server: three read-only tools over one pinned Penpot team (`list_designs`, `get_design`, `get_design_tokens`), labelled untrusted; holds the one service token | APIM in front of a SaaS API with no user OAuth |
 | `platform/public-gateway` + `cert-manager` | Only public entry, Let's Encrypt TLS, `auth.lab`, `code.lab`, `hub.lab`, `api.lab`, `lab.xmunoz.dev` (+ `auth.lab/eval`) | Front Door / App Gateway |
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
-| `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, roles; users link GitHub, whose token Keycloak stores for `contoso-coder` only) | Entra ID (+ APIM credential manager) |
+| `platform/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, groups; users link GitHub, whose token Keycloak stores for `contoso-coder` only) | Entra ID (+ APIM credential manager) |
 | `platform/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs; agent activity dashboard in Git), metadata only | Azure Monitor / App Insights |
 | `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `platform/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
@@ -144,7 +144,7 @@ flowchart LR
   proxy turns parallel tool calls off and ends a run at 8 tool calls.
 - **CI evals (ADR 0030):** GitHub-hosted CI → `auth.lab/eval` → public-gateway → `lab-gateway`
   listener `eval` (8081): Strict JWT, only clients `eval-ci-employee` / `eval-ci-hr` (client
-  credentials, roles `employee` / `hr`+`employee`), else 403; models and `/mcp` with the role's
+  credentials, groups `employee` / `hr`+`employee`), else 403; models and `/mcp` with the role's
   tools; a daily token budget per identity (`eval.yaml`), then 429. Model `contoso-assistant`
   is there too; its inner `coder` and `/mcp` calls go to `http` as the eval identity.
 - **A2A (kagent):** an `agents` pod labelled `lab.ai/a2a-client` → `kagent-controller:8083`
@@ -223,11 +223,11 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/agentgateway-crds | `agentgateway-crds` v1.8.1 | – |
 | platform/agentgateway | `agentgateway` v1.8.1 | `cr.agentgateway.dev/controller:v1.8.1` |
 | platform/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.3.0` |
+| platform/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.4.0` |
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.17`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.18`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |

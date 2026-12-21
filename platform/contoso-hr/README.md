@@ -8,11 +8,12 @@ validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloa
   `contoso-hr.tools.svc:8080/mcp`. Code `app/`, data `data/fake-contoso/hr/` (baked in).
 - Token: realm `contoso`, `aud: contoso-hr` (the gateway's exchange), RS256, issuer
   `auth.lab.xmunoz.dev/realms/contoso`, not expired; JWKS from Keycloak's Service, cached 5 min.
-  Anything else → 401. Rows keyed by `preferred_username` (not editable in the realm).
-- Tools: `get_my_absences` (own rows), `get_team_absences` (`manager`: direct reports; `hr`:
-  every team), `get_salary_bands` (`hr`/`finance`). Roles come from the token.
+  Anything else → 401. Rows keyed by `preferred_username` (not editable in the realm); data rules from the token's `groups` plus the HR data.
+- Tools: `get_my_absences` (own rows), `get_team_absences` (group `hr`: every team; anyone else:
+  their direct reports from the HR data, or a refusal), `get_salary_bands` (groups `hr`/`finance`).
+  No realm role is read.
   `book_absence(employee, start, end, requester, approver)`: a write by the approver of a workflow run (ADR 0045): the gateway
-  lets only the workflow runner's token call it, and the server books only for `hr` or the employee's own manager, who must
+  lets only the workflow runner's token call it, and the server books only for group `hr` or the employee's own manager (HR data), who must
   be the `approver`. Bookings live in
   the process (fake, gone on restart) and show in the employee's `get_my_absences`; the log line `audit book_absence …`
   names requester and approver.

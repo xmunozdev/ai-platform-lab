@@ -77,7 +77,7 @@ EDGE = "edge-check.yml"  # the Edge check workflow
 RUNS = os.environ.get("WORKFLOW_RUNS", "http://workflows.agents.svc.cluster.local:8081/runs")  # the runner's history (all users')
 BUDGET = "/apis/agentgateway.dev/v1alpha1/namespaces/platform/agentgatewaypolicies/lab-gateway-agent-budget"
 
-REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their realm roles
+REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their groups
 MODELS_FILE = "platform/agentgateway/manifests/models.yaml"  # model aliases and their failover chains
 MACHINE = "service-account-"  # Keycloak's username prefix of a client's (machine) identity
 SECTIONS = (("/", "Agents"), ("/skills", "Skills"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),
@@ -455,9 +455,9 @@ def user_budgets(policy):
 
 
 def realm_users(realm, default, overrides, agent_daily, by_role=None):
-    """(people, machines) of the realm file: username, realm roles and daily model token budget
-    (a person's override, else the default; an agent identity's bucket). Nothing else of a user
-    (no email, name or credential) leaves this function. A person's groups, and the platform roles
+    """(people, machines) of the realm file: username, groups (a person's) or realm roles (a machine's) and daily
+    model token budget (a person's override, else the default; an agent identity's bucket). Nothing else of a user
+    (no email, name or credential) leaves this function. A person's platform roles
     (`by_role`: role -> its groups) those groups map to, are listed too."""
     over = dict(overrides)
     people, machines = [], []
@@ -469,7 +469,7 @@ def realm_users(realm, default, overrides, agent_daily, by_role=None):
                              "budget": agent_daily if agent and agent_daily else None})
         else:
             groups = sorted(g.strip("/") for g in u.get("groups") or [])
-            people.append({"name": name, "roles": roles, "budget": over.get(name, default),
+            people.append({"name": name, "budget": over.get(name, default),
                            "override": name in over, "groups": groups,
                            "platform": sorted(r for r, gs in (by_role or {}).items() if set(gs) & set(groups))})
     return people, machines
@@ -1018,7 +1018,7 @@ def workflow_options(files):
     """What the workflow form offers: roles of users, the catalog's tools by name with their roles, the hosted agents."""
     cat = catalog()
     return {"roles": changes.platform_roles(files.get),
-            "approvers": sorted(r for r in changes.realm_roles(files.get) if not r.startswith(("agent-", "workflow-"))),
+            "approvers": sorted(changes.realm_groups(files.get)),
             "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
                              if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a), "rows": range(changes.MAX_STEPS)}

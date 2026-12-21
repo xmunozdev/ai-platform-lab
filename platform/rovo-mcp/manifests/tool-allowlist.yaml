@@ -4,11 +4,11 @@
 # MCP authorization (agentgateway v1.8.1): matchExpressions are OR'd; tools/list is filtered to
 # the tools some rule allows for the caller, and tools/call of any other tool is rejected (JSON-RPC
 # error "unknown resource") before it reaches a target. `jwt` is the caller's validated
-# lab-gateway token; roles are Keycloak realm roles (`realm_access.roles`, Entra app roles).
+# lab-gateway token; a person's roles are their `groups`, a platform identity's realm roles (`realm_access.roles`).
 #
 # The rules are generated from catalog/mcp/*.yaml (catalog/mcp.py, ADR 0027): each tool's roles
 # there. check-allowlist.sh (run by install.sh and smoke) is a second check: it fails
-# unless every rule is exactly `mcp.tool.name in [...] && jwt.realm_access.roles.exists(r, r in
+# unless every rule is exactly `mcp.tool.name in [...] && has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r in
 # [...])` and no tool name starts with a write verb (create, edit, update, delete, …).
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
@@ -26,7 +26,7 @@ spec:
               mcp.tool.name in [
                 "searchJiraIssuesUsingJql",
                 "getJiraIssue"
-              ] && (has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) || jwt.realm_access.roles.exists(r, r in ["agent-jira-digest", "workflow-runner"])) && !(jwt.azp in ["contoso-coder", "github-issuer"])
+              ] && (has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) || has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r in ["agent-jira-digest", "workflow-runner"])) && !(jwt.azp in ["contoso-coder", "github-issuer"])
             - |-
               mcp.tool.name in [
                 "atlassianUserInfo",

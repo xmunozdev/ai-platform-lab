@@ -190,8 +190,8 @@ def user_budget_remove(read, user):
     return int(m.group(2)) + int(m.group(3)), {BUDGET_FILE: text[:m.start()] + text[m.end():]}
 
 
-def realm_roles(read):
-    return {r["name"] for r in json.loads(read(REALM_FILE))["roles"]["realm"]}
+def realm_groups(read):
+    return {g["name"] for g in json.loads(read(REALM_FILE))["groups"]}
 
 
 def matches(path, pattern):
@@ -594,8 +594,8 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
                 args[k.strip()] = v.strip()
         elif not text:
             raise Refused(f"step {len(steps) + 1}: {kind} needs its text")
-        if kind == "approval" and (target not in realm_roles(read) or target.startswith(("agent-", "workflow-"))):
-            raise Refused(f"step {len(steps) + 1}: approval by {target!r}: a realm role of users")
+        if kind == "approval" and target not in realm_groups(read):
+            raise Refused(f"step {len(steps) + 1}: approval by {target!r}: a group of users")
         steps.append({"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": text, "args": args})
     if not steps or len(steps) > MAX_STEPS:
         raise Refused(f"1-{MAX_STEPS} steps")

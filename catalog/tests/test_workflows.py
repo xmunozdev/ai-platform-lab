@@ -69,7 +69,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])  # not the scheduled one
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
-        self.assertEqual(scope["roles"], ["hr", "manager", "workflow-runner"])  # the workflows' roles, their tools', the timers'
+        self.assertEqual(scope["roles"], ["workflow-runner"])  # only the timers' role: people ride in groups
         own = sorted(n for n in [c["clientId"] for c in realm["clients"]] + [r["name"] for r in realm["roles"]["realm"]] if n.startswith("workflow"))
         self.assertEqual(own, ["workflow-runner", "workflows"])  # no client or role per workflow
         runner = next(c for c in realm["clients"] if c["clientId"] == workflows.RUNNER)

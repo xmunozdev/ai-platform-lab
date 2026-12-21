@@ -23,13 +23,8 @@
   "ssoSessionMaxLifespan": 36000,
   "roles": {
     "realm": [
-      {"name": "employee", "description": "Every Contoso employee"},
-      {"name": "hr", "description": "Human resources"},
-      {"name": "finance", "description": "Finance"},
-      {"name": "manager", "description": "Has direct reports (Luis manages Marta)"},
       {"name": "agent-jira-digest", "description": "Unattended Jira digest agent: Jira search and read only"},
       {"name": "platform-admin", "description": "Lab tryout account: no daily model budget"},
-      {"name": "developer", "description": "May use the contoso-coder agent"},
       {"name": "workflow-runner", "description": "The workflow runner's own token: timer runs"}
     ]
   },
@@ -48,7 +43,6 @@
       "firstName": "Ana",
       "lastName": "Garcia",
       "enabled": true,
-      "realmRoles": ["hr", "employee"],
       "clientRoles": {
         "account": ["manage-account"]
       },
@@ -62,7 +56,6 @@
       "firstName": "Luis",
       "lastName": "Martinez",
       "enabled": true,
-      "realmRoles": ["finance", "employee", "manager", "developer"],
       "clientRoles": {
         "account": ["manage-account"]
       },
@@ -76,7 +69,6 @@
       "firstName": "Marta",
       "lastName": "Lopez",
       "enabled": true,
-      "realmRoles": ["employee", "developer"],
       "clientRoles": {
         "account": ["manage-account"]
       },
@@ -90,7 +82,7 @@
       "firstName": "Platform",
       "lastName": "Admin",
       "enabled": true,
-      "realmRoles": ["employee", "manager", "hr", "finance", "platform-admin", "developer"],
+      "realmRoles": ["platform-admin"],
       "clientRoles": {
         "account": ["manage-account"]
       },
@@ -107,14 +99,12 @@
       "username": "service-account-eval-ci-employee",
       "enabled": true,
       "serviceAccountClientId": "eval-ci-employee",
-      "realmRoles": ["employee", "developer"],
       "groups": ["/employee", "/developer"]
     },
     {
       "username": "service-account-eval-ci-hr",
       "enabled": true,
       "serviceAccountClientId": "eval-ci-hr",
-      "realmRoles": ["employee", "hr"],
       "groups": ["/employee", "/hr"]
     },
     {
@@ -236,20 +226,6 @@
           }
         },
         {
-          "name": "realm roles in id token",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-realm-role-mapper",
-          "config": {
-            "claim.name": "roles",
-            "jsonType.label": "String",
-            "multivalued": "true",
-            "access.token.claim": "false",
-            "id.token.claim": "true",
-            "userinfo.token.claim": "true",
-            "introspection.token.claim": "false"
-          }
-        },
-        {
           "name": "groups",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-group-membership-mapper",
@@ -259,7 +235,7 @@
             "multivalued": "true",
             "jsonType.label": "String",
             "access.token.claim": "true",
-            "id.token.claim": "false",
+            "id.token.claim": "true",
             "userinfo.token.claim": "false",
             "introspection.token.claim": "true"
           }
@@ -805,16 +781,16 @@
     }
   ],
   "scopeMappings": [
-    {"client": "lab-cli", "roles": ["employee", "hr", "finance", "manager", "platform-admin", "developer"]},
-    {"client": "lab-gateway-exchange", "roles": ["employee", "hr", "finance", "manager", "workflow-runner"]},
-    {"client": "contoso-assistant", "roles": ["employee", "hr", "finance", "manager"]},
-    {"client": "open-webui", "roles": ["employee", "hr", "finance", "manager", "platform-admin"]},
+    {"client": "lab-cli", "roles": ["platform-admin"]},
+    {"client": "lab-gateway-exchange", "roles": ["workflow-runner"]},
+    {"client": "contoso-assistant", "roles": []},
+    {"client": "open-webui", "roles": ["platform-admin"]},
     {"client": "jira-digest-agent", "roles": ["agent-jira-digest"]},
-    {"client": "eval-ci-employee", "roles": ["employee"]},
-    {"client": "eval-ci-hr", "roles": ["employee", "hr"]},
-    {"client": "contoso-coder", "roles": ["employee"]},
-    {"client": "github-issuer", "roles": ["employee"]},
-    {"client": "workflows", "roles": ["hr", "manager", "workflow-runner"]}
+    {"client": "eval-ci-employee", "roles": []},
+    {"client": "eval-ci-hr", "roles": []},
+    {"client": "contoso-coder", "roles": []},
+    {"client": "github-issuer", "roles": []},
+    {"client": "workflows", "roles": ["workflow-runner"]}
   ],
   "identityProviders": [
     {

@@ -12,7 +12,7 @@ Pinned version: `VERSION`.
 | `judge` | evals |
 | `contoso-assistant` | the hosted agent (prompt, tools, 8 tool calls); agent `contoso-assistant` uses it; `options.agent_tools: {"<mcp server>": false}` switches a server's tools off, never on |
 
-The aliases are for builders (role `developer` or `platform-admin`); anyone else gets 403 and picks
+The aliases are for builders (group `developer` or role `platform-admin`); anyone else gets 403 and picks
 `lab/contoso-assistant` (and sets `small_model` to it, or titles fail).
 
 **MCP `lab-tools`** = the gateway's `/mcp` (`oauth: false`). Denied for every agent

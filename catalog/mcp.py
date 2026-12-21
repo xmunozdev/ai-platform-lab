@@ -60,7 +60,7 @@ DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's 
 RISKS = ["minimal", "limited", "high"]
 OVERSIGHT = ["human-in-the-loop", "human-on-the-loop", "none"]
 AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
-USER_ROLES = ["employee", "hr", "finance", "manager"]  # what a hosted agent's exchanged user token may carry
+USER_GROUPS = ["employee", "hr", "finance", "manager"]  # groups a hosted agent's exchanged user token may carry (its user's)
 REVIEW_DAYS = 180
 ROLES = "catalog/roles.yaml"  # platform roles: groups -> tools (ADR 0046)
 ROLE_KEYS = {"groups", "realmRoles", "tools", "agents", "workflows"}
@@ -288,7 +288,7 @@ def check_skill_roles(servers, inv, root):
     by_target, platform = {s["target"]: s for s in servers}, load_roles(root)
     for name, e in inv["agents"].items():
         hosted = e.get("hosted") or {}
-        reachable = set(USER_ROLES) | set(granted(platform, "agents", name)[1])
+        reachable = set(USER_GROUPS) | set(granted(platform, "agents", name)[1])
         refs = [(ref, "") for ref in e["tools"] if hosted] + [(ref, f"skill {k}: ") for k in e.get("skills", []) for ref in skill_tools(root, k)]
         for ref, via in refs:
             target, _, tool = ref.partition(":")
@@ -406,7 +406,7 @@ def allowlist(servers, hosted=()):
         quoted = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"
         # A token without `groups` holds no business role: has() keeps another kind of token from erroring.
         by = [f"has(jwt.groups) && jwt.groups.exists(g, g in {quoted(people)})"] * bool(people) \
-            + [f"jwt.realm_access.roles.exists(r, r in {quoted(identities)})"] * bool(identities)
+            + [f"has(jwt.realm_access) && jwt.realm_access.roles.exists(r, r in {quoted(identities)})"] * bool(identities)
         role_cel = by[0] if len(by) == 1 else "(" + " || ".join(by) + ")"
         if only:
             role_cel += " && jwt.azp in [" + ", ".join(f'"{a}"' for a in only) + "]"

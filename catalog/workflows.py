@@ -18,7 +18,7 @@ POST to api.lab/hooks/<name> starts it the same way, with {{issue}} the new issu
   tool: <MCP tool> [args: {name: text}]   call a catalog tool as the user (what /mcp lets them call)
   agent: <hosted agent> ask: <text>       ask a hosted agent one question as the user
   if: {step: <id>, contains: <text>}, then: [steps], else: [steps]   run one branch, by an earlier step's result
-  approval: {role: <realm role>, text: <text>}   park the run until another person with that role approves
+  approval: {role: <group>, text: <text>}   park the run until another person with that role approves
 Texts may carry {{<id>}}, the result of an earlier step, or {{requester}}, {{input}} (the user's message), {{start}} and
 {{end}} (its first two dates, YYYY-MM-DD) and, after an approval, {{approver}}. The steps after an approval run as the
 approver (ADR 0045), so their tools' roles must include the approval's role; a tool marked `afterApproval` (a write)
@@ -102,13 +102,13 @@ def fail(file, msg):
 
 def load(root=ROOT):
     """{name: workflow} of catalog/workflows/*.yaml, validated against the MCP catalog, the hosted
-    agents and the realm's roles."""
+    agents and the realm's groups."""
     # hosted is imported late: it imports this module for the runner's client and files.
     import hosted
     servers = mcp.load_all(root)
     tools = {t["name"]: t for t in mcp.tools(servers)}
     agents = set(hosted.agents(root))
-    roles = hosted.realm_roles(root)
+    realm_groups = hosted.realm_groups(root)
     platform = mcp.load_roles(root)
     out = {}
     for path in sorted((root / DIR).glob("*.yaml")):
@@ -138,7 +138,7 @@ def load(root=ROOT):
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
         ids = ([MARKER] + ([HOOK] if webhook(w) else [])) if timer else []  # a timer's or webhook's steps all run as the workflow
-        check_steps(file, w["steps"], ids, tools, agents, roles, RUNNER_ROLE, top=True)
+        check_steps(file, w["steps"], ids, tools, agents, realm_groups, RUNNER_ROLE, top=True)
         out[name] = {**w, "groups": groups}
     stray = sorted({x for r in platform.values() for x in r["workflows"]} - set(out))
     if stray:
@@ -146,7 +146,7 @@ def load(root=ROOT):
     return out
 
 
-def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
+def check_steps(file, steps, seen, tools, agents, groups, me, top=False):
     """`seen`: the ids so far, plus MARKER once a step parks the run, or from the start on a timer. From then on the
     steps run as `me`: the runner's role on a timer, or the approval's role (the approver)."""
     if not isinstance(steps, list) or not steps:
@@ -195,9 +195,9 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
                 fail(file, f"step {st['id']}: a scheduled workflow has no approval step (nobody is there to decide)")
             if not top or after:
                 fail(file, f"step {st['id']}: one approval, not inside an if")
-            if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in roles \
+            if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in groups \
                     or not isinstance(ap["text"], str) or not ap["text"].strip():
-                fail(file, f"step {st['id']}: approval needs {{role: <realm role>, text: <text>}}")
+                fail(file, f"step {st['id']}: approval needs {{role: <group>, text: <text>}}")
             texts = [ap["text"]]
         else:
             cond = st["if"]
@@ -218,9 +218,9 @@ def check_steps(file, steps, seen, tools, agents, roles, me, top=False):
             seen.append(MARKER)  # the marker: the steps from here on run as the approver
             me = st["approval"]["role"]
         if kind == "if":
-            check_steps(file, st["then"], seen, tools, agents, roles, me)
+            check_steps(file, st["then"], seen, tools, agents, groups, me)
             if "else" in st:
-                check_steps(file, st["else"], seen, tools, agents, roles, me)
+                check_steps(file, st["else"], seen, tools, agents, groups, me)
 
 
 def flat(steps):
@@ -230,22 +230,6 @@ def flat(steps):
             yield from flat(st["then"] + st.get("else", []))
         else:
             yield st
-
-
-def roles(root, w):
-    """The realm roles the runner's token needs for this workflow: the user roles its tools need
-    (none for a scheduled workflow: it runs as the runner's role)."""
-    if scheduled(w):
-        return []
-    by_name = {t["name"]: t for t in mcp.tools(mcp.load_all(root))}
-    need = {r for st in flat(w["steps"]) if "tool" in st for r in by_name[st["tool"]]["roles"]}
-    return [r for r in mcp.USER_ROLES if r in need]
-
-
-def scope(root, loaded):
-    """The runner client's realm role scope: the union over its workflows, user roles first."""
-    need = {r for w in loaded.values() for r in roles(root, w)}
-    return [r for r in mcp.USER_ROLES if r in need] + sorted(need - set(mcp.USER_ROLES))
 
 
 def runtime(loaded):

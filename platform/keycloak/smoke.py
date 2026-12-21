@@ -39,14 +39,17 @@ if not started:
     s.bad("realm contoso issues tokens", "couldn't create the smoke's direct-grant copy of lab-cli")
 else:
     both = {}
-    for user, roles, groups in (("marta", "developer,employee", "developer,employee"), ("ana", "employee,hr", "employee,hr"),
-                                ("luis", "developer,employee,finance,manager", "developer,employee,finance,manager")):
+    for user, groups in (("marta", "developer,employee"), ("ana", "employee,hr"), ("luis", "developer,employee,finance,manager")):
         c = jwt_claims(ct.mint(user))
         aud = c.get("aud") if isinstance(c.get("aud"), list) else [c.get("aud")]
         got = (c.get("iss"), "lab-gateway" in aud, c.get("exp", 0) - c.get("iat", 0),
                ",".join(sorted(c.get("realm_access", {}).get("roles", []))), ",".join(sorted(c.get("groups", []))))
-        both[user] = s.check(f"{user}'s token: issuer contoso, aud lab-gateway, 5 min, realm roles {roles} only, groups {groups} only",
-                             got == (C_ISSUER, True, 300, roles, groups), str(got))
+        both[user] = s.check(f"{user}'s token: issuer contoso, aud lab-gateway, 5 min, no realm role, groups {groups} only",
+                             got == (C_ISSUER, True, 300, "", groups), str(got))
+
+    live_roles = {r["name"] for r in ct.adm("GET", "/roles") or []}
+    s.check("realm contoso holds no business realm role: employee, hr, finance, manager and developer are groups only",
+            bool(live_roles) and not live_roles & {"employee", "hr", "finance", "manager", "developer"}, str(sorted(live_roles)))
 
     def exchange(client, audience):
         """RFC 8693 exchange of a fresh token of Marta's: (status, (aud, her sub, <= 5 min) or the error)."""
@@ -137,12 +140,12 @@ if not started:
     s.skip("realm contoso drifted live is put back as in Git", "control: the smoke's admin probe isn't up")
 else:
     lc = (ct.adm("GET", "/clients?clientId=lab-cli") or [{}])[0]
-    hr = ct.adm("GET", "/roles/hr") or {}
+    pa = ct.adm("GET", "/roles/platform-admin") or {}
     marta = (ct.adm("GET", "/users?exact=true&username=marta") or [{}])[0]
-    drifted = bool(lc.get("id") and hr.get("name") and marta.get("id"))
+    drifted = bool(lc.get("id") and pa.get("name") and marta.get("id"))
     if drifted:
         ct.adm("PUT", f"/clients/{lc['id']}", {**lc, "redirectUris": ["http://drift.invalid/*"]})
-        ct.adm("DELETE", f"/clients/{lc['id']}/scope-mappings/realm", [hr])
+        ct.adm("DELETE", f"/clients/{lc['id']}/scope-mappings/realm", [pa])
         for c in ct.adm("GET", "/clients?clientId=contoso-hr") or []:
             ct.adm("DELETE", "/clients/" + c["id"])
         first = marta.get("firstName", "")
@@ -151,7 +154,7 @@ else:
     ran = drifted and rerun_reconcile()
     lc = (ct.adm("GET", "/clients?clientId=lab-cli") or [{}])[0]
     scope = sorted(r["name"] for r in ct.adm("GET", f"/clients/{lc.get('id')}/scope-mappings/realm") or [])
-    back = (bool(ct.adm("GET", "/clients?clientId=contoso-hr")), lc.get("redirectUris"), "hr" in scope)
+    back = (bool(ct.adm("GET", "/clients?clientId=contoso-hr")), lc.get("redirectUris"), "platform-admin" in scope)
     restored = s.check("realm contoso drifted live (contoso-hr deleted, lab-cli's redirect URIs and scope changed) is "
                        "back as in Git after Job keycloak-realm-contoso runs", ran and back == (True, ["http://127.0.0.1/*"], True),
                        f"drifted {drifted}, job ran {ran}: {back}")

@@ -14,7 +14,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   `lab/<agent>`, required role, model alias, linked account, skills, tool-call cap and tools; then kagent
   Agents and ModelConfigs; for each, catalog tools and inventory fields: purpose,
   owner, tier, risk, oversight, reviewed; identity, the gateway's agent budget), `/users` realm
-  contoso's people and machine identities with their realm roles (username and roles only, from the
+  contoso's people with their groups and machine identities with their realm roles (username, groups and roles only, from the
   realm file on main) and the users' daily model token budget (default and per-user overrides),
   `/skills` each catalog skill (description, owner, tier, tools, the agents that list it; `/skills/<name>/source` shows its `SKILL.md` like the agents' files),
   `/models` each model alias's failover chain (provider, model, eviction, the file's notes) and
@@ -99,6 +99,8 @@ secrets: a fine-grained token with Contents and Pull requests write, since a `GI
 the job warns and the digest is pinned by hand from its summary.
 
 ## Gotchas
+
+- `scripts/check.sh` doesn't run `app/test_server.py` (the image build does, in e2e): after changing the realm file, `catalog/` or `app/`, run `python3 -m unittest -q test_server` in `app/`.
 - The form parser drops blank fields, so a smoke post needs a value in every step column.
 - A form opens its PR through several GitHub calls: oauth2-proxy needs `--upstream-timeout=120s`, its 30 s default cuts the post.
 - `app/test_server.py` runs inside the image build, which has only `app/` and `catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its

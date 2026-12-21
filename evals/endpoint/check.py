@@ -48,7 +48,8 @@ def catalog():
 
 def roles(identity):
     users = json.loads(REALM.read_text(encoding="utf-8"))["users"]
-    return next(set(u["realmRoles"]) for u in users if u["username"] == f"service-account-eval-ci-{identity}")
+    return next({g.strip("/") for g in u.get("groups", [])} | set(u.get("realmRoles", []))
+                for u in users if u["username"] == f"service-account-eval-ci-{identity}")
 
 
 def request(url, token, body=None, session=None):
