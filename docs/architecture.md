@@ -9,6 +9,7 @@ Constraints: €0, fake data only, one 4 vCPU / 8 GB VM (k3s), a Windows + WSL2 
 
 Every lab namespace is default-deny (DNS only) with
 Pod Security `baseline`; each arrow is an allow policy shipped with its component.
+`docs/flows.yaml` lists every allowed flow; `check.sh` fails when the policies differ from it.
 
 ```mermaid
 flowchart LR

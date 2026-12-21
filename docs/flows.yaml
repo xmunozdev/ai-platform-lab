@@ -1,0 +1,109 @@
+# Who can reach whom on the VM: `target: {port: [sources]}`. `scripts/check.sh` computes this from the rendered
+# NetworkPolicies (scripts/lib/flow_matrix.py: what the names mean, --print) and fails on any difference,
+# so a new flow is always a line in the diff. A port is TCP unless it says otherwise.
+
+# Pods that no render holds: what a controller creates, and one stand-in per client label a policy admits
+# (whoever carries the label gets its flows: smoke probes, a new client).
+pods:
+  platform/lab-gateway:
+    gateway.networking.k8s.io/gateway-name: lab-gateway
+    gateway.networking.k8s.io/gateway-class-name: agentgateway
+    lab.ai/keycloak-client: "true"
+  platform/public-gateway:
+    gateway.networking.k8s.io/gateway-name: public-gateway
+    gateway.networking.k8s.io/gateway-class-name: agentgateway
+    lab.ai/keycloak-client: "true"
+  platform/acme-solver: {acme.cert-manager.io/http01-solver: "true"}
+  agents/jira-digest: {app: kagent, kagent: jira-digest}
+  kube-system/kube-dns: {k8s-app: kube-dns}
+  kube-system/svclb-public-gateway: {svccontroller.k3s.cattle.io/svcname: public-gateway}
+  platform/gateway-client: {lab.ai/gateway-client: "true"}
+  agents/a2a-client: {lab.ai/a2a-client: "true"}
+  agents/chat-client: {lab.ai/chat-client: "true"}
+  agents/kagent-chat-agent: {app: kagent, lab.ai/gateway-chat-client: "true"}
+  agents/otel-client: {lab.ai/otel-client: "true"}
+  identity/otel-client: {lab.ai/otel-client: "true"}
+  observability/otel-client: {lab.ai/otel-client: "true"}
+  platform/otel-client: {lab.ai/otel-client: "true"}
+
+# Flows every pod of a component has are listed once under this name, so one more hosted agent changes nothing here.
+groups:
+  agents/hosted-agent: platform/hosted-agents
+
+flows:
+  agents/hosted-agent:
+    8080: [platform/lab-gateway]
+  agents/jira-digest:
+    8080: [agents/kagent-controller]
+  agents/jira-digest-token-proxy:
+    8080: [agents/jira-digest]
+  agents/kagent-chat-agent:
+    8080: [agents/kagent-controller]
+  agents/kagent-controller:
+    8083: [agents/a2a-client, agents/jira-digest, agents/kagent-chat-agent]
+  agents/kagent-postgresql:
+    5432: [agents/kagent-controller]
+  agents/open-webui:
+    8080: [agents/chat-client, platform/public-gateway]
+  agents/workflows:
+    8081: [portal/hub-portal]
+    8082: [platform/public-gateway]
+  any-ip:
+    '*': [kube-system/kube-dns, kube-system/svclb-public-gateway]
+    6443: [agents/kagent-controller, cert-manager/cert-manager, cert-manager/cert-manager-cainjector, cert-manager/cert-manager-startupapicheck,
+      cert-manager/cert-manager-webhook, flux-system/helm-controller, flux-system/kustomize-controller, flux-system/source-controller,
+      identity/keycloak, platform/agentgateway, portal/hub-portal]
+  cert-manager/cert-manager-webhook:
+    10250: [node]
+  flux-system/source-controller:
+    9090: [flux-system/helm-controller, flux-system/kustomize-controller]
+  identity/keycloak:
+    8080: [agents/hosted-agent, agents/jira-digest-token-proxy, agents/open-webui, identity/keycloak-master-frontend-url,
+      identity/keycloak-realm-contoso, node, platform/agentgateway, platform/lab-gateway, platform/public-gateway,
+      portal/hub-portal, tools/contoso-hr]
+  identity/keycloak-postgres:
+    5432: [identity/keycloak]
+  internet:
+    22: [flux-system/source-controller]
+    80: [cert-manager/cert-manager, tools/web-search]
+    443: [cert-manager/cert-manager, flux-system/source-controller, identity/keycloak, observability/otel-collector,
+      platform/lab-gateway, portal/hub-portal, tools/penpot-mcp, tools/searxng, tools/web-search]
+  kube-system/kube-dns:
+    '*': [any-ip]
+    53: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
+    53/UDP: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
+  kube-system/svclb-public-gateway:
+    '*': [any-ip]
+    80: [cert-manager/cert-manager]
+  observability/otel-collector:
+    4317: [agents/otel-client, identity/otel-client, observability/otel-client, platform/lab-gateway, platform/otel-client,
+      tools/contoso-hr, tools/web-search]
+    4318: [agents/otel-client, identity/otel-client, observability/otel-client, platform/otel-client, tools/contoso-hr,
+      tools/web-search]
+  platform/acme-solver:
+    8089: [platform/public-gateway]
+  platform/agentgateway:
+    9978: [platform/lab-gateway, platform/public-gateway]
+  platform/guardrails:
+    8080: [platform/lab-gateway]
+  platform/lab-gateway:
+    80: [agents/hosted-agent, agents/jira-digest-token-proxy, node, platform/gateway-client, platform/public-gateway]
+    8080: [agents/kagent-chat-agent]
+    8081: [platform/public-gateway]
+    8082: [agents/open-webui]
+    15020: [observability/otel-collector]
+  platform/public-gateway:
+    80: [any-ip, cert-manager/cert-manager]
+    443: [any-ip]
+  portal/hub-portal:
+    4180: [platform/public-gateway]
+  portal/landing:
+    8080: [platform/public-gateway]
+  tools/contoso-hr:
+    8080: [platform/lab-gateway]
+  tools/penpot-mcp:
+    8080: [platform/lab-gateway]
+  tools/searxng:
+    8080: [tools/web-search]
+  tools/web-search:
+    8080: [platform/lab-gateway]
