@@ -1,6 +1,6 @@
 ---
 name: k8s-component
-description: The ai-platform-lab component contract - folder layout, install.sh, smoke.py, deps, e2e stand-ins, limits, pinning, NetworkPolicies, secrets, Flux wiring. Load before adding or changing anything under infra/ or platform/.
+description: The ai-platform-lab component contract - folder layout, install.sh, smoke.py, deps, e2e stand-ins, limits, pinning, NetworkPolicies, secrets, Flux wiring. Load before adding or changing anything under infra/, platform/ or tenants/.
 ---
 
 # Component contract
@@ -13,6 +13,12 @@ realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 `platform/public-gateway`.
 
 ## Layout
+
+A component is one folder in its owner's slice (ADR 0049): `platform/<slice>/<name>/` (`edge`, `identity`,
+`ai-gateway`, `agent-runtime`, `experience`, `observability`, `delivery`, `tools`) or
+`tenants/contoso/<systems|tools|agents>/<name>/`. Until the tooling and the guard support nested folders and a slice has
+moved, its components stay, and new ones go, at `platform/<name>/`. A slice reads another only through
+`deps`, labels, generated catalog output and Flux wiring; `<name>` is unique in the repo (Flux's name).
 
 ```
 README.md          ≤ 40 lines: what + enterprise equivalent, deps, gotchas, owner Secrets, docs link
