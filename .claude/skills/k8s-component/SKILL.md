@@ -68,7 +68,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 - **Pins:** exact chart versions and image tags; read that version's docs first.
 - **Network:** namespaces are default-deny. Ship the allows the component needs (both sides of
   cross-namespace traffic, DNS is given) and a smoke denial for what it must not reach. Internet
-  egress: `ipBlock` public ranges on 443 only.
+  egress: `ipBlock` public ranges on 443 only. Add each new flow to `docs/flows.yaml` (`check.sh` computes it
+  from the policies; a pod a controller creates goes under `pods` there).
 - **Security context:** non-root, no escalation, drop ALL, read-only root FS where possible,
   own ServiceAccount, least-privilege RBAC.
 - **Secrets:** referenced by name, listed in the README, created by the owner; `check-secret.sh`

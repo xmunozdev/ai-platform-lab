@@ -39,7 +39,7 @@ python3 scripts/lib/unit_tests.py || fail "unit tests (scripts/lib/unit_tests.py
 # can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression.
 crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
-renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py
+renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py and flow_matrix.py
 step "CRD schemas from pinned charts"
 scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/agentgateway-crds"
@@ -77,6 +77,9 @@ done
 step "every object has one component"
 dups="$(awk '{k = $2 " " $3 " " $4; if ((k in by) && by[k] != $1) print k ": " by[k] " and " $1; else by[k] = $1}' "$inventory" 2>/dev/null)"
 if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "objects defined by two components"; fi
+
+step "NetworkPolicies allow exactly the flows in docs/flows.yaml"
+python3 scripts/lib/flow_matrix.py "$renders" docs/flows.yaml || fail "flow matrix (scripts/lib/flow_matrix.py; --print shows what is allowed)"
 
 # The VM's Flux root: every object must have a schema (Flux CRs from the vendored CRDs),
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
