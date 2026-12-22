@@ -1,4 +1,5 @@
-"""Static checks of tenants/contoso/agents/*.md and tenants/contoso/agents/prompts/*.md for OpenCode 1.19.5. No OpenCode needed.
+"""Static checks of the generated OpenCode agent files (clients/opencode/agents/*.md) for OpenCode 1.19.5 and of the
+agents' prompts (tenants/contoso/agents/*.yaml). No OpenCode needed.
 
 contoso-assistant is the hosted agent (platform/agent-runtime/hosted-agents): its OpenCode file only picks the
 model `lab/contoso-assistant`; the prompt, tools and cap live behind the gateway. No agent enables
@@ -20,15 +21,14 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AGENTS = ROOT / "tenants/contoso/agents"
-PROMPTS = AGENTS / "prompts"
+OPENCODE = ROOT / "clients/opencode/agents"
 SKILLS = AGENTS / "skills"
 CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
 ALLOWLIST = ROOT / "platform" / "ai-gateway" / "mcp-gateway" / "check-allowlist.sh"
 SERVER = "lab-tools"
 HOSTED = "contoso-assistant"  # the hosted agent every touchpoint uses
 # Hosted agents (platform/catalog/hosted.py): their OpenCode files are only these keys.
-HOSTED_AGENTS = {n for n, e in (yaml.safe_load((ROOT / "tenants/contoso/agents/inventory.yaml").read_text())["agents"] or {}).items()
-                 if "hosted" in e}
+HOSTED_AGENTS = {f.stem for f in AGENTS.glob("*.yaml")} - {"inventory"}
 HOSTED_FRONT = {"description", "mode", "model"}
 CHAT_PROMPT = ROOT / "platform/catalog/chat_prompt.py"  # writes the hosted copies of the prompt
 # Agent keys 1.19.5 knows (core/src/v1/config/agent.ts KNOWN_KEYS, minus the deprecated
@@ -125,7 +125,7 @@ def problems(name, text, allow, global_rules, models):
         if front.get("model") != f"lab/{name}":
             errs.append(f"model is {front.get('model')!r}, want 'lab/{name}' (the hosted agent)")
         if body.strip():
-            errs.append(f"has a prompt; the hosted agent's is tenants/contoso/agents/prompts/{name}.md")
+            errs.append(f"has a prompt; the hosted agent's is in tenants/contoso/agents/{name}.yaml")
     model = str(front.get("model", ""))
     if model.startswith("lab/") and model[4:] not in models:
         errs.append(f"model {model!r} is not in {CONFIG.name}")
@@ -148,7 +148,7 @@ def uuid_files(paths):
 
 
 def catalog_files():
-    return (sorted(AGENTS.glob("*.md")) + sorted(PROMPTS.glob("*.md"))
+    return (sorted(AGENTS.glob("*.yaml"))
             + sorted(f for f in SKILLS.rglob("*") if f.is_file()))
 
 
@@ -158,8 +158,8 @@ class AgentTests(unittest.TestCase):
         cls.allow = allowlist()
         cls.global_rules = rules(json.loads(CONFIG.read_text()).get("permission"))
         cls.models = config_models()
-        cls.agent = (AGENTS / f"{HOSTED}.md").read_text()
-        cls.prompt = (PROMPTS / f"{HOSTED}.md").read_text()
+        cls.agent = (OPENCODE / f"{HOSTED}.md").read_text()
+        cls.prompt = yaml.safe_load((AGENTS / f"{HOSTED}.yaml").read_text())["prompt"]
 
     def check(self, text, name=HOSTED):
         return problems(name, text, self.allow, self.global_rules, self.models)
@@ -180,7 +180,8 @@ class AgentTests(unittest.TestCase):
         self.assertFalse([t for t in self.allow if t in PROBES])
 
     def test_every_catalog_agent_passes(self):
-        for f in sorted(AGENTS.glob("*.md")):
+        self.assertEqual({f.stem for f in OPENCODE.glob("*.md")}, HOSTED_AGENTS)
+        for f in sorted(OPENCODE.glob("*.md")):
             with self.subTest(agent=f.name):
                 self.assertEqual(self.check(f.read_text(), f.stem), [])
 

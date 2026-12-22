@@ -28,8 +28,8 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   agent, `sub` and decision (exact values, in the server's LogQL query), linked to the Agent
   activity dashboard (`GRAFANA_UI`), and `/workflows/runs` every workflow run of the last 30 days (trigger, requester, approver,
   each step's status and result) from the runner's `GET :8081/runs` (`WORKFLOW_RUNS`; its NetworkPolicy admits only this pod).
-- Files, explained (`app/explain.py`): `/agents/<name>/source` (the inventory's `manifest`, else
-  `tenants/contoso/agents/<name>.md`), `/skills/<name>/source` and `/mcp/<target>/source` (its `tenants/contoso/tools/*.yaml`) show the file at
+- Files, explained (`app/explain.py`): `/agents/<name>/source` (a kagent agent's `manifest`, else
+  `tenants/contoso/agents/<name>.yaml`), `/skills/<name>/source` and `/mcp/<target>/source` (its `tenants/contoso/tools/*.yaml`) show the file at
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
   (`app/field-docs.json`), else its `platform/catalog/schema.yaml` entry, else its comment. Any other name: 404.
   After a kagent-crds bump, regenerate (the tooling self-tests fail while it's stale):
@@ -50,11 +50,11 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   output of `platform/catalog/hosted.py`; it grants no tool: one whose catalog roles don't name the timer's runner (or, after an approval, the approver) is refused. A chat workflow's PR waits for
   `human-approved` (it changes `tenants/contoso/roles.yaml`); a timer's only when the realm changes (its tools need a scope the runner lacks). Conditions (`if`) and editing a workflow are not in the form.
   The role form (`/roles/new` from Users, posting to `/roles`): a name, realm groups, catalog tools, hosted agents and workflows become
-  one block of `tenants/contoso/roles.yaml` and every output of `platform/catalog/mcp.py` and `platform/catalog/hosted.py`; an unknown group, tool, agent or
+  one block of `tenants/contoso/roles.yaml`, its groups in the `groups` of the agents picked and every output of `platform/catalog/mcp.py` and `platform/catalog/hosted.py`; an unknown group, tool, agent or
   workflow, or an existing name, is refused; the PR waits for `human-approved`. Group membership stays Keycloak's. `/users` lists each person's groups and the platform roles they map to.
   The skill form changes no guarded path, so its PR automerges; no agent lists the skill until the agent form or a change does.
   The agent builder (`/agents/new`): name, purpose, model alias, platform role, skills, tools, sub-agents and tool-call
-  cap become the agent file, prompt, inventory entry and the role's `agents` line, then every output of `platform/catalog/mcp.py` and
+  cap become `tenants/contoso/agents/<name>.yaml` (`groups`: the role's), then every output of `platform/catalog/mcp.py` and
   `platform/catalog/hosted.py` (Deployment, gateway model, Keycloak client), with their validation: an unknown part, or
   a tool the role can never carry, is refused before any PR. Tools on a linked-account server (GitHub) give the agent
   that `linkedAccount`; tools of two different ones are refused. The realm changes, so the PR waits for `human-approved`. A post whose
@@ -112,7 +112,7 @@ the job warns and the digest is pinned by hand from its summary.
 - A generator that starts reading a new folder needs it in `changes.CATALOG_GLOBS` or `HOSTED_GLOBS`, or the forms refuse valid input.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
-  role's one-line `tools: […]` in `tenants/contoso/roles.yaml`. Reformat those and the form refuses (it says which).
+  role's one-line `tools: […]` in `tenants/contoso/roles.yaml`, an agent file's one-line `groups: […]`. Reformat those and the form refuses (it says which).
 - A change to `platform/catalog/mcp.py`, `hosted.py`, `workflows.py` or `chat_prompt.py` reaches the forms only with a new image tag.
 
 - Costs read `agentgateway_gen_ai_client_token_usage_sum` as Grafana Cloud names it after OTLP; e2e

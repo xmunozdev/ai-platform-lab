@@ -542,7 +542,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   # shellcheck source=scripts/lib/guarded.sh
   source scripts/lib/guarded.sh
   ok=0
-  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
+  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
     infra/k3s/manifests/namespaces.yaml platform/x/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
@@ -557,22 +557,22 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"tenants/contoso/tools/a\"b.yaml"'; do
     [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }
   done
-  for f in docs/flows.yaml.md tenants/contoso/agents/prompts/x.md docs/x.md docs/adr/0029-x.md platform/catalog/mcp.py tenants/contoso/roles.yaml.md platform/x/e2e/network-policies.yaml \
+  for f in docs/flows.yaml.md tenants/contoso/agents/skills/x/SKILL.md tenants/contoso/agents/inventory.yaml docs/x.md docs/adr/0029-x.md platform/catalog/mcp.py tenants/contoso/roles.yaml.md platform/x/e2e/network-policies.yaml \
     platform/x/flux/e2e/kustomization.yaml platform/x/manifests/x.yaml platform/edge/x/flux/e2e/kustomization.yaml \
     tenants/acme/tools/x/flux/e2e/kustomization.yaml platform/edge/x/manifests/x.yaml scripts/tests/run.sh docs/tenants/contoso/tools/x.yaml \
     tenants/contoso/tools/x/app/server.py tenants/contoso/agents/x.md; do
     [[ -z "$(guarded_paths <<<"$f")" ]] || { echo "guarded: $f"; ok=1; }
   done
   exit "$ok"
-) && pass "guarded_paths: automation and authorization paths wait for the owner; prompts, docs and app manifests don't" ||
-  fail "guarded_paths: automation and authorization paths wait for the owner; prompts, docs and app manifests don't"
+) && pass "guarded_paths: automation and authorization paths wait for the owner; skills, docs and app manifests don't" ||
+  fail "guarded_paths: automation and authorization paths wait for the owner; skills, docs and app manifests don't"
 
 # --- automerge.sh: which changed paths need the eval gate ---
 (
   # shellcheck source=scripts/lib/automerge.sh
   source scripts/lib/automerge.sh
   ok=0
-  for f in tenants/contoso/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
+  for f in tenants/contoso/agents/contoso-assistant.yaml platform/agentgateway/manifests/eval.yaml \
     platform/ai-gateway/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py \
     platform/catalog/mcp.py tenants/contoso/tools/github.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml \
     tenants/contoso/agents/jira-digest/manifests/agent.yaml; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
@@ -620,11 +620,11 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   held false tenants/contoso/roles.yaml || ok=1
   held "" tenants/contoso/roles.yaml || ok=1
   held true tenants/contoso/roles.yaml && ok=1
-  held false tenants/contoso/agents/prompts/x.md && ok=1
+  held false tenants/contoso/agents/skills/x/SKILL.md && ok=1
   [[ -n "$(owner_hold true 0 0 </dev/null)" && -n "$(owner_hold true 3001 3000 <<<README.md)" && -n "$(owner_hold true "" "" <<<README.md)" ]] || ok=1
   exit "$ok"
-) && pass "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge" ||
-  fail "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge"
+) && pass "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; skills merge" ||
+  fail "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; skills merge"
 
 # --- dashboard_fields.py: a dashboard field the access log stops emitting fails the check ---
 cp platform/ai-gateway/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"

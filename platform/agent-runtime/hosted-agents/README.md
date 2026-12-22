@@ -5,13 +5,12 @@ OpenAI-style `/v1/chat/completions` in `agents` that acts as the signed-in user 
 Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-coder` (platform role
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `mcp-gateway`, `public-gateway` (the smoke links GitHub through it).
 
-- **Add an agent:** the hub portal's `/agents/new` form does all of this in one PR (the realm change waits for the owner's `human-approved`); by hand: `tenants/contoso/agents/<name>.md`, `tenants/contoso/agents/prompts/<name>.md`, an inventory entry with
-  `hosted: {model, maxToolCalls, linkedAccount?}` (`tenants/contoso/agents/inventory.yaml`), a role of `tenants/contoso/roles.yaml` listing it in `agents` (who may call it), its `tools` (servers or
-  `<server>:<tool>`) in the same entry, then `python3 platform/catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
-  `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
+- **Add an agent:** the hub portal's `/agents/new` form, or by hand one file, `tenants/contoso/agents/<name>.yaml` (ADR 0050; steps in
+  `platform/catalog/README.md`); it waits for the owner's `human-approved`. `python3 platform/catalog/hosted.py` writes `manifests/<name>.{yaml,json}`,
+  `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`), OpenCode's files and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
   to Keycloak with its pod's service-account token (below).
-- Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
-  a role granting the agent (`agents` in `tenants/contoso/roles.yaml`), a user whose token has none of its groups gets 403 (Open WebUI still lists the model to everyone).
+- Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. A user
+  whose token has none of the agent's `groups` gets 403 (Open WebUI still lists the model to everyone).
 - Gateway route (model `<agent>`, ns `platform`): listeners `http`, `web` and `eval` (CI's eval
   identities; the agent's own calls still go to `http`, so they count against its per-`sub` user
   bucket, not `eval.yaml`'s); the proxy exchanges the caller's `lab-gateway` token (client
@@ -25,7 +24,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
 - Hop: the agent exchanges it at Keycloak (its own confidential client) for the user's `aud:
   lab-gateway, lab-gateway-exchange` token, then calls its model and `/mcp` on listener `http`,
   so the gateway's budgets, traces, role rules and contoso-hr exchange see the user.
-- Linked account (`hosted.linkedAccount`, `contoso-coder`: `github`): after the exchange the agent asks
+- Linked account (`linkedAccount`, `contoso-coder`: `github`): after the exchange the agent asks
   Keycloak (brokering API V2, its own client + the user's `aud: <agent>` token) for the user's stored
   token and holds it for the run; none (not linked, expired) → the answer "Link GitHub: <Account
   Console URL>" with no model or tool call. Other agents' clients are refused (403).
@@ -36,7 +35,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
   citations. `agent_tools: {"<mcp server>": false}` in the request (the catalog's `target`) drops that server's
   tools for the run; true, unknown servers and other shapes change nothing, so a request only narrows. A run ends after `maxToolCalls` with
   "Stopped: …"; `X-Agent-Tools` lists the tools the model asked for.
-- Sub-agents (ADR 0041): an inventory entry's `agents: [contoso-coder]` gives the agent a tool
+- Sub-agents (ADR 0041): an agent file's `agents: [contoso-coder]` gives the agent a tool
   `ask_contoso_coder(query)`. It asks that hosted agent as a model call on listener `http` with the
   user's exchanged token, so the callee's role rule, budget and audit records apply under the user's `sub`;
   a user the callee refuses (401/403) gets "Not available to you" and the callee runs nothing. One level: the

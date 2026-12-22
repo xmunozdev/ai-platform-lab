@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 LAB = HERE / "lab.py"
 REPO = HERE.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
-AGENTS = sorted((REPO / "tenants/contoso/agents").glob("*.md"))
+AGENTS = sorted((REPO / "clients/opencode/agents").glob("*.md"))
 SKILLS = sorted(d.parent for d in (REPO / "tenants/contoso/agents/skills").glob("*/SKILL.md"))
 INIT_RESULT = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                "serverInfo": {"name": "stub-mcp", "version": "0"}}
@@ -333,7 +333,7 @@ class TestTemplate(unittest.TestCase):
         oc = json.loads(TEMPLATE.read_text())
         lab = oc["provider"]["lab"]
         self.assertEqual(lab["options"], {"baseURL": "http://127.0.0.1:8089/v1"})  # no apiKey: the proxy adds the token
-        self.assertEqual(sorted(lab["models"]), ["coder", "contoso-assistant", "contoso-coder", "fast", "github-issuer", "judge", "workflow-team-absences"])
+        self.assertEqual(sorted(lab["models"]), sorted(["coder", "fast", "judge", "workflow-team-absences", *(a.stem for a in AGENTS)]))
 
     def test_lab_tools_enabled_without_oauth(self):
         oc = json.loads(TEMPLATE.read_text())
@@ -375,7 +375,8 @@ class TestCatalogLinks(LabTest):
         agent, skill = self.links()[0], self.links()[-1]
         for d in (agent[1].parent, skill[1].parent):
             d.mkdir(parents=True)
-        for agents, skills in (("catalog/agents", "catalog/skills"), ("tenants/contoso/agents", "tenants/contoso/agents/skills")):
+        for agents, skills in (("catalog/agents", "catalog/skills"), ("clients/opencode/agents", "tenants/contoso/agents/skills"),
+                               ("tenants/contoso/agents", "tenants/contoso/agents/skills")):
             for (src, dst), folder in ((agent, agents), (skill, skills)):
                 dst.unlink(missing_ok=True)
                 dst.symlink_to(self.home / "old-checkout" / folder / src.name)

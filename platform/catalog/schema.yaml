@@ -28,31 +28,35 @@ roles:  # a role of tenants/contoso/roles.yaml (ADR 0046); the gateway refuses a
   groups: IdP groups (the token's `groups` claim) whose members hold the role.
   realmRoles: Realm roles of a platform identity (an agent's or the workflow runner's own token) that hold the role.
   tools: Tools the role grants, by name (any server of tenants/contoso/tools).
-  agents: Hosted agents the role's groups may call; every hosted agent needs a role.
   workflows: Chat workflows the role's groups may run; every chat workflow needs a role.
-agent:  # front matter of tenants/contoso/agents/<name>.md (OpenCode agent file)
-  description: What the agent does, shown in OpenCode's agent list.
-  mode: primary - a top-level agent the user picks (not a subagent).
-  model: Model OpenCode sends to lab-gateway; lab/<agent> is the hosted agent's own gateway model.
+agent:  # tenants/contoso/agents/<name>.yaml, the one authored file of a hosted agent (ADR 0050)
+  owner: Team that owns the agent.
+  tier: internal (ours) or external (a vendor's).
+  purpose: What the agent is for, as in an AI system register; also its description in OpenCode's agent list.
+  risk: AI Act-style risk level - minimal, limited or high.
+  oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
+  reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
+  groups: IdP groups (the token's `groups` claim) whose members may call the agent; anyone else gets 403.
+  model: lab-gateway model alias the agent calls.
+  maxToolCalls: Its budget per answer - the most tool calls it may make (1-20); its model tokens count against the user's daily budget.
+  linkedAccount: Realm identity provider (alias) whose stored token the agent fetches for each run; no link gives a link answer. Required when its tools are on a linkedAccount server.
+  tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by the caller's roles.
+  skills: The skills it uses (in tenants/contoso/agents/skills); their text is added to its prompt and their tools to its tools.
+  agents: Hosted agents it calls as tools (`ask_<agent>(query)`), as the same user, through lab-gateway; one level only.
+  prompt: Its system prompt; the skills' text follows it.
 skill:  # front matter of tenants/contoso/agents/skills/<name>/SKILL.md, whose text goes into the prompt of every agent that lists it
-  name: The skill's name, as agents list it in the inventory.
+  name: The skill's name, as agents list it.
   description: When to use the skill, in one line.
   tools: The tools it needs, each a server's `target` or `<target>:<tool>`; every agent that lists the skill gets them, and must be able to carry a role that may call each.
-inventory:  # an agent's or skill's entry in tenants/contoso/agents/inventory.yaml
+inventory:  # a kagent agent's or a skill's entry in tenants/contoso/agents/inventory.yaml
   owner: Team that owns the agent or skill.
   tier: internal (ours) or external (a vendor's).
   purpose: What the agent is for, as in an AI system register.
   risk: AI Act-style risk level - minimal, limited or high.
   tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by role.
-  skills: The skills it uses (in tenants/contoso/agents/skills); their text is added to its prompt and their tools to its tools (hosted agents only).
-  agents: Hosted agents it calls as tools (`ask_<agent>(query)`), as the same user, through lab-gateway; one level only, hosted agents only.
   oversight: How humans oversee it - human-in-the-loop, human-on-the-loop or none.
   reviewed: Date of the owner's last review; check.sh fails once it is over 180 days old.
-  manifest: File holding the agent's kagent Agent (a kagent agent has no catalog file).
-  hosted: Makes it a hosted agent on lab-gateway (ADR 0035); platform/catalog/hosted.py writes its Deployment, model and client.
-  hosted.model: lab-gateway model alias the hosted agent calls.
-  hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
-  hosted.linkedAccount: Realm identity provider (alias) whose stored token the hosted agent fetches for each run; no link gives a link answer.
+  manifest: File holding the agent's kagent Agent.
 workflow:  # tenants/contoso/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/agent-runtime/hosted-agents (ADR 0042)
   description: "What the workflow does, in one sentence."
   trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user) or {schedule: <cron>} (UTC, as the runner's client, role workflow-runner)."

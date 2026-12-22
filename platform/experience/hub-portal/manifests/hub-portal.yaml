@@ -91,7 +91,7 @@ spec:
           livenessProbe: {httpGet: {path: /ping, port: http}, periodSeconds: 20}
           readinessProbe: {httpGet: {path: /ready, port: http}, periodSeconds: 10}
         - name: portal
-          image: ghcr.io/xmunozdev/hub-portal:0.18.28@sha256:a25ebc6a6c96ac8a75589f7b0ef71ca87ca66b0c896d57d8d7e926a7a02eaac6
+          image: ghcr.io/xmunozdev/hub-portal:0.18.29
           # The e2e overlay points this at its stand-in.
           env:
             - {name: GITHUB_API, value: "https://api.github.com"}

@@ -4,7 +4,7 @@
 {% block main %}
 <a class="back" href="/">{{ icon("back") }} Agents</a>
 <div class="page-head"><div><h1>New agent</h1>
-  <p>A hosted agent from the catalog's parts. The form opens one PR with its agent file, prompt, inventory entry and
+  <p>A hosted agent from the catalog's parts. The form opens one PR with its agent file and
     every generated file, including its Keycloak client, so the owner approves it before it merges.</p></div></div>
 {% if error %}<p class="notice">{{ error }}</p>{% else %}
 <form class="form-page" method="post" action="/agents" id="agent-form">

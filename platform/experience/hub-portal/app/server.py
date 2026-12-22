@@ -572,9 +572,10 @@ FIELD_DOCS = json.loads((HERE / "field-docs.json").read_text())  # the pinned ka
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
-def skill_rows(texts):
+def skill_rows(texts, hosted):
     """One row per inventory skill: its SKILL.md front matter (description, tools), owner, tier and the
-    agents that list it. `texts`: the inventory and every tenants/contoso/agents/skills/<name>/SKILL.md."""
+    agents that list it. `texts`: the inventory and every tenants/contoso/agents/skills/<name>/SKILL.md;
+    `hosted`: the catalog's agents."""
     inv = yaml.safe_load(texts[changes.mcp.INVENTORY]) or {}
     rows = []
     for name, e in sorted((inv.get("skills") or {}).items()):
@@ -582,19 +583,20 @@ def skill_rows(texts):
         front = (yaml.safe_load(m.group(1)) if m else None) or {}
         rows.append({"name": name, "description": front.get("description", ""), "owner": e["owner"], "tier": e["tier"],
                      "tools": front.get("tools") or [],
-                     "agents": sorted(a for a, v in (inv.get("agents") or {}).items() if name in (v.get("skills") or []))})
+                     "agents": sorted(a for a, v in hosted.items() if name in (v.get("hosted") or {}).get("skills", []))})
     return rows
 
 
 def skills_page(request):
-    rows, error = main_files(skill_rows, changes.mcp.INVENTORY,
+    agents = catalog()["agents"]
+    rows, error = main_files(lambda t: skill_rows(t, agents), changes.mcp.INVENTORY,
                              also=lambda t: [f"tenants/contoso/agents/skills/{n}/SKILL.md" for n in (yaml.safe_load(t[changes.mcp.INVENTORY]) or {}).get("skills") or {}])
     return page(request, "skills.html", skills=rows or [], error=error)
 
 
 def skill_new_page(request):
     cat = catalog()
-    owners, error = main_files(lambda t: changes.known_owners(t[changes.mcp.INVENTORY], cat["servers"]), changes.mcp.INVENTORY)
+    owners, error = main_files(lambda t: changes.known_owners(t[changes.mcp.INVENTORY], [*cat["servers"], *cat["agents"].values()]), changes.mcp.INVENTORY)
     return page(request, "skill_new.html", error=error, owners=owners or [],
                 tools=[(f"{s['target']}:{t['name']}", t["roles"]) for s in cat["servers"] for t in s["tools"]],
                 max_instructions=changes.MAX_INSTRUCTIONS)
@@ -627,13 +629,11 @@ def catalog_file(snap, kind, name):
             if (yaml.safe_load(snap.read(path)) or {}).get("target") == name:
                 return path, "mcp", False
         return None
-    entry = ((yaml.safe_load(snap.read("tenants/contoso/agents/inventory.yaml")) or {}).get("agents") or {}).get(name)
-    if entry is None:
+    entry = ((yaml.safe_load(snap.read(changes.mcp.INVENTORY)) or {}).get("agents") or {}).get(name)
+    path = entry.get("manifest") if entry else changes.agent_path(name)
+    if path not in snap.blobs or path == changes.mcp.INVENTORY:
         return None
-    path = entry.get("manifest") or f"tenants/contoso/agents/{name}.md"
-    if path not in snap.blobs:
-        return None
-    return (path, "agent", True) if path.endswith(".md") else (path, None, False)  # a manifest: its CRDs explain it
+    return path, None if entry else "agent", False  # a manifest: its CRDs explain it
 
 
 def source_page(request):

@@ -12,19 +12,20 @@ AUTOMATION='\.github/|\.claude/|CLAUDE\.md"?$|docs/adr/(0007|0023|0047)-|deploy/
 AUTOMATION+="|$COMPONENT/flux/"
 AUTOMATION+='|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|platform/([^/]+/)?keycloak/manifests/realms/lab-admin\.json"?$'
 AUTOMATION+='|([^/]+/)*policy-exemptions"?$'
-# Authorization: who may call what (roles, MCP servers and tools, the gateway's allowlist), who may
+# Authorization: who may call what (roles, hosted agents' files with their `groups`, MCP servers and tools, the gateway's allowlist), who may
 # connect (NetworkPolicies, the flows they may open, the cluster baseline), realm contoso, the guardrail rules.
-AUTHORIZATION='tenants/[^/]+/(roles\.yaml"?$|tools/[^/]+$)|infra/k3s/manifests/|docs/flows\.yaml"?$'
+AUTHORIZATION='tenants/[^/]+/(roles\.yaml"?$|tools/[^/]+$|agents/[^/]+\.yaml"?$)|infra/k3s/manifests/|docs/flows\.yaml"?$'
 AUTHORIZATION+="|$COMPONENT/manifests/network-policies\.yaml\"?\$"
 AUTHORIZATION+='|platform/([^/]+/)?keycloak/manifests/realms/contoso\.json"?$|platform/([^/]+/)?guardrails/manifests/rules\.yaml"?$'
 AUTHORIZATION+='|platform/([^/]+/)?mcp-gateway/manifests/tool-allowlist\.yaml"?$'
 
 # The guarded ones of the changed paths on stdin (one per line; git quotes an unusual name,
 # hence the optional quotes; LC_ALL=C: grep drops a name that isn't valid UTF-8 otherwise).
-# Not guarded: the e2e Flux overlays (`<component>/flux/e2e/`, they reach only the throwaway cluster),
+# Not guarded: a tenant's agents/inventory.yaml (skills' owners, kagent agents: their tools reach the guarded allowlist);
+# the e2e Flux overlays (`<component>/flux/e2e/`, they reach only the throwaway cluster),
 # except what only looks like one: component flux's own e2e/ in slice delivery, a flux/e2e/ inside a
 # component's manifests/ or flux/, a policy-exemptions file.
 guarded_paths() {
   LC_ALL=C grep -E "^\"?($AUTOMATION|$AUTHORIZATION)" |
-    LC_ALL=C sed -E "/^platform\/delivery\/flux\//b; \\#/(flux|manifests)/(.*/)?flux/e2e/#b; /policy-exemptions$/b; \\#^$COMPONENT/flux/e2e/#d" || true
+    LC_ALL=C sed -E "\\#^\"?tenants/[^/]+/agents/inventory\.yaml\"?\$#d; /^platform\/delivery\/flux\//b; \\#/(flux|manifests)/(.*/)?flux/e2e/#b; /policy-exemptions$/b; \\#^$COMPONENT/flux/e2e/#d" || true
 }

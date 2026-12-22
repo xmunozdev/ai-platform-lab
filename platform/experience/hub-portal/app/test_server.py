@@ -216,10 +216,14 @@ class GitHub(unittest.TestCase):
 SCHEMA = ("mcp:\n" + "".join(f"  {f}: d\n" for f in (
     "target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "auth.secret", "auth.secret.name",
     "auth.secret.key", "tenantBinding", "tools", "tools.name", "tools.access", "tools.flow"))
-    + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\n  agents: d\n  workflows: d\nagent:\n  model: d\ninventory:\n" + "".join(f"  {f}: d\n" for f in (
-        "owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed")))
-ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n    agents: [helper]\n"
+    + "roles:\n  groups: d\n  realmRoles: d\n  tools: d\n  workflows: d\n"
+    + "".join(f"{s}:\n" + "".join(f"  {f}: d\n" for f in ("owner", "tier", "purpose", "tools", "risk", "oversight", "reviewed", *more)) for s, more in (
+        ("agent", ("groups", "model", "maxToolCalls", "linkedAccount", "skills", "agents", "prompt")), ("inventory", ("manifest",)))))
+ROLES_YAML = ("roles:\n  employee:\n    groups: [employee]\n    tools: [getJiraIssue]\n"
               "  hr-partner:\n    groups: [hr]\n    tools: []\n")
+HELPER = ("owner: it\ntier: internal\npurpose: Help\nrisk: minimal\noversight: human-in-the-loop\nreviewed: 2026-12-10\n"
+          "groups: [employee]\nmodel: fast\nmaxToolCalls: 3\ntools: [atlassian]\nprompt: |\n  You are helper.\n")
+OPENCODE = '{\n  "provider": {"lab": {\n    "models": {\n      "fast": {},\n      "helper": {}\n    }\n  }}\n}\n'
 MODELS_YAML = """# The file's header.
 kind: AgentgatewayModel
 metadata: {name: groq-a}
@@ -253,9 +257,8 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
                              "auth:\n  secret: {name: rovo, key: authorization}\ntenantBinding: true\ntools:\n"
                              "  - {name: getJiraIssue, access: read, flow: [private]}\n",
     "tenants/contoso/roles.yaml": ROLES_YAML,
-    "tenants/contoso/agents/inventory.yaml": ("agents:\n  helper: {owner: it, tier: internal, purpose: Help, tools: [atlassian], risk: minimal,"
-                               " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills: {}\n"),
-    "tenants/contoso/agents/helper.md": "---\nmodel: lab/fast\n---\nHi\n",
+    "tenants/contoso/agents/inventory.yaml": "agents: {}\nskills: {}\n",
+    "tenants/contoso/agents/helper.yaml": HELPER,
     "platform/catalog/schema.yaml": SCHEMA,
     "platform/catalog/README.md": M.replace("#", "<!--"),
     "platform/experience/hub-portal/manifests/catalog.json": "{}\n",
@@ -346,15 +349,10 @@ class BuildAgent(unittest.TestCase):
     """The agent form: a hosted agent from catalog parts, with the files the generators write."""
     def setUp(self):
         self.repo = dict(REPO)
-        self.repo["tenants/contoso/agents/inventory.yaml"] = (
-            "agents:\n  helper: {owner: it, tier: internal, purpose: Help, tools: [atlassian], risk: minimal,"
-            " oversight: human-in-the-loop, reviewed: 2026-12-10, hosted: {model: fast, maxToolCalls: 3}}\n"
-            "skills:\n  notes: {owner: it, tier: internal}\n")
-        self.repo["platform/catalog/schema.yaml"] = SCHEMA.replace("agent:\n  model: d\n", "agent:\n  model: d\n  description: d\n  mode: d\n") + "".join(
-            f"  {f}: d\n" for f in ("skills", "agents", "hosted", "hosted.model", "hosted.maxToolCalls", "hosted.linkedAccount")) \
-            + "skill:\n  name: d\n  description: d\n  tools: d\n"
+        self.repo["tenants/contoso/agents/inventory.yaml"] = "agents: {}\nskills:\n  notes: {owner: it, tier: internal}\n"
+        self.repo["platform/catalog/schema.yaml"] = SCHEMA + "skill:\n  name: d\n  description: d\n  tools: d\n"
         self.repo["platform/catalog/schema.yaml"] = self.repo["platform/catalog/schema.yaml"].replace("mcp:\n", "mcp:\n  auth.linkedAccount: d\n", 1)
-        self.repo["tenants/contoso/agents/prompts/helper.md"] = "You are helper.\n"
+        self.repo[changes.hosted.OPENCODE] = OPENCODE
         self.repo["tenants/contoso/agents/skills/notes/SKILL.md"] = "---\nname: notes\ndescription: Take notes\n---\nWrite notes.\n"
         self.repo["tenants/contoso/tools/dev.yaml"] = ("target: dev\ntitle: Dev\ndescription: Code\nowner: it\ntier: internal\n"
                                            "dataClass: public\nurl: https://dev.example.com/mcp\nauth: none\ntenantBinding: false\ntools:\n"
@@ -366,10 +364,9 @@ class BuildAgent(unittest.TestCase):
                 f"dataClass: internal\nurl: https://{target}.example.com/mcp\n"
                 f"auth:\n  linkedAccount: {'github' if target == 'gh' else 'gitlab'}\ntenantBinding: false\ntools:\n"
                 f"  - {{name: {tool}, access: read, flow: [private]}}\n")
-        self.repo["tenants/contoso/agents/inventory.yaml"] = self.repo["tenants/contoso/agents/inventory.yaml"].replace(
-            "skills:\n", "  coder: {owner: it, tier: internal, purpose: Code, tools: [gh, gl], risk: minimal,"
-            " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills:\n")
-        self.repo["tenants/contoso/agents/coder.md"] = "---\nmodel: lab/fast\n---\n"
+        for name, target, account in (("hubber", "gh", "github"), ("labber", "gl", "gitlab")):  # each code host needs an agent
+            self.repo[f"tenants/contoso/agents/{name}.yaml"] = HELPER.replace("[atlassian]", f"[{target}]").replace(
+                "[employee]", f"[developer]\nlinkedAccount: {account}")
         self.repo["platform/identity/keycloak/manifests/realms/contoso.json"] = json.dumps({
             "roles": {"realm": []}, "groups": [{"name": "employee"}, {"name": "hr"}, {"name": "developer"}],
             "identityProviders": [{"alias": "kubernetes"}, {"alias": "github"}, {"alias": "gitlab"}],
@@ -423,7 +420,7 @@ class BuildAgent(unittest.TestCase):
         self.repo.update(files)
         root = self.tree()
         self.assertEqual(changes.mcp.stale(root), [])  # what check.sh would regenerate: nothing
-        self.assertIn("hr-helper", self.build(skills=["meeting-notes"], tools=[], subagents=[], role="developer")["tenants/contoso/agents/inventory.yaml"])
+        self.assertIn("hr-helper", self.build(skills=["meeting-notes"], tools=[], subagents=[], role="developer")["platform/catalog/README.md"])
 
     def test_skill_without_tools_has_no_tools_line(self):
         self.assertNotIn("tools:", self.skill(tools=[])["tenants/contoso/agents/skills/meeting-notes/SKILL.md"])
@@ -440,17 +437,17 @@ class BuildAgent(unittest.TestCase):
     def test_new_agent_gets_its_catalog_files_and_every_generated_output(self):
         files = self.build(role="hr-partner")
         self.assertEqual(set(files), {
-            "tenants/contoso/agents/inventory.yaml", "tenants/contoso/agents/hr-helper.md", "tenants/contoso/agents/prompts/hr-helper.md", "platform/catalog/README.md",
-            changes.mcp.ROLES, changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
+            "tenants/contoso/agents/hr-helper.yaml", "clients/opencode/agents/hr-helper.md", changes.hosted.OPENCODE, "platform/catalog/README.md",
+            changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
             "platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
             "platform/agent-runtime/hosted-agents/manifests/hr-helper.json", "platform/agent-runtime/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
         self.assertIn("| platform/agent-runtime/hosted-agents | helper 32Mi/96Mi, hr-helper 32Mi/96Mi | 192 MiB |", files[changes.DOC])
         self.assertIn("| **All** (excl. Jobs) | | **1.31 GiB** |", files[changes.DOC])
-        self.assertIn("hosted: {model: fast, maxToolCalls: 6}", files["tenants/contoso/agents/inventory.yaml"])
-        self.assertIn("hr-partner:\n    groups: [hr]\n    tools: []\n    agents: [hr-helper]", files[changes.mcp.ROLES])
-        self.assertIn("agents: [helper]", files["tenants/contoso/agents/inventory.yaml"])
-        self.assertIn("You have 6 tool calls", files["tenants/contoso/agents/prompts/hr-helper.md"])
+        agent = changes.mcp.read_yaml(files["tenants/contoso/agents/hr-helper.yaml"])
+        self.assertEqual({k: agent[k] for k in ("groups", "model", "maxToolCalls", "agents", "skills")},
+                         {"groups": ["hr"], "model": "fast", "maxToolCalls": 6, "agents": ["helper"], "skills": ["notes"]})
+        self.assertIn("You have 6 tool calls", agent["prompt"])
         self.assertIn('"clientId": "hr-helper"', files[changes.hosted.REALM])
         self.assertIn("system:serviceaccount:agents:hr-helper", files[changes.hosted.REALM])
 
@@ -472,8 +469,7 @@ class BuildAgent(unittest.TestCase):
 
     def test_a_linked_account_tool_gives_the_agent_that_linked_account_and_two_are_refused(self):
         files = self.build(tools=["gh:get_me", "atlassian"], role="developer")
-        self.assertIn("hosted: {model: fast, maxToolCalls: 6, linkedAccount: github}",
-                      files["tenants/contoso/agents/inventory.yaml"])
+        self.assertIn("model: fast\nmaxToolCalls: 6\nlinkedAccount: github\n", files["tenants/contoso/agents/hr-helper.yaml"])
         self.assertIn("LINKED_ACCOUNT, value: github", files["platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml"])
         with self.assertRaisesRegex(changes.Refused, "github and gitlab linked accounts"):
             self.build(tools=["gh:get_me", "gl:get_user"], role="developer")
@@ -481,20 +477,23 @@ class BuildAgent(unittest.TestCase):
     def test_a_tool_the_role_can_never_call_is_refused_and_with_the_role_it_is_built(self):
         with self.assertRaisesRegex(changes.Refused, "read_code needs developer, which hr-helper can never carry"):
             self.build(tools=["dev:read_code"])
-        self.assertIn("agents: [hr-helper]", self.build(tools=["dev:read_code"], role="developer")[changes.mcp.ROLES])
+        self.assertIn("groups: [developer]", self.build(tools=["dev:read_code"], role="developer")["tenants/contoso/agents/hr-helper.yaml"])
 
 
     def test_a_role_adds_its_block_and_regenerates_and_unknown_parts_are_refused(self):
         realm = json.loads(self.repo[changes.hosted.REALM])
-        self.repo[changes.hosted.REALM] = json.dumps({**realm, "groups": [{"name": "hr"}, {"name": "finance"}]})
+        self.repo[changes.hosted.REALM] = json.dumps({**realm, "groups": [*realm["groups"], {"name": "finance"}]})
         before = self.repo[changes.mcp.ROLES]
         files = changes.role_new_change(self.repo.get, set(self.repo), "finance-analyst", ["finance"], ["read_code"], ["helper"], [])
-        self.assertIn("  finance-analyst:\n    groups: [finance]\n    tools: [read_code]\n    agents: [helper]\n", files[changes.mcp.ROLES])
+        self.assertIn("  finance-analyst:\n    groups: [finance]\n    tools: [read_code]\n", files[changes.mcp.ROLES])
+        self.assertIn("groups: [employee, finance]\n", files["tenants/contoso/agents/helper.yaml"])
+        self.assertIn('REQUIRED_GROUPS, value: "employee,finance"', files["platform/agent-runtime/hosted-agents/manifests/helper.yaml"])
         self.assertIn(changes.mcp.PORTAL, files)
         for args, why in ((("finance-analyst", ["hr"], ["read_code"], [], []), "already exists"),
                           (("new", ["nobody"], ["read_code"], [], []), "unknown group 'nobody'"),
                           (("new", ["hr"], ["drop_table"], [], []), "unknown tool 'drop_table'"),
-                          (("new", ["hr"], [], ["ghost"], []), "unknown agent 'ghost'"),
+                          (("new", ["hr"], [], ["helper"], []), "at least one tool"),
+                          (("new", ["hr"], ["read_code"], ["ghost"], []), "unknown agent 'ghost'"),
                           (("new", ["hr"], [], [], ["ghost"]), "unknown workflow 'ghost'"),
                           (("new", [], ["read_code"], [], []), "at least one group"),
                           (("new", ["hr"], [], [], []), "at least one tool"),
@@ -538,7 +537,7 @@ class BuildWorkflow(BuildAgent):
         self.repo.update(self.flow())
         self.assertIn("code-digest", self.repo["tenants/contoso/roles.yaml"])
         files = self.build()
-        self.assertIn("tenants/contoso/agents/hr-helper.md", files)
+        self.assertIn("tenants/contoso/agents/hr-helper.yaml", files)
         self.assertFalse([f for f in files if "/workflows/" in f])  # the workflow's files stay as they are
 
     def test_a_timer_workflow_grants_nothing_and_changes_no_realm(self):
@@ -697,20 +696,20 @@ spec:
 
     def test_only_files_the_catalog_names_are_shown(self):
         class Snap:
-            blobs = {"tenants/contoso/tools/hr.yaml": 0, "tenants/contoso/agents/inventory.yaml": 0, "tenants/contoso/agents/helper.md": 0,
+            blobs = {"tenants/contoso/tools/hr.yaml": 0, "tenants/contoso/agents/inventory.yaml": 0, "tenants/contoso/agents/helper.yaml": 0,
                      "platform/x/agent.yaml": 0, "tenants/contoso/secret.yaml": 0}
             texts = {"tenants/contoso/tools/hr.yaml": "target: contoso-hr\n",
-                     "tenants/contoso/agents/inventory.yaml": "agents:\n  helper: {}\n  digest: {manifest: platform/x/agent.yaml}\n"
+                     "tenants/contoso/agents/inventory.yaml": "agents:\n  digest: {manifest: platform/x/agent.yaml}\n"
                                                "  gone: {manifest: platform/y.yaml}\n"}
 
             def read(self, path):
                 return self.texts[path]
         snap = Snap()
         self.assertEqual(server.catalog_file(snap, "mcp", "contoso-hr"), ("tenants/contoso/tools/hr.yaml", "mcp", False))
-        self.assertEqual(server.catalog_file(snap, "agents", "helper"), ("tenants/contoso/agents/helper.md", "agent", True))
+        self.assertEqual(server.catalog_file(snap, "agents", "helper"), ("tenants/contoso/agents/helper.yaml", "agent", False))
         self.assertEqual(server.catalog_file(snap, "agents", "digest"), ("platform/x/agent.yaml", None, False))
         for kind, name in (("mcp", "secret"), ("mcp", "hr"), ("agents", "gone"), ("agents", "nobody"),
-                           ("mcp", "../secret"), ("agents", "Helper")):
+                           ("mcp", "../secret"), ("agents", "Helper"), ("agents", "inventory")):
             self.assertIsNone(server.catalog_file(snap, kind, name), (kind, name))
 
 
@@ -937,12 +936,12 @@ class Pages(unittest.TestCase):
                       html)
 
     def test_skills_page_lists_each_skill_with_its_tools_and_agents_and_its_source_is_404_unless_listed(self):
-        inv = ("agents:\n  helper: {tools: [], skills: [notes]}\nskills:\n  notes: {owner: hr, tier: internal}\n"
+        inv = ("agents: {}\nskills:\n  notes: {owner: hr, tier: internal}\n"
                "  idle: {owner: ops, tier: external}\n")
         texts = {server.changes.mcp.INVENTORY: inv,
                  "tenants/contoso/agents/skills/notes/SKILL.md": "---\nname: notes\ndescription: Take <notes>\ntools: [dev:read_code]\n---\nText\n",
                  "tenants/contoso/agents/skills/idle/SKILL.md": "no front matter\n"}
-        rows = server.skill_rows(texts)
+        rows = server.skill_rows(texts, {"helper": {"hosted": {"skills": ["notes"]}}, "digest": {}})
         html = self.render("skills.html", skills=rows, error="")
         self.assertIn('<article id="skill-notes">', html)
         self.assertIn("Take &lt;notes&gt;", html)

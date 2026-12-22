@@ -5,7 +5,7 @@
 <a class="back" href="/users">{{ icon("back") }} Users</a>
 <div class="page-head"><div><h1>New platform role</h1>
   <p>The people of the groups hold the role; it grants tools, hosted agents and workflows. One PR changes
-    <code>tenants/contoso/roles.yaml</code> and the generated files. Group membership is Keycloak's job.</p></div></div>
+    <code>tenants/contoso/roles.yaml</code>, the <code>groups</code> of the agents picked, and the generated files. Group membership is Keycloak's job.</p></div></div>
 {% if error %}<p class="notice" id="role-error">{{ error }}</p>{% else %}
 <form class="form-page" method="post" action="/roles" id="role-form">
   <fieldset><legend>Role</legend>

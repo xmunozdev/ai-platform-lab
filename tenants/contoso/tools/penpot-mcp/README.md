@@ -2,7 +2,7 @@
 
 Read-only Penpot designs as three `/mcp` tools: our MCP server in front of Penpot's cloud API,
 holding one service token (like APIM in front of a SaaS API that has no user OAuth). Catalog
-`auth: service`: the gateway sends no credential, and only contoso-coder (inventory `tools`) may
+`auth: service`: the gateway sends no credential, and only contoso-coder (its `tools`) may
 call the tools; a person's own token and other agents get none. Deps: `agentgateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on `:8080/mcp`.
