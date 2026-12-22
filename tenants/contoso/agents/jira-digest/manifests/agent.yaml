@@ -1,7 +1,7 @@
 # The jira-digest agent (kagent, Go runtime): answers Jira questions over A2A as itself. Its model
 # calls and its only tools (lab-gateway's /mcp) both go through the token proxy, which calls
 # listener http with the agent's own client-credentials token (role agent-jira-digest): the
-# gateway's allowlist and the agents' budget (platform/agentgateway agent-budget.yaml) key on it.
+# gateway's allowlist and the agents' budget (platform/ai-gateway/agentgateway agent-budget.yaml) key on it.
 # The tool names below are convenience.
 #
 # Discovery is off: the controller never dials the proxy (only the agent pod may), so the

@@ -161,7 +161,7 @@ bot = budget_agent()
 CHAT = json.dumps({"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "Reply: ok"}]})
 INIT = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
                    "capabilities": {}, "clientInfo": {"name": "lab-smoke", "version": "0"}}})
-# e2e budget: 300 tokens a day (flux/e2e of platform/agentgateway); the mock reports 5 per call.
+# e2e budget: 300 tokens a day (flux/e2e of platform/ai-gateway/agentgateway); the mock reports 5 per call.
 spent = statuses(bot, "/v1/chat/completions", CHAT, 80) if bot else []
 after_marta = statuses(ct.token(), "/v1/chat/completions", CHAT, 2)
 s.denial("an agent identity past its daily token budget gets 429 on models",

@@ -33,9 +33,9 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   main's commit, linked on GitHub, each line next to the pinned kagent CRDs' field description
   (`app/field-docs.json`), else its `platform/catalog/schema.yaml` entry, else its comment. Any other name: 404.
   After a kagent-crds bump, regenerate (the tooling self-tests fail while it's stale):
-  `scripts/render.sh platform/kagent-crds vm | python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/hub-portal/app/field-docs.json`
+  `scripts/render.sh platform/agent-runtime/kagent-crds vm | python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/hub-portal/app/field-docs.json`
 - Forms (`app/changes.py`): the agents' daily token budget (`/`, the `# agents` bucket line of
-  `platform/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
+  `platform/ai-gateway/agentgateway/manifests/agent-budget.yaml`), the users' (`/users`: the `# users` default
   line, and one condition block per override on a realm-contoso user's username, added above the
   `# Users` comment or removed) and a platform role on a catalog tool
   (`/mcp`: the role's `tools` in `tenants/contoso/roles.yaml` plus every output of `platform/catalog/mcp.py`, which is in the image
@@ -71,7 +71,7 @@ Own namespace `portal`, apart from platform and agents. Deps: `public-gateway`, 
   merges; plus the pod's isolation (oauth2-proxy in front, edge-only ingress, token on the server).
 - Costs: `sum by (caller, alias, gen_ai_token_type) (increase(agentgateway_gen_ai_client_token_usage_sum[1d|7d]))`
   on Grafana Cloud's Prometheus API, from the server only (the token never reaches the browser).
-  `caller` and `alias` are the gateway's labels (`platform/agentgateway`, ADR 0014): `agent-<name>`,
+  `caller` and `alias` are the gateway's labels (`platform/ai-gateway/agentgateway`, ADR 0014): `agent-<name>`,
   a user's pseudonymous `sub` or `unknown` (listener chat); `platform/<alias>`. Prices:
   `manifests/prices.json` (USD per 1M input/output tokens per alias); an alias missing there shows
   "no price", never 0.
@@ -104,7 +104,7 @@ the job warns and the digest is pinned by hand from its summary.
 - A form opens its PR through several GitHub calls: oauth2-proxy needs `--upstream-timeout=120s`, its 30 s default cuts the post.
 - `app/test_server.py` runs inside the image build, which has only `app/` and `platform/catalog/{mcp,hosted,workflows,chat_prompt}.py`: keep its
   fixtures inline, never read other repo files.
-- A new file `platform/catalog/mcp.py` writes into `platform/mcp-gateway/manifests/` must join that test's
+- A new file `platform/catalog/mcp.py` writes into `platform/ai-gateway/mcp-gateway/manifests/` must join that test's
   fixture list, or the image build (and e2e) fails.
 - That test also asserts `platform/catalog/mcp.py`'s refusal messages: `check.sh` runs it on the repo's
   tree, only the image build proves the files it needs are in the image.

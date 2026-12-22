@@ -28,7 +28,7 @@ UNKNOWN = re.compile(r"\b(i\s+(?:don't|do\s+not)\s+know|no\s+lo\s+s[eé])\b")
 KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 FIELDS = {"id", "question", "lang", "expect_sources", "expect_unknown", "reference"}
 MODEL = "contoso-assistant"
-TOOLS_HEADER = "X-Agent-Tools"  # platform/hosted-agents: the tools the run called, in order
+TOOLS_HEADER = "X-Agent-Tools"  # platform/agent-runtime/hosted-agents: the tools the run called, in order
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # lab proxy is local: skip HTTP(S)_PROXY
 
 

@@ -1,0 +1,27 @@
+# The pinned chart (check.sh keeps url and tag equal to CHART and CHART_VERSION in the chart pin file).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata: {name: agentgateway-chart, namespace: flux-system}
+spec:
+  url: oci://cr.agentgateway.dev/charts/agentgateway
+  ref: {tag: v1.8.1}
+  layerSelector: {mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip, operation: copy}
+  interval: 10m
+---
+# releaseName, targetNamespace and storageNamespace are the ones `helm upgrade --install` used,
+# so helm-controller adopts the existing release instead of installing a second one. CRDs come
+# from platform/ai-gateway/agentgateway-crds, not this chart.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: agentgateway, namespace: flux-system}
+spec:
+  chartRef: {kind: OCIRepository, name: agentgateway-chart}
+  releaseName: agentgateway
+  targetNamespace: platform
+  storageNamespace: platform
+  valuesFrom: [{kind: ConfigMap, name: agentgateway-values, valuesKey: values.yaml}]
+  interval: 10m
+  timeout: 5m
+  install: {remediation: {retries: 2}}
+  upgrade: {remediation: {retries: 1, strategy: rollback}}
+  driftDetection: {mode: enabled}

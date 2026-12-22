@@ -58,7 +58,7 @@ def _load_hosted():
 
 hosted = _load_hosted()
 
-BUDGET_FILE = "platform/agentgateway/manifests/agent-budget.yaml"
+BUDGET_FILE = "platform/ai-gateway/agentgateway/manifests/agent-budget.yaml"
 REALM_FILE = "platform/identity/keycloak/manifests/realms/contoso.json"
 BUCKET = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}(?=  # agents$)", re.M)
 USERS = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}(?=  # users$)", re.M)
@@ -497,7 +497,7 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
     today = today or datetime.date.today().isoformat()
     new = {"tenants/contoso/agents/inventory.yaml": text[:at.start()] + entry_text(name, purpose, tools, skills, subagents, settings, today) + text[at.start():],
            f"tenants/contoso/agents/{name}.md": (f"---\ndescription: {scalar(purpose)}\nmode: primary\n"
-                                         f"# A hosted agent (platform/hosted-agents) on lab-gateway: it holds the prompt\n"
+                                         f"# A hosted agent (platform/agent-runtime/hosted-agents) on lab-gateway: it holds the prompt\n"
                                          f"# (tenants/contoso/agents/prompts/{name}.md), its tools and the tool-call cap.\n"
                                          f"model: lab/{name}\n---\n"),
            mcp.ROLES: add_grant(files[mcp.ROLES], "agents", name, role),
@@ -662,7 +662,7 @@ def doc_resources(text, deployments):
     lines = text.split("\n")
     start = next((i for i, l in enumerate(lines) if l.startswith("<!-- generated:resources")), len(lines))
     end = next((i for i, l in enumerate(lines) if i > start and l.startswith("<!-- /generated")), len(lines))
-    rows = [i for i in range(start, end) if lines[i].startswith("| platform/hosted-agents |")]
+    rows = [i for i in range(start, end) if lines[i].startswith("| platform/agent-runtime/hosted-agents |")]
     total = [i for i in range(start, end) if lines[i].startswith("| **All** (excl. Jobs)")]
     if len(rows) != 1 or len(total) != 1:
         raise Refused(f"{DOC}: no hosted-agents row or total in the Resources table")
@@ -671,10 +671,10 @@ def doc_resources(text, deployments):
         raise Refused(f"{DOC}: the hosted-agents row isn't in the shape the form edits")
     cells = {m["name"]: (m["req"], m["lim"]) for m in cells} | deployments
     lim = sum(mib(l) for _, l in cells.values())
-    lines[rows[0]] = f"| platform/hosted-agents | {', '.join(f'{n} {r}/{l}' for n, (r, l) in sorted(cells.items()))} | {fmt(lim)} |"
+    lines[rows[0]] = f"| platform/agent-runtime/hosted-agents | {', '.join(f'{n} {r}/{l}' for n, (r, l) in sorted(cells.items()))} | {fmt(lim)} |"
     others = 0.0
     for l in lines[start:total[0]]:
-        if CELLS_ROW.match(l) and not l.startswith("| platform/hosted-agents |"):
+        if CELLS_ROW.match(l) and not l.startswith("| platform/agent-runtime/hosted-agents |"):
             others += sum(mib(m["lim"]) for m in map(CELL.match, l.split("|")[2].strip().split(", "))
                           if m and not m["job"])
     lines[total[0]] = f"| **All** (excl. Jobs) | | **{fmt(others + lim)}** |"

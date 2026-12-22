@@ -1,0 +1,15 @@
+# Applies release/: the vendored Gateway API CRDs (manifests/) and the HelmRelease of the
+# agentgateway CRDs chart. wait: Ready only once every CRD is Established and the HelmRelease is
+# Ready (replaces install.sh's waits). Orphan: removing this object deletes no CRD.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: agentgateway-crds}
+spec:
+  dependsOn: [{name: infra-k3s}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/ai-gateway/agentgateway-crds/flux/release
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 5m

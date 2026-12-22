@@ -5,21 +5,21 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../infra/k3s/flux
-  - ../../../platform/agentgateway-crds/flux
+  - ../../../platform/ai-gateway/agentgateway-crds/flux
   - ../../../platform/edge/cert-manager/flux
   - ../../../platform/observability/observability/flux
-  - ../../../platform/guardrails/flux
-  - ../../../platform/agentgateway/flux
-  - ../../../platform/mcp-gateway/flux
+  - ../../../platform/ai-gateway/guardrails/flux
+  - ../../../platform/ai-gateway/agentgateway/flux
+  - ../../../platform/ai-gateway/mcp-gateway/flux
   - ../../../platform/identity/keycloak/flux
   - ../../../platform/open-webui/flux
   - ../../../platform/edge/public-gateway/flux
   - ../../../tenants/contoso/systems/contoso-hr/flux
   - ../../../platform/web-search/flux
   - ../../../tenants/contoso/tools/penpot-mcp/flux
-  - ../../../platform/kagent-crds/flux
-  - ../../../platform/kagent/flux
+  - ../../../platform/agent-runtime/kagent-crds/flux
+  - ../../../platform/agent-runtime/kagent/flux
   - ../../../tenants/contoso/agents/jira-digest/flux
-  - ../../../platform/hosted-agents/flux
+  - ../../../platform/agent-runtime/hosted-agents/flux
   - ../../../platform/hub-portal/flux
   - ../../../platform/landing/flux

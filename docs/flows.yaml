@@ -19,7 +19,7 @@ pods:
 
 # Flows every pod of a component has are listed once under this name, so one more hosted agent changes nothing here.
 groups:
-  agents/hosted-agent: platform/hosted-agents
+  agents/hosted-agent: platform/agent-runtime/hosted-agents
 
 flows:
   agents/hosted-agent:

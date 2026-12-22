@@ -1,2 +1,2 @@
 infra/k3s
-platform/agentgateway-crds # Gateway API CRDs must exist before cert-manager starts its Gateway API support
+platform/ai-gateway/agentgateway-crds # Gateway API CRDs must exist before cert-manager starts its Gateway API support

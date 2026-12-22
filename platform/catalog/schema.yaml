@@ -53,7 +53,7 @@ inventory:  # an agent's or skill's entry in tenants/contoso/agents/inventory.ya
   hosted.model: lab-gateway model alias the hosted agent calls.
   hosted.maxToolCalls: Most tool calls the hosted agent may make per answer (1-20).
   hosted.linkedAccount: Realm identity provider (alias) whose stored token the hosted agent fetches for each run; no link gives a link answer.
-workflow:  # tenants/contoso/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/hosted-agents (ADR 0042)
+workflow:  # tenants/contoso/workflows/<name>.yaml, run as model workflow-<name> by the runner in platform/agent-runtime/hosted-agents (ADR 0042)
   description: "What the workflow does, in one sentence."
   trigger: "What starts a run; chat (model workflow-<name>, as the signed-in user) or {schedule: <cron>} (UTC, as the runner's client, role workflow-runner)."
   maxSteps: "Most steps a run executes (1-20); then it stops with 'Stopped: …'."

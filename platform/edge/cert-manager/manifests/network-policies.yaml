@@ -3,7 +3,7 @@
 #
 # Every cert-manager pod (controller, cainjector, webhook, startupapicheck) talks to the API
 # server. kube-router matches after DNAT, so the rule names the real port 6443; the node IP
-# differs between k3d and the VM, hence 0.0.0.0/0 on that port only (as in platform/agentgateway).
+# differs between k3d and the VM, hence 0.0.0.0/0 on that port only (as in platform/ai-gateway/agentgateway).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: cert-manager-api}
@@ -17,7 +17,7 @@ spec:
 ---
 # Webhook: the API server calls it on the pod port 10250 (not the kubelet: no hostNetwork). The
 # API server runs on the node and reaches pods from the node's cni0 address (as in
-# platform/agentgateway's NodePort rule).
+# platform/ai-gateway/agentgateway's NodePort rule).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: cert-manager-webhook}

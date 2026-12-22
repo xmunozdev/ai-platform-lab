@@ -83,9 +83,9 @@ flowchart LR
 | Component | What it does | Enterprise equivalent |
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
-| `platform/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
-| `platform/mcp-gateway` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); 19 read and 4 write tools | MCP gateway, PEP |
+| `platform/ai-gateway/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
+| `platform/ai-gateway/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
+| `platform/ai-gateway/mcp-gateway` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); 19 read and 4 write tools | MCP gateway, PEP |
 | `tenants/contoso/systems/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `tenants/contoso/tools/penpot-mcp` | Our MCP server: three read-only tools over one pinned Penpot team (`list_designs`, `get_design`, `get_design_tokens`), labelled untrusted; holds the one service token | APIM in front of a SaaS API with no user OAuth |
@@ -93,9 +93,9 @@ flowchart LR
 | `platform/open-webui` | Hosted chat, aliases only, no code exec | Copilot / ChatGPT Enterprise UI |
 | `platform/identity/keycloak` | IdP: `lab-admin` (owner), `contoso` (fake users, groups; users link GitHub, whose token Keycloak stores for `contoso-coder` only) | Entra ID (+ APIM credential manager) |
 | `platform/observability/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs; agent activity dashboard in Git), metadata only | Azure Monitor / App Insights |
-| `platform/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
+| `platform/agent-runtime/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `tenants/contoso/agents/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`platform/catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` in the catalog lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent. The `workflows` runner serves `tenants/contoso/workflows/` (chat, timer and signed Jira webhook triggers; tool, agent, `if` and approval steps; an approval waits for another person with the step's role, later steps run as the approver; run history on a PVC) | Foundry Agent Service with OBO; Copilot Studio agent flows / Logic Apps |
+| `platform/agent-runtime/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`platform/catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; prompt and tools from the catalog, caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` in the catalog lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent. The `workflows` runner serves `tenants/contoso/workflows/` (chat, timer and signed Jira webhook triggers; tool, agent, `if` and approval steps; an approval waits for another person with the step's role, later steps run as the approver; run history on a PVC) | Foundry Agent Service with OBO; Copilot Studio agent flows / Logic Apps |
 | `platform/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, a new platform role, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/delivery/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
@@ -193,15 +193,15 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 <!-- generated:resources -->
 | Component | Containers (memory request / limit) | Limits total |
 |---|---|---|
-| platform/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
+| platform/agent-runtime/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 384 MiB |
+| platform/agent-runtime/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
+| platform/ai-gateway/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
+| platform/ai-gateway/guardrails | guardrails 32Mi/64Mi | 64 MiB |
 | platform/delivery/flux | helm-controller 64Mi/384Mi, kustomize-controller 96Mi/384Mi, source-controller 64Mi/256Mi | 1.00 GiB |
 | platform/edge/cert-manager | cert-manager-cainjector 48Mi/128Mi, cert-manager 64Mi/128Mi, cert-manager-webhook 32Mi/64Mi, cert-manager-startupapicheck 32Mi/64Mi (Job) | 320 MiB |
 | platform/edge/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
-| platform/guardrails | guardrails 32Mi/64Mi | 64 MiB |
-| platform/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 384 MiB |
 | platform/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/identity/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job), keycloak-realm-contoso 48Mi/48Mi (Job) | 1.28 GiB |
-| platform/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/landing | landing 16Mi/32Mi | 32 MiB |
 | platform/observability/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/open-webui | open-webui 384Mi/640Mi | 640 MiB |
@@ -216,22 +216,22 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 
 Generated by `scripts/check.sh` (do not edit). The agentgateway proxy image is the controller's
 version (v1.8.1). Test tooling: `scripts/install-tools.sh`. OpenCode: `clients/opencode/VERSION`.
-Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
+Provider model IDs: `platform/ai-gateway/agentgateway/manifests/models.yaml`.
 
 <!-- generated:versions -->
 | Component | Chart | Images |
 |---|---|---|
 | k3s | – | v1.36.5+k3s1 |
-| platform/agentgateway-crds | `agentgateway-crds` v1.8.1 | – |
-| platform/agentgateway | `agentgateway` v1.8.1 | `cr.agentgateway.dev/controller:v1.8.1` |
+| platform/agent-runtime/hosted-agents | – | `python:3.13.18-slim` |
+| platform/agent-runtime/kagent-crds | `kagent-crds` 0.10.7 | – |
+| platform/agent-runtime/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
+| platform/ai-gateway/agentgateway-crds | `agentgateway-crds` v1.8.1 | – |
+| platform/ai-gateway/agentgateway | `agentgateway` v1.8.1 | `cr.agentgateway.dev/controller:v1.8.1` |
+| platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/guardrails | – | `python:3.13.18-slim` |
-| platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.24`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.25`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
-| platform/kagent-crds | `kagent-crds` 0.10.7 | – |
-| platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
 | platform/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/observability/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |

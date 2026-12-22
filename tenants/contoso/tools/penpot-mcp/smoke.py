@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """penpot-mcp, called straight from probes: the lab-gateway proxy's label reaches it and gets the stand-in's file
 (the server read it with the Secret's token); a pod in agents with its own egress to it, but not the gateway's
-label, can't connect. The call through /mcp as contoso-coder, and the callers that get no Penpot tool: platform/hosted-agents."""
+label, can't connect. The call through /mcp as contoso-coder, and the callers that get no Penpot tool: platform/agent-runtime/hosted-agents."""
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "scripts", "lib"))
 from smoke import Smoke
