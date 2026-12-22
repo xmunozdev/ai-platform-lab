@@ -25,8 +25,9 @@ except through the blocked protocol (`steward` skill). GitHub: `gh` if present, 
    change makes them wrong (tables are generated). New capability, flag or script → grep the area's
    name in `README.md`, `docs/architecture.md` (map rows) and its own README; fix each stale line.
    New pod, external service or request path → add it to the overview diagram and Key flows.
-5. **Verify:** `scripts/check.sh` green (commit the regenerated tables). PR CI deploys without
-   smoke; the nightly runs smoke.py, so new checks are first proven there.
+5. **Verify:** `scripts/check.sh` green (commit the regenerated tables). PR CI smokes the
+   changed components only when the PR changes an authorization path; otherwise the nightly is the
+   first to prove new checks (below `s.core_ends()`: the weekly full tier).
 6. **Review** (only for a new component, a new security boundary, or a guarded path): `reviewer`
    agent in the foreground with the issue number and diff base. Fix blocking findings.
 7. **Ship:** one commit (`feat(scope): …`, body `Closes #<n>`), one push, PR from

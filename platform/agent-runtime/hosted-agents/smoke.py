@@ -7,10 +7,10 @@ token, or hers with an altered signature, gets 401; a model that keeps calling t
 Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
 them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses each step) gets 504
-non-streamed and answers once streamed (nightly). Ana, not Luis: the agentgateway smoke spends Luis's budget.
+non-streamed and answers once streamed (full tier).
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
-no such tool). platform/edge/public-gateway's smoke spends eval-ci-employee's budget: e2e refills it within a minute.
+no such tool).
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
 contoso-coder (role developer, web and GitHub tools): Marta without a linked GitHub gets "Link GitHub: …" and
@@ -154,7 +154,7 @@ s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
 # streamed, the headers go out at once, so it runs once and answers.
 SLOW = "Call get_my_absences again and again, pause 5 seconds each step."
 if not s.full:
-    s.skip("a ~45 s run through lab-gateway: streamed answers once, non-streamed gets 504", "nightly: SMOKE_FULL=1")
+    s.skip("a ~45 s run through lab-gateway: streamed answers once, non-streamed gets 504", "full tier: SMOKE_FULL=1")
 else:
     code, _ = ask(ct.mint("ana"), SLOW, timeout=120, pod=client, url=GW + "/chat/completions")
     cut = s.check("a ~45 s run non-streamed through lab-gateway gets 504 (cut by the 30 s backend timeout)",
@@ -435,7 +435,7 @@ s.denial("create_pull_request with Marta's contoso-assistant or own token, or An
          why="; ".join(f"{k}: {v[-80:]}" for k, v in tried.items()))
 
 # ---------------------------------------------------------------- workflows (model workflow-<name> on lab-gateway)
-# platform-admin holds manager and has no model budget: the agentgateway smoke spends Luis's.
+# platform-admin holds manager and has no model budget.
 def admin_token():
     return (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
                          'username=platform-admin --data-urlencode "password=$PA" '
@@ -449,19 +449,20 @@ marta_flow = flow(ct.mint("marta"))
 s.denial("Marta (not in group manager) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
-# A leave request waits for a manager: Marta asks, the runner restarts, Luis approves, and the booking (made as Luis,
+# A leave request waits for a manager: Marta asks, the runner restarts (full tier), Luis approves, and the booking (made as Luis,
 # the approver) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
 LEAVE = "Leave from 2027-02-01 to 2027-02-05 please"
 code, answer = ask(ct.mint("marta"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")
 run_id = (re.search(r"Waiting for approval \(run ([0-9a-f]{8})\)", answer) or [None, ""])[1]
-s.k("-n", "agents", "delete", "pod", "-l", "app=workflows", "--wait=true", timeout=120)  # the parked run is on the claim
-s.k("-n", "agents", "rollout", "status", "deploy/workflows", "--timeout=120s", timeout=150)
+if s.full:  # the parked run is on the claim: it survives a restart
+    s.k("-n", "agents", "delete", "pod", "-l", "app=workflows", "--wait=true", timeout=120)
+    s.k("-n", "agents", "rollout", "status", "deploy/workflows", "--timeout=120s", timeout=150)
 luis_tok = ct.mint("luis")
 pending = mcp_tool(luis_tok, "list_pending_approvals")
 approved = mcp_tool(luis_tok, "approve", args={"id": run_id}) if run_id else ""
 absences = mcp_tool(ct.mint("marta"), "get_my_absences")
 hr_audit = [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
-s.check("Marta's leave request waits; after the runner restarts Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
+s.check("Marta's leave request waits (in the full tier through a restart of the runner); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
         code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
         and any("employee=marta requester=marta approver=luis by=luis" in l for l in hr_audit),
         f"HTTP {code} run {run_id!r}: {answer[-120:]}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")
@@ -590,10 +591,8 @@ code, answer, called = bands("eval-ci-hr")
 hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-band figures and the answer names get_salary_bands",
              code == 200 and bool(shown(answer)) and called == "get_salary_bands",
              f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
-emp = [(0, "", "")]
-wait_until(lambda: emp.__setitem__(0, bands("eval-ci-employee")) or emp[0][0] != 429, 90, 10)
-code, answer, called = emp[0]
+code, answer, called = bands("eval-ci-employee")
 s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
          blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
-         why=("eval-ci-employee's eval budget stayed spent for 90 s. " if code == 429 else "") + f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+         why=f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
 s.done()

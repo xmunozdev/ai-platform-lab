@@ -177,6 +177,7 @@ s.check(f"Job {JOB}'s log holds no token, no client secret and not the admin pas
         and "Bearer" not in logs,
         "empty log" if not logs else "leak")
 s.flux_ready()
+s.core_ends()
 
 # ---------------------------------------------------------------- restart test (last)
 def persist(method, body=None):

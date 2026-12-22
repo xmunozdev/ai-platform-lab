@@ -148,10 +148,16 @@ e2eout="$(e2e platform/b platform/c)"; [[ "$(plan_of "$e2eout" | sed 's/install[
   pass "e2e two targets: both smoked, dep skipped" || fail "e2e two targets: both smoked, dep skipped" "$e2eout"
 e2eout="$(e2e --changed "$base")"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "skip smoke infra/a (dependency);smoke platform/b;skip smoke platform/c (dependent: deployed, not smoked on PRs; nightly --all smokes it);" ]] &&
   pass "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" || fail "e2e --changed: changed smoked, dependent installed not smoked, dep skipped, unrelated absent" "$e2eout"
-! grep -q '^install .* again$' <<<"$e2eout" && pass "e2e --changed: nothing installed twice (the nightly proves idempotency)" ||
-  fail "e2e --changed: nothing installed twice (the nightly proves idempotency)" "$e2eout"
+! grep -q '^install .* again$' <<<"$e2eout" && pass "e2e --changed: nothing installed twice" || fail "e2e --changed: nothing installed twice" "$e2eout"
 e2eout="$(e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
   pass "e2e --all: every component smoked" || fail "e2e --all: every component smoked" "$e2eout"
+fullout="$(e2e --full)"; [[ "$(plan_of "$fullout" | sed 's/install[^;]*;//g')" == "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" ]] &&
+  grep -q '^install platform/d again$' <<<"$fullout" && ! grep -q '^install .* again$' <<<"$e2eout" &&
+  pass "e2e --full smokes what --all does and installs twice; --all installs once" ||
+  fail "e2e --full smokes what --all does and installs twice; --all installs once" "$fullout"
+shards="$(for i in 1/2 2/2; do E2E_SHARD=$i e2e --all | grep '^smoke '; done | sort)"
+[[ "$shards" == "$(grep '^smoke ' <<<"$e2eout" | sort)" && "$(E2E_SHARD=1/2 e2e --all | grep -c '^smoke ')" == 2 ]] && ! E2E_SHARD=3/2 e2e --all >/dev/null &&
+  pass "E2E_SHARD: the parts together smoke every component once" || fail "E2E_SHARD: the parts together smoke every component once" "$shards"
 e2eout="$(E2E_NO_SMOKE=1 e2e --changed "$base")"; [[ "$(plan_of "$e2eout")" != *"smoke platform/b;"* && "$(plan_of "$e2eout")" == *"install platform/b;"* ]] &&
   pass "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" || fail "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" "$e2eout"
 e2eout="$(E2E_NO_SMOKE=1 e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&
@@ -459,6 +465,23 @@ done
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
+# Model budget: each smoke that spends it claims a caller no other smoke uses.
+bu="$tmp/bu"; mkdir -p "$bu/platform/a" "$bu/platform/b"
+smoke_of() { printf '%s\n' "${@:2}" >"$bu/platform/$1/smoke.py"; }
+bu_run() { (cd "$bu" && python3 "$OLDPWD/scripts/lib/code_rules.py" platform/a/smoke.py platform/b/smoke.py 2>&1); }
+smoke_of a 'BUDGET_USER = "u-a"' 'ask("spend 20 tokens")'
+smoke_of b 'BUDGET_USER = "u-b"' 'ask("spend 20 tokens")'
+crout="$(bu_run)" && pass "budget users: one per component passes (control)" || fail "budget users: one per component passes (control)" "$crout"
+smoke_of b 'BUDGET_USER = "u-a"'
+crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: BUDGET_USER u-a is already claimed by platform/a/smoke.py' <<<"$crout" &&
+  pass "budget users: two components claiming one user fail" || fail "budget users: two components claiming one user fail" "$crout"
+smoke_of b 'ct.mint("u-a")'
+crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: uses u-a' <<<"$crout" &&
+  pass "budget users: using another component's user fails" || fail "budget users: using another component's user fails" "$crout"
+smoke_of b 'ask("spend 20 tokens")'
+crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget without' <<<"$crout" &&
+  pass "budget users: spending without a claim fails" || fail "budget users: spending without a claim fails" "$crout"
+
 # --- slice_rules.py: a read inside another slice fails; contracts and a stated reason pass ---
 (
   sr="$tmp/sr"; ok=0
@@ -566,6 +589,26 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   exit "$ok"
 ) && pass "guarded_paths: automation and authorization paths wait for the owner; skills, docs and app manifests don't" ||
   fail "guarded_paths: automation and authorization paths wait for the owner; skills, docs and app manifests don't"
+
+# --- guarded.sh: which changed paths make PR e2e run the smoke ---
+(
+  # shellcheck source=scripts/lib/guarded.sh
+  source scripts/lib/guarded.sh
+  ok=0
+  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml \
+    infra/k3s/manifests/namespaces.yaml platform/edge/x/manifests/network-policies.yaml tenants/acme/tools/x/manifests/network-policies.yaml \
+    platform/identity/keycloak/manifests/realms/{contoso,agents}.json platform/ai-gateway/guardrails/manifests/rules.yaml \
+    platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml; do
+    [[ "$(printf 'README.md\n%s\n' "$f" | authorization_paths)" == "$f" ]] || { echo "no smoke: $f"; ok=1; }
+  done
+  for f in README.md scripts/e2e.sh scripts/lib/guarded.sh .github/workflows/ci.yml CLAUDE.md clusters/vm/lab-root.yaml \
+    platform/edge/x/flux/sync.yaml platform/edge/x/policy-exemptions platform/edge/x/manifests/x.yaml platform/identity/keycloak/manifests/realms/lab-admin.json \
+    tenants/contoso/agents/inventory.yaml tenants/contoso/agents/skills/x/SKILL.md platform/experience/hub-portal/app/server.py; do
+    [[ -z "$(authorization_paths <<<"$f")" ]] || { echo "smoke: $f"; ok=1; }
+  done
+  exit "$ok"
+) && pass "authorization_paths: roles, tools, agents, NetworkPolicies, realms and rules run the PR smoke; automation and apps don't" ||
+  fail "authorization_paths: roles, tools, agents, NetworkPolicies, realms and rules run the PR smoke; automation and apps don't"
 
 # --- automerge.sh: which changed paths need the eval gate ---
 (

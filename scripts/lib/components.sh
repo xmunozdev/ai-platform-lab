@@ -108,6 +108,15 @@ smoke_plan() {
   done
 }
 
+# smoke_shard <i> <n> <components...>: the i-th of n parts, balanced by the lines of each smoke.py
+# (its run time follows them): the longest first, each to the part with the fewest lines so far.
+smoke_shard() {
+  local i="$1" n="$2" c
+  shift 2
+  for c in "$@"; do echo "$(wc -l <"$LAB_ROOT/$c/smoke.py" 2>/dev/null || echo 0) $c"; done | sort -k1,1nr -k2 |
+    awk -v i="$i" -v n="$n" '{m = 1; for (k = 2; k <= n; k++) if (sum[k] < sum[m]) m = k; sum[m] += $1 + 1; if (m == i) print $2}'
+}
+
 # True when Flux applies component <c> on the VM (ADR 0021): clusters/vm/components lists
 # its Flux objects as `- ../../../<c>/flux` (check.sh requires it of every component).
 flux_managed() {
