@@ -2,7 +2,7 @@
 # (e2e.sh --all: boundary contracts, < 15 min), on Sunday and on demand (tier: full) the full tier
 # (e2e.sh --full: every smoke check, each component installed twice). The core run is skipped when
 # main is at the commit of the last run that finished (success or failure); the Sunday run and a
-# manual run always run. Three clusters at once, each with every component, smoke a third of them
+# manual run always run. Four clusters at once, each with every component, smoke a quarter of them
 # each. On failure it opens a `fix:` bug issue for /nightly, or comments on the one that is still open.
 name: E2E nightly
 
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/3, 2/3, 3/3]
+        shard: [1/4, 2/4, 3/4, 4/4]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
