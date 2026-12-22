@@ -21,7 +21,7 @@ if [[ -f chart.env ]]; then
   echo "---"
 fi
 if [[ -f manifests/kustomization.yaml ]]; then
-  kubectl kustomize manifests
+  kubectl kustomize --load-restrictor LoadRestrictionsNone manifests  # as Flux does: overlays share files
   echo "---"
 fi
 if [[ "$env" == e2e && -d e2e ]]; then

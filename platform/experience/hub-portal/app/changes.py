@@ -75,7 +75,7 @@ CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, f"{mcp.AGENTS}/*.yam
                  mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
-HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
+HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", f"{hosted.COMPONENT}/base/*", f"{hosted.COMPONENT}/*/kustomization.yaml", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
                 "tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")  # hosted.py checks the workflows roles grant
 MAX_STEPS = 8  # rows the workflow form offers
 MAX_TEXT = 500
@@ -524,14 +524,9 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # a role no one can carry, a bad part, …
             raise Refused(str(e).replace(tmp + "/", "")) from None
     if DOC in files:
-        made = {}
-        for p, body in out.items():
-            m = re.fullmatch(rf"{hosted.COMPONENT}/([^/]+)\.yaml", p)
-            if m and m[1] != "kustomization" and p not in paths:
-                c = next(c for d in mcp.read_yaml_all(body) if d and d["kind"] == "Deployment"
-                         for c in d["spec"]["template"]["spec"]["containers"])
-                made[m[1]] = (c["resources"]["requests"]["memory"], c["resources"]["limits"]["memory"])
-        new[DOC] = doc_resources(files[DOC], made)
+        r = next(d["spec"]["template"]["spec"]["containers"][0]["resources"]
+                 for d in mcp.read_yaml_all(out[f"{hosted.COMPONENT}/base/agent.yaml"]) if d["kind"] == "Deployment")
+        new[DOC] = doc_resources(files[DOC], {name: (r["requests"]["memory"], r["limits"]["memory"])})
     for p, body in out.items():
         have = files.get(p)
         if have is None and p in paths:

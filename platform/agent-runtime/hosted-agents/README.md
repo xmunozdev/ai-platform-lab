@@ -6,7 +6,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
 `developer`, web tools, and GitHub as the user: reads, and writes only to `coder/` branches and PRs it can't merge). Deps: `keycloak`, `mcp-gateway`, `public-gateway` (the smoke links GitHub through it).
 
 - **Add an agent:** the hub portal's `/agents/new` form, or by hand one file, `tenants/contoso/agents/<name>.yaml` (ADR 0050; steps in
-  `platform/catalog/README.md`); it waits for the owner's `human-approved`. `python3 platform/catalog/hosted.py` writes `manifests/<name>.{yaml,json}`,
+  `platform/catalog/README.md`); it waits for the owner's `human-approved`. `python3 platform/catalog/hosted.py` writes its overlay `manifests/<name>/` on the shared workload `manifests/base/`, its `manifests/<name>.json`,
   `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`), OpenCode's files and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
   to Keycloak with its pod's service-account token (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. A user
@@ -57,6 +57,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
+- A field of `manifests/base/agent.yaml` that names the agent needs its path in `base/replacements.yaml` (`hosted.py`, `replacements()`); the render test in `test_hosted.py` fails otherwise.
 - An answer sent before the request's body is read closes the connection (`Handler.send`): the gateway shares its connections between callers, and leftover bytes would start the next request.
 - A smoke reading a Secret the runner reads (webhook key) strips it like the runner does: an owner's file ends in a newline.
 - A role is its IdP groups: a smoke that revokes access removes the group (`ct.group`), a realm role changes nothing for users; an open-webui model list is the chat workflows only.

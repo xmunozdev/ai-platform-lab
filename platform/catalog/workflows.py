@@ -315,7 +315,7 @@ def outputs(root=ROOT):
 """
     names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
     hooks = sorted(n for n, w in loaded.items() if webhook(w))
-    out = {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, root, runtime="workflow.py", intro=intro, models=names, state=STATE, hooks=hooks),
+    out = {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, runtime="workflow.py", intro=intro, models=names, state=STATE, hooks=hooks),
            f"{OUT}/catalog.json": runtime(loaded, root)}
     if hooks:
         out[f"{OUT}/hooks.yaml"] = hooks_manifest()
