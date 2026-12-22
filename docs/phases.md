@@ -67,7 +67,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   < 15 min; a new hosted agent is one authored file; a new in-cluster tool changes only its slice.
 
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
-  `tenants/contoso/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
+  `tenants/contoso/roles.yaml` defines each platform role (groups → tools, workflows) and
   generates the gateway's rules; systems of record decide data rules from their own data plus
   `groups`; the business realm roles go. The hub portal edits roles and opens one PR. Like Entra
   security groups mapped to app roles.

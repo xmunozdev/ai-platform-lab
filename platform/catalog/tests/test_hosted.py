@@ -1,4 +1,4 @@
-"""platform/catalog/hosted.py (ADR 0035): hosted agents' files are fresh, and an inventory entry is enough
+"""platform/catalog/hosted.py (ADR 0035): hosted agents' files are fresh, and one agent file is enough
 for another agent's Deployment, gateway model and Keycloak client.
 
 Run: python3 -m unittest discover -s platform/catalog/tests -p 'test_*.py'
@@ -21,16 +21,20 @@ mcp = sys.modules["mcp"]
 KEYCLOAK = ["platform/identity/keycloak/manifests/realms", "platform/identity/keycloak/manifests/keycloak.yaml",
             "platform/identity/keycloak/manifests/realm-reconcile.yaml", "platform/identity/keycloak/check-secrets.sh",
             "platform/identity/keycloak/e2e/secrets.yaml", hosted.MODELS,
-            hosted.CHAT_MODELS]
-ENTRY = """  hr-helper:
-    owner: hr-platform
-    tier: internal
-    purpose: Answers HR policy questions
-    tools: [contoso-hr:get_my_absences]
-    risk: limited
-    oversight: human-in-the-loop
-    reviewed: 2026-12-11
-    hosted: {model: fast, maxToolCalls: 3}
+            hosted.CHAT_MODELS, "clients/opencode", mcp.MANIFESTS, "platform/experience/hub-portal/manifests"]
+AGENT_FILE = "tenants/contoso/agents/hr-helper.yaml"
+ENTRY = """owner: hr-platform
+tier: internal
+purpose: Answers HR policy questions
+risk: limited
+oversight: human-in-the-loop
+reviewed: 2026-12-11
+groups: [employee]
+model: fast
+maxToolCalls: 3
+tools: [contoso-hr:get_my_absences]
+prompt: |
+  You answer HR policy questions.
 """
 
 
@@ -43,21 +47,40 @@ class HostedAgentsTests(unittest.TestCase):
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
 
     def write(self, rel, text):
+        (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         (self.tmp / rel).write_text(text)
 
-    def add_agent(self, entry=ENTRY, prompt=True, role="employee"):
-        roles = (self.tmp / mcp.ROLES).read_text()
-        head = "    agents: [contoso-assistant]\n" if role == "employee" else "    agents: [contoso-coder, github-issuer]\n"
-        self.write(mcp.ROLES, roles.replace(head, head.replace("]", ", hr-helper]"), 1))
-        self.write("tenants/contoso/agents/hr-helper.md", "---\ndescription: HR helper\nmode: primary\nmodel: lab/hr-helper\n---\n")
-        if prompt:
-            self.write("tenants/contoso/agents/prompts/hr-helper.md", "You answer HR policy questions.\n")
-        inv = (self.tmp / mcp.INVENTORY).read_text()
-        self.write(mcp.INVENTORY, inv.replace("  jira-digest:\n", entry + "  jira-digest:\n", 1))
+    def add_agent(self, entry=ENTRY):
+        self.write(AGENT_FILE, entry)
 
     def generate(self):
-        for p, text in hosted.outputs(self.tmp).items():
+        for p, text in {**mcp.outputs(mcp.load_all(self.tmp), self.tmp), **hosted.outputs(self.tmp)}.items():
             self.write(p, text)
+
+    def files(self):
+        return {str(p.relative_to(self.tmp)): p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}
+
+    def test_adding_an_agent_is_one_authored_file(self):
+        before = self.files()
+        self.add_agent()
+        self.assertEqual({p for p, b in self.files().items() if before.get(p) != b}, {AGENT_FILE})
+        self.generate()  # no other input is missing or refused
+        changed = {p for p, b in self.files().items() if before.get(p) != b}
+        written = set(mcp.outputs(mcp.load_all(self.tmp), self.tmp)) | set(hosted.outputs(self.tmp))
+        self.assertEqual(changed - written, {AGENT_FILE})
+        self.assertLessEqual({f"{hosted.COMPONENT}/hr-helper.yaml", "clients/opencode/agents/hr-helper.md", hosted.OPENCODE}, changed)
+        self.assertEqual((mcp.stale(self.tmp), hosted.stale(self.tmp)), ([], []))
+
+    def test_opencode_gets_the_agent_and_keeps_its_other_models(self):
+        before = json.loads((self.tmp / hosted.OPENCODE).read_text())
+        self.add_agent()
+        self.generate()
+        after = json.loads((self.tmp / hosted.OPENCODE).read_text())
+        self.assertEqual(after["provider"]["lab"]["models"].pop("hr-helper"), {})
+        self.assertEqual(after, before)
+        (self.tmp / AGENT_FILE).unlink()
+        self.assertIn("clients/opencode/agents/hr-helper.md", hosted.stale(self.tmp))
+        self.assertEqual(json.loads(hosted.outputs(self.tmp)[hosted.OPENCODE]), before)
 
     def test_repo_is_fresh(self):
         self.assertEqual(hosted.stale(ROOT), [], "run python3 platform/catalog/hosted.py")
@@ -106,12 +129,13 @@ class HostedAgentsTests(unittest.TestCase):
                  for m in yaml.safe_load_all((self.tmp / hosted.MODELS).read_text()) if "provider" in m["spec"]]
         self.assertEqual(len(rules), 6)
         for r in rules:
-            self.assertIn('"contoso-assistant", "contoso-coder", "github-issuer", "hr-helper", "eval-ci-employee"', r[0])
+            self.assertIn(", ".join(f'"{n}"' for n in [*hosted.agents(self.tmp), "eval-ci-employee"]), r[0])
+            self.assertIn('"hr-helper"', r[0])
         self.write(hosted.MODELS, (ROOT / hosted.MODELS).read_text())
         self.assertEqual(hosted.stale(self.tmp), [hosted.MODELS])
 
     def test_linked_account_allows_only_that_agents_client_its_stored_tokens(self):
-        self.add_agent(ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: github}"))
+        self.add_agent(ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 3\nlinkedAccount: github"))
         self.generate()
         dep = next(d for d in yaml.safe_load_all((self.tmp / hosted.COMPONENT / "hr-helper.yaml").read_text())
                    if d["kind"] == "Deployment")["spec"]["template"]["spec"]["containers"][0]
@@ -128,19 +152,15 @@ class HostedAgentsTests(unittest.TestCase):
         # The reconcile Job never deletes a client: the owner does, in the file and in Keycloak.
         self.add_agent()
         self.generate()
-        self.write(mcp.INVENTORY, (ROOT / mcp.INVENTORY).read_text())
-        self.write(mcp.ROLES, (ROOT / mcp.ROLES).read_text())
-        for f in ("hr-helper.md", "prompts/hr-helper.md"):
-            (self.tmp / "tenants/contoso/agents" / f).unlink()
+        (self.tmp / AGENT_FILE).unlink()
         for f in ("hr-helper.yaml", "hr-helper.json"):
             (self.tmp / hosted.COMPONENT / f).unlink()
         self.generate()
         self.assertIn("hr-helper", [c["clientId"] for c in json.loads((self.tmp / hosted.REALM).read_text())["clients"]])
         self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
 
-    def test_prompt_cap_matches_inventory(self):
-        self.add_agent()
-        self.write("tenants/contoso/agents/prompts/hr-helper.md", "You answer HR policy questions. You have 5 tool calls.\n")
+    def test_prompt_cap_matches_the_setting(self):
+        self.add_agent(ENTRY + "  You have 5 tool calls.\n")
         with self.assertRaisesRegex(mcp.CatalogError, "says 5 tool calls"):
             hosted.outputs(self.tmp)
 
@@ -152,32 +172,32 @@ class HostedAgentsTests(unittest.TestCase):
                                                   f"{hosted.COMPONENT}/old-agent.yaml"])
 
     def test_rejects_bad_entries(self):
-        for entry, prompt, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), True, "maxToolCalls"),
-                                    (ENTRY.replace("model: fast, ", ""), True, "model and maxToolCalls"),
-                                    (ENTRY.replace("model: fast", "model: contoso-assistant"), True, "not one of"),
-                                    (ENTRY.replace("maxToolCalls: 3}", "maxToolCalls: 3, linkedAccount: gitlab}"), True,
-                                     "not an identity provider"),
-                                    (ENTRY, False, "no tenants/contoso/agents/prompts/hr-helper.md"),
-                                    (ENTRY.replace("contoso-hr:get_my_absences", "github:get_me"), True,
-                                     "its github tools need hosted linkedAccount: github")):
+        for entry, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), "maxToolCalls must be 1-20"),
+                            (ENTRY.replace("model: fast\n", ""), "needs exactly .*model"),
+                            (ENTRY.replace("model: fast", "model: contoso-assistant"), "not one of"),
+                            (ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 3\nlinkedAccount: gitlab"), "not an identity provider"),
+                            (ENTRY[:ENTRY.index("prompt:")], "needs exactly .*prompt"),
+                            (ENTRY.replace("  You answer HR policy questions.\n", ""), "no prompt"),
+                            (ENTRY.replace("groups: [employee]\n", ""), "needs exactly .*groups"),
+                            (ENTRY.replace("[employee]", "[]"), "groups must list"),
+                            (ENTRY.replace("[employee]", "[employes]"), "groups: employes is no group"),
+                            (ENTRY.replace("[employee]", "[developer]").replace("contoso-hr:get_my_absences", "github:get_me"),
+                             "its github tools need linkedAccount: github")):
             with self.subTest(want=want):
                 self.setUp()
-                self.add_agent(entry, prompt, "developer" if "github" in entry else "employee")
-                with self.assertRaisesRegex(mcp.CatalogError, want):
+                self.add_agent(entry)
+                with self.assertRaisesRegex(mcp.CatalogError, "hr-helper.yaml: .*" + want):
                     hosted.outputs(self.tmp)
 
-    def test_an_agent_no_role_grants_and_a_grant_naming_no_agent_are_rejected(self):
-        self.add_agent()
-        self.write(mcp.ROLES, (self.tmp / mcp.ROLES).read_text().replace(", hr-helper]", "]"))
-        with self.assertRaisesRegex(mcp.CatalogError, "hr-helper: hosted: no role in tenants/contoso/roles.yaml grants it"):
-            hosted.outputs(self.tmp)
-        self.setUp()
-        self.write(mcp.ROLES, (self.tmp / mcp.ROLES).read_text().replace("[contoso-assistant]", "[contoso-assistant, ghost]"))
-        with self.assertRaisesRegex(mcp.CatalogError, "agents: ghost is no hosted agent"):
-            hosted.outputs(self.tmp)
+    def test_an_agent_named_like_an_alias_or_a_workflow_is_rejected(self):
+        for name in ("coder", "workflow-x"):
+            self.setUp()
+            self.write(f"tenants/contoso/agents/{name}.yaml", ENTRY)
+            with self.assertRaisesRegex(mcp.CatalogError, f"{name}.yaml: the name is a model alias's"):
+                hosted.outputs(self.tmp)
 
     def test_an_agent_calls_another_hosted_agent_as_a_tool_and_only_one_level(self):
-        self.add_agent(ENTRY.replace("    hosted:", "    agents: [contoso-coder]\n    hosted:"))
+        self.add_agent(ENTRY.replace("model:", "agents: [contoso-coder]\nmodel:"))
         self.generate()
         cat = json.loads((self.tmp / hosted.COMPONENT / "hr-helper.json").read_text())
         self.assertEqual(cat["agents"], {"contoso-coder": "ask_contoso_coder"})
@@ -186,10 +206,10 @@ class HostedAgentsTests(unittest.TestCase):
         rows = {r["id"]: r for r in json.loads((self.tmp / hosted.CHAT_MODELS).read_text())}
         self.assertIn("contoso-coder", rows["hr-helper"]["params"]["model_controls"])
         self.assertEqual(json.loads((self.tmp / hosted.COMPONENT / "contoso-coder.json").read_text())["agents"], {})
-        for entry, want in ((ENTRY.replace("    hosted:", "    agents: [hr-helper]\n    hosted:"), "another hosted agent"),
-                            (ENTRY.replace("    hosted:", "    agents: [jira-digest]\n    hosted:"), "another hosted agent"),
-                            (ENTRY.replace("    hosted:", "    agents: [nobody]\n    hosted:"), "another hosted agent"),
-                            (ENTRY.replace("    hosted:", "    agents: []\n    hosted:"), "list of distinct agent names")):
+        for entry, want in ((ENTRY.replace("model:", "agents: [hr-helper]\nmodel:"), "another hosted agent"),
+                            (ENTRY.replace("model:", "agents: [jira-digest]\nmodel:"), "another hosted agent"),
+                            (ENTRY.replace("model:", "agents: [nobody]\nmodel:"), "another hosted agent"),
+                            (ENTRY.replace("model:", "agents: []\nmodel:"), "list of distinct agent names")):
             with self.subTest(want=want):
                 self.setUp()
                 self.add_agent(entry)
@@ -197,10 +217,9 @@ class HostedAgentsTests(unittest.TestCase):
                     hosted.outputs(self.tmp)
         # contoso-assistant calls hr-helper, which itself calls contoso-coder: a chain
         self.setUp()
-        self.add_agent(ENTRY.replace("    hosted:", "    agents: [contoso-coder]\n    hosted:"))
-        inv = (self.tmp / mcp.INVENTORY).read_text()
-        self.write(mcp.INVENTORY, inv.replace("    skills: [cite-sources, web-research, absence-summary]\n    agents: [contoso-coder]",
-                                              "    skills: [cite-sources, web-research, absence-summary]\n    agents: [hr-helper]"))
+        self.add_agent(ENTRY.replace("model:", "agents: [contoso-coder]\nmodel:"))
+        assistant = "tenants/contoso/agents/contoso-assistant.yaml"
+        self.write(assistant, (self.tmp / assistant).read_text().replace("\nagents: [contoso-coder]\n", "\nagents: [hr-helper]\n"))
         with self.assertRaisesRegex(mcp.CatalogError, "itself calls agents"):
             hosted.outputs(self.tmp)
 

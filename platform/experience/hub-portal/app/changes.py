@@ -7,10 +7,10 @@
 - A platform role on a catalog tool: the role's `tools` in tenants/contoso/roles.yaml, then every output
   platform/catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles).
   The role must be a role of tenants/contoso/roles.yaml.
-- A new platform role: its block in tenants/contoso/roles.yaml (a realm group, catalog tools, hosted agents, workflows),
-  then every output platform/catalog/mcp.py and platform/catalog/hosted.py generate.
+- A new platform role: its block in tenants/contoso/roles.yaml (a realm group, catalog tools, workflows)
+  and its groups in the files of the hosted agents it may call, then every output platform/catalog/mcp.py and platform/catalog/hosted.py generate.
 - A new skill: its SKILL.md and inventory line, then every output platform/catalog/mcp.py generates.
-- A new hosted agent: its catalog files (agent file, prompt, inventory entry), then every output
+- A new hosted agent: its one file, tenants/contoso/agents/<name>.yaml, then every output
   platform/catalog/mcp.py and platform/catalog/hosted.py generate (Deployment, gateway model, Keycloak client), with
   their validation (known parts, a role that can call every tool).
 """
@@ -71,11 +71,11 @@ OVERRIDE = re.compile(
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files platform/catalog/mcp.py reads (plus the kagent manifests the inventory names).
-CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, "tenants/contoso/agents/*.md", "tenants/contoso/agents/skills/*/SKILL.md",
-                 mcp.INVENTORY, mcp.SCHEMA,
+CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, f"{mcp.AGENTS}/*.yaml", "tenants/contoso/agents/skills/*/SKILL.md",
+                 mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
-HOSTED_GLOBS = (DOC, "tenants/contoso/agents/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
+HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
                 "tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")  # hosted.py checks the workflows roles grant
 MAX_STEPS = 8  # rows the workflow form offers
 MAX_TEXT = 500
@@ -229,7 +229,7 @@ def platform_roles(read):
 
 
 def add_grant(text, kind, name, role):
-    """roles.yaml's text with `name` in the role's `agents` or `workflows` (kind) flow list, made if the role has none."""
+    """roles.yaml's text with `name` in the role's `workflows` (kind) flow list, made if the role has none."""
     block = re.search(rf"^  {re.escape(role)}:\n((?:    .*\n)+)", text, re.M)
     if not block:
         raise Refused(f"role {role}: not in {mcp.ROLES}")
@@ -299,15 +299,34 @@ def prompt_text(name, purpose, cap, callees):
             "- Answer in the language of the question (Spanish or English).\n")
 
 
-def entry_text(name, purpose, tools, skills, subagents, hosted_settings, today):
-    lines = [f"  {name}:", "    owner: ai-platform", f"    tools: [{', '.join(tools)}]"]
-    if skills:
-        lines.append(f"    skills: [{', '.join(skills)}]")
-    if subagents:
-        lines.append(f"    agents: [{', '.join(subagents)}]")
-    flow = ", ".join(f"{k}: {v}" for k, v in hosted_settings.items())
-    return "\n".join(lines + ["    tier: internal", f"    purpose: {scalar(purpose)}", "    risk: limited",
-                              "    oversight: human-in-the-loop", f"    reviewed: {today}", f"    hosted: {{{flow}}}", ""])
+def agent_text(name, purpose, groups, settings, tools, skills, subagents, today, prompt):
+    """tenants/contoso/agents/<name>.yaml as the form writes it."""
+    lines = [f"# Hosted agent {name}. Edit this file, then run `python3 platform/catalog/mcp.py` and `python3 platform/catalog/hosted.py`.",
+             "owner: ai-platform", "tier: internal", f"purpose: {scalar(purpose)}", "risk: limited",
+             "oversight: human-in-the-loop", f"reviewed: {today}", f"groups: [{', '.join(groups)}]",
+             *(f"{k}: {v}" for k, v in settings.items()), f"tools: [{', '.join(tools)}]"]
+    lines += [f"{k}: [{', '.join(v)}]" for k, v in (("skills", skills), ("agents", subagents)) if v]
+    return "\n".join(lines + ["prompt: |", *(("  " + x).rstrip() for x in prompt.rstrip("\n").split("\n"))]) + "\n"
+
+
+def agent_path(name):
+    return f"{mcp.AGENTS}/{name}.yaml"
+
+
+def hosted_agents(files):
+    """{name: its parsed file} of the hosted agents among the files read."""
+    return {p.rsplit("/", 1)[1].removesuffix(".yaml"): mcp.read_yaml(files[p]) or {} for p in files
+            if matches(p, agent_path("*")) and p != mcp.INVENTORY}
+
+
+def add_groups(text, name, groups):
+    """An agent file's text with `groups` added to its one-line groups list."""
+    line = re.compile(r"^groups: \[([^\]]*)\]$", re.M)
+    found = line.findall(text)
+    if len(found) != 1:
+        raise Refused(f"{agent_path(name)}: not one `groups: […]` line")
+    have = [x.strip() for x in found[0].split(",") if x.strip()]
+    return line.sub(f"groups: [{', '.join(dict.fromkeys(have + groups))}]", text)
 
 
 def linked_account(files, tools, skills):
@@ -340,11 +359,11 @@ def check_tools(files, tools):
             raise Refused(f"unknown tool {ref!r}: not a server or <server>:<tool> of the catalog")
 
 
-def known_owners(inventory, servers):
-    """Every owner already in the catalog: the inventory's agents and skills, and the MCP servers'."""
+def known_owners(inventory, others):
+    """Every owner already in the catalog: the inventory's agents and skills, and `others` (MCP servers, hosted agents)."""
     inv = mcp.read_yaml(inventory) or {}
     return sorted(({e.get("owner") for k in ("agents", "skills") for e in (inv.get(k) or {}).values()
-                    if isinstance(e, dict)} | {s.get("owner") for s in servers}) - {None})
+                    if isinstance(e, dict)} | {s.get("owner") for s in others}) - {None})
 
 
 MAX_INSTRUCTIONS = 4000
@@ -369,7 +388,8 @@ def skill_change(read, paths, name, description, instructions, owner, tools, tod
     if name in (inv.get("skills") or {}) or f"tenants/contoso/agents/skills/{name}/SKILL.md" in paths:
         raise Refused(f"skill {name} already exists (editing skills isn't a form)")
     owners = known_owners(files["tenants/contoso/agents/inventory.yaml"],
-                          [mcp.read_yaml(files[p]) or {} for p in files if matches(p, "tenants/contoso/tools/*.yaml")])
+                          [*hosted_agents(files).values(),
+                           *(mcp.read_yaml(files[p]) or {} for p in files if matches(p, "tenants/contoso/tools/*.yaml"))])
     if owner not in owners:
         raise Refused(f"unknown owner {owner!r}: the catalog has {', '.join(owners)}")
     tools = list(dict.fromkeys(tools))
@@ -423,24 +443,24 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
             raise Refused(f"{k}: a name twice")
     if not groups:
         raise Refused("a role needs at least one group: the people who hold it")
-    if not (tools or agents or workflows):
-        raise Refused("a role needs at least one tool, agent or workflow to grant")
+    if not (tools or workflows):
+        raise Refused("a role needs at least one tool or workflow to grant (an agent is granted to the groups, in its own file)")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS))})}
     roles = (mcp.read_yaml(files[mcp.ROLES]) or {}).get("roles") or {}
     if name in roles:
         raise Refused(f"role {name} already exists (editing roles isn't a form)")
-    inv = (mcp.read_yaml(files[mcp.INVENTORY]) or {}).get("agents") or {}
     have = {"groups": realm_groups(read),
             "tools": {t.get("name") for p, f in files.items() if matches(p, "tenants/contoso/tools/*.yaml")
                       for t in (mcp.read_yaml(f) or {}).get("tools") or []},
-            "agents": {n for n, e in inv.items() if isinstance(e, dict) and "hosted" in e},
+            "agents": set(hosted_agents(files)),
             "workflows": {p.rsplit("/", 1)[1].removesuffix(".yaml") for p in files if matches(p, "tenants/contoso/workflows/*.yaml")}}
     for k, v in lists.items():
         bad = [x for x in v if x not in have[k]]
         if bad:
             raise Refused(f"unknown {k[:-1]} {', '.join(map(repr, bad))}: {', '.join(sorted(have[k])) or 'none'} exist")
-    new = {mcp.ROLES: role_text(files[mcp.ROLES], name, groups, {k: v for k, v in lists.items() if k != "groups"})}
+    new = {mcp.ROLES: role_text(files[mcp.ROLES], name, groups, {"tools": tools, "workflows": workflows}),
+           **{agent_path(a): add_groups(files[agent_path(a)], a, groups) for a in agents}}
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         for p, body in {**files, **new}.items():
@@ -460,7 +480,7 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
 
 
 def agent_change(read, paths, name, purpose, model, role, skills, tools, subagents, cap, today=None):
-    """{path: text} adding the hosted agent `name`: its catalog files and the regenerated outputs."""
+    """{path: text} adding the hosted agent `name`, callable by the groups of `role`: its file and the regenerated outputs."""
     name = str(name).strip()
     purpose = one_line(purpose, "purpose", MAX_PURPOSE).replace("|", "/")
     if not hosted.NAME.match(name) or len(name) > 40:
@@ -478,10 +498,10 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
         raise Refused(f"unknown role {role!r}: {mcp.ROLES} has {', '.join(known)}")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(matches(p, g) for g in HOSTED_GLOBS))})}
     inv = mcp.read_yaml(files["tenants/contoso/agents/inventory.yaml"]) or {}
-    agents, parts = inv.get("agents") or {}, inv.get("skills") or {}
-    if name in agents or f"tenants/contoso/agents/{name}.md" in files:
+    agents, parts = hosted_agents(files), inv.get("skills") or {}
+    if name in (inv.get("agents") or {}) or agent_path(name) in files:
         raise Refused(f"agent {name} already exists (editing agents isn't a form)")
-    for kind, wanted, have in (("skill", skills, set(parts)), ("agent", subagents, {n for n, e in agents.items() if "hosted" in e})):
+    for kind, wanted, have in (("skill", skills, set(parts)), ("agent", subagents, set(agents))):
         for x in wanted:
             if x not in have:
                 raise Refused(f"unknown {kind} {x!r}: the catalog has {', '.join(sorted(have)) or 'none'}")
@@ -489,19 +509,11 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
     if not tools and not skills and not subagents:
         raise Refused("pick at least one skill, tool or sub-agent")
     linked = linked_account(files, tools, skills)
-    text = files["tenants/contoso/agents/inventory.yaml"]
-    at = re.search(r"^skills:", text, re.M)
-    if not at:
-        raise Refused("tenants/contoso/agents/inventory.yaml: no top-level skills: line")
+    groups = mcp.read_yaml(files[mcp.ROLES])["roles"][role]["groups"]
     settings = {"model": model, "maxToolCalls": cap, **({"linkedAccount": linked} if linked else {})}
     today = today or datetime.date.today().isoformat()
-    new = {"tenants/contoso/agents/inventory.yaml": text[:at.start()] + entry_text(name, purpose, tools, skills, subagents, settings, today) + text[at.start():],
-           f"tenants/contoso/agents/{name}.md": (f"---\ndescription: {scalar(purpose)}\nmode: primary\n"
-                                         f"# A hosted agent (platform/agent-runtime/hosted-agents) on lab-gateway: it holds the prompt\n"
-                                         f"# (tenants/contoso/agents/prompts/{name}.md), its tools and the tool-call cap.\n"
-                                         f"model: lab/{name}\n---\n"),
-           mcp.ROLES: add_grant(files[mcp.ROLES], "agents", name, role),
-           f"tenants/contoso/agents/prompts/{name}.md": prompt_text(name, purpose, cap, subagents)}
+    new = {agent_path(name): agent_text(name, purpose, groups, settings, tools, skills, subagents, today,
+                                        prompt_text(name, purpose, cap, subagents))}
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         for p, body in {**files, **new}.items():

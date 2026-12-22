@@ -310,18 +310,18 @@ r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-         and {"tenants/contoso/agents/hr-helper.md", "tenants/contoso/agents/inventory.yaml", "tenants/contoso/roles.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
+         and {"tenants/contoso/agents/hr-helper.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
               "platform/identity/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
-s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
+s.check("building hr-helper from catalog parts opens one portal/ PR with its agent file and its Keycloak client",
         built, f"{r.brief() if r else 'no session'}; files {trees}")
 before = len(writes())
 r = post("/agents", "name=gh-planner&purpose=Plans+GitHub+work&model=fast&role=developer&cap=4"
          "&tools=github%3Asearch_pull_requests&tools=web-search")
-inv = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "tenants/contoso/agents/inventory.yaml"]
+agent = [e["content"] for u, b in writes()[before:] if u == "trees" for e in b["tree"] if e["path"] == "tenants/contoso/agents/gh-planner.yaml"]
 s.check("an agent built with GitHub tools gets the user's linked GitHub account",
-        r is not None and r.st == 200 and len(inv) == 1 and "linkedAccount: github}" in inv[0],
-        f"{r.brief() if r else 'no session'}; inventory written {len(inv)}")
+        r is not None and r.st == 200 and len(agent) == 1 and "\nlinkedAccount: github\n" in agent[0],
+        f"{r.brief() if r else 'no session'}; agent file written {len(agent)}")
 before = len(writes())
 r = post("/agents", "name=gh-helper&purpose=Reads+GitHub&model=fast&role=employee&cap=4&tools=github%3Aget_me")
 s.denial("an agent with a tool its role can never call is refused with a message and opens no PR", control=built,
@@ -332,11 +332,11 @@ r = post("/roles", "name=payroll-analyst&groups=finance&tools=get_salary_bands&a
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 role_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and "  payroll-analyst:\n    groups: [finance]\n    tools: [get_salary_bands]\n    agents: [contoso-assistant]\n"
+           and "  payroll-analyst:\n    groups: [finance]\n    tools: [get_salary_bands]\n"
            in trees[0].get("tenants/contoso/roles.yaml", "")
-           and "tenants/contoso/roles.yaml" in trees[0] and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
+           and "\ngroups: [employee, finance]\n" in trees[0].get("tenants/contoso/agents/contoso-assistant.yaml", "") and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/role-payroll-analyst-"))
-s.check("creating a platform role opens one portal/ PR with its roles.yaml block and generated files, no realm change",
+s.check("creating a platform role opens one portal/ PR with its roles.yaml block, its groups on the agent and generated files, no realm change",
         role_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
 r = post("/roles", "name=payroll-spy&groups=finance&tools=get_payroll_secrets")

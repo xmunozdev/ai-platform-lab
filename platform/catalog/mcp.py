@@ -53,7 +53,7 @@ WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
 TOOL_KEYS = {"name", "access", "flow", "afterApproval"}
 FLOWS = {"untrusted", "private", "egress"}  # what a call does to a hosted agent's run (ADR 0048)
-PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from inventory `tools`)
+PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -64,12 +64,13 @@ AGENT_KEYS = {"owner", "tier", "purpose", "risk", "oversight", "reviewed"}
 USER_GROUPS = ["employee", "hr", "finance", "manager"]  # groups a hosted agent's exchanged user token may carry (its user's)
 REVIEW_DAYS = 180
 ROLES = "tenants/contoso/roles.yaml"  # platform roles: groups -> tools (ADR 0046)
-ROLE_KEYS = {"groups", "realmRoles", "tools", "agents", "workflows"}
-GRANTED = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # an agent's or workflow's name
+ROLE_KEYS = {"groups", "realmRoles", "tools", "workflows"}
+GRANTED = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # a workflow's name
 SCHEMA = "platform/catalog/schema.yaml"  # one description per field of the catalog's files
 PORTAL = "platform/experience/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
-INVENTORY = "tenants/contoso/agents/inventory.yaml"  # owner and tier of every agent and skill (not in their own files:
-# OpenCode 1.19.5 sends unknown agent keys to the provider as model options)
+AGENTS = "tenants/contoso/agents"  # one <name>.yaml per hosted agent
+INVENTORY = f"{AGENTS}/inventory.yaml"  # the kagent agents and the skills: owner, tier, register fields
+HOSTED_KEYS = ("model", "maxToolCalls", "linkedAccount")  # an agent file's runtime settings
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 ROLE = re.compile(r"^[a-z]+(-[a-z]+)*$")
 SECRET_WORDS = re.compile(r"(token|password|secret|apikey|api_key|header|credential|authorization)", re.I)
@@ -203,7 +204,7 @@ def load(path, root=ROOT):
 
 
 def load_roles(root=ROOT):
-    """tenants/contoso/roles.yaml -> {role: {groups, realmRoles, tools}} (lists, maybe empty). Raises CatalogError."""
+    """tenants/contoso/roles.yaml -> {role: {groups, realmRoles, tools, workflows}} (lists, maybe empty). Raises CatalogError."""
     data = read_yaml((root / ROLES).read_text())
     roles = data.get("roles") if isinstance(data, dict) and set(data) == {"roles"} else None
     if not isinstance(roles, dict) or not roles:
@@ -218,10 +219,10 @@ def load_roles(root=ROOT):
             raise err(f"unknown keys {sorted(set(r) - ROLE_KEYS)}")
         e = {k: r.get(k) or [] for k in ROLE_KEYS}
         for k, v in e.items():
-            if not isinstance(v, list) or not all(isinstance(x, str) and (NAME if k == "tools" else GRANTED if k in ("agents", "workflows") else ROLE).match(x) for x in v):
+            if not isinstance(v, list) or not all(isinstance(x, str) and (NAME if k == "tools" else GRANTED if k == "workflows" else ROLE).match(x) for x in v):
                 raise err(f"{k} must be a list of {'tool names' if k == 'tools' else 'lower-case names'}")
-        if (e["agents"] or e["workflows"]) and not e["groups"]:
-            raise err("agents and workflows are granted to people: it needs groups")
+        if e["workflows"] and not e["groups"]:
+            raise err("workflows are granted to people: it needs groups")
         if not e["groups"] and not e["realmRoles"]:
             raise err("needs groups (people) or realmRoles (a platform identity)")
         if any(x.startswith("workflow-") and x != WORKFLOW_ROLE for x in e["realmRoles"]):
@@ -230,9 +231,9 @@ def load_roles(root=ROOT):
     return out
 
 
-def granted(roles, kind, name):
-    """(the platform roles granting hosted agent / workflow `name` (kind: agents, workflows), their groups)."""
-    by = [n for n, r in roles.items() if name in r[kind]]
+def granted(roles, name):
+    """(the platform roles granting workflow `name`, their groups)."""
+    by = [n for n, r in roles.items() if name in r["workflows"]]
     return by, list(dict.fromkeys(g for n in by for g in roles[n]["groups"]))
 
 
@@ -290,12 +291,12 @@ def load_all(root=ROOT):
     for n, e in inv["agents"].items():
         for c in e.get("agents", []):
             if callee_tool(c) in seen or c in {s["target"] for s in servers}:
-                raise CatalogError(f"{INVENTORY}: agent {n}: agents: {c!r}: its tool name or its name is also an MCP tool or server in tenants/contoso/tools")
+                raise CatalogError(f"{source(n, e)}: agents: {c!r}: its tool name or its name is also an MCP tool or server in tenants/contoso/tools")
     return servers
 
 
 def skill_tools(root, name):
-    """The tools a skill needs (its `tools` front matter, like an agent's inventory `tools`)."""
+    """The tools a skill needs (its `tools` front matter, like an agent's `tools`)."""
     tools = frontmatter(root / f"tenants/contoso/agents/skills/{name}/SKILL.md").get("tools", [])
     if not (isinstance(tools, list) and all(isinstance(x, str) and x for x in tools)):
         raise CatalogError(f"tenants/contoso/agents/skills/{name}/SKILL.md: tools must be a list of server targets or <target>:<tool>")
@@ -305,16 +306,16 @@ def skill_tools(root, name):
 def check_skill_roles(servers, inv, root):
     """A tool a hosted agent has, itself or through a skill, that it can never call (none of its roles
     can be carried) is an error."""
-    by_target, platform = {s["target"]: s for s in servers}, load_roles(root)
+    by_target = {s["target"]: s for s in servers}
     for name, e in inv["agents"].items():
         hosted = e.get("hosted") or {}
-        reachable = set(USER_GROUPS) | set(granted(platform, "agents", name)[1])
+        reachable = set(USER_GROUPS) | set(e.get("groups", []))
         refs = [(ref, "") for ref in e["tools"] if hosted] + [(ref, f"skill {k}: ") for k in e.get("skills", []) for ref in skill_tools(root, k)]
         for ref, via in refs:
             target, _, tool = ref.partition(":")
             for t in by_target[target]["tools"] if target in by_target else []:
                 if (not tool or t["name"] == tool) and not set(t["roles"]) & reachable:
-                    raise CatalogError(f"{INVENTORY}: agent {name}: {via}tool {t['name']} needs "
+                    raise CatalogError(f"{source(name, e)}: {via}tool {t['name']} needs "
                                        f"{' or '.join(t['roles'])}, which {name} can never carry")
 
 
@@ -325,15 +326,15 @@ def check_linked_accounts(servers, inv):
         if "hosted" not in e:
             continue
         need = sorted({linked(s) for s in servers if linked(s) and any(name in t["agents"] for t in s["tools"])})
-        have = (e["hosted"] or {}).get("linkedAccount") if isinstance(e["hosted"], dict) else None
+        have = e["hosted"].get("linkedAccount")
         if len(need) > 1:
-            raise CatalogError(f"{INVENTORY}: agent {name}: tools of {' and '.join(need)} linked accounts; an agent holds one")
+            raise CatalogError(f"{source(name, e)}: tools of {' and '.join(need)} linked accounts; an agent holds one")
         if need and have != need[0]:
-            raise CatalogError(f"{INVENTORY}: agent {name}: its {need[0]} tools need hosted linkedAccount: {need[0]}")
+            raise CatalogError(f"{source(name, e)}: its {need[0]} tools need linkedAccount: {need[0]}")
 
 
 def grant_tools(servers, agents):
-    """Sets each tool's `agents`: the agents whose inventory `tools` name its server or the tool itself
+    """Sets each tool's `agents`: the agents whose `tools` name its server or the tool itself
     (`<target>:<tool>`). An unknown server or tool is an error; a linkedAccount server's tool needs an agent."""
     by_target = {s["target"]: s for s in servers}
     for s in servers:
@@ -343,13 +344,13 @@ def grant_tools(servers, agents):
         for ref in e["tools"]:
             target, _, tool = ref.partition(":")
             if target not in by_target:
-                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: no server {target!r} in tenants/contoso/tools "
+                raise CatalogError(f"{source(name, e)}: tools: {ref!r}: no server {target!r} in tenants/contoso/tools "
                                    f"(servers: {', '.join(sorted(by_target))})")
             granted = [t for t in by_target[target]["tools"] if (t["name"] == tool if tool else not after_approval(t))]
             if tool and granted and after_approval(granted[0]):
-                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: only the workflow runner calls it (afterApproval)")
+                raise CatalogError(f"{source(name, e)}: tools: {ref!r}: only the workflow runner calls it (afterApproval)")
             if not granted:
-                raise CatalogError(f"{INVENTORY}: agent {name}: tools: {ref!r}: server {target} has no tool {tool!r}")
+                raise CatalogError(f"{source(name, e)}: tools: {ref!r}: server {target} has no tool {tool!r}")
             for t in granted:
                 if name not in t["agents"]:
                     t["agents"].append(name)
@@ -358,7 +359,7 @@ def grant_tools(servers, agents):
             bare = [t["name"] for t in s["tools"] if not t["agents"]]
             if bare:
                 raise CatalogError(f"tenants/contoso/tools/{s['file']}: tool {bare[0]}: auth {'linkedAccount' if linked(s) else 'service'} needs an agent "
-                                   f"with it in {INVENTORY} tools (only hosted agents may call it)")
+                                   f"with it in its tools (only hosted agents may call it)")
 
 
 def tools(servers):
@@ -525,78 +526,104 @@ def linked_accounts(servers):
     return out
 
 
+def agent_files(root=ROOT):
+    """{name: tenants/contoso/agents/<name>.yaml} of the hosted agents' files."""
+    return {f.stem: f for f in sorted((root / AGENTS).glob("*.yaml")) if f.name != pathlib.Path(INVENTORY).name}
+
+
+def source(name, e):
+    """The authored file (and entry) of an agent, for messages."""
+    return f"{INVENTORY}: agent {name}" if "manifest" in e else f"{AGENTS}/{name}.yaml"
+
+
+def load_agent(path, root=ROOT):
+    """One hosted agent's file -> its entry: the inventory fields, `groups`, `prompt`, tools, and its runtime
+    settings under `hosted`. Raises CatalogError naming the file."""
+    where = f"{AGENTS}/{path.name}"
+    e = read_yaml(path.read_text())
+    if not isinstance(e, dict):
+        raise CatalogError(f"{where}: not a mapping")
+    undocumented(root, "agent", e, where)
+    need, optional = AGENT_KEYS | {"groups", "model", "maxToolCalls", "tools", "prompt"}, {"linkedAccount", "skills", "agents"}
+    if set(e) - optional != need:
+        raise CatalogError(f"{where}: needs exactly {', '.join(sorted(need))} (optional: {', '.join(sorted(optional))})")
+    if not (isinstance(e["groups"], list) and e["groups"] and all(isinstance(g, str) and ROLE.match(g) for g in e["groups"])):
+        raise CatalogError(f"{where}: groups must list the IdP groups whose members may call it")
+    if not isinstance(e["prompt"], str) or not e["prompt"].strip():
+        raise CatalogError(f"{where}: no prompt")
+    return {**{k: v for k, v in e.items() if k not in HOSTED_KEYS}, "hosted": {k: e[k] for k in HOSTED_KEYS if k in e}}
+
+
 def load_inventory(root=ROOT):
-    """tenants/contoso/agents/inventory.yaml -> {"agents": {name: entry}, "skills": {name: entry}}, one entry per
-    tenants/contoso/agents/<name>.md and tenants/contoso/agents/skills/<name>/SKILL.md, each with an owner and a known tier.
-    A kagent agent has no catalog file: its entry's `manifest` is the file holding its Agent."""
+    """{"agents": {name: entry}, "skills": {name: entry}}: the hosted agents of tenants/contoso/agents/<name>.yaml
+    (`hosted` in their entry), and the kagent agents (`manifest`: the file holding the Agent) and skills
+    (tenants/contoso/agents/skills/<name>/SKILL.md) of inventory.yaml, each with an owner and a known tier."""
     path = root / INVENTORY
     if not path.is_file():
         raise CatalogError(f"{INVENTORY}: missing")
     data = read_yaml(path.read_text()) or {}
     if not isinstance(data, dict) or set(data) != {"agents", "skills"}:
         raise CatalogError(f"{INVENTORY}: needs exactly the keys agents and skills")
-    kagent = {n for n, e in (data["agents"] or {}).items() if isinstance(e, dict) and "manifest" in e}
-    found = {"agents": {f.stem for f in (root / "tenants/contoso/agents").glob("*.md")} | kagent,
-             "skills": {f.parent.name for f in (root / "tenants/contoso/agents/skills").glob("*/SKILL.md")}}
-    for kind, names in found.items():
-        entries = data[kind] or {}
-        for name in sorted(names - set(entries)):
-            raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name} has no entry")
-        for name in sorted(set(entries) - names):
-            raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name} has no catalog file")
-        keys = AGENT_KEYS if kind == "agents" else {"owner", "tier"}
+    kagent, skills = data["agents"] or {}, data["skills"] or {}
+    found = {f.parent.name for f in (root / AGENTS / "skills").glob("*/SKILL.md")}
+    for name in sorted(found - set(skills)):
+        raise CatalogError(f"{INVENTORY}: skill {name} has no entry")
+    for name in sorted(set(skills) - found):
+        raise CatalogError(f"{INVENTORY}: skill {name} has no catalog file")
+    for entries, kind, keys in ((kagent, "agent", AGENT_KEYS | {"manifest", "tools"}), (skills, "skill", {"owner", "tier"})):
         for name, e in entries.items():
-            undocumented(root, "inventory", e, f"{INVENTORY}: {kind[:-1]} {name}")
-            extra = {"manifest", "hosted", "tools", "skills", "agents"} if kind == "agents" else {"manifest", "hosted"}
-            if not isinstance(e, dict) or set(e) - extra != keys or (kind == "agents" and "tools" not in e):
-                raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: needs exactly {', '.join(sorted(keys | ({'tools'} if kind == 'agents' else set())))}")
-            if kind == "agents" and not (isinstance(e["tools"], list) and all(isinstance(x, str) and x for x in e["tools"])):
-                raise CatalogError(f"{INVENTORY}: agent {name}: tools must be a list of server targets or <target>:<tool>")
-            if kind == "agents" and "skills" in e:
-                if not (isinstance(e["skills"], list) and all(isinstance(x, str) for x in e["skills"])):
-                    raise CatalogError(f"{INVENTORY}: agent {name}: skills must be a list of skill names")
-                for k in e["skills"]:
-                    if k not in found["skills"]:
-                        raise CatalogError(f"{INVENTORY}: agent {name}: skill {k!r} has no tenants/contoso/agents/skills/{k}/SKILL.md")
-                if e["skills"] and "hosted" not in e:
-                    raise CatalogError(f"{INVENTORY}: agent {name}: skills need a hosted agent (it holds the prompt)")
-            if kind == "agents" and "agents" in e:
-                check_callees(name, e, entries)
-            if not isinstance(e["owner"], str) or not e["owner"].strip():
-                raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: no owner")
-            if e["tier"] not in TIERS:
-                raise CatalogError(f"{INVENTORY}: {kind[:-1]} {name}: tier {e['tier']!r} not in {sorted(TIERS)}")
-            if kind == "agents":
-                if not isinstance(e["purpose"], str) or not e["purpose"].strip():
-                    raise CatalogError(f"{INVENTORY}: agent {name}: no purpose")
-                if e["risk"] not in RISKS:
-                    raise CatalogError(f"{INVENTORY}: agent {name}: risk {e['risk']!r} not in {RISKS}")
-                if e["oversight"] not in OVERSIGHT:
-                    raise CatalogError(f"{INVENTORY}: agent {name}: oversight {e['oversight']!r} not in {OVERSIGHT}")
-                if type(e["reviewed"]) is not datetime.date:
-                    raise CatalogError(f"{INVENTORY}: agent {name}: reviewed {e['reviewed']!r} is not a YYYY-MM-DD date")
-            if "manifest" in e and kagent_agent(root, e["manifest"], name) is None:
-                raise CatalogError(f"{INVENTORY}: agent {name}: no kagent Agent {name} in {e['manifest']}")
-        data[kind] = entries
-    for f in sorted((root / "tenants/contoso/agents").glob("*.md")):
-        undocumented(root, "agent", frontmatter(f), f"tenants/contoso/agents/{f.name}")
-    for f in sorted((root / "tenants/contoso/agents/skills").glob("*/SKILL.md")):
-        undocumented(root, "skill", frontmatter(f), f"tenants/contoso/agents/skills/{f.parent.name}/SKILL.md")
-    return data
+            undocumented(root, "inventory", e, f"{INVENTORY}: {kind} {name}")
+            if not isinstance(e, dict) or set(e) != keys:
+                raise CatalogError(f"{INVENTORY}: {kind} {name}: needs exactly {', '.join(sorted(keys))}")
+            check_owner(f"{INVENTORY}: {kind} {name}", e)
+    hosted = {n: load_agent(f, root) for n, f in agent_files(root).items()}
+    for name in sorted(set(hosted) & set(kagent)):
+        raise CatalogError(f"{INVENTORY}: agent {name} is also {AGENTS}/{name}.yaml")
+    agents = {**hosted, **kagent}
+    for name, e in agents.items():
+        where = source(name, e)
+        check_owner(where, e)
+        if not (isinstance(e["tools"], list) and all(isinstance(x, str) and x for x in e["tools"])):
+            raise CatalogError(f"{where}: tools must be a list of server targets or <target>:<tool>")
+        if not (isinstance(e.get("skills", []), list) and all(isinstance(x, str) for x in e.get("skills", []))):
+            raise CatalogError(f"{where}: skills must be a list of skill names")
+        for k in e.get("skills", []):
+            if k not in found:
+                raise CatalogError(f"{where}: skill {k!r} has no {AGENTS}/skills/{k}/SKILL.md")
+        if "agents" in e:
+            check_callees(name, e, agents)
+        if not isinstance(e["purpose"], str) or not e["purpose"].strip():
+            raise CatalogError(f"{where}: no purpose")
+        if e["risk"] not in RISKS:
+            raise CatalogError(f"{where}: risk {e['risk']!r} not in {RISKS}")
+        if e["oversight"] not in OVERSIGHT:
+            raise CatalogError(f"{where}: oversight {e['oversight']!r} not in {OVERSIGHT}")
+        if type(e["reviewed"]) is not datetime.date:
+            raise CatalogError(f"{where}: reviewed {e['reviewed']!r} is not a YYYY-MM-DD date")
+        if "manifest" in e and kagent_agent(root, e["manifest"], name) is None:
+            raise CatalogError(f"{where}: no kagent Agent {name} in {e['manifest']}")
+    for f in sorted((root / AGENTS / "skills").glob("*/SKILL.md")):
+        undocumented(root, "skill", frontmatter(f), f"{AGENTS}/skills/{f.parent.name}/SKILL.md")
+    return {"agents": agents, "skills": skills}
+
+
+def check_owner(where, e):
+    if not isinstance(e["owner"], str) or not e["owner"].strip():
+        raise CatalogError(f"{where}: no owner")
+    if e["tier"] not in TIERS:
+        raise CatalogError(f"{where}: tier {e['tier']!r} not in {sorted(TIERS)}")
 
 
 def check_callees(name, e, entries):
     """An agent's `agents` are hosted agents it calls as tools: one level only, so no loops."""
-    where = f"{INVENTORY}: agent {name}: agents"
+    where = f"{source(name, e)}: agents"
     callees = e["agents"]
     if not (isinstance(callees, list) and callees and all(isinstance(x, str) for x in callees)) or len(set(callees)) != len(callees):
         raise CatalogError(f"{where}: must be a list of distinct agent names")
-    if "hosted" not in e:
-        raise CatalogError(f"{where}: only a hosted agent can call agents (it holds the user's token)")
     for c in callees:
         callee = entries.get(c)
         if c == name or callee is None or "hosted" not in callee:
-            raise CatalogError(f"{where}: {c!r} must be another hosted agent in the inventory")
+            raise CatalogError(f"{where}: {c!r} must be another hosted agent")
         if callee.get("agents"):
             raise CatalogError(f"{where}: {c!r} itself calls agents (one level only)")
         if f"ask_{c}".replace("-", "_") in {f"ask_{x}".replace("-", "_") for x in callees if x != c}:
@@ -612,7 +639,7 @@ def overdue(root=ROOT, today=None):
     """Agents whose last review is more than REVIEW_DAYS before today, as error lines."""
     today = today or datetime.date.today()
     return [f"agent {n}: reviewed {e['reviewed']}, over {REVIEW_DAYS} days ago: review its purpose, risk and "
-            f"oversight in {INVENTORY}" for n, e in sorted(load_inventory(root)["agents"].items())
+            f"oversight in {source(n, e).split(':')[0]}" for n, e in sorted(load_inventory(root)["agents"].items())
             if (today - e["reviewed"]).days > REVIEW_DAYS]
 
 
@@ -628,11 +655,6 @@ def kagent_agent(root, manifest, name):
 def frontmatter(path):
     m = re.match(r"^---\n(.*?)\n---\n", path.read_text(), re.S)
     return (read_yaml(m.group(1)) if m else None) or {}
-
-
-def agent_skills(root, name):
-    """The skills the agent lists in the inventory, in order."""
-    return list(load_inventory(root)["agents"][name].get("skills", []))
 
 
 def data_class(servers, agent):
@@ -664,8 +686,7 @@ def inventory(servers, root=ROOT):
             link, skills = f"../../{e['manifest']}", []
             model = f"kagent `{(kagent_agent(root, e['manifest'], name).get('spec', {}).get('declarative') or {}).get('modelConfig', '-')}`"
         else:
-            front = frontmatter(root / f"tenants/contoso/agents/{name}.md")
-            link, skills, model = f"../../tenants/contoso/agents/{name}.md", agent_skills(root, name), f"`{front.get('model', '-')}`"
+            link, skills, model = f"../../{AGENTS}/{name}.yaml", e.get("skills", []), f"`lab/{name}`"
         for k in skills:
             users.setdefault(k, []).append(name)
         srv = [s["title"] for s in servers if any(name in t.get("agents", []) for t in s["tools"])]
@@ -687,13 +708,12 @@ def portal(servers, root=ROOT):
                 else f"the user's linked {a['linkedAccount']} token" if "linkedAccount" in a
                 else f"its own Secret {a['service']['name']}" if "service" in a
                 else f"Secret {a['secret']['name']}")
-    roles = load_roles(root)
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
                                     **({"afterApproval": True} if after_approval(t) else {})} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
-                           **({"hosted": {**e["hosted"], "groups": granted(roles, "agents", n)[1], "skills": agent_skills(root, n), "agents": e.get("agents", [])}}
+                           **({"hosted": {**e["hosted"], "groups": e["groups"], "skills": e.get("skills", []), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}
                        for n, e in sorted(load_inventory(root)["agents"].items())}}
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
@@ -724,8 +744,6 @@ def outputs(servers, root=ROOT):
     for a in agents:
         if a in manifests:
             blocks[manifests[a]] = [f"- {t['name']}" for t in tools(servers) if a in t.get("agents", [])]
-        elif not (root / f"tenants/contoso/agents/{a}.md").is_file():
-            raise CatalogError(f"tenants/contoso/tools: agent {a!r} has no tenants/contoso/agents/{a}.md")
     out = {p: replace_block((root / p).read_text(), lines, p) for p, lines in blocks.items()}
     return {**out, PORTAL: portal(servers, root)}
 

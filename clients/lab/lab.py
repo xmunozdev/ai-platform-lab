@@ -39,9 +39,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
 VERSION_FILE = REPO / "clients/opencode/VERSION"
-AGENTS = REPO / "tenants/contoso/agents"  # with skills/
+AGENTS = REPO / "clients/opencode/agents"  # generated from the catalog
+SKILLS = REPO / "tenants/contoso/agents/skills"
 # Folders our links point to in any checkout, the older layout too: only those links are ours to relink or remove.
-OURS = (("contoso", "agents"), ("contoso", "agents", "skills"), ("catalog", "agents"), ("catalog", "skills"))
+OURS = (("clients", "opencode", "agents"), ("contoso", "agents"), ("contoso", "agents", "skills"), ("catalog", "agents"), ("catalog", "skills"))
 MODELS = ("coder", "fast", "judge")
 FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak NodePort
 DEFAULTS = {
@@ -168,7 +169,7 @@ def add_bashrc_line() -> str:
 def catalog_links() -> list[tuple[Path, Path]]:
     """(source in the repo, link in OpenCode's global config) for each catalog agent and skill."""
     agents = sorted(AGENTS.glob("*.md"))
-    skills = sorted(d.parent for d in (AGENTS / "skills").glob("*/SKILL.md"))
+    skills = sorted(d.parent for d in SKILLS.glob("*/SKILL.md"))
     return ([(a, oc_dir() / "agents" / a.name) for a in agents]
             + [(d, oc_dir() / "skills" / d.name) for d in skills])
 
