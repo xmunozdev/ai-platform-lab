@@ -652,6 +652,9 @@ def fmt(mi):
     return f"{mi / 1024:.2f} GiB" if mi >= 1024 else f"{mi:.0f} MiB"
 
 
+CELLS_ROW = re.compile(r"\| (infra|platform|tenants)/")  # a component's row in that table
+
+
 def doc_resources(text, deployments):
     """docs/architecture.md with each new hosted agent's memory cell in the hosted-agents row of the
     Resources table, and that row's and the total's limits recomputed as scripts/lib/doc_tables.py does.
@@ -671,7 +674,7 @@ def doc_resources(text, deployments):
     lines[rows[0]] = f"| platform/hosted-agents | {', '.join(f'{n} {r}/{l}' for n, (r, l) in sorted(cells.items()))} | {fmt(lim)} |"
     others = 0.0
     for l in lines[start:total[0]]:
-        if l.startswith("| platform/") and not l.startswith("| platform/hosted-agents"):
+        if CELLS_ROW.match(l) and not l.startswith("| platform/hosted-agents |"):
             others += sum(mib(m["lim"]) for m in map(CELL.match, l.split("|")[2].strip().split(", "))
                           if m and not m["job"])
     lines[total[0]] = f"| **All** (excl. Jobs) | | **{fmt(others + lim)}** |"

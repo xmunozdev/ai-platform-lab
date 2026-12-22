@@ -228,14 +228,14 @@ Provider model IDs: `platform/agentgateway/manifests/models.yaml`.
 | platform/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/guardrails | – | `python:3.13.18-slim` |
 | platform/hosted-agents | – | `python:3.13.18-slim` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.22`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.23`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/kagent-crds | `kagent-crds` 0.10.7 | – |
 | platform/kagent | `kagent` 0.10.7 | `docker.io/library/postgres:18.6-alpine3.23`, `ghcr.io/kagent-dev/kagent/controller:0.10.7` |
 | platform/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
-| platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.0`, `searxng/searxng:2026.11.9-57ff753ad` |
+| platform/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.1`, `searxng/searxng:2026.11.9-57ff753ad` |
 | tenants/contoso/agents/jira-digest | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | tenants/contoso/systems/contoso-hr | – | `ghcr.io/xmunozdev/contoso-hr:0.4.1` |
 | tenants/contoso/tools/penpot-mcp | – | `ghcr.io/xmunozdev/penpot-mcp:0.1.1` |

@@ -5,7 +5,8 @@ checkout. install.sh puts them in ConfigMap api-mock-repo."""
 import base64, glob, hashlib, json, os, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
-FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/agents/**/*",
+FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/agents/*.*", "tenants/contoso/agents/prompts/*",
+         "tenants/contoso/agents/skills/*/*", "tenants/contoso/agents/*/manifests/agent.yaml",
          "tenants/contoso/tools/*.yaml", "tenants/contoso/workflows/*", "platform/mcp-gateway/manifests/*.yaml",
          "platform/hub-portal/manifests/catalog.json",
          "platform/agentgateway/manifests/agent-budget.yaml",

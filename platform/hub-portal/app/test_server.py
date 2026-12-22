@@ -381,7 +381,8 @@ class BuildAgent(unittest.TestCase):
         self.repo[changes.DOC] = ("<!-- generated:resources -->\n| Component | Containers | Limits total |\n|---|---|---|\n"
                                   "| platform/hosted-agents | helper 32Mi/96Mi | 96 MiB |\n"
                                   "| platform/other | a 1Gi/1Gi, b 8Mi/8Mi (Job) | 1.00 GiB |\n"
-                                  "| **All** (excl. Jobs) | | **1.09 GiB** |\n<!-- /generated -->\n")
+                                  "| tenants/contoso/tools/t | t 64Mi/128Mi | 128 MiB |\n"
+                                  "| **All** (excl. Jobs) | | **1.22 GiB** |\n<!-- /generated -->\n")
         root = self.tree()
         self.repo.update(changes.mcp.outputs(changes.mcp.load_all(root), root))
         self.repo.update(changes.hosted.outputs(self.tree()))
@@ -442,7 +443,7 @@ class BuildAgent(unittest.TestCase):
             "platform/hosted-agents/manifests/hr-helper.json", "platform/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
         self.assertIn("| platform/hosted-agents | helper 32Mi/96Mi, hr-helper 32Mi/96Mi | 192 MiB |", files[changes.DOC])
-        self.assertIn("| **All** (excl. Jobs) | | **1.19 GiB** |", files[changes.DOC])
+        self.assertIn("| **All** (excl. Jobs) | | **1.31 GiB** |", files[changes.DOC])
         self.assertIn("hosted: {model: fast, maxToolCalls: 6}", files["tenants/contoso/agents/inventory.yaml"])
         self.assertIn("hr-partner:\n    groups: [hr]\n    tools: []\n    agents: [hr-helper]", files[changes.mcp.ROLES])
         self.assertIn("agents: [helper]", files["tenants/contoso/agents/inventory.yaml"])
