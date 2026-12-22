@@ -146,8 +146,8 @@ s.denial("through code.lab, Open WebUI's password sign-in and sign-up are refuse
 code, d = api("GET", "/api/models", token)
 _, cfg = api("GET", "/api/config", token)
 # Every hosted agent (platform/agent-runtime/hosted-agents, one <name>.json each) is a model too.
-HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "agent-runtime", "hosted-agents", "manifests")) if f.endswith(".json")}
-WF_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "tenants", "contoso", "workflows")
+HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "agent-runtime", "hosted-agents", "manifests")) if f.endswith(".json")}  # slice-ok: generated, one per hosted agent
+WF_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "tenants", "contoso", "workflows")  # slice-ok: the names a deployed tenant adds to the menu
 # Only a chat workflow is a chat model: a timer's or a webhook's runs as the runner's client.
 HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(WF_DIR) if f.endswith(".yaml") and re.search(r"^trigger: chat\s*$", open(os.path.join(WF_DIR, f)).read(), re.M)}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]

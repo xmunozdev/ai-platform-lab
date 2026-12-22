@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]
-REALM = REPO / "platform/identity/keycloak/manifests/realms/contoso.json"
+REALM = REPO / "platform/identity/keycloak/manifests/realms/contoso.json"  # slice-ok: the eval clients' roles, on the runner
 # One cheap read call per MCP target: (tool, arguments). The VM runs main's allowlist, so a probe
 # must be a tool main already allows: a PR that adds the tool can't probe it.
 PROBES = {

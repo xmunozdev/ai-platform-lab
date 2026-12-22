@@ -113,8 +113,8 @@ s.denial("a pod in tools can't reach the proxy", control="route not found" in ou
 code, d = s.curl(client, GW + "/v1/models", "-H", f"authorization: Bearer {ct.token()}")
 d = jload(d, {}) or {}
 # The hosted agents (platform/agent-runtime/hosted-agents, one <name>.json each) are listed too where deployed.
-HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "agent-runtime", "hosted-agents", "manifests")) if f.endswith(".json")}
-HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "..", "tenants", "contoso", "workflows")) if f.endswith(".yaml")}
+HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "agent-runtime", "hosted-agents", "manifests")) if f.endswith(".json")}  # slice-ok: generated, one per hosted agent
+HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "..", "tenants", "contoso", "workflows")) if f.endswith(".yaml")}  # slice-ok: the names a deployed tenant adds to /v1/models
 s.check("GET /v1/models lists the aliases coder, fast and judge and no concrete model",
         {m["id"] for m in d.get("data", [])} - HOSTED == {"coder", "fast", "judge"}, str(d)[:160])
 jbody = {"model": "fast", "max_tokens": 16, "messages": [{"role": "user", "content": "ok"}]}
