@@ -2,7 +2,7 @@
 
 The lab's public home (ADR 0034): every site with its link, what it is, its enterprise equivalent
 and who can open it, and each contoso user with their roles and the sites and MCP tools those
-roles open. Like an intranet apps page. One static page; no login. Deps: `platform/public-gateway`.
+roles open. Like an intranet apps page. One static page; no login. Deps: `platform/edge/public-gateway`.
 
 ## Keeping it updated
 
@@ -13,7 +13,7 @@ python3 platform/landing/gen.py
 ```
 
 Sources: `sites.yaml` (hand-edited: the sites and their access), realm `contoso`'s people and roles
-(`platform/keycloak/manifests/realms/contoso.json`) and the MCP catalog (`tenants/contoso/tools/*.yaml`).
+(`platform/identity/keycloak/manifests/realms/contoso.json`) and the MCP catalog (`tenants/contoso/tools/*.yaml`).
 `scripts/check.sh` (unit tests, `test_gen.py`) fails when the page is stale, when a public-gateway
 HTTPRoute serves a hostname `sites.yaml` doesn't list, or when a site names an unknown role. A new
 public site: add its route, its entry in `sites.yaml`, re-run the generator.

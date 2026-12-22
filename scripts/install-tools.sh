@@ -17,7 +17,7 @@ GITLEAKS_VERSION=8.28.0
 GITLEAKS_SHA256=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
 SHELLCHECK_VERSION=v0.11.0
 SHELLCHECK_SHA256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 # no upstream checksum file; pinned on first download
-FLUX_VERSION=v2.10.0 # same as platform/flux/manifests/gotk-components.yaml
+FLUX_VERSION=v2.10.0 # same as platform/delivery/flux/manifests/gotk-components.yaml
 FLUX_SHA256=208dd7012c04fedeed5b2d0b6e63df3b15b1c34a381527811685c098bc9f8659
 PYYAML_VERSION=6.0.3
 

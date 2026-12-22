@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 HR = REPO / "tenants/contoso/systems/fake-contoso/hr"
-REALM = REPO / "platform/keycloak/manifests/realms/contoso.json"
+REALM = REPO / "platform/identity/keycloak/manifests/realms/contoso.json"
 TOOL = {"salary_bands": "get_salary_bands", "team_absences": "get_team_absences", "my_absences": "get_my_absences"}
 LAPTOP_USER = {"employee": "marta", "hr": "ana"}  # as run.py
 

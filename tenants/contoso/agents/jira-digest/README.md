@@ -32,7 +32,7 @@ identity, like a Foundry agent with a managed identity and an app role. Deps: `k
   spends ~60 of the agent's tokens (refill 15 an hour): `e2e.sh --reuse` drains it after ~5 runs.
 
 **Secret** (owner, ns `agents`): `jira-digest-agent-client` (`client-secret`), the same value as
-in `identity` (steps: `platform/keycloak/README.md`).
+in `identity` (steps: `platform/identity/keycloak/README.md`).
 
 Docs: https://kagent.dev/docs/kagent (0.10.x); `RemoteMCPServer`: kagent-crds 0.10.7 CRD;
 njs `ngx.fetch`: https://nginx.org/en/docs/njs/reference.html

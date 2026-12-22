@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "agentgateway: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "agentgateway: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: fake provider Secrets and the mock first; the e2e overlay points each concrete model's
 # baseURL at the mock.
 if [[ "$LAB_ENV" == e2e ]]; then

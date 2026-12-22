@@ -11,7 +11,7 @@ Create ONE issue `Check-in: week of <Monday>` (label `checkin`); close last week
 Data from GitHub, not memory. Body ≤ 20 lines, phone-readable:
 
 1. **Shipped:** PRs merged in 7 days (title + link), deploy status. 🔧 on those touching
-   `infra/`, `platform/keycloak/`, NetworkPolicies or RBAC (auto-merged without the owner).
+   `infra/`, `platform/identity/keycloak/`, NetworkPolicies or RBAC (auto-merged without the owner).
 2. **Waiting on you:** `needs-human` PRs, `human-task` and `blocked` issues (one line each).
 3. **Next:** `ready` count, next 3, current phase and % closed.
 4. **Lessons added:** one line each for rules added this week to Gotchas, skills or

@@ -9,8 +9,8 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 namespaces, RBAC, open policies, no Secret values, Openrouter `:free` and last in failover,
 realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 `scripts/lib/flux_check.py`). Copy an existing component of the same shape: chart →
-`platform/observability`; manifests → `platform/open-webui`; controller-created workload →
-`platform/public-gateway`.
+`platform/observability/observability`; manifests → `platform/open-webui`; controller-created workload →
+`platform/edge/public-gateway`.
 
 ## Layout
 
@@ -40,7 +40,7 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 ## smoke.py
 
 - Python 3, standard library, on `scripts/lib/smoke.py` (copy a small one, e.g.
-  `platform/cert-manager/smoke.py`): `s.probe(...)` + `s.ready(...)` for settled probe pods,
+  `platform/edge/cert-manager/smoke.py`): `s.probe(...)` + `s.ready(...)` for settled probe pods,
   `s.check(what, cond, why)`, `s.denial(what, control=..., blocked=...)` (control fails → SKIP,
   never ok), `s.internet(...)`, `Contoso` for realm contoso tokens, `Browser` for the public
   path, `s.flux_ready()`, `s.done()`. Runs on k3d only (e2e); there is no VM branch.

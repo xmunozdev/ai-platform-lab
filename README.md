@@ -44,7 +44,7 @@ and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tun
 
 **Traces and metrics:** Grafana Cloud → Tempo `service.name = lab-gateway`; filter on
 `agw.ai.original_model`. Audit records (one per gateway call, ~14 days): dashboard "Agent activity"
-(import `platform/observability/dashboards/agent-activity.json`) or Explore → Logs, filter on `sub`,
+(import `platform/observability/observability/dashboards/agent-activity.json`) or Explore → Logs, filter on `sub`,
 `agent`, `tool`, `decision`.
 
 **Evals:** `python3 tenants/contoso/evals/jira-scout/run.py --show`, `tenants/contoso/evals/web-research/run.py` or

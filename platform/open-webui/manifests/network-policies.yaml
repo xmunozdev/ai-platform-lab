@@ -42,7 +42,7 @@ spec:
         - podSelector: {matchLabels: {app: open-webui}}
       ports: [{port: 8080, protocol: TCP}]
 ---
-# The public-gateway proxy may send to Open WebUI (its own policy, platform/public-gateway, allows
+# The public-gateway proxy may send to Open WebUI (its own policy, platform/edge/public-gateway, allows
 # Keycloak and the solvers; policies add up). Shipped here so the edge gains this path only with
 # the route.
 apiVersion: networking.k8s.io/v1

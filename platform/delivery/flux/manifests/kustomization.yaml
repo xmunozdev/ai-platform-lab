@@ -1,0 +1,102 @@
+# Flux v2.10.0, source + kustomize + helm controllers (ADR 0021). gotk-components.yaml is
+# the untouched `flux install --export` output (README: "Upgrade"); every lab change is a patch here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flux-system
+resources: [gotk-components.yaml, network-policies.yaml]
+patches:
+  # infra/k3s owns the namespace (PSA baseline, LimitRange, quota, default-deny).
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata: {name: flux-system}
+  # Upstream opens all egress (allow-egress) and metrics/webhooks to every namespace; our own
+  # policies in network-policies.yaml replace them.
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: allow-egress, namespace: flux-system}
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: allow-scraping, namespace: flux-system}
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: allow-webhooks, namespace: flux-system}
+  # Never prune the CRDs: deleting one deletes every object of that kind (ADR 0021).
+  - target: {kind: CustomResourceDefinition}
+    patch: |-
+      - op: add
+        path: /metadata/annotations/kustomize.toolkit.fluxcd.io~1prune
+        value: disabled
+  # Take over the fields install.sh applied under its own manager. kustomize-controller
+  # removes only kubectl's managers by default; a lab-* manager left as co-owner would keep a
+  # field Git no longer has. One flag per component as it moves to Flux; not
+  # lab-flux, which platform/delivery/flux/install.sh applies with --force-conflicts when it bootstraps
+  # Flux (a new VM, or flux-system not Ready), and e2e's flux_apply uses for Flux objects.
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-infra-k3s
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-agentgateway-crds
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-cert-manager
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-observability
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-agentgateway
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-mcp-gateway
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-keycloak
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-public-gateway
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --override-manager=lab-open-webui
+  # A ${var} with no value fails the build (Kustomization not Ready, message names it)
+  # instead of becoming "" (the default): a lab-settings without its key must never apply.
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --feature-gates=StrictPostBuildSubstitutions=true
+  # No OCI digest appended to the chart version (1.7.0+f720023a133a). Releases keep the
+  # chart version `helm upgrade --install` recorded, so smokes and `helm list` read the pin. Tags
+  # are pinned and immutable in practice; a re-pushed tag with the same version is not upgraded.
+  - target: {kind: Deployment, name: helm-controller}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --feature-gates=DisableChartDigestTracking=true
+  # Upstream asks 1Gi limits per controller; sized from k3d (README: Resources). GOMEMLIMIT
+  # follows the limit (upstream env from limits.memory).
+  - target: {kind: Deployment, name: source-controller}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: 500m, memory: 256Mi}}
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value: {requests: {cpu: 50m, memory: 96Mi}, limits: {cpu: "1", memory: 384Mi}}
+  - target: {kind: Deployment, name: helm-controller}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value: {requests: {cpu: 50m, memory: 64Mi}, limits: {cpu: "1", memory: 384Mi}}

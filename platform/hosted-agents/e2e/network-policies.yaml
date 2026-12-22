@@ -13,7 +13,7 @@ spec:
       ports: [{port: 8080, protocol: TCP}]
 ---
 # e2e only: a platform probe with the public-gateway proxy's label (lab-gateway admits it on
-# listener eval), standing in for auth.lab/eval without needing platform/public-gateway.
+# listener eval), standing in for auth.lab/eval without needing platform/edge/public-gateway.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: smoke-contoso-assistant-eval, namespace: platform}

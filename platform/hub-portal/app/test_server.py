@@ -259,7 +259,7 @@ REPO = {  # the files of main a change reads: a one-server catalog with its gene
     "platform/catalog/schema.yaml": SCHEMA,
     "platform/catalog/README.md": M.replace("#", "<!--"),
     "platform/hub-portal/manifests/catalog.json": "{}\n",
-    "platform/keycloak/manifests/realms/contoso.json": json.dumps({
+    "platform/identity/keycloak/manifests/realms/contoso.json": json.dumps({
         "roles": {"realm": []}, "groups": [{"name": "employee"}, {"name": "hr"}],
         "users": [{"username": "luis"}, {"username": "marta"},
                   {"username": "service-account-helper", "serviceAccountClientId": "helper"}]}),
@@ -370,7 +370,7 @@ class BuildAgent(unittest.TestCase):
             "skills:\n", "  coder: {owner: it, tier: internal, purpose: Code, tools: [gh, gl], risk: minimal,"
             " oversight: human-in-the-loop, reviewed: 2026-12-10}\nskills:\n")
         self.repo["tenants/contoso/agents/coder.md"] = "---\nmodel: lab/fast\n---\n"
-        self.repo["platform/keycloak/manifests/realms/contoso.json"] = json.dumps({
+        self.repo["platform/identity/keycloak/manifests/realms/contoso.json"] = json.dumps({
             "roles": {"realm": []}, "groups": [{"name": "employee"}, {"name": "hr"}, {"name": "developer"}],
             "identityProviders": [{"alias": "kubernetes"}, {"alias": "github"}, {"alias": "gitlab"}],
             "clients": [{"clientId": "lab-gateway-exchange"}],

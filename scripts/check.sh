@@ -43,8 +43,8 @@ renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, f
 step "CRD schemas from pinned charts"
 scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/agentgateway-crds"
-scripts/render.sh platform/flux vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
-  fail "CRD schemas from platform/flux"
+scripts/render.sh platform/delivery/flux vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
+  fail "CRD schemas from platform/delivery/flux"
 kubeconform_args=(-strict -summary -ignore-missing-schemas
   -schema-location default
   -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
@@ -85,7 +85,7 @@ python3 scripts/lib/flow_matrix.py "$renders" docs/flows.yaml || fail "flow matr
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
 step "clusters/vm (Flux root)"
 if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
-  python3 scripts/policy.py --env vm --exemptions platform/flux/policy-exemptions <<<"$rendered" ||
+  python3 scripts/policy.py --env vm --exemptions platform/delivery/flux/policy-exemptions <<<"$rendered" ||
     fail "clusters/vm: policy"  # the root renders Flux itself
   kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
     -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
@@ -101,7 +101,7 @@ python3 scripts/lib/flux_check.py || fail "Flux rules (scripts/lib/flux_check.py
 # Flux is the only delivery path on the VM (ADR 0021): an unlisted component would never be
 # applied there. Every component goes through Flux.
 for c in $(list_components); do
-  [[ "$c" == platform/flux || "$c" == scripts/tests/fixtures/* ]] && continue
+  [[ "$c" == platform/delivery/flux || "$c" == scripts/tests/fixtures/* ]] && continue
   grep -qxF "  - ../../../$c/flux" clusters/vm/components/kustomization.yaml ||
     fail "$c: not in clusters/vm/components (nothing would apply it on the VM)"
 done
@@ -117,15 +117,15 @@ for c in $(list_components); do
   done
 done
 
-# platform/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI;
+# platform/delivery/flux/manifests/gotk-components.yaml is the untouched export of the pinned CLI;
 # lab changes are kustomize patches. The CLI embeds the manifests, so this runs offline.
-step "platform/flux export matches flux $(flux --version 2>/dev/null | awk '{print $3}')"
-gotk=platform/flux/manifests/gotk-components.yaml
+step "platform/delivery/flux export matches flux $(flux --version 2>/dev/null | awk '{print $3}')"
+gotk=platform/delivery/flux/manifests/gotk-components.yaml
 want_flux="$(sed -n 's/^# Flux Version: v//p' "$gotk")"
 if [[ "$(flux --version 2>/dev/null)" != "flux version $want_flux" ]]; then
   fail "flux CLI is not $want_flux (scripts/install-tools.sh)"
 elif ! diff -q <(flux install --export --components="$(sed -n 's/^# Components: //p' "$gotk")") "$gotk" >/dev/null; then
-  fail "$gotk differs from 'flux install --export' (regenerate it, platform/flux/README.md)"
+  fail "$gotk differs from 'flux install --export' (regenerate it, platform/delivery/flux/README.md)"
 else echo "unchanged"; fi
 
 # Versions and resources in docs/architecture.md come from the renders; a stale table fails CI,

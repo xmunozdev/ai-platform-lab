@@ -18,9 +18,9 @@ spec = importlib.util.spec_from_file_location("catalog_hosted", ROOT / "platform
 hosted = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hosted)
 mcp = sys.modules["mcp"]
-KEYCLOAK = ["platform/keycloak/manifests/realms", "platform/keycloak/manifests/keycloak.yaml",
-            "platform/keycloak/manifests/realm-reconcile.yaml", "platform/keycloak/check-secrets.sh",
-            "platform/keycloak/e2e/secrets.yaml", hosted.MODELS,
+KEYCLOAK = ["platform/identity/keycloak/manifests/realms", "platform/identity/keycloak/manifests/keycloak.yaml",
+            "platform/identity/keycloak/manifests/realm-reconcile.yaml", "platform/identity/keycloak/check-secrets.sh",
+            "platform/identity/keycloak/e2e/secrets.yaml", hosted.MODELS,
             hosted.CHAT_MODELS]
 ENTRY = """  hr-helper:
     owner: hr-platform
@@ -94,8 +94,8 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertIn("hr-helper", [m["client"] for m in realm["scopeMappings"]])
         self.assertEqual(clients["contoso-assistant"],
                          next(c for c in before["clients"] if c["clientId"] == "contoso-assistant"))
-        for rel in ("platform/keycloak/manifests/keycloak.yaml", "platform/keycloak/manifests/realm-reconcile.yaml",
-                    "platform/keycloak/check-secrets.sh", "platform/keycloak/e2e/secrets.yaml"):
+        for rel in ("platform/identity/keycloak/manifests/keycloak.yaml", "platform/identity/keycloak/manifests/realm-reconcile.yaml",
+                    "platform/identity/keycloak/check-secrets.sh", "platform/identity/keycloak/e2e/secrets.yaml"):
             self.assertNotIn("hr-helper", (self.tmp / rel).read_text().lower().replace("_", "-"), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
 

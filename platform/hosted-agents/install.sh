@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "hosted-agents: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "hosted-agents: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: the smoke's outsider policy, and a generated signing key for the webhook workflow (kept across --reuse; never printed).
 if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-hosted-agents -f e2e/network-policies.yaml >/dev/null

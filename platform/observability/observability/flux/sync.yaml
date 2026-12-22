@@ -1,0 +1,15 @@
+# Applies release/: the NetworkPolicies and ReferenceGrant (manifests/) and the HelmRelease of the
+# collector. wait: Ready only once the HelmRelease is Ready (the collector Deployment is up).
+# Orphan: removing this object never uninstalls the collector.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: observability}
+spec:
+  dependsOn: [{name: infra-k3s}, {name: agentgateway-crds}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/observability/observability/flux/release
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 6m

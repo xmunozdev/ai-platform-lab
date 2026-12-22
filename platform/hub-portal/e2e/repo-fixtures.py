@@ -11,7 +11,7 @@ FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/ag
          "platform/hub-portal/manifests/catalog.json",
          "platform/agentgateway/manifests/agent-budget.yaml",
          "platform/agentgateway/manifests/models.yaml",
-         "platform/keycloak/manifests/realms/contoso.json", "platform/hosted-agents/manifests/*.*", "platform/hosted-agents/manifests/workflows/*",
+         "platform/identity/keycloak/manifests/realms/contoso.json", "platform/hosted-agents/manifests/*.*", "platform/hosted-agents/manifests/workflows/*",
          "platform/open-webui/manifests/models.json", "docs/architecture.md")
 out, tree = sys.argv[1], []
 for path in sorted({p for g in FILES for p in glob.glob(g, root_dir=ROOT, recursive=True)}):

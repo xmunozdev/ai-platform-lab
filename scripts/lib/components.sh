@@ -115,21 +115,21 @@ flux_managed() {
   [[ -f "$f" ]] && sed 's/#.*//' "$f" | grep -qE "^[[:space:]]*-[[:space:]]*\.\./\.\./\.\./${c//./\\.}/flux/?[[:space:]]*$"
 }
 
-# resolve_order, but when a Flux-managed component is in the set, platform/flux comes right
+# resolve_order, but when a Flux-managed component is in the set, platform/delivery/flux comes right
 # after infra/k3s: Flux must exist before anything it applies, and infra/k3s must exist
 # before Flux (namespace flux-system).
 flux_order() {
   local c
   for c in $(resolve_order "$@"); do
-    if flux_managed "$c" && [[ -f "$LAB_ROOT/platform/flux/install.sh" ]]; then
-      resolve_order platform/flux "$@"; return
+    if flux_managed "$c" && [[ -f "$LAB_ROOT/platform/delivery/flux/install.sh" ]]; then
+      resolve_order platform/delivery/flux "$@"; return
     fi
   done
   resolve_order "$@"
 }
 
 # install_all <logdir> <components...> (install order): runs each install.sh. infra/k3s and
-# platform/flux at the head go one at a time; then each component starts once its deps in this
+# platform/delivery/flux at the head go one at a time; then each component starts once its deps in this
 # run are installed, up to E2E_JOBS (default 4) at once. Each install's output is printed in one
 # block when it ends; the first failure stops the others (and what they started).
 # kill_tree <pid>: the process and everything it started.
@@ -144,7 +144,7 @@ install_all() {
   local -A run=() began=()
   shift
   declare -F log >/dev/null || log() { printf '%s\n' "$*"; }
-  while (($#)) && [[ "$1" == infra/k3s || "$1" == platform/flux ]]; do
+  while (($#)) && [[ "$1" == infra/k3s || "$1" == platform/delivery/flux ]]; do
     log "install $1"
     "./$1/install.sh" || return 1
     shift

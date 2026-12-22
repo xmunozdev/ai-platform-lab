@@ -77,7 +77,7 @@ EDGE = "edge-check.yml"  # the Edge check workflow
 RUNS = os.environ.get("WORKFLOW_RUNS", "http://workflows.agents.svc.cluster.local:8081/runs")  # the runner's history (all users')
 BUDGET = "/apis/agentgateway.dev/v1alpha1/namespaces/platform/agentgatewaypolicies/lab-gateway-agent-budget"
 
-REALM = "platform/keycloak/manifests/realms/contoso.json"  # users and their groups
+REALM = "platform/identity/keycloak/manifests/realms/contoso.json"  # users and their groups
 MODELS_FILE = "platform/agentgateway/manifests/models.yaml"  # model aliases and their failover chains
 MACHINE = "service-account-"  # Keycloak's username prefix of a client's (machine) identity
 SECTIONS = (("/", "Agents"), ("/skills", "Skills"), ("/mcp", "MCP servers"), ("/models", "Models"), ("/users", "Users"),

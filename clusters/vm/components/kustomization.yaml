@@ -6,14 +6,14 @@ kind: Kustomization
 resources:
   - ../../../infra/k3s/flux
   - ../../../platform/agentgateway-crds/flux
-  - ../../../platform/cert-manager/flux
-  - ../../../platform/observability/flux
+  - ../../../platform/edge/cert-manager/flux
+  - ../../../platform/observability/observability/flux
   - ../../../platform/guardrails/flux
   - ../../../platform/agentgateway/flux
   - ../../../platform/mcp-gateway/flux
-  - ../../../platform/keycloak/flux
+  - ../../../platform/identity/keycloak/flux
   - ../../../platform/open-webui/flux
-  - ../../../platform/public-gateway/flux
+  - ../../../platform/edge/public-gateway/flux
   - ../../../tenants/contoso/systems/contoso-hr/flux
   - ../../../platform/web-search/flux
   - ../../../tenants/contoso/tools/penpot-mcp/flux

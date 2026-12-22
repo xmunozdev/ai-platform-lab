@@ -1,5 +1,5 @@
 # Traces, audit records and the metrics' caller labels (ADRs 0014, 0036). Traces: every request on lab-gateway gets a
-# span, exported over OTLP gRPC to the collector in observability (ReferenceGrant there: platform/observability/manifests). 100%
+# span, exported over OTLP gRPC to the collector in observability (ReferenceGrant there: platform/observability/observability/manifests). 100%
 # sampling (owner decision): lab volume is tiny. Metadata only: v1.8.1 adds prompt or response
 # text only through CEL attributes (smoke proves none leaks); the one we add is the caller's
 # pseudonymous id. Two default attributes can carry upstream or client text, and v1.8.1's standard

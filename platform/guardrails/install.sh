@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "guardrails: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "guardrails: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: the smoke's control pod policy (e2e/) first.
 if [[ "$LAB_ENV" == e2e ]]; then
   kubectl --context "$KUBE_CONTEXT" apply --server-side --field-manager=lab-guardrails -k e2e/ >/dev/null
