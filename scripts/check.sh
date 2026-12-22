@@ -41,8 +41,8 @@ crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
 renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py and flow_matrix.py
 step "CRD schemas from pinned charts"
-scripts/render.sh platform/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
-  fail "CRD schemas from platform/agentgateway-crds"
+scripts/render.sh platform/ai-gateway/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
+  fail "CRD schemas from platform/ai-gateway/agentgateway-crds"
 scripts/render.sh platform/delivery/flux vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
   fail "CRD schemas from platform/delivery/flux"
 kubeconform_args=(-strict -summary -ignore-missing-schemas

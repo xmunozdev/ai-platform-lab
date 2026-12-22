@@ -1,4 +1,4 @@
-# workflows (platform/hosted-agents, ADR 0042): the workflow runner's own MCP endpoint in namespace agents. The
+# workflows (platform/agent-runtime/hosted-agents, ADR 0042): the workflow runner's own MCP endpoint in namespace agents. The
 # gateway exchanges the user's token for one with aud workflows; the runner checks it with Keycloak and decides
 # by the person's roles and the run's requester. No agent lists this server: a person decides, an agent never does.
 # Edit this file, then run `python3 platform/catalog/mcp.py`.

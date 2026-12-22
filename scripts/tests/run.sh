@@ -342,8 +342,8 @@ else fail "firewall: active but a rule failed -> non-zero, names the step" "$fwo
 # shellcheck disable=SC2016 # literal $HERE in bootstrap-vm.sh
 grep -q '"$HERE/firewall.sh"' deploy/bootstrap-vm.sh && ! grep -qE '^\s+ufw (default|allow|--force)' deploy/bootstrap-vm.sh &&
   pass "bootstrap configures ufw only through firewall.sh" || fail "bootstrap configures ufw only through firewall.sh"
-# --- platform/agentgateway/check-nodeports.sh: the NodePort is applied only behind loopback binding ---
-cn=platform/agentgateway/check-nodeports.sh
+# --- platform/ai-gateway/agentgateway/check-nodeports.sh: the NodePort is applied only behind loopback binding ---
+cn=platform/ai-gateway/agentgateway/check-nodeports.sh
 NODE_ARGS='n1 ["server","--kube-proxy-arg","nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&
   pass "check-nodeports accepts the config.yaml form" || fail "check-nodeports accepts the config.yaml form"
 NODE_ARGS='n1 ["server","--kube-proxy-arg=nodeport-addresses=127.0.0.1/32"]' $cn >/dev/null 2>&1 &&
@@ -396,7 +396,7 @@ widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
 # --- platform/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
-if fd="$(scripts/render.sh platform/kagent-crds vm 2>/dev/null |
+if fd="$(scripts/render.sh platform/agent-runtime/kagent-crds vm 2>/dev/null |
   python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer)" &&
   [[ -n "$fd" ]] && diff -q <(echo "$fd") platform/hub-portal/app/field-docs.json >/dev/null; then
   pass "hub-portal field-docs.json matches the pinned kagent CRDs"
@@ -523,7 +523,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   source scripts/lib/automerge.sh
   ok=0
   for f in tenants/contoso/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
-    platform/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py \
+    platform/ai-gateway/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py \
     platform/catalog/mcp.py tenants/contoso/tools/github.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml \
     tenants/contoso/agents/jira-digest/manifests/agent.yaml; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
   for f in README.md tenants/contoso/systems/contoso-hr/app/server.py docs/tenants/contoso/agents/x.md tenants/contoso/tools/x/app/server.py clients/lab/lab.py platform/agentgateway-x/a \
@@ -553,10 +553,10 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   fail "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; prompts merge"
 
 # --- dashboard_fields.py: a dashboard field the access log stops emitting fails the check ---
-cp platform/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"
+cp platform/ai-gateway/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"
 python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing-same.yaml" >/dev/null &&
   pass "dashboard_fields: a copy of the policy passes (control)" || fail "dashboard_fields: a copy of the policy passes (control)"
-sed 's/- name: decision$/- name: verdict/' platform/agentgateway/manifests/tracing.yaml >"$tmp/tracing.yaml"
+sed 's/- name: decision$/- name: verdict/' platform/ai-gateway/agentgateway/manifests/tracing.yaml >"$tmp/tracing.yaml"
 out="$(python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing.yaml")"
 grep -q "queries \`decision\`" <<<"$out" &&
   pass "dashboard_fields: an attribute renamed in the policy fails the check" ||

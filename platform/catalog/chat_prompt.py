@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes platform/agentgateway/manifests/chat-prompt.yaml from contoso-assistant's prompt
+"""Writes platform/ai-gateway/agentgateway/manifests/chat-prompt.yaml from contoso-assistant's prompt
 (tenants/contoso/agents/prompts), with the text of the skills the inventory lists for it appended (neither the chat nor a
 hosted agent loads skills at run time): lab-gateway prepends it to every request on listener `chat` (opted-in
 kagent agents). Listener `web` (Open WebUI) adds none: the web chat's default model is the hosted
@@ -17,7 +17,7 @@ import mcp  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # in the portal image: /, never read
 PROMPT = ROOT / "tenants/contoso/agents/prompts/contoso-assistant.md"
-OUT = ROOT / "platform/agentgateway/manifests/chat-prompt.yaml"
+OUT = ROOT / "platform/ai-gateway/agentgateway/manifests/chat-prompt.yaml"
 
 
 def skill_text(root, skill):
@@ -37,7 +37,7 @@ def render():
 # its skills in tenants/contoso/agents/skills (listed in tenants/contoso/agents/inventory.yaml): edit those, then run the script. lab-gateway
 # prepends contoso-assistant's rules as a system message to every request on listener `chat`
 # (opted-in kagent agents). Listener `web` adds none: the web chat's default model is the hosted
-# contoso-assistant (platform/hosted-agents), which has the same rules.
+# contoso-assistant (platform/agent-runtime/hosted-agents), which has the same rules.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {{name: lab-gateway-chat-prompt}}

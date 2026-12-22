@@ -1,0 +1,15 @@
+# Applies manifests/: per hosted agent its Deployment, code and catalog ConfigMap, Service,
+# NetworkPolicies. wait: Ready once the Deployment is Available (kstatus reads it). Orphan:
+# removing this object deletes nothing.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: hosted-agents}
+spec:
+  dependsOn: [{name: keycloak}, {name: mcp-gateway}, {name: public-gateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/agent-runtime/hosted-agents/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 5m

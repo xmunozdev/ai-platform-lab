@@ -1,3 +1,3 @@
-platform/agentgateway # the agentgateway controller and GatewayClass
+platform/ai-gateway/agentgateway # the agentgateway controller and GatewayClass
 platform/edge/cert-manager # Certificate, ClusterIssuers, HTTP-01 solver
 platform/identity/keycloak # the auth route's backend and its ReferenceGrant

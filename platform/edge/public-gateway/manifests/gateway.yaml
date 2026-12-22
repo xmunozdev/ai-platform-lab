@@ -14,7 +14,7 @@ spec:
   service:
     # No NodePorts: ServiceLB forwards to the ClusterIP, and NodePorts would be one more way in.
     spec: {type: LoadBalancer, allocateLoadBalancerNodePorts: false}
-  # k3s here is IPv4 single-stack (see platform/agentgateway/manifests/gateway.yaml).
+  # k3s here is IPv4 single-stack (see platform/ai-gateway/agentgateway/manifests/gateway.yaml).
   rawConfig:
     config:
       enableIpv6: false

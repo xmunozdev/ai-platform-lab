@@ -1,2 +1,2 @@
 infra/k3s
-platform/agentgateway-crds # ReferenceGrant (Gateway API) for public-gateway's auth route
+platform/ai-gateway/agentgateway-crds # ReferenceGrant (Gateway API) for public-gateway's auth route

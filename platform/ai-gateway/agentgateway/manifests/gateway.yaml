@@ -1,0 +1,78 @@
+# The lab's one Gateway (ADR 0012). The controller deploys its proxy (Deployment and Service
+# `lab-gateway`) from the AgentgatewayParameters below. Models attach to the listener.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: {name: lab-gateway}
+spec:
+  # The proxy container's requests/limits. Idle ~9Mi on k3d; re-size from `kubectl top`.
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  # The chart default is LoadBalancer, and k3s ServiceLB would bind host :80 ahead of ufw.
+  # Laptop access is the loopback NodePort lab-gateway-nodeport (nodeport.yaml).
+  service:
+    spec: {type: ClusterIP}
+  # k3s here is IPv4 single-stack; with IPv6 on, the proxy can't bind where the kernel lacks it.
+  # rawConfig is not validated: a wrong key crash-loops the proxy.
+  rawConfig:
+    config:
+      enableIpv6: false
+  deployment:
+    spec:
+      revisionHistoryLimit: 3
+      template:
+        metadata:
+          # The proxy calls Keycloak's token endpoint for the MCP token exchange
+          # (platform/ai-gateway/mcp-gateway token-exchange.yaml); Keycloak admits pods with this label.
+          labels: {lab.ai/keycloak-client: "true"}
+        spec:
+          securityContext:
+            seccompProfile: {type: RuntimeDefault}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: lab-gateway}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef: {group: agentgateway.dev, kind: AgentgatewayParameters, name: lab-gateway}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      # Models must be listed to attach; HTTPRoute stays allowed for MCP/A2A later.
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+          - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    # The web chat's models (ADR 0031): Open WebUI with the signed-in user's contoso token, the
+    # same identity, traces and budget as listener http; its default model is the hosted
+    # contoso-assistant. Models only, no MCP. Pod port = Service port 8082.
+    - name: web
+      protocol: HTTP
+      port: 8082
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+    # Opted-in kagent agents' listener. A static key (auth.yaml) and the NetworkPolicy admit only
+    # them; models only, no MCP. Pod port = Service port 8080.
+    - name: chat
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+    # CI's eval identities from the internet, through public-gateway's auth.lab/eval route (ADR 0030):
+    # models and /mcp, a Strict JWT of an eval-ci-* client only, own budgets (eval.yaml). The
+    # NetworkPolicy admits only the public-gateway proxy. Pod port = Service port 8081.
+    - name: eval
+      protocol: HTTP
+      port: 8081
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds:
+          - {group: agentgateway.dev, kind: AgentgatewayModel}
+          - {group: gateway.networking.k8s.io, kind: HTTPRoute}

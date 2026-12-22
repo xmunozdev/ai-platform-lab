@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Workflows from the catalog (ADR 0042): `tenants/contoso/workflows/<name>.yaml` is a trigger and steps that
-the runner (platform/hosted-agents/manifests/workflows/workflow.py) executes as the signed-in user.
+the runner (platform/agent-runtime/hosted-agents/manifests/workflows/workflow.py) executes as the signed-in user.
 Every workflow is a model `workflow-<name>` on lab-gateway; the one runner Deployment `workflows`
 (namespace agents) serves them all, with its own Keycloak client `workflows` (federated, like a hosted
 agent's). Writes:
-  platform/hosted-agents/manifests/workflows/workflows.yaml  Deployment, Service, NetworkPolicies, gateway models
-  platform/hosted-agents/manifests/workflows/catalog.json    the workflows, as the runner reads them
+  platform/agent-runtime/hosted-agents/manifests/workflows/workflows.yaml  Deployment, Service, NetworkPolicies, gateway models
+  platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json    the workflows, as the runner reads them
   (the runner's client and its role scope: platform/identity/keycloak/manifests/realms/contoso.json, by hosted.py)
 
     python3 platform/catalog/hosted.py          # rewrites everything generated from the catalog, these too
@@ -36,7 +36,7 @@ import mcp  # noqa: E402
 import yaml  # noqa: E402
 
 DIR = "tenants/contoso/workflows"
-OUT = "platform/hosted-agents/manifests/workflows"
+OUT = "platform/agent-runtime/hosted-agents/manifests/workflows"
 RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak client
 STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>

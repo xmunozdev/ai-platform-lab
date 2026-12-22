@@ -7,11 +7,11 @@ import base64, glob, hashlib, json, os, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/agents/*.*", "tenants/contoso/agents/prompts/*",
          "tenants/contoso/agents/skills/*/*", "tenants/contoso/agents/*/manifests/agent.yaml",
-         "tenants/contoso/tools/*.yaml", "tenants/contoso/workflows/*", "platform/mcp-gateway/manifests/*.yaml",
+         "tenants/contoso/tools/*.yaml", "tenants/contoso/workflows/*", "platform/ai-gateway/mcp-gateway/manifests/*.yaml",
          "platform/hub-portal/manifests/catalog.json",
-         "platform/agentgateway/manifests/agent-budget.yaml",
-         "platform/agentgateway/manifests/models.yaml",
-         "platform/identity/keycloak/manifests/realms/contoso.json", "platform/hosted-agents/manifests/*.*", "platform/hosted-agents/manifests/workflows/*",
+         "platform/ai-gateway/agentgateway/manifests/agent-budget.yaml",
+         "platform/ai-gateway/agentgateway/manifests/models.yaml",
+         "platform/identity/keycloak/manifests/realms/contoso.json", "platform/agent-runtime/hosted-agents/manifests/*.*", "platform/agent-runtime/hosted-agents/manifests/workflows/*",
          "platform/open-webui/manifests/models.json", "docs/architecture.md")
 out, tree = sys.argv[1], []
 for path in sorted({p for g in FILES for p in glob.glob(g, root_dir=ROOT, recursive=True)}):

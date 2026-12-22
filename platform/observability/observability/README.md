@@ -13,7 +13,7 @@ Azure Monitor agent). Metadata only, no prompt text (ADR 0014). Deps: `infra/k3s
   New → Import, pick the Logs data source): calls over time, refusals, top tools per agent, the
   records; filters agent (`azp`), user `sub`, tool, decision (regexes). In Grafana Cloud Logs the
   attributes are structured metadata with `.` → `_` (`http_response_status_code`).
-  `scripts/check.sh` fails if it queries a field the access log (`platform/agentgateway/manifests/tracing.yaml`)
+  `scripts/check.sh` fails if it queries a field the access log (`platform/ai-gateway/agentgateway/manifests/tracing.yaml`)
   doesn't emit (`scripts/lib/dashboard_fields.py`; its list of default fields is re-checked when the
   agentgateway pin moves). `agent` is the Keycloak client: a hosted agent's exchanged token carries
   its own (`contoso-assistant`), the jira-digest agent is `jira-digest-agent` with a service-account

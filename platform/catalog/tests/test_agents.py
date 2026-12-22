@@ -1,6 +1,6 @@
 """Static checks of tenants/contoso/agents/*.md and tenants/contoso/agents/prompts/*.md for OpenCode 1.19.5. No OpenCode needed.
 
-contoso-assistant is the hosted agent (platform/hosted-agents): its OpenCode file only picks the
+contoso-assistant is the hosted agent (platform/agent-runtime/hosted-agents): its OpenCode file only picks the
 model `lab/contoso-assistant`; the prompt, tools and cap live behind the gateway. No agent enables
 the `lab-tools` MCP server: an agent's tool rules are the global config's `permission`
 (clients/opencode/opencode.json.example) followed by its frontmatter `permission`, in file order;
@@ -23,7 +23,7 @@ AGENTS = ROOT / "tenants/contoso/agents"
 PROMPTS = AGENTS / "prompts"
 SKILLS = AGENTS / "skills"
 CONFIG = ROOT / "clients" / "opencode" / "opencode.json.example"
-ALLOWLIST = ROOT / "platform" / "mcp-gateway" / "check-allowlist.sh"
+ALLOWLIST = ROOT / "platform" / "ai-gateway" / "mcp-gateway" / "check-allowlist.sh"
 SERVER = "lab-tools"
 HOSTED = "contoso-assistant"  # the hosted agent every touchpoint uses
 # Hosted agents (platform/catalog/hosted.py): their OpenCode files are only these keys.
