@@ -3,7 +3,7 @@
 # overwritten: when it already exists the job only warns, so a change to the code or data needs
 # a new tag in that manifest. The build runs the server's unit tests.
 # Automerge's GITHUB_TOKEN merges trigger no `push` run; Automerge dispatches this workflow for
-# them, so keep its path filter in sync with the paths below.
+# them, so a path added below goes in `image_workflows` (scripts/lib/automerge.sh) too.
 # After pushing a new tag the job opens the PR that pins its digest (branch claude/pin-contoso-hr-<tag>)
 # with Secret PIN_TOKEN: a PR opened with GITHUB_TOKEN starts no CI, so Automerge would never see it.
 # Without the Secret it only warns, and the digest is pinned by hand.

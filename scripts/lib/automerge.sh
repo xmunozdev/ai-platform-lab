@@ -21,3 +21,18 @@ owner_hold() {  # <has human-approved: true|false> <files the PR changes> <files
   elif LC_ALL=C grep -qE '^"?\.github/' <<<"$files"; then echo "changes .github/: the owner merges it"
   elif [[ "$1" != true && -n "$(guarded_paths <<<"$files")" ]]; then echo "guarded paths without human-approved"; fi
 }
+
+# The image workflows a merged PR's changed paths (stdin) must start: Automerge's merge triggers no
+# `push` run. Same paths as each workflow's `on.push.paths`, which scripts/tests/run.sh compares.
+image_workflows() {
+  local files wf re; files="$(cat)"
+  while read -r wf re; do
+    grep -qE "$re" <<<"$files" && echo "$wf"
+  done <<'EOF'
+contoso-hr-image.yml ^tenants/contoso/systems/(contoso-hr/(app/|manifests/contoso-hr\.yaml$)|fake-contoso/hr/)
+hub-portal-image.yml ^platform/hub-portal/(app/|manifests/hub-portal\.yaml$)
+penpot-mcp-image.yml ^tenants/contoso/tools/penpot-mcp/app/
+web-search-image.yml ^platform/web-search/(app/|manifests/web-search\.yaml$)
+EOF
+  return 0
+}

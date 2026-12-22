@@ -75,8 +75,8 @@ CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, "tenants/contoso/age
                  mcp.INVENTORY, mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
-HOSTED_GLOBS = (DOC, "tenants/contoso/agents/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS)
-WORKFLOW_GLOBS = ("tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")
+HOSTED_GLOBS = (DOC, "tenants/contoso/agents/prompts/*.md", f"{hosted.COMPONENT}/*.*", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
+                "tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")  # hosted.py checks the workflows roles grant
 MAX_STEPS = 8  # rows the workflow form offers
 MAX_TEXT = 500
 STEP_KINDS = {"tool", "agent", "approval"}
@@ -426,7 +426,7 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
     if not (tools or agents or workflows):
         raise Refused("a role needs at least one tool, agent or workflow to grant")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
-        matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
+        matches(p, g) for g in HOSTED_GLOBS))})}
     roles = (mcp.yaml.safe_load(files[mcp.ROLES]) or {}).get("roles") or {}
     if name in roles:
         raise Refused(f"role {name} already exists (editing roles isn't a form)")
@@ -614,7 +614,7 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
         raise Refused("maxSteps must be 1-20")
     text = workflow_text(name, description, trigger, limit, steps)
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
-        matches(p, g) for g in HOSTED_GLOBS + WORKFLOW_GLOBS))})}
+        matches(p, g) for g in HOSTED_GLOBS))})}
     if chat:
         files[mcp.ROLES] = add_grant(files[mcp.ROLES], "workflows", name, role)
     # A timer's steps run as the runner's own client (ADR 0045), an approval's followers as the approver: the catalog

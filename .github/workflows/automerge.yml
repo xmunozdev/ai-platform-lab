@@ -54,7 +54,7 @@ jobs:
           pr="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not))[0].number // empty')"
           [[ -n "$pr" ]] || { echo "No open PR for $BRANCH"; exit 0; }
-          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,files,changedFiles,isCrossRepository)"
+          info="$(gh pr view "$pr" --json headRefOid,isDraft,baseRefName,labels,closingIssuesReferences,changedFiles,isCrossRepository)"
           automerge_branch "$BRANCH" "$(jq -r .isCrossRepository <<<"$info")" || { echo "PR from a fork"; exit 0; }
           [[ "$(jq -r .headRefOid <<<"$info")" == "$SHA" ]] || { echo "PR head moved on; a newer run decides."; exit 0; }
           [[ "$(jq -r .isDraft <<<"$info")" == "false" ]] || { echo "Draft PR"; exit 0; }
@@ -77,26 +77,7 @@ jobs:
             [[ "$latest" == "success" ]] || exit 0
           done
           gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
-          # Keep in sync with the push paths of contoso-hr-image.yml.
-          if jq -e '.files[].path | select(test("^tenants/contoso/systems/contoso-hr/app/|^tenants/contoso/systems/contoso-hr/manifests/contoso-hr\\.yaml$|^tenants/contoso/systems/fake-contoso/hr/"))' \
-              <<<"$info" >/dev/null; then
-            gh workflow run contoso-hr-image.yml --ref main
-          fi
-          # Keep in sync with the push paths of web-search-image.yml.
-          if jq -e '.files[].path | select(test("^platform/web-search/app/|^platform/web-search/manifests/web-search\\.yaml$"))' \
-              <<<"$info" >/dev/null; then
-            gh workflow run web-search-image.yml --ref main
-          fi
-          # Keep in sync with the push paths of penpot-mcp-image.yml.
-          if jq -e '.files[].path | select(test("^tenants/contoso/tools/penpot-mcp/app/"))' \
-              <<<"$info" >/dev/null; then
-            gh workflow run penpot-mcp-image.yml --ref main
-          fi
-          # Keep in sync with the push paths of hub-portal-image.yml.
-          if jq -e '.files[].path | select(test("^platform/hub-portal/app/|^platform/hub-portal/manifests/hub-portal\\.yaml$"))' \
-              <<<"$info" >/dev/null; then
-            gh workflow run hub-portal-image.yml --ref main
-          fi
+          for wf in $(image_workflows <<<"$files"); do gh workflow run "$wf" --ref main; done
           # Merges made with GITHUB_TOKEN don't close the PR's "Closes #n" issues, so close those here.
           for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do
             gh issue close "$issue" --reason completed --comment "Closed by #$pr (merged by Automerge)."

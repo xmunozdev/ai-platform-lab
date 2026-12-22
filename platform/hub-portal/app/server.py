@@ -1041,7 +1041,7 @@ async def workflow_post(request):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
         return f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len([r for r in rows if r['kind']])} step(s).", files
     return change(request, lambda what: f"feat(workflows): workflow {name}", make, f"workflow-{name}",
-                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
 
 def role_options(files):
@@ -1072,7 +1072,7 @@ async def role_new_post(request):
         return (f"New platform role {name}: groups {', '.join(groups)}; grants {len(tools)} tool(s), "
                 f"{len(agents)} agent(s), {len(workflows)} workflow(s)."), files
     return change(request, lambda what: f"feat(catalog): platform role {name}", make, f"role-{name}",
-                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.WORKFLOW_GLOBS)
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
 
 def healthz(request):

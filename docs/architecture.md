@@ -230,7 +230,7 @@ Provider model IDs: `platform/ai-gateway/agentgateway/manifests/models.yaml`.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.25`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.26`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/observability/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |

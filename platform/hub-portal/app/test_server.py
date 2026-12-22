@@ -531,6 +531,13 @@ class BuildWorkflow(BuildAgent):
         self.assertEqual(files[changes.hosted.REALM].count("workflow-code-digest"), 0)  # a chat workflow has no identity of its own
         self.assertNotIn("tenants/contoso/tools/dev.yaml", files)  # and no tool grant
 
+    def test_an_agent_can_be_built_beside_a_workflow_a_role_grants(self):
+        self.repo.update(self.flow())
+        self.assertIn("code-digest", self.repo["tenants/contoso/roles.yaml"])
+        files = self.build()
+        self.assertIn("tenants/contoso/agents/hr-helper.md", files)
+        self.assertFalse([f for f in files if "/workflows/" in f])  # the workflow's files stay as they are
+
     def test_a_timer_workflow_grants_nothing_and_changes_no_realm(self):
         nightly = dict(name="nightly", trigger="0 2 * * *", role="", rows=[{"kind": "tool", "target": "read_code", "text": ""}])
         with self.assertRaises(changes.Refused) as e:

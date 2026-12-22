@@ -108,6 +108,7 @@ the job warns and the digest is pinned by hand from its summary.
   fixture list, or the image build (and e2e) fails.
 - That test also asserts `platform/catalog/mcp.py`'s refusal messages: `check.sh` runs it on the repo's
   tree, only the image build proves the files it needs are in the image.
+- A generator that starts reading a new folder needs it in `changes.CATALOG_GLOBS` or `HOSTED_GLOBS`, or the forms refuse valid input.
 - The forms edit exact lines: the budget's `{key: jwt.sub, tokens: …, burst: …, unit: Hours}  # agents`
   (`# users`, `# user <name>` and its block as `changes.user_block` writes it) and a
   role's one-line `tools: […]` in `tenants/contoso/roles.yaml`. Reformat those and the form refuses (it says which).
