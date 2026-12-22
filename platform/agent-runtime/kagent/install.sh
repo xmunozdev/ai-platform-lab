@@ -11,7 +11,7 @@ k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 source ../../../scripts/lib/flux.sh
 flux_installed || { echo "kagent: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: the fake chat key stands in for the owner's step; the test Agent and the smoke policies.
-# The key is shared with platform/open-webui/e2e (same value): created only if missing, never
+# The key is shared with platform/experience/open-webui/e2e (same value): created only if missing, never
 # server-side applied, so neither component's apply conflicts on the write-only stringData.
 if [[ "$LAB_ENV" == e2e ]]; then
   k -n agents get secret lab-gateway-chat-key >/dev/null 2>&1 ||

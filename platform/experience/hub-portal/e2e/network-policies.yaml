@@ -1,0 +1,49 @@
+# e2e only: an unlabelled control whose egress allows the portal and the private 443 target, so
+# when it can't connect to the portal, the portal's own ingress rule stopped it. Same pattern as platform/experience/open-webui/e2e.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-control-hub-portal, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: egress-control}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: hub-portal}}}]
+      ports: [{port: 4180, protocol: TCP}]
+    - to: [{podSelector: {matchLabels: {smoke-role: egress-target}}}]
+      ports: [{port: 443, protocol: TCP}]
+---
+# e2e only: a private pod listening on 443 that any portal pod may reach, so only the sender's own
+# egress decides (the public-egress label must not reach it; the control does).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: smoke-egress-target, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {smoke-role: egress-target}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 443, protocol: TCP}]
+---
+# e2e only: the portal reaches the API stand-ins (in place of Grafana Cloud and GitHub on 443).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hub-portal-to-api-mock, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: hub-portal}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: api-mock}}}]
+      ports: [{port: 8080, protocol: TCP}, {port: 8081, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api-mock, namespace: portal}
+spec:
+  podSelector:
+    matchLabels: {app: api-mock}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: hub-portal}}}]
+      ports: [{port: 8080, protocol: TCP}, {port: 8081, protocol: TCP}]

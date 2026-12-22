@@ -9,15 +9,14 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 namespaces, RBAC, open policies, no Secret values, Openrouter `:free` and last in failover,
 realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 `scripts/lib/flux_check.py`). Copy an existing component of the same shape: chart →
-`platform/observability/observability`; manifests → `platform/open-webui`; controller-created workload →
+`platform/observability/observability`; manifests → `platform/experience/open-webui`; controller-created workload →
 `platform/edge/public-gateway`.
 
 ## Layout
 
 A component is one folder in its owner's slice (ADR 0049): `platform/<slice>/<name>/` (`edge`, `identity`,
 `ai-gateway`, `agent-runtime`, `experience`, `observability`, `delivery`, `tools`) or
-`tenants/contoso/<systems|tools|agents>/<name>/`. Until a slice has moved, its components stay, and
-new ones go, at `platform/<name>/`. A slice reads another only through
+`tenants/contoso/<systems|tools|agents>/<name>/`. A slice reads another only through
 `deps`, labels, generated catalog output and Flux wiring; `<name>` is unique in the repo (Flux's name).
 Code that scans components matches `infra/`, `platform/` and `tenants/` at any depth: grep for
 `platform/*` globs and `| platform/` rows when one moves. Any edit under `app/`, a comment too, needs an image tag bump.

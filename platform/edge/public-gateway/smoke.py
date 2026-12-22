@@ -82,7 +82,7 @@ for p in tricks:
     if r.st not in (400, 404):
         leaks[p] = r.st
 s.denial("path traversal out of the routed prefixes is refused", control=disc and page, blocked=not leaks, why=str(leaks))
-routed = s.k("-n", P, "get", "httproute", "public-gateway-open-webui")[0] == 0  # added by platform/open-webui
+routed = s.k("-n", P, "get", "httproute", "public-gateway-open-webui")[0] == 0  # added by platform/experience/open-webui
 r = get(f"https://{CODE}/realms/lab-admin/.well-known/openid-configuration")
 # Routed: Open WebUI answers unknown paths with its own page.
 s.check("code.lab doesn't serve Keycloak", r.st == (200 if routed else 404) and '"issuer"' not in r.body, r.brief())

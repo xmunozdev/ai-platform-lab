@@ -19,7 +19,7 @@ spec:
 # proxy, oauth2-proxy, the agentgateway controller and lab-gateway proxy, contoso-hr, the
 # jira-digest token proxy, the hub portal); egress to its Postgres, to the API server (identity provider
 # kubernetes: issuer discovery and keys; kube-router matches after DNAT, so the real port 6443 on any address:
-# the node's is private on k3d and public on the VM, as in platform/hub-portal) and, for identity provider github
+# the node's is private on k3d and public on the VM, as in platform/experience/hub-portal) and, for identity provider github
 # (token and user endpoints on github.com, api.github.com: its only expected destination), public addresses on 443.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -9,7 +9,7 @@ has="$(kubectl --context "$KUBE_CONTEXT" -n "$ns" get secret lab-gateway-chat-ke
   -o go-template='{{if index .data "key"}}yes{{end}}' 2>/dev/null || true)"
 if [[ "$has" != yes ]]; then
   echo "ERROR: Secret lab-gateway-chat-key is missing in namespace $ns, or its key \`key\` is empty." >&2
-  echo "Create it on the VM (see platform/open-webui/README.md, Secrets). Values never go in Git." >&2
+  echo "Create it on the VM (see platform/experience/open-webui/README.md, Secrets). Values never go in Git." >&2
   exit 1
 fi
 echo "Secret lab-gateway-chat-key present in $ns"

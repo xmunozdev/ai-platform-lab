@@ -12,14 +12,14 @@ resources:
   - ../../../platform/ai-gateway/agentgateway/flux
   - ../../../platform/ai-gateway/mcp-gateway/flux
   - ../../../platform/identity/keycloak/flux
-  - ../../../platform/open-webui/flux
+  - ../../../platform/experience/open-webui/flux
   - ../../../platform/edge/public-gateway/flux
   - ../../../tenants/contoso/systems/contoso-hr/flux
-  - ../../../platform/web-search/flux
+  - ../../../platform/tools/web-search/flux
   - ../../../tenants/contoso/tools/penpot-mcp/flux
   - ../../../platform/agent-runtime/kagent-crds/flux
   - ../../../platform/agent-runtime/kagent/flux
   - ../../../tenants/contoso/agents/jira-digest/flux
   - ../../../platform/agent-runtime/hosted-agents/flux
-  - ../../../platform/hub-portal/flux
-  - ../../../platform/landing/flux
+  - ../../../platform/experience/hub-portal/flux
+  - ../../../platform/experience/landing/flux

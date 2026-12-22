@@ -30,7 +30,7 @@ class McpCatalogTests(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         for d in ("platform/catalog", "tenants/contoso", mcp.MANIFESTS,
-                  "platform/hub-portal/manifests"):
+                  "platform/experience/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
 
     def edit(self, rel, old, new):
