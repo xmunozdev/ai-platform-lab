@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "platform/landing"
 OUT = HERE / "manifests/index.html"
 ICON = ROOT / "platform/hub-portal/app/static/favicon.svg"  # the one icon: hub portal tab icon, landing tab icon and title mark
-REALM = "platform/keycloak/manifests/realms/contoso.json"
+REALM = "platform/identity/keycloak/manifests/realms/contoso.json"
 sys.path.insert(0, str(ROOT / "platform/catalog"))
 import mcp  # noqa: E402
 

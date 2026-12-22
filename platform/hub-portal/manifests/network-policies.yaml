@@ -31,7 +31,7 @@ spec:
       ports: [{port: 6443, protocol: TCP}]
 ---
 # Grafana Cloud for the costs page: TCP 443 to public IPs only, with the except-list of
-# platform/observability (no cluster, node, CGNAT or metadata IP; NetworkPolicies can't match
+# platform/observability/observability (no cluster, node, CGNAT or metadata IP; NetworkPolicies can't match
 # hostnames). Per pod, so oauth2-proxy gets it too. Its own label, so the smoke can test it with a
 # probe that the Service doesn't select.
 apiVersion: networking.k8s.io/v1

@@ -91,13 +91,13 @@ mkdir -p "$repo/clusters/vm/components"
 printf 'resources:\n  - ../../../platform/b/flux\n  # - ../../../platform/c/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
 flux_managed platform/b && ! flux_managed platform/c && ! flux_managed platform/d && ! flux_managed platform &&
   pass "flux_managed: listed component yes; commented, unlisted or prefix no" || fail "flux_managed: listed yes, others no"
-# flux_order: platform/flux right after its deps when a Flux-managed component is in the set
-mkdir -p "$repo/platform/flux"; touch "$repo/platform/flux/install.sh"; echo infra/a >"$repo/platform/flux/deps"
-[[ "$(flux_order platform/c | tr '\n' ' ')" == "infra/a platform/flux platform/b platform/c " &&
+# flux_order: platform/delivery/flux right after its deps when a Flux-managed component is in the set
+mkdir -p "$repo/platform/delivery/flux"; touch "$repo/platform/delivery/flux/install.sh"; echo infra/a >"$repo/platform/delivery/flux/deps"
+[[ "$(flux_order platform/c | tr '\n' ' ')" == "infra/a platform/delivery/flux platform/b platform/c " &&
   "$(flux_order platform/d | tr '\n' ' ')" == "platform/d " ]] &&
-  pass "flux_order: platform/flux first when needed, absent otherwise" ||
-  fail "flux_order: platform/flux first when needed, absent otherwise" "$(flux_order platform/c | tr '\n' ' ')"
-rm -r "$repo/platform/flux"
+  pass "flux_order: platform/delivery/flux first when needed, absent otherwise" ||
+  fail "flux_order: platform/delivery/flux first when needed, absent otherwise" "$(flux_order platform/c | tr '\n' ' ')"
+rm -r "$repo/platform/delivery/flux"
 rm -r "$repo/clusters"
 flux_managed platform/b && fail "flux_managed: no clusters/vm -> no" || pass "flux_managed: no clusters/vm -> no"
 
@@ -221,16 +221,16 @@ pin_case 1 "a new tag is not" "spec:\n  image: ghcr.io/xmunozdev/p:1.3.0$digest\
 pin_case 1 "a pin plus another change is not" "spec:\n  image: ghcr.io/xmunozdev/p:1.2.0$digest\n  replicas: 2\n"
 pin_case 1 "another image is not" "spec:\n  image: docker.io/library/p:1.2.0$digest\n  replicas: 1\n"
 
-# e2e: a Flux-managed component pulls in platform/flux right after infra/k3s, and
+# e2e: a Flux-managed component pulls in platform/delivery/flux right after infra/k3s, and
 # infra/k3s is installed again once Flux is up (that hands it over to Flux).
-mkdir -p "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters/vm/components"
-touch "$repo/infra/k3s/install.sh" "$repo/platform/flux/install.sh"; echo infra/k3s >"$repo/platform/flux/deps"
+mkdir -p "$repo/infra/k3s" "$repo/platform/delivery/flux" "$repo/clusters/vm/components"
+touch "$repo/infra/k3s/install.sh" "$repo/platform/delivery/flux/install.sh"; echo infra/k3s >"$repo/platform/delivery/flux/deps"
 printf 'resources:\n  - ../../../infra/k3s/flux\n  - ../../../platform/b/flux\n' >"$repo/clusters/vm/components/kustomization.yaml"
 e2eout="$(e2e platform/b)"
-[[ "$(plan_of "$e2eout")" == "install infra/k3s;install platform/flux;install infra/k3s;install infra/a;install platform/b;install infra/k3s again;install platform/flux again;install infra/a again;install platform/b again;skip smoke infra/a (dependency);smoke platform/b;" ]] &&
-  pass "e2e Flux-managed component: platform/flux after infra/k3s, infra/k3s handed over" ||
-  fail "e2e Flux-managed component: platform/flux after infra/k3s, infra/k3s handed over" "$e2eout"
-rm -r "$repo/infra/k3s" "$repo/platform/flux" "$repo/clusters"
+[[ "$(plan_of "$e2eout")" == "install infra/k3s;install platform/delivery/flux;install infra/k3s;install infra/a;install platform/b;install infra/k3s again;install platform/delivery/flux again;install infra/a again;install platform/b again;skip smoke infra/a (dependency);smoke platform/b;" ]] &&
+  pass "e2e Flux-managed component: platform/delivery/flux after infra/k3s, infra/k3s handed over" ||
+  fail "e2e Flux-managed component: platform/delivery/flux after infra/k3s, infra/k3s handed over" "$e2eout"
+rm -r "$repo/infra/k3s" "$repo/platform/delivery/flux" "$repo/clusters"
 
 # --- scripts/lib/flux_check.py: dependsOn = deps, prune annotation ---
 fc="$tmp/fc"; mkdir -p "$fc/clusters/vm/components" "$fc/infra/a" "$fc/platform/b/flux" "$fc/platform/b/manifests"
@@ -493,16 +493,16 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   source scripts/lib/guarded.sh
   ok=0
   for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
-    infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/keycloak/manifests/realms/contoso.json \
-    platform/keycloak/manifests/realms/lab-admin.json platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
+    infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
-    platform/flux/README.md platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
+    platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
     platform/edge/x/flux/sync.yaml platform/edge/x/manifests/network-policies.yaml platform/edge/x/policy-exemptions \
     tenants/acme/tools/x/flux/sync.yaml tenants/acme/tools/x/manifests/network-policies.yaml platform/delivery/flux/README.md \
-    platform/delivery/flux/e2e/source.yaml platform/flux/e2e/source.yaml platform/ai-gateway/guardrails/manifests/rules.yaml \
+    platform/delivery/flux/e2e/source.yaml platform/ai-gateway/guardrails/manifests/rules.yaml \
     platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml platform/identity/keycloak/manifests/realms/contoso.json \
     platform/identity/keycloak/manifests/realms/lab-admin.json infra/k3s/manifests/flux/e2e/x.yaml \
-    platform/flux/manifests/flux/e2e/x.yaml platform/flux/e2e/flux/e2e/x.yaml platform/x/flux/flux/e2e/x.yaml \
+    platform/delivery/flux/manifests/flux/e2e/x.yaml platform/delivery/flux/e2e/flux/e2e/x.yaml platform/x/flux/flux/e2e/x.yaml \
+    platform/x/flux/e2e/flux/e2e/x.yaml platform/flux/README.md platform/keycloak/manifests/realms/contoso.json platform/keycloak/manifests/realms/lab-admin.json \
     platform/x/manifests/flux/e2e/policy-exemptions platform/x/app/flux/e2e/policy-exemptions \
     $'.claude/agents/\xff.md' $'platform/\xff/flux/sync.yaml' '"platform/a\"b/policy-exemptions"' '"tenants/contoso/tools/a\"b.yaml"'; do
     [[ "$(printf 'README.md\n%s\n' "$f" | guarded_paths)" == "$f" ]] || { echo "not guarded: $f"; ok=1; }

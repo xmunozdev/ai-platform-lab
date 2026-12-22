@@ -24,7 +24,7 @@ spec:
   to:
     - {group: "", kind: Service, name: workflows}
 ---
-# The public-gateway proxy may send to the runner's hook port (its own policy, platform/public-gateway, allows the
+# The public-gateway proxy may send to the runner's hook port (its own policy, platform/edge/public-gateway, allows the
 # rest; policies add up).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -125,7 +125,7 @@ for name, c in top.items():
 
 for d in sorted(root.glob("*/**/flux/kustomization.yaml")):
     c = str(d.parent.parent.relative_to(root))
-    if c.startswith("platform/flux") or "/e2e" in c:
+    if c.startswith("platform/delivery/flux") or "/e2e" in c:
         continue
     if c not in listed:
         err(f"{c}/flux exists but clusters/vm/components does not list ../../../{c}/flux")

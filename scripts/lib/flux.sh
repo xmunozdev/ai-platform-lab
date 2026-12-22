@@ -8,10 +8,10 @@ FLUX_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _fk() { kubectl --context "$KUBE_CONTEXT" -n flux-system "$@"; }
 
 # Flux object name of a component: infra/k3s -> infra-k3s, else its folder's name in any slice
-# (platform/cert-manager, platform/edge/cert-manager -> cert-manager).
+# (platform/edge/cert-manager -> cert-manager).
 flux_name() { local c="${1%/}"; [[ "$c" == infra/* ]] && echo "${c//\//-}" || echo "${c##*/}"; }
 
-# True when the Flux CRDs are on the cluster (platform/flux is installed).
+# True when the Flux CRDs are on the cluster (platform/delivery/flux is installed).
 flux_installed() { kubectl --context "$KUBE_CONTEXT" get crd kustomizations.kustomize.toolkit.fluxcd.io >/dev/null 2>&1; }
 
 # The revision every Flux object of the lab must reach, as a substring of its revision:

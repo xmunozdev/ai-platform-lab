@@ -1,0 +1,33 @@
+# Applies manifests/: the Gateway and its AgentgatewayParameters, the auth route, the ClusterIssuers,
+# the Certificate and the NetworkPolicies. The controller creates the proxy Deployment
+# public-gateway at runtime, so it is in no inventory and `wait: true` (inventory only, ignores
+# healthChecks) can't see it. Hence wait: false and the explicit healthChecks below: Ready only once
+# the Gateway is Programmed, the proxy Available and the certificate Ready (install.sh waited for
+# these). 10m: the first issuance runs HTTP-01 through the proxy (install.sh allowed 5 min for it).
+# Orphan: removing this object deletes nothing.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: public-gateway}
+spec:
+  dependsOn: [{name: agentgateway}, {name: cert-manager}, {name: keycloak}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/edge/public-gateway/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: false
+  healthChecks:
+    - {apiVersion: gateway.networking.k8s.io/v1, kind: Gateway, name: public-gateway, namespace: platform}
+    - {apiVersion: apps/v1, kind: Deployment, name: public-gateway, namespace: platform}
+    - {apiVersion: cert-manager.io/v1, kind: Certificate, name: public-gateway-tls, namespace: platform}
+  # kstatus reads no Programmed condition, and only Reconciling/Stalled on a Certificate: it would
+  # call both Current at once.
+  healthCheckExprs:
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: Gateway
+      current: status.conditions.exists(c, c.type == 'Programmed' && c.status == 'True')
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      inProgress: "!has(status.conditions)"
+      current: status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
+  interval: 10m
+  timeout: 10m

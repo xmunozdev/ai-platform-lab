@@ -59,7 +59,7 @@ def _load_hosted():
 hosted = _load_hosted()
 
 BUDGET_FILE = "platform/agentgateway/manifests/agent-budget.yaml"
-REALM_FILE = "platform/keycloak/manifests/realms/contoso.json"
+REALM_FILE = "platform/identity/keycloak/manifests/realms/contoso.json"
 BUCKET = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}(?=  # agents$)", re.M)
 USERS = re.compile(r"\{key: jwt\.sub, tokens: (\d+), burst: (\d+), unit: Hours\}(?=  # users$)", re.M)
 DEFAULT_AT = re.compile(r"^        # Users: .*\n", re.M)  # override blocks go right above this comment

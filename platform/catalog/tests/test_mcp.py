@@ -123,7 +123,7 @@ class McpCatalogTests(unittest.TestCase):
             mcp.load_all(self.tmp)
 
     def test_no_user_holds_a_workflow_role(self):
-        realm = json.loads((ROOT / "platform/keycloak/manifests/realms/contoso.json").read_text())
+        realm = json.loads((ROOT / "platform/identity/keycloak/manifests/realms/contoso.json").read_text())
         holders = [u["username"] for u in realm["users"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in u.get("realmRoles", []))
                    and not u["username"].startswith("service-account-")]
         mapped = [m["client"] for m in realm["scopeMappings"] if any(r.startswith(mcp.WORKFLOW_ROLE) for r in m["roles"])]

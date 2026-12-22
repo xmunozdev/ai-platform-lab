@@ -11,7 +11,7 @@ NS=portal
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "hub-portal: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "hub-portal: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: the fake Secrets, a stand-in Agent and ModelConfig (no kagent controller), and the image
 # built from this tree as :e2e (the image the e2e Flux overlay patches in), imported into k3d
 # (IfNotPresent: never pulled). The build runs the unit tests.

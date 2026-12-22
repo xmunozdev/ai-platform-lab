@@ -20,7 +20,7 @@
 //  - every request that carries a GitHub token (header x-github-token, or "ghu-" in Authorization)
 //    is counted (shared dict `leaks`, key "rovo"); GET /leaks returns the counts.
 // github: the GitHub MCP stand-in on /mcp/ (the github target, flux/e2e). 401 unless
-// Authorization is "Bearer ghu-e2e-fake-<login>", the token platform/keycloak's GitHub stand-in
+// Authorization is "Bearer ghu-e2e-fake-<login>", the token platform/identity/keycloak's GitHub stand-in
 // issues; tools/call answers "mock github <tool> as <login>: …", so a smoke sees whose token
 // arrived (create_pull_request: "opened PR 8 from <head> into <base>"). Like the real server it
 // also offers merge_pull_request and delete_file, which the allowlist must hide. Every tools/call

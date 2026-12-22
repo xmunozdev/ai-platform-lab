@@ -1,4 +1,4 @@
-# Namespace flux-system (ADR 0021): the Flux controllers (platform/flux). Its own namespace
+# Namespace flux-system (ADR 0021): the Flux controllers (platform/delivery/flux). Its own namespace
 # because kustomize- and helm-controller are cluster-admin. Same baseline as the others (ADR 0011).
 # Never pruned: Flux will manage infra/k3s later, and deleting it would delete Flux.
 apiVersion: v1

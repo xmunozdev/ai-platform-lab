@@ -21,7 +21,7 @@
 #      E2E_JOBS (default 4): installs at once.
 #      SMOKE_FULL=1 runs the slow smoke checks without --all.
 #      E2E_NO_SMOKE=1 installs as usual but runs no smoke.py (PR CI: the nightly --all smokes).
-#      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/flux.
+#      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/delivery/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
 # failed) and one summary line.
@@ -35,8 +35,8 @@ source scripts/lib/components.sh
 K3S_IMAGE="rancher/k3s:v1.36.5-k3s1" # same as the VM (deploy/bootstrap-vm.sh)
 CLUSTER=lab-e2e
 CTX="k3d-$CLUSTER"
-# platform/flux: a local registry for the OCI artifact of the working tree. Inside the
-# cluster it is k3d-lab-e2e-registry:5000 (platform/flux/e2e/source.yaml).
+# platform/delivery/flux: a local registry for the OCI artifact of the working tree. Inside the
+# cluster it is k3d-lab-e2e-registry:5000 (platform/delivery/flux/e2e/source.yaml).
 REGISTRY_IMAGE="registry:3.0.0"
 REGISTRY=k3d-lab-e2e-registry
 export E2E_REGISTRY="127.0.0.1:${E2E_REGISTRY_PORT:-5055}"
@@ -154,9 +154,9 @@ if ((reuse)); then
   if ((flux)); then
     # The tree as it is now, so flux_apply/flux_ready wait for this digest.
     kubectl --context "$CTX" get crd kustomizations.kustomize.toolkit.fluxcd.io >/dev/null 2>&1 ||
-      { echo "FAIL --reuse: platform/flux is not on $CTX; run E2E_KEEP=1 scripts/e2e.sh ${targets[*]} first"; exit 1; }
+      { echo "FAIL --reuse: platform/delivery/flux is not on $CTX; run E2E_KEEP=1 scripts/e2e.sh ${targets[*]} first"; exit 1; }
     log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
-    log "pushed $(platform/flux/e2e/push.sh)"
+    log "pushed $(platform/delivery/flux/e2e/push.sh)"
     kubectl --context "$CTX" -n flux-system annotate --overwrite ocirepository/lab \
       "reconcile.fluxcd.io/requestedAt=$(date +%s%N)" >/dev/null
     mirror_charts "$work/charts" "${installs[@]}" || exit 1
@@ -182,13 +182,13 @@ if ((reuse)); then
   exit 0
 fi
 
-# Flux-managed components (listed in clusters/vm/components) need platform/flux, right
+# Flux-managed components (listed in clusters/vm/components) need platform/delivery/flux, right
 # after infra/k3s; infra/k3s is installed again once Flux is up, which hands it over to Flux.
 mapfile -t order < <(flux_order "${targets[@]}")
 installs=()
 for c in "${order[@]}"; do
   installs+=("$c")
-  if [[ "$c" == platform/flux && "${order[0]}" == infra/k3s ]] && flux_managed infra/k3s; then installs+=(infra/k3s); fi
+  if [[ "$c" == platform/delivery/flux && "${order[0]}" == infra/k3s ]] && flux_managed infra/k3s; then installs+=(infra/k3s); fi
 done
 mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
 if [[ "$mode" == changed ]]; then # smoke what the diff touched; dependents only prove they install
@@ -230,7 +230,7 @@ if [[ $(id -u) == 0 ]] && ! (echo -1 >/proc/self/oom_score_adj) 2>/dev/null; the
 fi
 
 flux=0
-for c in "${order[@]}"; do [[ "$c" == platform/flux ]] && flux=1; done
+for c in "${order[@]}"; do [[ "$c" == platform/delivery/flux ]] && flux=1; done
 
 prepull_pid=""
 cleanup() {
@@ -287,7 +287,7 @@ prepull "${order[@]}" &
 prepull_pid=$!
 if ((flux)); then
   log "pushing the working tree to oci://$E2E_REGISTRY/lab:e2e"
-  log "pushed $(platform/flux/e2e/push.sh)"
+  log "pushed $(platform/delivery/flux/e2e/push.sh)"
   # The charts of Flux-managed components, mirrored into the registry.
   mirror_charts "$work/charts" "${order[@]}" || exit 1
 fi
@@ -301,15 +301,16 @@ snapshot() { # kind namespace name uid of the objects a takeover must keep
 if [[ -n "$takeover" ]]; then
   git worktree add --detach "$work/old" "$takeover" >/dev/null 2>&1 || { log "git worktree $takeover failed"; exit 1; }
   # <ref>'s own order: flux_order once it has one, so its Flux-managed deps find Flux, and
-  # infra/k3s again right after platform/flux when <ref> has it on Flux (as `installs` above).
+  # infra/k3s again right after Flux (where <ref> has it) when <ref> has it on Flux (as `installs` above).
   # shellcheck disable=SC2016 # expanded by the inner bash
   mapfile -t old < <(cd "$work/old" && bash -c 'source scripts/lib/components.sh
     if ! declare -F flux_order >/dev/null; then resolve_order "$@"; exit; fi
     mapfile -t o < <(flux_order "$@")
     for c in "${o[@]}"; do
       echo "$c"
-      [[ "$c" == platform/flux && "${o[0]}" == infra/k3s ]] && flux_managed infra/k3s && echo infra/k3s
+      [[ "$c" == platform/*flux && "${o[0]}" == infra/k3s ]] && flux_managed infra/k3s && echo infra/k3s
     done' _ "${targets[@]}")
+  ((${#old[@]})) || { log "nothing to install from $takeover: it must have the components at the same paths"; exit 1; }
   for c in "${old[@]}"; do
     log "install $c from $takeover (the old way)"
     "$work/old/$c/install.sh"

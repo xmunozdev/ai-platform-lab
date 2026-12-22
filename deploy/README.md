@@ -23,7 +23,7 @@ Then: GitHub environment `vm` with `DEPLOY_HOST` (+ `DEPLOY_SSH_PORT`), used onl
 check probes. Verify token (below). Then bootstrap Flux once from a checkout of `main` on the VM:
 
 ```bash
-KUBECONFIG=/etc/rancher/k3s/k3s.yaml KUBE_CONTEXT=default LAB_ENV=vm bash <repo>/platform/flux/install.sh
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml KUBE_CONTEXT=default LAB_ENV=vm bash <repo>/platform/delivery/flux/install.sh
 ```
 
 Add the printed key in GitHub → Settings → Deploy keys, **read-only**. Then create the owner

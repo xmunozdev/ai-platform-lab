@@ -9,8 +9,8 @@ cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../../../scripts/lib/flux.sh
-flux_installed || { echo "jira-digest: Flux applies it: install platform/flux first" >&2; exit 1; }
-# e2e: the agent's client secret in agents, copied from platform/keycloak's e2e Secret in identity
+flux_installed || { echo "jira-digest: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
+# e2e: the agent's client secret in agents, copied from platform/identity/keycloak's e2e Secret in identity
 # (re-synced every run, for --reuse; piped, never printed), and the smoke's outsider policy.
 if [[ "$LAB_ENV" == e2e ]]; then
   k -n identity get secret jira-digest-agent-client -o go-template='{{index .data "client-secret" | base64decode}}' |

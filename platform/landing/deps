@@ -1,1 +1,1 @@
-platform/public-gateway # the edge the route attaches to
+platform/edge/public-gateway # the edge the route attaches to

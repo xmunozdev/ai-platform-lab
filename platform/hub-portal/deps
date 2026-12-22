@@ -1,2 +1,2 @@
-platform/public-gateway # the edge the route attaches to; brings Keycloak (realm lab-admin) and the agent budget policy
+platform/edge/public-gateway # the edge the route attaches to; brings Keycloak (realm lab-admin) and the agent budget policy
 platform/kagent-crds # Agent, ModelConfig (the portal lists them; e2e/ adds a stand-in Agent)

@@ -6,7 +6,7 @@ Every workflow is a model `workflow-<name>` on lab-gateway; the one runner Deplo
 agent's). Writes:
   platform/hosted-agents/manifests/workflows/workflows.yaml  Deployment, Service, NetworkPolicies, gateway models
   platform/hosted-agents/manifests/workflows/catalog.json    the workflows, as the runner reads them
-  (the runner's client and its role scope: platform/keycloak/manifests/realms/contoso.json, by hosted.py)
+  (the runner's client and its role scope: platform/identity/keycloak/manifests/realms/contoso.json, by hosted.py)
 
     python3 platform/catalog/hosted.py          # rewrites everything generated from the catalog, these too
     python3 platform/catalog/workflows.py       # checks the workflow files
@@ -283,7 +283,7 @@ spec:
   to:
     - {{group: "", kind: Service, name: {RUNNER}}}
 ---
-# The public-gateway proxy may send to the runner's hook port (its own policy, platform/public-gateway, allows the
+# The public-gateway proxy may send to the runner's hook port (its own policy, platform/edge/public-gateway, allows the
 # rest; policies add up).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

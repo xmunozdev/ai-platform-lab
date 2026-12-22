@@ -95,7 +95,7 @@ jobs:
           # The chain is verified once the Certificate names letsencrypt-prod (staging isn't publicly
           # trusted). Match the issuerRef line only: the file's comments mention letsencrypt-prod too.
           # dnsNames must stay one flow-style line (`dnsNames: [a, b]`); the guard below fails otherwise.
-          cert=platform/public-gateway/manifests/certificate.yaml
+          cert=platform/edge/public-gateway/manifests/certificate.yaml
           prod=false; grep -Eq '^ *issuerRef:.*name: letsencrypt-prod\b' "$cert" && prod=true
           read -ra names <<<"$(sed -n 's/^ *dnsNames: *\[\(.*\)\].*/\1/p' "$cert" | tr ',' ' ')"
           [[ " ${names[*]} " == *" $AUTH "* && " ${names[*]} " == *" $API "* ]] || err "cannot read dnsNames from $cert: '${names[*]}'"

@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "mcp-gateway: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "mcp-gateway: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # The tool allowlist: stop before changing anything if it lists a write tool outside ADR 0037's four.
 ./check-allowlist.sh
 # e2e: the fake Secret, the Rovo stand-in and the fake site first; flux/e2e points the backend's
@@ -23,7 +23,7 @@ if [[ "$LAB_ENV" == e2e ]]; then
   k apply --server-side --field-manager=lab-mcp-gateway -k e2e/ >/dev/null
   k apply --server-side --field-manager=lab-mcp-gateway -f e2e/lab-settings.yaml >/dev/null
   k -n platform rollout status deployment/mcp-mock --timeout=120s
-  # The exchange client's secret: platform/keycloak's e2e install made a random one in identity;
+  # The exchange client's secret: platform/identity/keycloak's e2e install made a random one in identity;
   # the gateway's copy must match it (re-synced every run, for --reuse). Piped, never printed.
   k -n identity get secret keycloak-gateway-exchange -o go-template='{{index .data "client-secret" | base64decode}}' |
     k -n platform create secret generic lab-gateway-exchange --from-file=client-secret=/dev/stdin \

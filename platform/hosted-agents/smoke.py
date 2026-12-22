@@ -10,7 +10,7 @@ them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses
 non-streamed and answers once streamed (nightly). Ana, not Luis: the agentgateway smoke spends Luis's budget.
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
-no such tool). platform/public-gateway's smoke spends eval-ci-employee's budget: e2e refills it within a minute.
+no such tool). platform/edge/public-gateway's smoke spends eval-ci-employee's budget: e2e refills it within a minute.
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
 contoso-coder (role developer, web and GitHub tools): Marta without a linked GitHub gets "Link GitHub: …" and
@@ -175,7 +175,7 @@ else:
 
 # ---------------------------------------------------------------- contoso-coder: Marta's GitHub token
 # Identity provider github stores the token a user gets when linking GitHub. The e2e stand-in
-# (platform/keycloak/e2e) plays GitHub's server side and answers code <login> with GH_TOKEN.
+# (platform/identity/keycloak/e2e) plays GitHub's server side and answers code <login> with GH_TOKEN.
 coder = lambda user, q: ask(ct.mint(user), q, pod=client, url=GW + "/chat/completions", tools=True, model="contoso-coder")
 GH_LOGIN = "martagh"
 GH_TOKEN = "ghu-e2e-fake-" + GH_LOGIN

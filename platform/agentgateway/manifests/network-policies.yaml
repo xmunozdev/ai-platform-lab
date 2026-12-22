@@ -37,7 +37,7 @@ spec:
 #   CGNAT, link-local and loopback ranges are excluded, so the proxy can't reach the cluster, the
 #   node or a cloud metadata endpoint. NetworkPolicies can't match hostnames (ADR 0012);
 # - egress: OTLP gRPC 4317 to the OTel collector in observability, for traces. The
-#   collector's own ingress policy admits the proxy on 4317 only (platform/observability);
+#   collector's own ingress policy admits the proxy on 4317 only (platform/observability/observability);
 # - ingress: the metrics port 15020 from the OTel collector only, which scrapes it through
 #   Service lab-gateway-metrics.
 apiVersion: networking.k8s.io/v1

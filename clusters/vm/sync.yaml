@@ -1,6 +1,6 @@
 # GitRepository `lab`: `main` over SSH with the read-only deploy key in Secret `lab-git`
 # (flux-system; keys identity, identity.pub, known_hosts), generated on the VM by
-# platform/flux/install.sh. Never create it by hand: install.sh never changes an existing one.
+# platform/delivery/flux/install.sh. Never create it by hand: install.sh never changes an existing one.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
 metadata: {name: lab, namespace: flux-system}
@@ -10,8 +10,8 @@ spec:
   secretRef: {name: lab-git}
   interval: 1m
 ---
-# Flux manages itself: this folder, which includes platform/flux/manifests. Pointing at
-# clusters/vm (not only platform/flux/manifests) also keeps the objects in this file in sync,
+# Flux manages itself: this folder, which includes platform/delivery/flux/manifests. Pointing at
+# clusters/vm (not only platform/delivery/flux/manifests) also keeps the objects in this file in sync,
 # so changing them never needs a re-bootstrap.
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

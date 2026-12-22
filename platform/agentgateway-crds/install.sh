@@ -9,5 +9,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=scripts/lib/flux.sh
 source ../../scripts/lib/flux.sh
-flux_installed || { echo "agentgateway-crds: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "agentgateway-crds: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 flux_apply platform/agentgateway-crds

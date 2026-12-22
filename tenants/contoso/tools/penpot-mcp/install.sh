@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=scripts/lib/flux.sh
 source ../../../../scripts/lib/flux.sh
-flux_installed || { echo "penpot-mcp: Flux applies it: install platform/flux first" >&2; exit 1; }
+flux_installed || { echo "penpot-mcp: Flux applies it: install platform/delivery/flux first" >&2; exit 1; }
 # e2e: the Penpot stand-in, the fake token and the fake team id (e2e/); the image built from this tree
 # as :e2e (the image the e2e Flux overlay patches in) and imported into k3d (IfNotPresent: never
 # pulled). The build runs the tests.
