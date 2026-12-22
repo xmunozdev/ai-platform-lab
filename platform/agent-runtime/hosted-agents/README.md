@@ -58,6 +58,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
   `X-Agent-Display: web` adds Open WebUI status events and `<details>` per call.
 
 ## Gotchas
+- An answer sent before the request's body is read closes the connection (`Handler.send`): the gateway shares its connections between callers, and leftover bytes would start the next request.
 - A smoke reading a Secret the runner reads (webhook key) strips it like the runner does: an owner's file ends in a newline.
 - A role is its IdP groups: a smoke that revokes access removes the group (`ct.group`), a realm role changes nothing for users; an open-webui model list is the chat workflows only.
 - A Deployment with a claim keeps `type: RollingUpdate` with `maxSurge: 0, maxUnavailable: 1`: Flux's dry-run refused a switch to `Recreate` on the live Deployment (its rollingUpdate stays).

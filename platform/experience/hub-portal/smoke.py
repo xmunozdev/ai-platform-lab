@@ -73,10 +73,10 @@ s.check("the MCP page lists every catalog tool with the roles allowed to call it
 
 # ---------------------------------------------------------------- catalog files, explained
 with open(os.path.join(ROOT, "platform", "catalog", "schema.yaml")) as f:
-    after_doc = html.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1], quote=False)
+    after_doc = re.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1])
 hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
 shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/tools/contoso-hr.yaml</code>" in hr.body
-         and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + re.escape(after_doc), hr.body, re.S) is not None)
+         and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + after_doc, html.unescape(hr.body), re.S) is not None)
 s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")
 jd = br.get("user", f"https://{HUB}/agents/jira-digest/source") if step == "home" else None
@@ -206,6 +206,8 @@ s.denial("the GitHub App's private key, its JWT and the installation token never
          control_why="the PRs page has no data from GitHub")
 
 # ---------------------------------------------------------------- status
+# Another smoke may have pushed a revision Flux is still bringing the portal's dependencies to.
+s.k("-n", "flux-system", "wait", "kustomization/hub-portal", "--for=condition=Ready", "--timeout=300s", timeout=330)
 st = br.get("user", f"https://{HUB}/status") if step == "home" else None
 sbody = st.body if st else ""
 own = cells(sbody, "flux-kustomization-hub-portal")
