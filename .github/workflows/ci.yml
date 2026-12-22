@@ -105,4 +105,4 @@ jobs:
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}
           EVAL_HR_SECRET: ${{ secrets.EVAL_HR_SECRET }}
-        run: python3 evals/endpoint/check.py
+        run: python3 tenants/contoso/evals/endpoint/check.py

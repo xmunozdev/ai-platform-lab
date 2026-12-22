@@ -3,7 +3,7 @@
 {% block main %}
 <div class="page-head"><div><h1>{{ name }}</h1>
   <p>The catalog's file for this {{ {"mcp": "MCP server", "skills": "skill"}.get(kind, "agent") }} on main, with what each line means:
-  the pinned kagent CRDs' field description, else <code>catalog/schema.yaml</code>, else the line's comment.
+  the pinned kagent CRDs' field description, else <code>platform/catalog/schema.yaml</code>, else the line's comment.
   <a href="{{ {'mcp': '/mcp', 'skills': '/skills'}.get(kind, '/') }}">Back</a></p></div></div>
 {% if error %}<p class="notice" id="source-error"><strong>{{ error }}</strong></p>{% endif %}
 {% if file %}

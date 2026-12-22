@@ -23,8 +23,8 @@ MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfl
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
 WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject"}  # the workflow runner's (platform/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
-# The catalog's tools and the groups (or platform identities' realm roles) that may call each (catalog/roles.yaml): every expected tool set below.
-ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],
+# The catalog's tools and the groups (or platform identities' realm roles) that may call each (tenants/contoso/roles.yaml): every expected tool set below.
+ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "catalog", "mcp.py"), "--roles"],
                              capture_output=True, text=True).stdout, {}) or {}
 ROLES = {t: r for t, r in ROLES.items() if t not in WF_TOOLS}
 FAKE_SITE = re.search(r"cloudId: *([0-9a-f-]+)", open(os.path.join(HERE, "e2e", "lab-settings.yaml")).read()).group(1)
@@ -193,7 +193,7 @@ mine = rows(msg)
 hr_ok = s.check("tools/call get_my_absences through /mcp returns Marta's rows only",
                 mine is not None and {r["employee"] for r in mine} == {"marta"}, f"{st} {str(msg)[:160]}")
 ana, luis = ct.mint("ana"), ct.mint("luis")
-# Every role's tools are proven by catalog/tests/gateway_rules; here the gateway agrees with it, one denial
+# Every role's tools are proven by platform/catalog/tests/gateway_rules; here the gateway agrees with it, one denial
 # per kind of rule (group, realm role, client). A catalog edit needs no change here. Every tool Marta lacks is
 # denied for her at the gateway, and served to a user who has it.
 users = {"marta": ct.token(), "ana": ana, "luis": luis}

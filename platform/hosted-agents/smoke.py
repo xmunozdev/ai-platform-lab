@@ -344,7 +344,7 @@ via_cc = mcp_tool(cc_tok, "get_my_absences")
 s.denial("at /mcp, the same contoso-coder token can't call get_my_absences (unknown resource, no HR rows)",
          control=cc_ok, blocked=rows(via_cc) == "none" and "unknown resource" in via_cc, why=via_cc[-160:])
 
-# GitHub tools (catalog/mcp/github.yaml): the agent sends Marta's GitHub token on /mcp only; the gateway
+# GitHub tools (tenants/contoso/tools/github.yaml): the agent sends Marta's GitHub token on /mcp only; the gateway
 # gives it to the github target alone, as Authorization (the stand-in answers as the token's login).
 code, answer, called = coder("marta", "Use search_pull_requests for: is:pr is:open")
 prs = s.check("Marta (GitHub linked) asking contoso-coder for her open PRs gets them from GitHub as martagh",
@@ -366,7 +366,7 @@ s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub t
          blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,
          why=f"azp {jwt_claims(own).get('azp')!r}: {own_call[-160:]}")
 
-# Penpot tools (catalog/mcp/penpot.yaml): the server holds its own service token; only contoso-coder's token may call them.
+# Penpot tools (tenants/contoso/tools/penpot.yaml): the server holds its own service token; only contoso-coder's token may call them.
 code, answer, called = coder("marta", "Use list_designs")
 design = s.check("Marta asking contoso-coder to use list_designs gets 'Leave request' from Penpot",
                  code == 200 and called == "list_designs" and "Leave request" in str(answer),

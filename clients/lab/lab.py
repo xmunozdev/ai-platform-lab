@@ -39,7 +39,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent.parent
 TEMPLATE = REPO / "clients/opencode/opencode.json.example"
 VERSION_FILE = REPO / "clients/opencode/VERSION"
-CATALOG = REPO / "catalog"
+AGENTS = REPO / "tenants/contoso/agents"  # with skills/
+# Folders our links point to in any checkout, the older layout too: only those links are ours to relink or remove.
+OURS = (("contoso", "agents"), ("contoso", "agents", "skills"), ("catalog", "agents"), ("catalog", "skills"))
 MODELS = ("coder", "fast", "judge")
 FORWARDS = ("8080:127.0.0.1:30080", "8081:127.0.0.1:30081")  # gateway NodePort, Keycloak NodePort
 DEFAULTS = {
@@ -165,10 +167,14 @@ def add_bashrc_line() -> str:
 
 def catalog_links() -> list[tuple[Path, Path]]:
     """(source in the repo, link in OpenCode's global config) for each catalog agent and skill."""
-    agents = sorted((CATALOG / "agents").glob("*.md"))
-    skills = sorted(d.parent for d in (CATALOG / "skills").glob("*/SKILL.md"))
+    agents = sorted(AGENTS.glob("*.md"))
+    skills = sorted(d.parent for d in (AGENTS / "skills").glob("*/SKILL.md"))
     return ([(a, oc_dir() / "agents" / a.name) for a in agents]
             + [(d, oc_dir() / "skills" / d.name) for d in skills])
+
+
+def ours(target: Path) -> bool:
+    return any(target.parent.parts[-len(tail):] == tail for tail in OURS)
 
 
 def link_catalog() -> list[tuple[str, str]]:
@@ -178,7 +184,7 @@ def link_catalog() -> list[tuple[str, str]]:
     for d in (oc_dir() / "agents", oc_dir() / "skills"):
         for link in sorted(d.glob("*")) if d.is_dir() else []:
             target = Path(os.readlink(link)) if link.is_symlink() else None
-            if target and not link.exists() and target.parts[-3:-1] in (("catalog", "agents"), ("catalog", "skills")):
+            if target and not link.exists() and ours(target):
                 link.unlink()
                 results.append((f"~/{link.relative_to(home())}", "removed (no longer in the catalog)"))
     for src, dst in catalog_links():
@@ -188,7 +194,7 @@ def link_catalog() -> list[tuple[str, str]]:
             if target == src:
                 results.append((name, "unchanged"))
                 continue
-            if target.parts[-3:] != src.parts[-3:]:  # not <somewhere>/catalog/<kind>/<name>: not ours
+            if not ours(target) or target.name != src.name:
                 results.append((name, f"WARN: symlink to {target}, left alone"))
                 continue
             dst.unlink()  # our link from an old checkout path

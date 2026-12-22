@@ -12,7 +12,8 @@ import sys
 
 # Copied into the image besides app/ (their Dockerfiles' COPY lines).
 EXTRA = {"contoso-hr": ("data/fake-contoso/hr/",),
-         "hub-portal": ("catalog/mcp.py", "catalog/hosted.py", "catalog/chat_prompt.py")}
+         "hub-portal": ("platform/catalog/mcp.py", "platform/catalog/hosted.py", "platform/catalog/workflows.py",
+                        "platform/catalog/chat_prompt.py")}
 COMPONENT = r"(?:platform|tenants/[a-z0-9-]+)/(?:[a-z0-9-]+/)??([a-z0-9-]+)"  # flat, or in a slice (ADR 0049)
 SHIPS = re.compile(rf"^{COMPONENT}/app/(?!(?:.*/)?(?:test_[^/]*\.py|__pycache__/))")
 

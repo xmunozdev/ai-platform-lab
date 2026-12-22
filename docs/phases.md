@@ -21,7 +21,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `contoso-hr` MCP server (own image, validates its token, filters by subject); federated behind
   `/mcp` with per-target exchange; CEL rules by role; web research as `/mcp` tools (`web_search` +
   `web_fetch`, SearXNG in `tools`) with a `web-research` skill.
-- **7 Catalog** (ADR 0027) — catalog as code (`catalog/mcp/<server>.yaml`, inventory) generates the
+- **7 Catalog** (ADR 0027) — catalog as code (`tenants/contoso/tools/<server>.yaml`, inventory) generates the
   gateway's targets, role rules, exchange and agent tool lists; hosted `contoso-assistant` acting as
   the user through two-hop OBO (ADR 0032). The web chat offers only the hosted agents (raw aliases
   for builders only); a chat's instructions reach the agent as preferences, never rules (ADR 0038);
@@ -48,7 +48,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13 Guardrails** (ADR 0043) — prompt guards on every provider model reject cards, IBANs and
   DNI/NIE and mask phone numbers; the fail-closed guard webhook masks personal emails (work
   addresses kept) and withholds tool results carrying a prompt injection.
-- **13b Workflows** (ADRs 0042, 0045) — workflows as code in `catalog/workflows/`: chat, schedule
+- **13b Workflows** (ADRs 0042, 0045) — workflows as code in `tenants/contoso/workflows/`: chat, schedule
   and signed Jira webhook triggers; approval steps by a different person with the step's role,
   later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
 
@@ -63,11 +63,11 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `tenants/contoso/`; in-cluster tools register with `mcp-gateway` from their own slice; `check` rejects a cross-slice read outside contracts. Like a platform team's
   release gates, two-person rule on IAM changes, and platform/tenant repo boundaries.
   *Verify:* a direct push to `main` is refused; a PR breaking a hub-portal unit test fails before
-  merge; a PR changing `catalog/roles.yaml` waits for `human-approved`; the nightly finishes in
+  merge; a PR changing `tenants/contoso/roles.yaml` waits for `human-approved`; the nightly finishes in
   < 15 min; a new hosted agent is one authored file; a new in-cluster tool changes only its slice.
 
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
-  `catalog/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
+  `tenants/contoso/roles.yaml` defines each platform role (groups → tools, hosted agents, workflows) and
   generates the gateway's rules; systems of record decide data rules from their own data plus
   `groups`; the business realm roles go. The hub portal edits roles and opens one PR. Like Entra
   security groups mapped to app roles.
@@ -92,7 +92,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
   from catalog parts (tool, agent, approval, condition), connect them, branch on a step's result,
   open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
-  writes the same `catalog/workflows/<name>.yaml` and opens one PR as the form does today. No new
+  writes the same `tenants/contoso/workflows/<name>.yaml` and opens one PR as the form does today. No new
   pod, no build step (a pinned, vendored library or plain JS). Like Copilot Studio's or Logic
   Apps' designer.
   *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a graph

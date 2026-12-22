@@ -1,5 +1,5 @@
 """The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
-One Deployment per agent (catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
+One Deployment per agent (platform/catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
 AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_GROUPS (optional, comma-separated) the groups one of which a
 user needs (else 403, read from the token Keycloak's exchange returns). LINKED_ACCOUNT (optional) is
 a realm identity provider: after the exchange the agent fetches the user's stored token for it
@@ -14,7 +14,7 @@ to with its pod's service-account token in CLIENT_TOKEN_FILE: no client secret) 
 user's `aud: lab-gateway` token, then runs the tool loop against lab-gateway with that token:
 model AGENT_MODEL and `/mcp` on listener http. Keycloak validates the
 subject token (signature, expiry, and that this client is in its audience); a token it refuses →
-401. The prompt and the tool list come from the catalog (catalog.json, catalog/hosted.py);
+401. The prompt and the tool list come from the catalog (catalog.json, platform/catalog/hosted.py);
 the caller's tools and tool results are dropped; `agent_tools: {"<server>": false}` in the request
 drops that MCP server's tools (or a sub-agent's `ask_<agent>`) for the run (true or an unknown name changes
 nothing: a request only narrows); a sub-agent (catalog.json `agents`) is another hosted agent the model asks

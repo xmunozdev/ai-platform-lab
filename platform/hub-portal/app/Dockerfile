@@ -17,7 +17,7 @@ COPY platform/hub-portal/app/static/ static/
 RUN chmod 644 static/*
 COPY platform/hub-portal/app/*.py platform/hub-portal/app/field-docs.json ./
 # The catalog generators the tool-role and agent forms run (with the validation CI runs).
-COPY catalog/mcp.py catalog/hosted.py catalog/workflows.py catalog/chat_prompt.py ./
+COPY platform/catalog/mcp.py platform/catalog/hosted.py platform/catalog/workflows.py platform/catalog/chat_prompt.py ./
 COPY platform/hub-portal/app/templates/ templates/
 # The unit tests gate the build, then leave the image.
 RUN python -m unittest -q test_server && rm test_server.py

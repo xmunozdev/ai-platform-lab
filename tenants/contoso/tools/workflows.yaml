@@ -1,0 +1,20 @@
+# workflows (platform/hosted-agents, ADR 0042): the workflow runner's own MCP endpoint in namespace agents. The
+# gateway exchanges the user's token for one with aud workflows; the runner checks it with Keycloak and decides
+# by the person's roles and the run's requester. No agent lists this server: a person decides, an agent never does.
+# Edit this file, then run `python3 platform/catalog/mcp.py`.
+target: workflows
+title: Workflow approvals
+description: Pending approvals of workflow runs, and approving or rejecting them
+owner: ai-platform
+tier: internal
+dataClass: internal
+url: http://workflows.agents.svc.cluster.local:8080/mcp
+auth:
+  obo: {audience: workflows}
+tenantBinding: false
+tools:
+  # Callable by anyone: what a person sees or may decide depends on the role each approval step names.
+  - {name: list_pending_approvals, access: read, flow: [private]}
+  - {name: my_runs, access: read, flow: [private]}
+  - {name: approve, access: write, flow: [egress]}
+  - {name: reject, access: write, flow: [egress]}

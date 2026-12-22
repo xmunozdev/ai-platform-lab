@@ -1,5 +1,5 @@
 """Seeds Open WebUI's model rows (the web chat's per-server On/Off menus, generated from the catalog by
-catalog/hosted.py into models.json) into its SQLite DB (table `model`, v0.13.3), then exits.
+platform/catalog/hosted.py into models.json) into its SQLite DB (table `model`, v0.13.3), then exits.
 Model controls live only in that table (no env var sets them), so the pod's start command runs this
 beside Open WebUI: it waits until /health answers (migrations are done by then) and upserts every row,
 each start. A row has no base model: it overrides the gateway's model of the same id, and

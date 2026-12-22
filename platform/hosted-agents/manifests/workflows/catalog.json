@@ -1,5 +1,5 @@
 {
-  "_generated": "by catalog/workflows.py from catalog/workflows/: edit those, then run catalog/hosted.py",
+  "_generated": "by platform/catalog/workflows.py from tenants/contoso/workflows/: edit those, then run platform/catalog/hosted.py",
   "workflows": {
     "workflow-jira-digest": {
       "name": "jira-digest",
