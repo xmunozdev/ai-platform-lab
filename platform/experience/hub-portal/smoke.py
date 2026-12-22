@@ -310,7 +310,7 @@ r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-         and {"tenants/contoso/agents/hr-helper.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
+         and {"tenants/contoso/agents/hr-helper.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper/kustomization.yaml",
               "platform/identity/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent file and its Keycloak client",

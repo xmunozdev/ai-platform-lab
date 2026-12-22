@@ -7,7 +7,8 @@ client may: Keycloak's Identity Brokering API V2).
 Every hosted agent runs the one runtime (platform/agent-runtime/hosted-agents/manifests/agent.py) as its own
 Deployment, its own service account and its own Keycloak client, which it signs in to with its pod's
 service-account token (federated client authentication, ADR 0040): no client Secret. Writes:
-  platform/agent-runtime/hosted-agents/manifests/<name>.yaml      Deployment, Service, NetworkPolicies, gateway model
+  platform/agent-runtime/hosted-agents/manifests/base/            the one Deployment, Service, NetworkPolicies and gateway model
+  platform/agent-runtime/hosted-agents/manifests/<name>/          its overlay on base/: its name, model, cap and groups
   platform/agent-runtime/hosted-agents/manifests/<name>.json      its prompt (skills inlined) and tools
   platform/agent-runtime/hosted-agents/manifests/kustomization.yaml
   platform/identity/keycloak/manifests/realms/contoso.json   its client, its audience on lab-gateway-exchange,
@@ -45,6 +46,8 @@ EXCHANGE_CLIENT = "lab-gateway-exchange"
 K8S_PROVIDER = "kubernetes"  # the realm's Kubernetes identity provider: who a service-account token is
 ISSUER = "https://auth.lab.xmunoz.dev/realms/contoso"  # the realm's issuer: the audience of that token
 WIDTH = 110  # contoso.json: lists and list items this short stay on one line
+BASE = "hosted-agent"  # the name of base/'s objects, which every overlay replaces
+UNSET = "set-by-overlay"  # base/'s value of a setting
 ALIASES = {"coder", "fast", "judge"}  # lab-gateway's aliases (platform/ai-gateway/agentgateway/manifests/models.yaml)
 MODELS = "platform/ai-gateway/agentgateway/manifests/models.yaml"  # each concrete model's rule on who may use the aliases
 EVAL_CLIENTS = ["eval-ci-employee", "eval-ci-hr"]  # CI's eval identities (platform/ai-gateway/agentgateway/manifests/eval.yaml)
@@ -66,6 +69,8 @@ def agents(root=ROOT):
             raise mcp.CatalogError(f"{REALM}: no identity provider {K8S_PROVIDER!r}, which signs the hosted agents in")
         if not NAME.match(name) or len(name) > 40:
             raise mcp.CatalogError(f"{where}: the name must be lowercase words joined by '-', ≤ 40 chars")
+        if name in ("base", "settings", workflows.RUNNER):  # base/, the overlays' ConfigMap, workflows/
+            raise mcp.CatalogError(f"{where}: {name} is a name the generated manifests use: pick another")
         if name in ALIASES or name.startswith(workflows.PREFIX):
             raise mcp.CatalogError(f"{where}: the name is a model alias's or a workflow's: the agent is a gateway model too")
         if "linkedAccount" in h and h["linkedAccount"] not in providers:
@@ -122,21 +127,20 @@ def catalog(root, name):
                       indent=2, ensure_ascii=False) + "\n"
 
 
-def manifest(name, h, root=ROOT, runtime="agent.py", intro=None, models=None, state=None, hooks=()):
-    """The agent's Deployment, Service and NetworkPolicies, and its gateway models (by default one,
+def manifest(name, h, runtime="agent.py", intro=None, models=None, state=None, hooks=()):
+    """An agent's Deployment, Service and NetworkPolicies, and its gateway models (by default one,
     named like the agent). runtime: the script of /etc/agent the pod runs; intro: its comment; state: a directory
     on a small PersistentVolumeClaim the pod keeps its state in (then one pod at a time: the old pod stops before the new one starts);
     hooks: the webhook workflows, each with an optional Secret mounted and a port only the public-gateway proxy reaches."""
-    linked = h.get("linkedAccount")
-    link_env = (f"            - {{name: LINKED_ACCOUNT, value: {linked}}}\n"
-                f"            - {{name: LINK_ANSWER, value: \"Link {identity_providers(root)[linked]}: {LINKED_ACCOUNTS_URL}\"}}\n"
-                if linked else "")
-    intro = intro or f"""# Hosted agent {name} (ADR 0032, 0035): the shared runtime agent.py as an OpenAI-style
-# /v1/chat/completions on :8080 that acts as the caller. It exchanges the caller's aud {name}
-# token at Keycloak (its confidential client {name}, which it signs in to with its pod's service-account
+    intro = intro or f"""# The hosted agents' one workload (ADR 0032, 0035): ../<agent>/ sets the name ({name} here), model,
+# cap and groups (replacements.yaml says where). The shared runtime agent.py is an OpenAI-style
+# /v1/chat/completions on :8080 that acts as the caller. It exchanges the caller's token (aud: the agent)
+# at Keycloak (its confidential client, named like it, which it signs in to with its pod's service-account
 # token, audience {ISSUER}: no Secret) for their aud
-# lab-gateway token, and calls model {h['model']} and /mcp on lab-gateway's listener http with it.
-{f"# With the same client it fetches the caller's stored {linked} token (Keycloak's brokering API V2)" + chr(10) + "# for the run, or answers LINK_ANSWER when there is none." + chr(10) if linked else ""}"""
+# lab-gateway token, and calls its model and /mcp on lab-gateway's listener http with it. With linkedAccount,
+# the same client fetches the caller's stored token of that provider (Keycloak's brokering API V2) for the
+# run, or answers LINK_ANSWER when there is none.
+"""
     strategy = "\n  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}  # the claim is ReadWriteOnce: the old pod goes first" if state else ""
     fs_group = "\n        fsGroup: 10001" if state else ""
     state_env = f"\n            - {{name: STATE_DIR, value: {state}}}" if state else ""
@@ -176,7 +180,7 @@ spec:
                           f"        - name: hook-{n}\n          secret: {{secretName: {workflows.secret_name(n)}, optional: true}}" for n in hooks)
     agent_env = (f"            - {{name: AGENT_MODEL, value: {h['model']}}}\n"
                  f"            - {{name: MAX_TOOL_CALLS, value: \"{h['maxToolCalls']}\"}}\n" if h else "")
-    source = f"agents/{name}.yaml" if runtime == "agent.py" else "workflows/"
+    source = "agents/" if runtime == "agent.py" else "workflows/"
     return f"""# GENERATED by platform/catalog/hosted.py from tenants/contoso/{source}: edit that, then run it.
 {intro}apiVersion: v1
 kind: ServiceAccount
@@ -215,7 +219,7 @@ spec:
             - {{name: PYTHONDONTWRITEBYTECODE, value: "1"}}
             - {{name: PYTHONUNBUFFERED, value: "1"}}
             - {{name: AGENT_NAME, value: {name}}}
-{agent_env}{f'            - {{name: REQUIRED_GROUPS, value: "{",".join(h["groups"])}"}}' + chr(10) if h.get("groups") else ""}{link_env}            - {{name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}}{state_env}
+{agent_env}{f'            - {{name: REQUIRED_GROUPS, value: "{",".join(h["groups"])}"}}' + chr(10) if h.get("groups") else ""}            - {{name: CLIENT_TOKEN_FILE, value: /var/run/secrets/keycloak/token}}{state_env}
           ports: [{{name: http, containerPort: 8080}}{history_port}{hook_port}]
           resources:
             requests: {{cpu: 10m, memory: 32Mi}}
@@ -325,6 +329,79 @@ spec:
 """
 
 
+def replacements():
+    """Where an agent's settings go in base/agent.yaml (Kustomize replacements, one list for every overlay)."""
+    env = lambda key: f"spec.template.spec.containers.[name=agent].env.[name={key}].value"
+    deploy = lambda key, var: f"""- source: {{kind: ConfigMap, name: settings, fieldPath: data.{key}}}
+  targets:
+    - select: {{kind: Deployment}}
+      fieldPaths: ["{env(var)}"]
+"""
+    return f"""# GENERATED by platform/catalog/hosted.py: edit that, then run it.
+# Each overlay's ConfigMap `settings` (never applied) -> the fields of agent.yaml.
+- source: {{kind: ConfigMap, name: settings, fieldPath: data.name}}
+  targets:
+    - select: {{kind: Deployment}}
+      fieldPaths:
+        - metadata.labels.app
+        - spec.selector.matchLabels.app
+        - spec.template.metadata.labels.app
+        - spec.template.spec.serviceAccountName
+        - "{env('AGENT_NAME')}"
+        - "spec.template.spec.volumes.[name=code].configMap.name"
+    - select: {{kind: Service}}
+      fieldPaths: [spec.selector.app]
+    - select: {{kind: NetworkPolicy, name: {BASE}}}
+      fieldPaths: [spec.podSelector.matchLabels.app]
+    - select: {{kind: NetworkPolicy, name: lab-gateway-to-{BASE}}}
+      fieldPaths: [spec.egress.0.to.0.podSelector.matchLabels.app]
+    - select: {{kind: NetworkPolicy, name: lab-gateway-to-{BASE}}}
+      fieldPaths: [metadata.name]
+      options: {{delimiter: "-to-", index: 1}}
+    - select: {{kind: AgentgatewayModel}}
+      fieldPaths: [spec.policies.auth.oauthTokenExchange.audiences.0]
+    - select: {{name: {BASE}}}
+      fieldPaths: [metadata.name]
+- source: {{kind: ConfigMap, name: settings, fieldPath: data.origin}}
+  targets:
+    - select: {{kind: AgentgatewayModel}}
+      fieldPaths: [spec.baseURL]
+      options: {{delimiter: ".", index: 0}}
+""" + deploy("model", "AGENT_MODEL") + deploy("maxToolCalls", "MAX_TOOL_CALLS") + deploy("groups", "REQUIRED_GROUPS")
+
+
+def base():
+    """File name -> text of base/, the workload every hosted agent shares."""
+    return {"agent.yaml": manifest(BASE, {"model": UNSET, "maxToolCalls": UNSET, "groups": [UNSET]}),
+            "replacements.yaml": replacements(),
+            "kustomization.yaml": """# GENERATED by platform/catalog/hosted.py: edit that, then run it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [agent.yaml]
+"""}
+
+
+def overlay(name, h, root):
+    """<name>/kustomization.yaml: base/ with the agent's settings, code and catalog. `settings` is local-config (Kustomize
+    drops it from the output); its namespace only keeps the agents' apart. With linkedAccount: that provider's env."""
+    linked, q = h.get("linkedAccount"), json.dumps
+    settings = {"name": name, "origin": f"http://{name}", "model": h["model"], "maxToolCalls": h["maxToolCalls"], "groups": ",".join(h["groups"])}
+    env = {"LINKED_ACCOUNT": linked, "LINK_ANSWER": f"Link {identity_providers(root)[linked]}: {LINKED_ACCOUNTS_URL}"} if linked else {}
+    patch = "patches:\n  - target: {kind: Deployment}\n    patch: |-\n" + "".join(
+        f"      - {{op: add, path: /spec/template/spec/containers/0/env/-, value: {{name: {k}, value: {q(v, ensure_ascii=False)}}}}}\n"
+        for k, v in env.items()) if env else ""
+    return f"""# GENERATED by platform/catalog/hosted.py from tenants/contoso/agents/{name}.yaml: edit that, then run it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+configMapGenerator:
+  - {{name: {name}, namespace: agents, files: [../agent.py, catalog.json=../{name}.json]}}
+  - {{name: settings, namespace: {name}, literals: [{", ".join(q(f"{k}={v}") for k, v in settings.items())}],
+     options: {{disableNameSuffixHash: true, annotations: {{config.kubernetes.io/local-config: "true"}}}}}}
+replacements: [{{path: ../base/replacements.yaml}}]
+{patch}"""
+
+
 def chat_models(root, names, flows=()):
     """Open WebUI's model rows (platform/experience/open-webui seeds them): one On/Off menu per MCP server the agent
     or sub-agent uses, each choice a request field `agent_tools.<server>` (the agent only ever narrows its tools)."""
@@ -362,17 +439,16 @@ def opencode_models(text, names):
 
 
 def kustomization(names, flows=False, hooks=False):
-    gens = "".join(f"  - name: {n}\n    namespace: agents\n    files: [agent.py, catalog.json={n}.json]\n" for n in names)
+    gens = ""
     if flows:  # the workflow runner: its own script and the workflows (workflows/, written by platform/catalog/workflows.py)
-        gens += (f"  - name: {workflows.RUNNER}\n    namespace: agents\n"
-                 "    files: [agent.py, workflow.py=workflows/workflow.py, catalog.json=workflows/catalog.json]\n")
+        gens = (f"configMapGenerator:\n  - name: {workflows.RUNNER}\n    namespace: agents\n"
+                "    files: [agent.py, workflow.py=workflows/workflow.py, catalog.json=workflows/catalog.json]\n")
     return f"""# GENERATED by platform/catalog/hosted.py from tenants/contoso/agents/: edit those files, then run it.
-# One <agent>.yaml per hosted agent (agents and platform: each object sets its namespace) and one
-# ConfigMap with the shared runtime and the agent's prompt and tools (and the workflow runner's).
+# One overlay of base/ per hosted agent (agents and platform: each object sets its namespace), with a ConfigMap
+# of the shared runtime and the agent's prompt and tools; and the workflow runner's objects and ConfigMap.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [{', '.join([f'{n}.yaml' for n in names] + (['workflows/workflows.yaml'] + (['workflows/hooks.yaml'] if hooks else []) if flows else []))}]
-configMapGenerator:
+resources: [{', '.join(names + (['workflows/workflows.yaml'] + (['workflows/hooks.yaml'] if hooks else []) if flows else []))}]
 {gens}"""
 
 
@@ -495,8 +571,9 @@ def outputs(root=ROOT):
     out = {f"{COMPONENT}/kustomization.yaml": kustomization(names, bool(flows), any(workflows.webhook(w) for w in flows.values())), REALM: realm_text}
     out[CHAT_MODELS] = chat_models(root, names, workflows.chat(flows))
     out.update(workflows.outputs(root))
+    out.update({f"{COMPONENT}/base/{f}": text for f, text in base().items()})
     for n, h in hosted.items():
-        out[f"{COMPONENT}/{n}.yaml"] = manifest(n, h, root)
+        out[f"{COMPONENT}/{n}/kustomization.yaml"] = overlay(n, h, root)
         out[f"{COMPONENT}/{n}.json"] = catalog(root, n)
         out[f"{OPENCODE_AGENTS}/{n}.md"] = opencode_agent(n, inv[n]["purpose"])
     out[OPENCODE] = opencode_models((root / OPENCODE).read_text(), names)
@@ -507,7 +584,7 @@ def outputs(root=ROOT):
 def stale(root=ROOT):
     """Generated files that differ from what the catalog gives, and agent files no agent wants."""
     want = outputs(root)
-    extra = [str(p.relative_to(root)) for p in sorted((root / COMPONENT).glob("*.*"))
+    extra = [str(p.relative_to(root)) for p in sorted([*(root / COMPONENT).glob("*.*"), *(root / COMPONENT).glob("*/kustomization.yaml")])
              if p.suffix in (".yaml", ".json") and str(p.relative_to(root)) not in want]
     extra += [p for p in (f"{OPENCODE_AGENTS}/{f.name}" for f in sorted((root / OPENCODE_AGENTS).glob("*.md"))) if p not in want]
     return [p for p, t in want.items() if not (root / p).is_file() or (root / p).read_text() != t] + extra

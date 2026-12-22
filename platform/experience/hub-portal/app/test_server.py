@@ -439,7 +439,7 @@ class BuildAgent(unittest.TestCase):
         self.assertEqual(set(files), {
             "tenants/contoso/agents/hr-helper.yaml", "clients/opencode/agents/hr-helper.md", changes.hosted.OPENCODE, "platform/catalog/README.md",
             changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
-            "platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
+            "platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper/kustomization.yaml",
             "platform/agent-runtime/hosted-agents/manifests/hr-helper.json", "platform/agent-runtime/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
         self.assertIn("| platform/agent-runtime/hosted-agents | helper 32Mi/96Mi, hr-helper 32Mi/96Mi | 192 MiB |", files[changes.DOC])
@@ -470,7 +470,7 @@ class BuildAgent(unittest.TestCase):
     def test_a_linked_account_tool_gives_the_agent_that_linked_account_and_two_are_refused(self):
         files = self.build(tools=["gh:get_me", "atlassian"], role="developer")
         self.assertIn("model: fast\nmaxToolCalls: 6\nlinkedAccount: github\n", files["tenants/contoso/agents/hr-helper.yaml"])
-        self.assertIn("LINKED_ACCOUNT, value: github", files["platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml"])
+        self.assertIn('LINKED_ACCOUNT, value: "github"', files["platform/agent-runtime/hosted-agents/manifests/hr-helper/kustomization.yaml"])
         with self.assertRaisesRegex(changes.Refused, "github and gitlab linked accounts"):
             self.build(tools=["gh:get_me", "gl:get_user"], role="developer")
 
@@ -487,7 +487,7 @@ class BuildAgent(unittest.TestCase):
         files = changes.role_new_change(self.repo.get, set(self.repo), "finance-analyst", ["finance"], ["read_code"], ["helper"], [])
         self.assertIn("  finance-analyst:\n    groups: [finance]\n    tools: [read_code]\n", files[changes.mcp.ROLES])
         self.assertIn("groups: [employee, finance]\n", files["tenants/contoso/agents/helper.yaml"])
-        self.assertIn('REQUIRED_GROUPS, value: "employee,finance"', files["platform/agent-runtime/hosted-agents/manifests/helper.yaml"])
+        self.assertIn('"groups=employee,finance"', files["platform/agent-runtime/hosted-agents/manifests/helper/kustomization.yaml"])
         self.assertIn(changes.mcp.PORTAL, files)
         for args, why in ((("finance-analyst", ["hr"], ["read_code"], [], []), "already exists"),
                           (("new", ["nobody"], ["read_code"], [], []), "unknown group 'nobody'"),
