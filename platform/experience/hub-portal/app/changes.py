@@ -204,7 +204,7 @@ def catalog_paths(paths, read):
     """The files of main that platform/catalog/mcp.py reads or writes."""
     want = {p for p in paths if any(matches(p, g) for g in CATALOG_GLOBS)}
     if "tenants/contoso/agents/inventory.yaml" in want:
-        inv = mcp.yaml.safe_load(read("tenants/contoso/agents/inventory.yaml")) or {}
+        inv = mcp.read_yaml(read("tenants/contoso/agents/inventory.yaml")) or {}
         want |= {e["manifest"] for e in (inv.get("agents") or {}).values()
                  if isinstance(e, dict) and e.get("manifest") in paths}
     return sorted(want)
@@ -224,7 +224,7 @@ def add_tool(text, tool, role):
 
 def platform_roles(read):
     """The roles of tenants/contoso/roles.yaml that people hold (they have groups), sorted."""
-    roles = (mcp.yaml.safe_load(read(mcp.ROLES)) or {}).get("roles") or {}
+    roles = (mcp.read_yaml(read(mcp.ROLES)) or {}).get("roles") or {}
     return sorted(n for n, r in roles.items() if isinstance(r, dict) and r.get("groups"))
 
 
@@ -249,11 +249,11 @@ def role_change(read, paths, tool, role):
     if not mcp.ROLE.match(role):
         raise Refused(f"role {role!r}: lower-case words joined by '-'")
     files = {p: read(p) for p in catalog_paths(paths, read)}
-    known = (mcp.yaml.safe_load(files[mcp.ROLES]) or {}).get("roles") or {}
+    known = (mcp.read_yaml(files[mcp.ROLES]) or {}).get("roles") or {}
     if role not in known:
         raise Refused(f"unknown role {role}: {mcp.ROLES} has {', '.join(sorted(known))}")
     src = [p for p in files if matches(p, "tenants/contoso/tools/*.yaml") and re.search(rf"\{{name: {re.escape(tool)},", files[p])]
-    names = {t.get("name") for p in src for t in (mcp.yaml.safe_load(files[p]) or {}).get("tools") or []}
+    names = {t.get("name") for p in src for t in (mcp.read_yaml(files[p]) or {}).get("tools") or []}
     if len(src) != 1 or tool not in names:
         raise Refused(f"tool {tool}: not in the catalog")
     with tempfile.TemporaryDirectory() as tmp:
@@ -316,13 +316,13 @@ def linked_account(files, tools, skills):
     servers = {}
     for p in files:
         if matches(p, "tenants/contoso/tools/*.yaml"):
-            s = mcp.yaml.safe_load(files[p]) or {}
+            s = mcp.read_yaml(files[p]) or {}
             auth = s.get("auth")
             servers[s.get("target")] = auth.get("linkedAccount") if isinstance(auth, dict) else None
     refs = list(tools)
     for k in skills:
         m = re.match(r"^---\n(.*?)\n---\n", files.get(f"tenants/contoso/agents/skills/{k}/SKILL.md", ""), re.S)
-        refs += ((mcp.yaml.safe_load(m.group(1)) if m else None) or {}).get("tools") or []
+        refs += ((mcp.read_yaml(m.group(1)) if m else None) or {}).get("tools") or []
     need = sorted({servers.get(r.partition(":")[0]) for r in refs} - {None})
     if len(need) > 1:
         raise Refused(f"tools of {' and '.join(need)} linked accounts: an agent holds one")
@@ -334,15 +334,15 @@ def check_tools(files, tools):
     for ref in tools:
         target, _, tool = ref.partition(":")
         src = [p for p in files if matches(p, "tenants/contoso/tools/*.yaml")
-               and (mcp.yaml.safe_load(files[p]) or {}).get("target") == target]
-        names = {t.get("name") for p in src for t in mcp.yaml.safe_load(files[p]).get("tools") or []}
+               and (mcp.read_yaml(files[p]) or {}).get("target") == target]
+        names = {t.get("name") for p in src for t in mcp.read_yaml(files[p]).get("tools") or []}
         if len(src) != 1 or (tool and tool not in names):
             raise Refused(f"unknown tool {ref!r}: not a server or <server>:<tool> of the catalog")
 
 
 def known_owners(inventory, servers):
     """Every owner already in the catalog: the inventory's agents and skills, and the MCP servers'."""
-    inv = mcp.yaml.safe_load(inventory) or {}
+    inv = mcp.read_yaml(inventory) or {}
     return sorted(({e.get("owner") for k in ("agents", "skills") for e in (inv.get(k) or {}).values()
                     if isinstance(e, dict)} | {s.get("owner") for s in servers}) - {None})
 
@@ -365,11 +365,11 @@ def skill_change(read, paths, name, description, instructions, owner, tools, tod
     if any(ord(c) < 32 and c not in "\n\t" for c in body):
         raise Refused("instructions: printable text only")
     files = {p: read(p) for p in catalog_paths(paths, read)}
-    inv = mcp.yaml.safe_load(files["tenants/contoso/agents/inventory.yaml"]) or {}
+    inv = mcp.read_yaml(files["tenants/contoso/agents/inventory.yaml"]) or {}
     if name in (inv.get("skills") or {}) or f"tenants/contoso/agents/skills/{name}/SKILL.md" in paths:
         raise Refused(f"skill {name} already exists (editing skills isn't a form)")
     owners = known_owners(files["tenants/contoso/agents/inventory.yaml"],
-                          [mcp.yaml.safe_load(files[p]) or {} for p in files if matches(p, "tenants/contoso/tools/*.yaml")])
+                          [mcp.read_yaml(files[p]) or {} for p in files if matches(p, "tenants/contoso/tools/*.yaml")])
     if owner not in owners:
         raise Refused(f"unknown owner {owner!r}: the catalog has {', '.join(owners)}")
     tools = list(dict.fromkeys(tools))
@@ -427,13 +427,13 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
         raise Refused("a role needs at least one tool, agent or workflow to grant")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS))})}
-    roles = (mcp.yaml.safe_load(files[mcp.ROLES]) or {}).get("roles") or {}
+    roles = (mcp.read_yaml(files[mcp.ROLES]) or {}).get("roles") or {}
     if name in roles:
         raise Refused(f"role {name} already exists (editing roles isn't a form)")
-    inv = (mcp.yaml.safe_load(files[mcp.INVENTORY]) or {}).get("agents") or {}
+    inv = (mcp.read_yaml(files[mcp.INVENTORY]) or {}).get("agents") or {}
     have = {"groups": realm_groups(read),
             "tools": {t.get("name") for p, f in files.items() if matches(p, "tenants/contoso/tools/*.yaml")
-                      for t in (mcp.yaml.safe_load(f) or {}).get("tools") or []},
+                      for t in (mcp.read_yaml(f) or {}).get("tools") or []},
             "agents": {n for n, e in inv.items() if isinstance(e, dict) and "hosted" in e},
             "workflows": {p.rsplit("/", 1)[1].removesuffix(".yaml") for p in files if matches(p, "tenants/contoso/workflows/*.yaml")}}
     for k, v in lists.items():
@@ -477,7 +477,7 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
     if role not in known:
         raise Refused(f"unknown role {role!r}: {mcp.ROLES} has {', '.join(known)}")
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(matches(p, g) for g in HOSTED_GLOBS))})}
-    inv = mcp.yaml.safe_load(files["tenants/contoso/agents/inventory.yaml"]) or {}
+    inv = mcp.read_yaml(files["tenants/contoso/agents/inventory.yaml"]) or {}
     agents, parts = inv.get("agents") or {}, inv.get("skills") or {}
     if name in agents or f"tenants/contoso/agents/{name}.md" in files:
         raise Refused(f"agent {name} already exists (editing agents isn't a form)")
@@ -516,7 +516,7 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
         for p, body in out.items():
             m = re.fullmatch(rf"{hosted.COMPONENT}/([^/]+)\.yaml", p)
             if m and m[1] != "kustomization" and p not in paths:
-                c = next(c for d in mcp.yaml.safe_load_all(body) if d and d["kind"] == "Deployment"
+                c = next(c for d in mcp.read_yaml_all(body) if d and d["kind"] == "Deployment"
                          for c in d["spec"]["template"]["spec"]["containers"])
                 made[m[1]] = (c["resources"]["requests"]["memory"], c["resources"]["limits"]["memory"])
         new[DOC] = doc_resources(files[DOC], made)

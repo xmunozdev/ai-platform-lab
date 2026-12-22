@@ -33,7 +33,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # in the portal image: /, never read
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mcp  # noqa: E402
-import yaml  # noqa: E402
 
 DIR = "tenants/contoso/workflows"
 OUT = "platform/agent-runtime/hosted-agents/manifests/workflows"
@@ -113,7 +112,7 @@ def load(root=ROOT):
     out = {}
     for path in sorted((root / DIR).glob("*.yaml")):
         file, name = path.name, path.stem
-        w = yaml.safe_load(path.read_text())
+        w = mcp.read_yaml(path.read_text())
         if not NAME.match(name) or len(name) > 40:
             fail(file, "the name must be lowercase words joined by '-', ≤ 40 chars")
         timer = isinstance(w, dict) and isinstance(w.get("trigger"), dict)

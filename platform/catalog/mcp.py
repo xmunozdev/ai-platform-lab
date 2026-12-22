@@ -76,6 +76,18 @@ SECRET_WORDS = re.compile(r"(token|password|secret|apikey|api_key|header|credent
 CREDENTIAL = re.compile(r"^\s*(basic|bearer)\s+\S", re.I)
 
 
+# libyaml's parser, in every PyYAML wheel: a portal form reads the catalog thousands of times, on a fraction of a CPU.
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def read_yaml(text):
+    return yaml.load(text, Loader=LOADER)
+
+
+def read_yaml_all(text):
+    return yaml.load_all(text, Loader=LOADER)
+
+
 class CatalogError(Exception):
     pass
 
@@ -110,7 +122,7 @@ def fields(node, prefix=""):
 def undocumented(root, section, node, where):
     """Raise CatalogError for a field of node that platform/catalog/schema.yaml doesn't describe."""
     path = root / SCHEMA
-    docs = ((yaml.safe_load(path.read_text()) if path.is_file() else None) or {}).get(section) or {}
+    docs = ((read_yaml(path.read_text()) if path.is_file() else None) or {}).get(section) or {}
     missing = sorted({f for f in fields(node) if not str(docs.get(f) or "").strip()})
     if missing:
         raise CatalogError(f"{where}: field {', '.join(missing)} has no description in {SCHEMA} ({section}:)")
@@ -121,7 +133,7 @@ def load(path, root=ROOT):
     rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
     def err(msg, tool=None):
         return CatalogError(f"{rel}: {'tool ' + tool + ': ' if tool else ''}{msg}")
-    s = yaml.safe_load(path.read_text())
+    s = read_yaml(path.read_text())
     if not isinstance(s, dict):
         raise err("not a mapping")
     bad = sorted(inline_credentials(s))
@@ -192,7 +204,7 @@ def load(path, root=ROOT):
 
 def load_roles(root=ROOT):
     """tenants/contoso/roles.yaml -> {role: {groups, realmRoles, tools}} (lists, maybe empty). Raises CatalogError."""
-    data = yaml.safe_load((root / ROLES).read_text())
+    data = read_yaml((root / ROLES).read_text())
     roles = data.get("roles") if isinstance(data, dict) and set(data) == {"roles"} else None
     if not isinstance(roles, dict) or not roles:
         raise CatalogError(f"{ROLES}: want a mapping `roles:` of role name -> {sorted(ROLE_KEYS)}")
@@ -520,7 +532,7 @@ def load_inventory(root=ROOT):
     path = root / INVENTORY
     if not path.is_file():
         raise CatalogError(f"{INVENTORY}: missing")
-    data = yaml.safe_load(path.read_text()) or {}
+    data = read_yaml(path.read_text()) or {}
     if not isinstance(data, dict) or set(data) != {"agents", "skills"}:
         raise CatalogError(f"{INVENTORY}: needs exactly the keys agents and skills")
     kagent = {n for n, e in (data["agents"] or {}).items() if isinstance(e, dict) and "manifest" in e}
@@ -609,13 +621,13 @@ def kagent_agent(root, manifest, name):
     path = root / str(manifest)
     if not path.is_file():
         return None
-    return next((d for d in yaml.safe_load_all(path.read_text())
+    return next((d for d in read_yaml_all(path.read_text())
                  if d and d.get("kind") == "Agent" and d.get("metadata", {}).get("name") == name), None)
 
 
 def frontmatter(path):
     m = re.match(r"^---\n(.*?)\n---\n", path.read_text(), re.S)
-    return (yaml.safe_load(m.group(1)) if m else None) or {}
+    return (read_yaml(m.group(1)) if m else None) or {}
 
 
 def agent_skills(root, name):
