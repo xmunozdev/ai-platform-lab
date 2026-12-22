@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
-FIXTURES = REPO / "data/fake-contoso"
+FIXTURES = REPO / "tenants/contoso/systems/fake-contoso"
 FIELDS = {"id": str, "question": str, "lang": str, "expect_sources": list, "expect_unknown": bool, "reference": str}
 VPN_PAGES = {"VPN access – IT Runbook", "VPN access (2023, GlobalProtect)"}
 

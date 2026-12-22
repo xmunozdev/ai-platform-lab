@@ -79,6 +79,10 @@ shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/tools/contos
          and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + re.escape(after_doc), hr.body, re.S) is not None)
 s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")
+jd = br.get("user", f"https://{HUB}/agents/jira-digest/source") if step == "home" else None
+s.check("jira-digest's Agent manifest shows from main, from its component's folder",
+        jd is not None and jd.st == 200 and "<code>tenants/contoso/agents/jira-digest/manifests/agent.yaml</code>" in jd.body,
+        jd.brief() if jd else "no session")
 outside = [br.get("user", f"https://{HUB}{p}") for p in ("/mcp/agent-budget/source", "/agents/nobody/source")] \
     if step == "home" else []
 s.denial("a file the catalog doesn't name can't be shown: 404", control=shown,

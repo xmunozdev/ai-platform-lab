@@ -20,7 +20,7 @@ spec.loader.exec_module(hosted)
 mcp = sys.modules["mcp"]
 KEYCLOAK = ["platform/keycloak/manifests/realms", "platform/keycloak/manifests/keycloak.yaml",
             "platform/keycloak/manifests/realm-reconcile.yaml", "platform/keycloak/check-secrets.sh",
-            "platform/keycloak/e2e/secrets.yaml", "platform/jira-digest/manifests", hosted.MODELS,
+            "platform/keycloak/e2e/secrets.yaml", hosted.MODELS,
             hosted.CHAT_MODELS]
 ENTRY = """  hr-helper:
     owner: hr-platform

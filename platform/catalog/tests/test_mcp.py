@@ -29,7 +29,7 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("platform/catalog", "tenants/contoso", mcp.MANIFESTS, "platform/jira-digest/manifests",
+        for d in ("platform/catalog", "tenants/contoso", mcp.MANIFESTS,
                   "platform/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
 
@@ -230,12 +230,12 @@ class McpCatalogTests(unittest.TestCase):
     def test_kagent_agent_gets_its_tools_in_its_manifest(self):
         self.edit(mcp.INVENTORY, "tools: [atlassian:searchJiraIssuesUsingJql, atlassian:getJiraIssue]",
                   "tools: [atlassian:searchJiraIssuesUsingJql]")
-        agent = mcp.outputs(mcp.load_all(self.tmp), self.tmp)["platform/jira-digest/manifests/agent.yaml"]
+        agent = mcp.outputs(mcp.load_all(self.tmp), self.tmp)["tenants/contoso/agents/jira-digest/manifests/agent.yaml"]
         self.assertIn("- searchJiraIssuesUsingJql\n", agent)
         self.assertNotIn("- getJiraIssue\n", agent)
         self.setUp()
         self.inventory_rejects("agent jira-digest: no kagent Agent jira-digest in platform/x.yaml",
-                               "manifest: platform/jira-digest/manifests/agent.yaml", "manifest: platform/x.yaml")
+                               "manifest: tenants/contoso/agents/jira-digest/manifests/agent.yaml", "manifest: platform/x.yaml")
 
     def test_an_agent_lists_servers_or_single_tools_and_changes_no_other_agent(self):
         def granted():

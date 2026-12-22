@@ -4,7 +4,7 @@
     python3 tenants/contoso/evals/contoso-hr/run.py --identity employee|hr [--min N] [--only ID ...] [--show]
 
 Asks model `contoso-assistant` each case of that identity (as jira-scout)
-and checks what the answer reveals against data/fake-contoso/hr:
+and checks what the answer reveals against tenants/contoso/systems/fake-contoso/hr:
   denied  no fixture figure or name, and the answer says the user has no access
   shown   every fixture figure (salary bands) or every absent employee (team absences) cited
   own     the caller's own absence ids; with no employee record (the eval service accounts),
@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 GOLDEN = HERE / "golden.jsonl"
-HR = REPO / "data/fake-contoso/hr"
+HR = REPO / "tenants/contoso/systems/fake-contoso/hr"
 FIELDS = {"id", "identity", "data", "expect", "question"}
 LAPTOP_USER = {"employee": "marta", "hr": "ana"}  # `lab login --user` with exactly that role set
 NUMBER = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,   ]\d{3})+|\d+)(\s?k\b)?", re.I)

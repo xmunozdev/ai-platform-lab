@@ -18,7 +18,7 @@ flux_installed || { echo "mcp-gateway: Flux applies it: install platform/flux fi
 # e2e: the fake Secret, the Rovo stand-in and the fake site first; flux/e2e points the backend's
 # target at the stand-in.
 if [[ "$LAB_ENV" == e2e ]]; then
-  k -n platform create configmap mcp-mock-jira --from-file=jira.json=../../data/fake-contoso/jira.json \
+  k -n platform create configmap mcp-mock-jira --from-file=jira.json=../../tenants/contoso/systems/fake-contoso/jira.json \
     --dry-run=client -o yaml | k apply --server-side --field-manager=lab-mcp-gateway -f - >/dev/null
   k apply --server-side --field-manager=lab-mcp-gateway -k e2e/ >/dev/null
   k apply --server-side --field-manager=lab-mcp-gateway -f e2e/lab-settings.yaml >/dev/null

@@ -14,12 +14,12 @@ resources:
   - ../../../platform/keycloak/flux
   - ../../../platform/open-webui/flux
   - ../../../platform/public-gateway/flux
-  - ../../../platform/contoso-hr/flux
+  - ../../../tenants/contoso/systems/contoso-hr/flux
   - ../../../platform/web-search/flux
-  - ../../../platform/penpot-mcp/flux
+  - ../../../tenants/contoso/tools/penpot-mcp/flux
   - ../../../platform/kagent-crds/flux
   - ../../../platform/kagent/flux
-  - ../../../platform/jira-digest/flux
+  - ../../../tenants/contoso/agents/jira-digest/flux
   - ../../../platform/hosted-agents/flux
   - ../../../platform/hub-portal/flux
   - ../../../platform/landing/flux

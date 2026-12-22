@@ -524,8 +524,9 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   ok=0
   for f in tenants/contoso/agents/contoso-assistant.md platform/agentgateway/manifests/eval.yaml \
     platform/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py \
-    platform/catalog/mcp.py tenants/contoso/tools/github.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
-  for f in README.md platform/contoso-hr/app/server.py docs/tenants/contoso/agents/x.md tenants/contoso/tools/x/app/server.py clients/lab/lab.py platform/agentgateway-x/a \
+    platform/catalog/mcp.py tenants/contoso/tools/github.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml \
+    tenants/contoso/agents/jira-digest/manifests/agent.yaml; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
+  for f in README.md tenants/contoso/systems/contoso-hr/app/server.py docs/tenants/contoso/agents/x.md tenants/contoso/tools/x/app/server.py clients/lab/lab.py platform/agentgateway-x/a \
     .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done
   eval_gated </dev/null && ok=1
   exit "$ok"

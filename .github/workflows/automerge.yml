@@ -78,7 +78,7 @@ jobs:
           done
           gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
           # Keep in sync with the push paths of contoso-hr-image.yml.
-          if jq -e '.files[].path | select(test("^platform/contoso-hr/app/|^platform/contoso-hr/manifests/contoso-hr\\.yaml$|^data/fake-contoso/hr/"))' \
+          if jq -e '.files[].path | select(test("^tenants/contoso/systems/contoso-hr/app/|^tenants/contoso/systems/contoso-hr/manifests/contoso-hr\\.yaml$|^tenants/contoso/systems/fake-contoso/hr/"))' \
               <<<"$info" >/dev/null; then
             gh workflow run contoso-hr-image.yml --ref main
           fi
@@ -88,7 +88,7 @@ jobs:
             gh workflow run web-search-image.yml --ref main
           fi
           # Keep in sync with the push paths of penpot-mcp-image.yml.
-          if jq -e '.files[].path | select(test("^platform/penpot-mcp/app/"))' \
+          if jq -e '.files[].path | select(test("^tenants/contoso/tools/penpot-mcp/app/"))' \
               <<<"$info" >/dev/null; then
             gh workflow run penpot-mcp-image.yml --ref main
           fi

@@ -583,7 +583,7 @@ s.denial("of the runner only /hooks/<webhook workflow> is public: other hook nam
          why=f"{other}, hook port {'open' if hooks_open else 'closed'}")
 
 # ---------------------------------------------------------------- listener eval (CI's eval identities)
-BANDS = json.load(open(os.path.join(ROOT, "data/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))
+BANDS = json.load(open(os.path.join(ROOT, "tenants/contoso/systems/fake-contoso/hr/salary_bands.json"), encoding="utf-8"))
 figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands", [])) for v in b.values()
         if isinstance(v, int) and v >= 1000}
 shown = lambda text: sorted(f for f in figs if f in str(text))

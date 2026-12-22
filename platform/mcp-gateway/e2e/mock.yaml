@@ -35,7 +35,7 @@ spec:
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: conf, configMap: {name: mcp-mock}}
-        # data/fake-contoso/jira.json, made by install.sh (outside this kustomization's root).
+        # tenants/contoso/systems/fake-contoso/jira.json, made by install.sh (outside this kustomization's root).
         - {name: jira, configMap: {name: mcp-mock-jira}}
         - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
 ---

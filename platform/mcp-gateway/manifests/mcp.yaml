@@ -11,7 +11,7 @@
 # targets are generated from tenants/contoso/tools/<server>.yaml (platform/catalog/mcp.py, ADR 0027). FailOpen (ADR 0025): a target that is down is skipped and its tools are
 # missing; the others still list and answer.
 #
-# contoso-hr (platform/contoso-hr): our own server in tools, plain HTTP in-cluster. It gets no
+# contoso-hr (tenants/contoso/systems/contoso-hr): our own server in tools, plain HTTP in-cluster. It gets no
 # static credential: token-exchange.yaml swaps the user's token for one with aud contoso-hr.
 #
 # Path /v2/mcp: the endpoint Atlassian documents for API-token (Basic) auth. step 6 confirms it.

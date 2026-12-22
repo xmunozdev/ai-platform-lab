@@ -1,5 +1,5 @@
 # A stand-in Agent and ModelConfig for the portal to list. Not named as jira-digest: the VM's real
-# ones are platform/jira-digest's. When a run also installs the kagent controller, it would start
+# ones are tenants/contoso/agents/jira-digest's. When a run also installs the kagent controller, it would start
 # an agent pod for this: replicas 0, and small limits with a dummy key in case 0 isn't honoured,
 # so it never takes the agents quota other components need.
 apiVersion: kagent.dev/v1alpha2

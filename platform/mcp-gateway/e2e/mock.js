@@ -14,7 +14,7 @@
 //  - tools/call whose arguments contain "FAIL": a JSON-RPC error that echoes the arguments, like
 //    an upstream error can; smoke checks that the trace doesn't carry it (ADR 0014);
 //  - searchJiraIssuesUsingJql whose jql says "project = <KEY>" and "status != Done": those issues of
-//    the fake Contoso data (data/fake-contoso/jira.json, mounted by install.sh) as JSON text;
+//    the fake Contoso data (tenants/contoso/systems/fake-contoso/jira.json, mounted by install.sh) as JSON text;
 //  - tools/call whose arguments contain "UNAVAILABLE": HTTP 503 (still counted), so smoke can
 //    prove the gateway doesn't retry a tool call;
 //  - every request that carries a GitHub token (header x-github-token, or "ghu-" in Authorization)

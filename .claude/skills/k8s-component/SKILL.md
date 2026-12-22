@@ -19,6 +19,8 @@ A component is one folder in its owner's slice (ADR 0049): `platform/<slice>/<na
 `tenants/contoso/<systems|tools|agents>/<name>/`. Until a slice has moved, its components stay, and
 new ones go, at `platform/<name>/`. A slice reads another only through
 `deps`, labels, generated catalog output and Flux wiring; `<name>` is unique in the repo (Flux's name).
+Code that scans components matches `infra/`, `platform/` and `tenants/` at any depth: grep for
+`platform/*` globs and `| platform/` rows when one moves. Any edit under `app/`, a comment too, needs an image tag bump.
 
 ```
 README.md          ≤ 40 lines: what + enterprise equivalent, deps, gotchas, owner Secrets, docs link
