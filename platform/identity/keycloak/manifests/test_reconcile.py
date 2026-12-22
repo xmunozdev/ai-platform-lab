@@ -169,12 +169,16 @@ class Reconcile(unittest.TestCase):
         self.assertEqual(self.kc.members["marta"], ["extra", "employee"])
         self.assertFalse([w for w in self.kc.writes if w[0] == "DELETE" and "groups" in w[1]])
 
-    def test_a_stale_client_federated_to_an_agents_service_account_is_deleted_and_no_other(self):
+    def test_a_client_sharing_a_live_ones_service_account_is_deleted_and_a_removed_agents_is_kept(self):
         fed = lambda cid, sub: {"clientId": cid, "clientAuthenticatorType": "federated-jwt", "attributes": {"jwt.credential.sub": sub}}
+        removed = self.kc.add_client(fed("old-agent", "system:serviceaccount:agents:old-agent"))
         stale = self.kc.add_client(fed("workflow-old", "system:serviceaccount:agents:workflows"))
         other_ns = self.kc.add_client(fed("someone-elses", "system:serviceaccount:tools:x"))
-        reconcile.reconcile(REALM, self.kc)
+        live = fed("workflows", "system:serviceaccount:agents:workflows")
+        reconcile.reconcile({**REALM, "clients": [*REALM["clients"], live]}, self.kc)
         self.assertNotIn(stale, self.kc.clients)
+        self.assertIn("id-workflows", self.kc.clients)
+        self.assertIn(removed, self.kc.clients)
         self.assertIn(other_ns, self.kc.clients)
         self.assertIn("id-not-in-git", self.kc.clients)  # not federated: the owner's or a smoke's
 
@@ -189,6 +193,51 @@ class Reconcile(unittest.TestCase):
         del os.environ["APP_SECRET"]
         with self.assertRaises(reconcile.Failed):
             reconcile.reconcile(REALM, self.kc)
+
+
+class Agents(unittest.TestCase):
+    AGENTS = {"clients": [{"clientId": "helper", "clientAuthenticatorType": "federated-jwt", "protocolMappers": [],
+                           "attributes": {"a": "git", "jwt.credential.sub": "system:serviceaccount:agents:helper"}}],
+              "scopeMappings": [{"client": "helper", "roles": []}],
+              "protocolMappers": {"app": [{"name": "audience helper", "protocolMapper": "oidc-audience-mapper", "config": {}}]}}
+
+    def setUp(self):
+        os.environ["APP_SECRET"] = "s3cret"
+        self.kc = Fake()
+
+    def test_an_agents_client_is_created_then_updated_with_its_audience_on_the_exchange_client(self):
+        realm = reconcile.with_agents(REALM, self.AGENTS)
+        reconcile.reconcile(realm, self.kc)
+        self.assertEqual({c["clientId"] for c in self.kc.clients.values()}, {"app", "new-one", "helper"})
+        self.assertEqual([m["name"] for m in self.kc.mappers["id-app"].values()], ["aud", "audience helper"])
+        self.kc.clients["id-helper"]["attributes"] = {"a": "drift"}
+        self.kc.scope["id-helper"] = [self.kc.roles["employee"]]
+        reconcile.reconcile(realm, self.kc)
+        self.assertEqual((self.kc.clients["id-helper"]["attributes"]["a"], self.kc.scope["id-helper"]), ("git", []))
+        self.assertEqual([m["name"] for m in REALM["clients"][0]["protocolMappers"]], ["aud"])  # the input is untouched
+
+    def test_a_removed_agent_keeps_its_client_and_loses_its_audience(self):
+        reconcile.reconcile(reconcile.with_agents(REALM, self.AGENTS), self.kc)
+        none = {"clients": [], "scopeMappings": [], "protocolMappers": {"app": []}}
+        reconcile.reconcile(reconcile.with_agents(REALM, none), self.kc)
+        self.assertIn("id-helper", self.kc.clients)
+        self.assertEqual([m["name"] for m in self.kc.mappers["id-app"].values()], ["aud"])
+
+    def test_an_agent_never_takes_over_a_client_of_the_realm(self):
+        for name in ("app", "account-console", "realm-management", "lab-gateway"):
+            with self.assertRaisesRegex(reconcile.Failed, f"already in the realm: ..{name}"):
+                reconcile.with_agents(REALM, {**self.AGENTS, "clients": [{"clientId": name}]})
+        with self.assertRaisesRegex(reconcile.Failed, "not in it: ..nope"):
+            reconcile.with_agents(REALM, {**self.AGENTS, "protocolMappers": {"nope": []}})
+
+    def test_the_files_in_git_merge_and_no_agents_client_carries_an_agents_audience(self):
+        read = lambda f: json.loads((pathlib.Path(__file__).parent / "realms" / f).read_text())
+        agents = read("agents.json")
+        names = {c["clientId"] for c in agents["clients"]}
+        realm = reconcile.with_agents(read("contoso.json"), agents)
+        for c in realm["clients"]:
+            auds = {v for m in c.get("protocolMappers", []) for k, v in m["config"].items() if k.startswith("included.")}
+            self.assertEqual(auds & names, names if c["clientId"] == "lab-gateway-exchange" else set(), c["clientId"])
 
 
 class ClientFlow(unittest.TestCase):

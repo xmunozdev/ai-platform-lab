@@ -104,7 +104,7 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertEqual(hosted.stale(ROOT), [], "run python3 platform/catalog/hosted.py")
 
     def test_second_agent_gets_its_manifests_and_client(self):
-        before = json.loads((ROOT / hosted.REALM).read_text())
+        before = json.loads((ROOT / hosted.AGENT_CLIENTS).read_text())
         self.add_agent()
         self.generate()
         docs = self.render()
@@ -122,7 +122,8 @@ class HostedAgentsTests(unittest.TestCase):
         cat = json.loads((self.tmp / hosted.COMPONENT / "hr-helper.json").read_text())
         self.assertEqual(cat["tools"], ["get_my_absences"])
         self.assertIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
-        realm = json.loads((self.tmp / hosted.REALM).read_text())
+        self.assertEqual((self.tmp / hosted.REALM).read_text(), (ROOT / hosted.REALM).read_text())
+        realm = json.loads((self.tmp / hosted.AGENT_CLIENTS).read_text())
         clients = {c["clientId"]: c for c in realm["clients"]}
         self.assertEqual((clients["hr-helper"]["clientAuthenticatorType"], "secret" in clients["hr-helper"]),
                          ("federated-jwt", False))
@@ -130,7 +131,7 @@ class HostedAgentsTests(unittest.TestCase):
                          {"jwt.credential.issuer": "kubernetes", "jwt.credential.sub": "system:serviceaccount:agents:hr-helper"})
         self.assertEqual(clients["hr-helper"]["attributes"]["external.token.enabled"], "false")
         self.assertNotIn("LINKED_ACCOUNT", env)
-        self.assertIn("audience hr-helper", [m["name"] for m in clients["lab-gateway-exchange"]["protocolMappers"]])
+        self.assertIn("audience hr-helper", [m["name"] for m in realm["protocolMappers"]["lab-gateway-exchange"]])
         self.assertIn("hr-helper", [m["client"] for m in realm["scopeMappings"]])
         self.assertEqual(clients["contoso-assistant"],
                          next(c for c in before["clients"] if c["clientId"] == "contoso-assistant"))
@@ -183,14 +184,14 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertEqual(env["LINKED_ACCOUNT"], "github")
         self.assertEqual(env["LINK_ANSWER"], "Link GitHub: " + hosted.LINKED_ACCOUNTS_URL)
         self.assertNotIn("LINKED_ACCOUNT", str(docs[("Deployment", "contoso-assistant")]))
-        attrs = {c["clientId"]: c["attributes"] for c in json.loads((self.tmp / hosted.REALM).read_text())["clients"]
+        attrs = {c["clientId"]: c["attributes"] for c in json.loads((self.tmp / hosted.AGENT_CLIENTS).read_text())["clients"]
                  if "external.token.enabled" in c.get("attributes", {})}
         self.assertEqual((attrs["hr-helper"]["external.token.enabled"], attrs["hr-helper"]["external.token.idp"]),
                          ("true", "github"))
         self.assertEqual(attrs["contoso-assistant"]["external.token.enabled"], "false")
 
-    def test_removed_agent_keeps_its_client_in_the_realm(self):
-        # The reconcile Job never deletes a client: the owner does, in the file and in Keycloak.
+    def test_removed_agent_leaves_no_generated_file_behind(self):
+        # Its client stays in Keycloak: the reconcile Job leaves it alone (test_reconcile.py).
         self.add_agent()
         self.generate()
         (self.tmp / AGENT_FILE).unlink()
@@ -198,7 +199,7 @@ class HostedAgentsTests(unittest.TestCase):
         for f in ("hr-helper/kustomization.yaml", "hr-helper.json"):
             (self.tmp / hosted.COMPONENT / f).unlink()
         self.generate()
-        self.assertIn("hr-helper", [c["clientId"] for c in json.loads((self.tmp / hosted.REALM).read_text())["clients"]])
+        self.assertNotIn("hr-helper", (self.tmp / hosted.AGENT_CLIENTS).read_text())
         self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
 
     def test_prompt_cap_matches_the_setting(self):
@@ -218,6 +219,14 @@ class HostedAgentsTests(unittest.TestCase):
             path = f"tenants/contoso/agents/{name}.yaml"
             self.write(path, ENTRY)
             with self.assertRaisesRegex(mcp.CatalogError, "pick another", msg=name):
+                hosted.agents(self.tmp)
+            (self.tmp / path).unlink()
+
+    def test_an_agent_named_like_another_client_of_the_realm_is_refused(self):
+        for name in ("open-webui", *hosted.RESERVED_CLIENTS):
+            path = f"tenants/contoso/agents/{name}.yaml"
+            self.write(path, ENTRY)
+            with self.assertRaisesRegex(mcp.CatalogError, f"{name} is a client or audience of", msg=name):
                 hosted.agents(self.tmp)
             (self.tmp / path).unlink()
 

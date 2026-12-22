@@ -75,7 +75,7 @@ CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, f"{mcp.AGENTS}/*.yam
                  mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
-HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", f"{hosted.COMPONENT}/base/*", f"{hosted.COMPONENT}/*/kustomization.yaml", hosted.REALM, hosted.MODELS, hosted.CHAT_MODELS,
+HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", f"{hosted.COMPONENT}/base/*", f"{hosted.COMPONENT}/*/kustomization.yaml", hosted.REALM, hosted.AGENT_CLIENTS, hosted.MODELS, hosted.CHAT_MODELS,
                 "tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")  # hosted.py checks the workflows roles grant
 MAX_STEPS = 8  # rows the workflow form offers
 MAX_TEXT = 500

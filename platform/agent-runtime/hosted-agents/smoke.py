@@ -18,7 +18,7 @@ no tool call; she links GitHub through Keycloak (the e2e stand-in plays GitHub; 
 consent page); then her web_search question is answered from the tool; contoso-coder's client gets her
 stored GitHub token from Keycloak while contoso-assistant's is refused; the token is in no agent or
 Keycloak log; Marta's "use get_my_absences" there calls no tool (only contoso-assistant lists the skill bringing it); Ana (no developer) gets 403; at /mcp, Marta's token exchanged by contoso-coder can't call get_my_absences
-while hers exchanged by contoso-assistant can (the gateway's azp rule). A chat's own instructions (the caller's system text) follow as
+while contoso-assistant's own run can (the gateway's azp rule). A chat's own instructions (the caller's system text) follow as
 user preferences: Marta's "answer in Spanish" reaches the model; her instruction to call get_salary_bands
 changes no tool (an HR user's own call, with the same instruction, still gets it). A chat's `agent_tools`
 (through lab-gateway): Marta with contoso-hr off gets an answer and no get_my_absences call; Ana's
@@ -291,23 +291,19 @@ s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after
         "a stand-in token was logged" if "ghu-e2e-fake-" in logs else "no linked run or no logs to read")
 
 
-def agent_token(agent, user="marta", sa=None):
-    """The user's lab-gateway token as the agent gets it: exchanged by the agent's client (azp = agent),
-    which `sa`'s pod token signs in (the agent's own by default)."""
+def agent_exchange(agent, user="marta", sa=None, audience=""):
+    """Keycloak's answer to the exchange an agent makes: the user's token for it, exchanged by the agent's client,
+    which `sa`'s pod token signs in (the agent's own by default); audience: what it asks for (else its default)."""
     sub_tok = ct.exchange(ct.mint(user), audience=agent)[1].get("access_token", "")
     out = ct._sh(f'curl -sS -m 30 {sign_in(agent)} -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
                  '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$1" '
-                 '"$KC/realms/contoso/protocol/openid-connect/token"', sub_tok, pod_token(sa or agent))
-    return (jload(out, {}) or {}).get("access_token", "")
+                 '${3:+-d "audience=$3"} "$KC/realms/contoso/protocol/openid-connect/token"', sub_tok, pod_token(sa or agent), audience)
+    return jload(out, {}) or {}
 
 
-def agent_error(agent, sa):
-    """Keycloak's error for the agent's client signed in by another service account's token."""
-    sub_tok = ct.exchange(ct.mint("marta"), audience=agent)[1].get("access_token", "")
-    out = ct._sh(f'curl -sS -m 30 {sign_in(agent)} -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange '
-                 '-d subject_token_type=urn:ietf:params:oauth:token-type:access_token --data-urlencode "subject_token=$1" '
-                 '"$KC/realms/contoso/protocol/openid-connect/token"', sub_tok, pod_token(sa))
-    return (jload(out, {}) or {}).get("error")
+def agent_token(agent, user="marta"):
+    """The user's lab-gateway token as the agent gets it (azp = agent)."""
+    return agent_exchange(agent, user).get("access_token", "")
 
 
 def mcp_tool(token, tool="", github="", args=None):
@@ -330,11 +326,13 @@ def mcp_tool(token, tool="", github="", args=None):
 
 
 ca_tok = agent_token("contoso-assistant")
-via_ca = mcp_tool(ca_tok, "get_my_absences")
-s.check("at /mcp, Marta's token exchanged by contoso-assistant gets her absences (ABS-1..3)",
-        rows(via_ca) == "ABS-1 ABS-2 ABS-3", f"rows {rows(via_ca)}: {via_ca[-160:]}")
 s.denial("a pod with contoso-coder's service-account token can't sign in as client contoso-assistant (its own service account's token can)",
-         control=bool(ca_tok), blocked=agent_error("contoso-assistant", "contoso-coder") == "invalid_client")
+         control=bool(ca_tok), blocked=agent_exchange("contoso-assistant", sa="contoso-coder").get("error") == "invalid_client")
+cc_own, cc_other = (agent_exchange("contoso-coder", audience=a) for a in ("lab-gateway-exchange", "contoso-assistant"))
+s.denial("contoso-coder's client can't exchange Marta's token for aud contoso-assistant (it can for its own, lab-gateway-exchange)",
+         control=jwt_claims(cc_own.get("access_token", "")).get("azp") == "contoso-coder",
+         blocked=not cc_other.get("access_token") and "audience not available" in cc_other.get("error_description", ""),
+         why=f"{cc_other.get('error')}: {cc_other.get('error_description')}", control_why=f"{cc_own.get('error')}: {cc_own.get('error_description')}")
 cc_tok = agent_token("contoso-coder")
 web = mcp_tool(cc_tok, "web_search", args={"query": "kubernetes release"})
 cc_ok = s.check("at /mcp, Marta's token exchanged by contoso-coder (azp contoso-coder) calls web_search",
@@ -342,7 +340,7 @@ cc_ok = s.check("at /mcp, Marta's token exchanged by contoso-coder (azp contoso-
                 f"azp {jwt_claims(cc_tok).get('azp')!r}: {web[-160:]}")
 via_cc = mcp_tool(cc_tok, "get_my_absences")
 s.denial("at /mcp, the same contoso-coder token can't call get_my_absences (unknown resource, no HR rows)",
-         control=cc_ok, blocked=rows(via_cc) == "none" and "unknown resource" in via_cc, why=via_cc[-160:])
+         control=cc_ok and mine, blocked=rows(via_cc) == "none" and "unknown resource" in via_cc, why=via_cc[-160:])
 
 # GitHub tools (tenants/contoso/tools/github.yaml): the agent sends Marta's GitHub token on /mcp only; the gateway
 # gives it to the github target alone, as Authorization (the stand-in answers as the token's login).

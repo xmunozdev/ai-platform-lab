@@ -438,7 +438,7 @@ class BuildAgent(unittest.TestCase):
         files = self.build(role="hr-partner")
         self.assertEqual(set(files), {
             "tenants/contoso/agents/hr-helper.yaml", "clients/opencode/agents/hr-helper.md", changes.hosted.OPENCODE, "platform/catalog/README.md",
-            changes.mcp.PORTAL, changes.hosted.REALM, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
+            changes.mcp.PORTAL, changes.hosted.AGENT_CLIENTS, changes.hosted.MODELS, changes.hosted.CHAT_MODELS,
             "platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper/kustomization.yaml",
             "platform/agent-runtime/hosted-agents/manifests/hr-helper.json", "platform/agent-runtime/hosted-agents/manifests/kustomization.yaml",
             changes.DOC})
@@ -448,8 +448,8 @@ class BuildAgent(unittest.TestCase):
         self.assertEqual({k: agent[k] for k in ("groups", "model", "maxToolCalls", "agents", "skills")},
                          {"groups": ["hr"], "model": "fast", "maxToolCalls": 6, "agents": ["helper"], "skills": ["notes"]})
         self.assertIn("You have 6 tool calls", agent["prompt"])
-        self.assertIn('"clientId": "hr-helper"', files[changes.hosted.REALM])
-        self.assertIn("system:serviceaccount:agents:hr-helper", files[changes.hosted.REALM])
+        self.assertIn('"clientId": "hr-helper"', files[changes.hosted.AGENT_CLIENTS])
+        self.assertIn("system:serviceaccount:agents:hr-helper", files[changes.hosted.AGENT_CLIENTS])
 
     def test_the_files_are_what_the_generators_give_so_check_passes(self):
         self.repo.update(self.build())
