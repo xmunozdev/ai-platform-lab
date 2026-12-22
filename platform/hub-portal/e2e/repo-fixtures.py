@@ -8,7 +8,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."
 FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/agents/**/*",
          "tenants/contoso/tools/*.yaml", "tenants/contoso/workflows/*", "platform/mcp-gateway/manifests/*.yaml",
          "platform/hub-portal/manifests/catalog.json",
-         "platform/jira-digest/manifests/agent.yaml", "platform/agentgateway/manifests/agent-budget.yaml",
+         "platform/agentgateway/manifests/agent-budget.yaml",
          "platform/agentgateway/manifests/models.yaml",
          "platform/keycloak/manifests/realms/contoso.json", "platform/hosted-agents/manifests/*.*", "platform/hosted-agents/manifests/workflows/*",
          "platform/open-webui/manifests/models.json", "docs/architecture.md")

@@ -1,4 +1,4 @@
-# contoso-hr (platform/contoso-hr): our own MCP server in namespace tools (ADR 0025). The gateway
+# contoso-hr (tenants/contoso/systems/contoso-hr): our own MCP server in namespace tools (ADR 0025). The gateway
 # exchanges the user's token for one with aud contoso-hr; the server filters rows by subject.
 # Edit this file, then run `python3 platform/catalog/mcp.py`.
 target: contoso-hr

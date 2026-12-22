@@ -83,7 +83,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `docs/architecture.md` totals ≤ 5 GiB; `vm-smoke` stays green with no OOM kill for a week.
 - **13e Persistent state** — one small Postgres (own namespace, a database and login per service,
   its own limits) holds runtime data: contoso-hr reads and writes it, and the workflow runner keeps
-  its run history there. `data/fake-contoso` stays in Git as seed data, loaded by an idempotent
+  its run history there. `tenants/contoso/systems/fake-contoso` stays in Git as seed data, loaded by an idempotent
   Job that fills only empty tables, on a new install and in e2e. Like a system of record behind
   its API, with Git holding only the platform.
   *Verify:* a leave booked through a workflow survives a contoso-hr restart; a fresh install
@@ -113,7 +113,7 @@ Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 G
   `/mcp`; entries expire; hosted agents load the user's memories at the start of a chat.
   *Verify:* a preference Marta states is recalled in a new chat from OpenCode and the web chat;
   Ana recalls nothing of Marta's; after `forget_me`, Marta recalls nothing.
-- **15 Retrieval** — `contoso-docs` MCP server: fake documents in `data/fake-contoso/docs` with
+- **15 Retrieval** — `contoso-docs` MCP server: fake documents in `tenants/contoso/systems/fake-contoso/docs` with
   allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
   `embed`, pgvector in 13e's Postgres (its own database). Search filters by the caller's roles
   before ranking; answers cite the document.

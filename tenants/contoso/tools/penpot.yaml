@@ -1,4 +1,4 @@
-# penpot-mcp (platform/penpot-mcp): our own MCP server in tools, read-only over one Penpot team of
+# penpot-mcp (tenants/contoso/tools/penpot-mcp): our own MCP server in tools, read-only over one Penpot team of
 # fake designs. It holds the service token itself (one identity, like APIM in front of a SaaS API with no
 # user OAuth); the gateway sends no credential and only the agents that list these tools may call them.
 # Edit this file, then run `python3 platform/catalog/mcp.py`.

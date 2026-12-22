@@ -74,7 +74,7 @@ naming the agent, once its `reviewed` date is over 180 days old.
 | [`contoso-assistant`](../../tenants/contoso/agents/contoso-assistant.md) | Read-only employee assistant over Jira, Confluence, HR data by role and public web search | ai-platform | internal | limited | human-in-the-loop | 2026-12-11 | confidential | `lab/contoso-assistant` | Jira/Confluence, Contoso HR, Web search | `cite-sources`, `web-research`, `absence-summary` |
 | [`contoso-coder`](../../tenants/contoso/agents/contoso-coder.md) | Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges) | ai-platform | internal | limited | human-in-the-loop | 2026-12-17 | internal | `lab/contoso-coder` | GitHub, Penpot, Web search | `web-research` |
 | [`github-issuer`](../../tenants/contoso/agents/github-issuer.md) | help with github issues and web exploration | ai-platform | internal | limited | human-in-the-loop | 2026-12-17 | internal | `lab/github-issuer` | GitHub, Web search | `web-research` |
-| [`jira-digest`](../../platform/jira-digest/manifests/agent.yaml) | Unattended answers to Jira questions over A2A, as its own read-only identity | ai-platform | internal | minimal | human-on-the-loop | 2026-12-11 | internal | kagent `jira-digest-model` | Jira/Confluence | - |
+| [`jira-digest`](../../tenants/contoso/agents/jira-digest/manifests/agent.yaml) | Unattended answers to Jira questions over A2A, as its own read-only identity | ai-platform | internal | minimal | human-on-the-loop | 2026-12-11 | internal | kagent `jira-digest-model` | Jira/Confluence | - |
 
 **Skills**
 

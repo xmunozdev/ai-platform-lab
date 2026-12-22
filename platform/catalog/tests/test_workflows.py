@@ -35,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ["platform/catalog", "tenants/contoso", hosted.COMPONENT, "platform/keycloak/manifests/realms", "platform/jira-digest/manifests",
+        for d in ["platform/catalog", "tenants/contoso", hosted.COMPONENT, "platform/keycloak/manifests/realms",
                   hosted.MODELS, hosted.CHAT_MODELS]:
             (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)

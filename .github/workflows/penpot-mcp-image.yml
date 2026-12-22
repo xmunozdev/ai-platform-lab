@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
     paths:
-      - platform/penpot-mcp/app/**
+      - tenants/contoso/tools/penpot-mcp/app/**
       - .github/workflows/penpot-mcp-image.yml
   workflow_dispatch:
 
@@ -25,7 +25,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/xmunozdev/penpot-mcp:0.1.0
+  IMAGE: ghcr.io/xmunozdev/penpot-mcp:0.1.1
 
 jobs:
   push:
@@ -46,7 +46,7 @@ jobs:
             echo "::warning::$IMAGE already exists; not overwritten. Bump the tag to publish a change."
             exit 0
           fi
-          docker build -f platform/penpot-mcp/app/Dockerfile -t "$IMAGE" .
+          docker build -f tenants/contoso/tools/penpot-mcp/app/Dockerfile -t "$IMAGE" .
           docker push "$IMAGE"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
           echo "Pushed \`$IMAGE\` → \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
@@ -60,7 +60,7 @@ jobs:
         run: |
           [[ -n "$PIN_TOKEN" ]] || { echo "::warning::Secret PIN_TOKEN is missing: pin $IMAGE@$DIGEST by hand"; exit 0; }
           tag="${IMAGE##*:}"; branch="claude/pin-penpot-mcp-$tag"
-          sed -i -E "s|${IMAGE}(@sha256:[0-9a-f]+)?|${IMAGE}@${DIGEST}|" platform/penpot-mcp/manifests/penpot-mcp.yaml
+          sed -i -E "s|${IMAGE}(@sha256:[0-9a-f]+)?|${IMAGE}@${DIGEST}|" tenants/contoso/tools/penpot-mcp/manifests/penpot-mcp.yaml
           git diff --quiet && { echo "Already pinned."; exit 0; }
           git checkout -q -b "$branch"
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \

@@ -11,7 +11,7 @@ import re
 import sys
 
 # Copied into the image besides app/ (their Dockerfiles' COPY lines).
-EXTRA = {"contoso-hr": ("data/fake-contoso/hr/",),
+EXTRA = {"contoso-hr": ("tenants/contoso/systems/fake-contoso/hr/",),
          "hub-portal": ("platform/catalog/mcp.py", "platform/catalog/hosted.py", "platform/catalog/workflows.py",
                         "platform/catalog/chat_prompt.py")}
 COMPONENT = r"(?:platform|tenants/[a-z0-9-]+)/(?:[a-z0-9-]+/)??([a-z0-9-]+)"  # flat, or in a slice (ADR 0049)

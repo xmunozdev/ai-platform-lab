@@ -43,7 +43,7 @@ agents:
     owner: ai-platform
     tools: [atlassian:searchJiraIssuesUsingJql, atlassian:getJiraIssue]
     tier: internal
-    manifest: platform/jira-digest/manifests/agent.yaml
+    manifest: tenants/contoso/agents/jira-digest/manifests/agent.yaml
     purpose: Unattended answers to Jira questions over A2A, as its own read-only identity
     risk: minimal
     oversight: human-on-the-loop

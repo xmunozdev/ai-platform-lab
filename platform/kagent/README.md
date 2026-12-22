@@ -10,7 +10,7 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
 - Models: ModelConfig `default-model-config` → `lab-gateway` listener `chat`, alias `fast`, key
   from Secret `lab-gateway-chat-key`. An Agent must add pod label
   `lab.ai/gateway-chat-client: "true"` (`spec.declarative.deployment.labels`) to get through. An
-  agent with its own identity uses its own ModelConfig instead (`platform/jira-digest`).
+  agent with its own identity uses its own ModelConfig instead (`tenants/contoso/agents/jira-digest`).
 - A2A: `http://kagent-controller.agents:8083/api/a2a/agents/<agent>/` (JSON-RPC
   `message/send`), from `agents` pods labelled `lab.ai/a2a-client=true` only. Agent pods (label
   `app=kagent`) admit only the controller.
@@ -26,7 +26,7 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
   any pod labels and env from any Secret in `agents`, so `lab.ai/a2a-client` (and every agent
   pod, which must reach 8083) is effectively admin of `agents`, Secrets included. Until it runs
   behind trusted-proxy: tools only through `lab-gateway` as the agent's own least-privilege
-  identity (`platform/jira-digest`), and no code execution.
+  identity (`tenants/contoso/agents/jira-digest`), and no code execution.
 - The controller's Role reads and writes every core kind in `agents`, Secrets included; the model
   key reaches the agent as an env `secretKeyRef`.
 - Listener `chat` prepends the catalog's assistant prompt to every request, ahead of the Agent's

@@ -1,4 +1,4 @@
-# Full lock (pip freeze of a clean Python 3.13 venv; the same as platform/contoso-hr); installed
+# Full lock (pip freeze of a clean Python 3.13 venv; the same as tenants/contoso/systems/contoso-hr); installed
 # with --no-deps, so every package is here. Top level: mcp, opentelemetry-sdk, opentelemetry-exporter-otlp-proto-http.
 annotated-types==0.8.0
 anyio==4.16.0

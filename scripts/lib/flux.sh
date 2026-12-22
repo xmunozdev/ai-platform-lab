@@ -118,7 +118,7 @@ k3d_image() {
   local node="k3d-$cluster-server-0"
   exec {lock}>"${TMPDIR:-/tmp}/lab-k3d-image-$cluster.lock"
   flock "$lock"
-  docker build -q -f app/Dockerfile -t "$image" ../.. >/dev/null
+  docker build -q -f app/Dockerfile -t "$image" "$LAB_ROOT_FLUX" >/dev/null
   # k3d reports success even when its ctr import failed (seen: its tarball, named by the second,
   # gone before ctr read it), so check the node and import again. crictl's 2 s default timeout
   # expires under parallel installs.
