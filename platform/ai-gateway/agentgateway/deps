@@ -1,0 +1,5 @@
+infra/k3s
+platform/ai-gateway/agentgateway-crds # Gateway API + agentgateway CRDs
+platform/observability/observability # OTel collector: the gateway's traces go there
+platform/identity/keycloak # JWKS of realm contoso for JWT validation
+platform/ai-gateway/guardrails # webhook of the models' promptGuard

@@ -21,6 +21,6 @@ fi
 # The Secrets are the owner's and NodePort 30081 must answer on the VM's loopback only
 # (ADR 0012). Flux applies regardless; fail here first.
 ./check-secrets.sh identity
-../../agentgateway/check-nodeports.sh
+../../ai-gateway/agentgateway/check-nodeports.sh
 # 13 min: the Kustomization's own timeout is 12m (Keycloak's first boot, then the Job).
 flux_apply platform/identity/keycloak 780

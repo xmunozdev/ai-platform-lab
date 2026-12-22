@@ -14,7 +14,7 @@ import json, pathlib, re, sys
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-POLICY = ROOT / "platform/agentgateway/manifests/tracing.yaml"
+POLICY = ROOT / "platform/ai-gateway/agentgateway/manifests/tracing.yaml"
 DASHBOARDS = sorted((ROOT / "platform/observability/observability/dashboards").glob("*.json"))
 # v1.8.1 default access-log fields the dashboards may read (the mcp-gateway smoke reads them). Re-check
 # them against the access-log docs when the agentgateway pin moves.

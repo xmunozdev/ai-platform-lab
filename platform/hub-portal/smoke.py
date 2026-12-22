@@ -251,7 +251,7 @@ trees = [b["tree"] for u, b in new if u == "trees"]
 refs = [b.get("ref", "") for u, b in new if u == "refs"]
 pulls = [b for u, b in new if u == "pulls"]
 opened = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1 and len(pulls) == 1
-          and [e["path"] for e in trees[0]] == ["platform/agentgateway/manifests/agent-budget.yaml"]
+          and [e["path"] for e in trees[0]] == ["platform/ai-gateway/agentgateway/manifests/agent-budget.yaml"]
           and "{key: jwt.sub, tokens: 5145, burst: 118312, unit: Hours}" in trees[0][0]["content"]
           and refs == [f"refs/heads/{pulls[0]['head']}"] and pulls[0]["head"].startswith("portal/")
           and pulls[0]["base"] == "main"
@@ -287,7 +287,7 @@ new = writes()[before:]
 trees = [b["tree"] for u, b in new if u == "trees"]
 pulls = [b for u, b in new if u == "pulls"]
 luis_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1 and len(pulls) == 1
-           and [e["path"] for e in trees[0]] == ["platform/agentgateway/manifests/agent-budget.yaml"]
+           and [e["path"] for e in trees[0]] == ["platform/ai-gateway/agentgateway/manifests/agent-budget.yaml"]
            and "{key: jwt.sub, tokens: 2000, burst: 46000, unit: Hours}  # user luis" in trees[0][0]["content"]
            and pulls[0]["head"].startswith("portal/") and f"Portal-User: {EMAIL}" in pulls[0]["body"])
 s.check("setting Luis's daily token budget opens one portal/ PR that changes only the budget policy file",
@@ -308,7 +308,7 @@ r = post("/agents", "name=hr-helper&purpose=Answers+HR+questions&model=fast&role
 new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-         and {"tenants/contoso/agents/hr-helper.md", "tenants/contoso/agents/inventory.yaml", "tenants/contoso/roles.yaml", "platform/hosted-agents/manifests/hr-helper.yaml",
+         and {"tenants/contoso/agents/hr-helper.md", "tenants/contoso/agents/inventory.yaml", "tenants/contoso/roles.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper.yaml",
               "platform/identity/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent files and its Keycloak client",
@@ -368,7 +368,7 @@ r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+appr
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
+           and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
            and "platform/identity/keycloak/manifests/realms/contoso.json" not in trees[0]
            and "approval:\n      role: manager" in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))

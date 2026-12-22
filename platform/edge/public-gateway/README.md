@@ -10,7 +10,7 @@ model API (like Front Door vs. internal APIM). Deps: `agentgateway`, `cert-manag
   `X-Forwarded-For/-Prefix`. Non-normalized paths get 400 before routing.
 - `api.lab.xmunoz.dev`: `/v1/chat/completions`, `/v1/models`, `/mcp` → `lab-gateway` listener
   `http` (Strict contoso JWT, users' budgets; `lab proxy`'s default); POST `/hooks/<name>` → the workflow runner's signed
-  webhooks (`platform/hosted-agents`). Everything else 404.
+  webhooks (`platform/agent-runtime/hosted-agents`). Everything else 404.
 - `code.lab.xmunoz.dev`: route ships with `platform/open-webui`; `hub.lab.xmunoz.dev` with
   `platform/hub-portal`; `lab.xmunoz.dev` with `platform/landing`. A new name needs its DNS record before the merge (HTTP-01).
 - `auth.lab.xmunoz.dev/eval` (ADR 0030): `/eval/v1/chat/completions`, `/eval/v1/models`, `/eval/mcp` (prefix stripped) →

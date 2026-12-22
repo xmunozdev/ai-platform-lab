@@ -45,7 +45,7 @@ spec:
       backendRefs: [{name: keycloak, namespace: identity, port: 8080}]
 ---
 # auth.lab.xmunoz.dev/eval (ADR 0030): CI's eval identities reach lab-gateway's listener eval,
-# which authenticates and authorizes them (platform/agentgateway eval.yaml). A path on an existing
+# which authenticates and authorizes them (platform/ai-gateway/agentgateway eval.yaml). A path on an existing
 # name: no DNS record or certificate name of its own. Only the model API and /mcp, prefix stripped;
 # the auth route's prefixes don't include /eval. The proxy's egress reaches that listener only.
 apiVersion: gateway.networking.k8s.io/v1
@@ -67,7 +67,7 @@ spec:
 ---
 # api.lab.xmunoz.dev: the model API and /mcp for laptops anywhere (`lab proxy`), like APIM's own
 # hostname: lab-gateway's listener http, which requires a valid realm-contoso token (Strict JWT),
-# refuses CI's eval identities and applies the users' budgets (platform/agentgateway auth.yaml,
+# refuses CI's eval identities and applies the users' budgets (platform/ai-gateway/agentgateway auth.yaml,
 # agent-budget.yaml). Only these paths; anything else on api.lab answers 404.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

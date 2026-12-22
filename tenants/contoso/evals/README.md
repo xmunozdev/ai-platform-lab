@@ -3,7 +3,7 @@
 Golden sets with rule checks plus an optional LLM judge (ADR 0028), and a CI release gate (like
 continuous evaluation).
 
-**CI gate:** a PR that changes `platform/catalog/`, `tenants/contoso/`'s agents, tools, workflows or roles, `platform/agentgateway/`, `platform/mcp-gateway/` or
+**CI gate:** a PR that changes `platform/catalog/`, `tenants/contoso/`'s agents, tools, workflows or roles, `platform/ai-gateway/agentgateway/`, `platform/ai-gateway/mcp-gateway/` or
 `tenants/contoso/evals/` (`eval_gated`, `scripts/lib/automerge.sh`) runs check `evals`: `endpoint/check.py`, as
 `eval-ci-employee` and `eval-ci-hr` (secrets in environment `vm`), takes a token, lists models
 at `auth.lab.xmunoz.dev/eval`, checks that MCP `tools/list` holds only tools the roles allow in

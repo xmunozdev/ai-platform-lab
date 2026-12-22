@@ -1,0 +1,14 @@
+# Applies release/: the HelmRelease of the kagent CRDs chart. wait: Ready only once the
+# HelmRelease is Ready. Orphan: removing this object deletes no CRD.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: kagent-crds}
+spec:
+  dependsOn: [{name: infra-k3s}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/agent-runtime/kagent-crds/flux/release
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  interval: 10m
+  timeout: 5m

@@ -1,4 +1,4 @@
-# jira-digest traffic on top of the agents default-deny and platform/kagent's policies.
+# jira-digest traffic on top of the agents default-deny and platform/agent-runtime/kagent's policies.
 #
 # Token proxy: ingress 8080 from the jira-digest agent pod only (the controller labels it
 # kagent=jira-digest; tool discovery is off, so the controller never calls it); egress to

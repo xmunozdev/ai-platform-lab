@@ -1,6 +1,6 @@
 [
  {
-  "filename": "platform/agentgateway/manifests/agent-budget.yaml",
+  "filename": "platform/ai-gateway/agentgateway/manifests/agent-budget.yaml",
   "status": "modified",
   "additions": 1,
   "deletions": 1,

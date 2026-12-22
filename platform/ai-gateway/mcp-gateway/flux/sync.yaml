@@ -1,0 +1,41 @@
+# Applies manifests/: the MCP backend lab-mcp (Rovo, contoso-hr, GitHub, web-search, Penpot), its HTTPRoute, its policies
+# and the proxy's egress to Keycloak, on the existing proxy (no pods). wait: Ready only once the
+# health checks below hold. Orphan: removing this object deletes nothing.
+#
+# Site binding (ADR 0020): ${cloudId} in manifests/tenant-binding.yaml comes from
+# ConfigMap lab-settings in flux-system, the owner's ConfigMap for every value Flux writes into
+# manifests (Flux reads substituteFrom only from this namespace). Not optional: without it
+# (or without the key: kustomize-controller runs with StrictPostBuildSubstitutions, platform/delivery/flux)
+# the build fails and this object is not Ready, naming what is missing. Any other literal ${…}
+# in manifests/ must be written $${…} (check.sh: scripts/lib/flux_check.py compares the
+# substituted build with the plain one).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: mcp-gateway}
+spec:
+  dependsOn: [{name: agentgateway}, {name: observability}, {name: keycloak}, {name: contoso-hr}, {name: web-search}, {name: penpot-mcp}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/ai-gateway/mcp-gateway/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  postBuild:
+    substituteFrom: [{kind: ConfigMap, name: lab-settings}]
+  # kstatus reads no Accepted/ResolvedRefs/Attached condition on these kinds: it would call them
+  # Current at once. A status without the field yet is InProgress; an object with no status at
+  # all makes the expression error, which the health check retries (Unknown) until timeout.
+  healthCheckExprs:
+    - apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayBackend
+      inProgress: "!has(status.conditions)"
+      current: status.conditions.exists(c, c.type == 'Accepted' && c.status == 'True')
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      inProgress: "!has(status.parents)"
+      current: status.parents.exists(p, p.conditions.exists(c, c.type == 'ResolvedRefs' && c.status == 'True'))
+    - apiVersion: agentgateway.dev/v1alpha1
+      kind: AgentgatewayPolicy
+      inProgress: "!has(status.ancestors)"
+      current: status.ancestors.exists(a, a.conditions.exists(c, c.type == 'Attached' && c.status == 'True'))
+  interval: 10m
+  timeout: 5m

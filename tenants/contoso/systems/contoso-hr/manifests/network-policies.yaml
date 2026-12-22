@@ -27,7 +27,7 @@ spec:
           podSelector: {matchLabels: {lab.ai/otel-collector: "true"}}
       ports: [{port: 4318, protocol: TCP}]
 ---
-# The lab-gateway proxy may send to contoso-hr (its own policy, platform/agentgateway, allows the
+# The lab-gateway proxy may send to contoso-hr (its own policy, platform/ai-gateway/agentgateway, allows the
 # rest; policies add up). Shipped here so the gateway gains this path only with the server.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

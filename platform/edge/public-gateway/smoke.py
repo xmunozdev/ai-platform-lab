@@ -145,7 +145,7 @@ got = {who: ask(t)[0] if t else "no token" for who, t in others.items()}
 s.denial("Marta's and the jira-digest agent's valid tokens get 403 at auth.lab/eval", control=evals,
          blocked=got == {"marta": 403, "jira-digest-agent": 403}, why=str(got))
 
-# Role tools over /mcp (needs platform/mcp-gateway): eval-ci-hr lists and calls get_salary_bands
+# Role tools over /mcp (needs platform/ai-gateway/mcp-gateway): eval-ci-hr lists and calls get_salary_bands
 # (contoso-hr through the OBO exchange); eval-ci-employee doesn't list it.
 def mcp(token, *msgs, base=EVAL):
     """The JSON-RPC answer to the last of msgs, after initialize, in one MCP session at base."""
@@ -165,13 +165,13 @@ def mcp(token, *msgs, base=EVAL):
 
 LIST = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 names = lambda m: {t.get("name") for t in ((m.get("result") or {}).get("tools") or [])}
-rovo = s.k("-n", P, "get", "httproute", "mcp-gateway")[0] == 0  # /mcp's targets ship with platform/mcp-gateway
+rovo = s.k("-n", P, "get", "httproute", "mcp-gateway")[0] == 0  # /mcp's targets ship with platform/ai-gateway/mcp-gateway
 
 # ---------------------------------------------------------------- api.lab: contoso users' tokens, from anywhere
 APIURL = f"https://{API}"
 marta = wait_until(lambda: (a := ask(ct.token(), APIURL))[0] == 200 and a[1] and a, 60, step=5) if ct.token() else None
 tools = names(mcp(ct.token(), LIST, base=APIURL)) if marta and rovo else set()
-# Without platform/mcp-gateway, /mcp has no targets: the model answer alone.
+# Without platform/ai-gateway/mcp-gateway, /mcp has no targets: the model answer alone.
 api = s.check("Marta's token at api.lab gets a model answer and /mcp lists her tools",
               bool(marta) and (not rovo or "get_my_absences" in tools),
               f"chat {ask(ct.token(), APIURL)[0] if ct.token() else 'no token'}, tools {sorted(tools)}")
@@ -181,7 +181,7 @@ s.denial("CI's eval identities' valid tokens get 403 at api.lab (they have auth.
          blocked=set(got.values()) == {403}, why=str(got))
 
 if not rovo:
-    s.skip("eval-ci-hr lists and calls get_salary_bands at auth.lab/eval; eval-ci-employee doesn't list it", "platform/mcp-gateway isn't installed")
+    s.skip("eval-ci-hr lists and calls get_salary_bands at auth.lab/eval; eval-ci-employee doesn't list it", "platform/ai-gateway/mcp-gateway isn't installed")
 else:
     hr_list = names(mcp(ci["eval-ci-hr"], LIST))
     hr_call = (mcp(ci["eval-ci-hr"], '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_salary_bands","arguments":{}}}')
