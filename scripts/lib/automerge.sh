@@ -23,7 +23,7 @@ owner_hold() {  # <has human-approved: true|false> <files the PR changes> <files
 }
 
 # The image workflows a merged PR's changed paths (stdin) must start: Automerge's merge triggers no
-# `push` run. Same paths as each workflow's `on.push.paths`, which scripts/tests/run.sh compares.
+# `push` run. Covers each workflow's `on.push.paths` (scripts/tests/run.sh checks that).
 image_workflows() {
   local files wf re; files="$(cat)"
   while read -r wf re; do
