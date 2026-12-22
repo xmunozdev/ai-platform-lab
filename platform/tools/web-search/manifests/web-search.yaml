@@ -31,7 +31,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: web-search
-          image: ghcr.io/xmunozdev/web-search:0.2.2
+          image: ghcr.io/xmunozdev/web-search:0.2.2@sha256:97c08e81989a9a0ede8fa02d13f61d95e8ee283d4a3290d864e119af69f4c055
           imagePullPolicy: IfNotPresent
           env:
             # First: the e2e Flux overlay replaces env/0 with the SearXNG stand-in.
