@@ -7,7 +7,7 @@ token, or hers with an altered signature, gets 401; a model that keeps calling t
 Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
 them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses each step) gets 504
-non-streamed and answers once streamed (nightly).
+non-streamed and answers once streamed (full tier).
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
 no such tool).
@@ -154,7 +154,7 @@ s.denial("an agents pod that isn't the gateway can't connect", control=marta_gw,
 # streamed, the headers go out at once, so it runs once and answers.
 SLOW = "Call get_my_absences again and again, pause 5 seconds each step."
 if not s.full:
-    s.skip("a ~45 s run through lab-gateway: streamed answers once, non-streamed gets 504", "nightly: SMOKE_FULL=1")
+    s.skip("a ~45 s run through lab-gateway: streamed answers once, non-streamed gets 504", "full tier: SMOKE_FULL=1")
 else:
     code, _ = ask(ct.mint("ana"), SLOW, timeout=120, pod=client, url=GW + "/chat/completions")
     cut = s.check("a ~45 s run non-streamed through lab-gateway gets 504 (cut by the 30 s backend timeout)",
@@ -449,19 +449,20 @@ marta_flow = flow(ct.mint("marta"))
 s.denial("Marta (not in group manager) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
-# A leave request waits for a manager: Marta asks, the runner restarts, Luis approves, and the booking (made as Luis,
+# A leave request waits for a manager: Marta asks, the runner restarts (full tier), Luis approves, and the booking (made as Luis,
 # the approver) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
 LEAVE = "Leave from 2027-02-01 to 2027-02-05 please"
 code, answer = ask(ct.mint("marta"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")
 run_id = (re.search(r"Waiting for approval \(run ([0-9a-f]{8})\)", answer) or [None, ""])[1]
-s.k("-n", "agents", "delete", "pod", "-l", "app=workflows", "--wait=true", timeout=120)  # the parked run is on the claim
-s.k("-n", "agents", "rollout", "status", "deploy/workflows", "--timeout=120s", timeout=150)
+if s.full:  # the parked run is on the claim: it survives a restart
+    s.k("-n", "agents", "delete", "pod", "-l", "app=workflows", "--wait=true", timeout=120)
+    s.k("-n", "agents", "rollout", "status", "deploy/workflows", "--timeout=120s", timeout=150)
 luis_tok = ct.mint("luis")
 pending = mcp_tool(luis_tok, "list_pending_approvals")
 approved = mcp_tool(luis_tok, "approve", args={"id": run_id}) if run_id else ""
 absences = mcp_tool(ct.mint("marta"), "get_my_absences")
 hr_audit = [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
-s.check("Marta's leave request waits; after the runner restarts Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
+s.check("Marta's leave request waits (in the full tier through a restart of the runner); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
         code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
         and any("employee=marta requester=marta approver=luis by=luis" in l for l in hr_audit),
         f"HTTP {code} run {run_id!r}: {answer[-120:]}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")

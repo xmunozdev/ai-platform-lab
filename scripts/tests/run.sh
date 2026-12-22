@@ -155,6 +155,9 @@ fullout="$(e2e --full)"; [[ "$(plan_of "$fullout" | sed 's/install[^;]*;//g')" =
   grep -q '^install platform/d again$' <<<"$fullout" && ! grep -q '^install .* again$' <<<"$e2eout" &&
   pass "e2e --full smokes what --all does and installs twice; --all installs once" ||
   fail "e2e --full smokes what --all does and installs twice; --all installs once" "$fullout"
+shards="$(for i in 1/2 2/2; do E2E_SHARD=$i e2e --all | grep '^smoke '; done | sort)"
+[[ "$shards" == "$(grep '^smoke ' <<<"$e2eout" | sort)" && "$(E2E_SHARD=1/2 e2e --all | grep -c '^smoke ')" == 2 ]] && ! E2E_SHARD=3/2 e2e --all >/dev/null &&
+  pass "E2E_SHARD: the parts together smoke every component once" || fail "E2E_SHARD: the parts together smoke every component once" "$shards"
 e2eout="$(E2E_NO_SMOKE=1 e2e --changed "$base")"; [[ "$(plan_of "$e2eout")" != *"smoke platform/b;"* && "$(plan_of "$e2eout")" == *"install platform/b;"* ]] &&
   pass "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" || fail "E2E_NO_SMOKE=1 --changed: installs, runs no smoke" "$e2eout"
 e2eout="$(E2E_NO_SMOKE=1 e2e --all)"; [[ "$(plan_of "$e2eout" | sed 's/install[^;]*;//g')" == "smoke infra/a;smoke platform/b;smoke platform/c;smoke platform/d;" ]] &&

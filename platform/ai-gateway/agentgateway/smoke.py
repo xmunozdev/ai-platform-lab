@@ -5,7 +5,7 @@ private IP); the laptop's NodePort answers on the node's loopback only. A 429 or
 fails over to the next tier. Provider quirks are absorbed: Gemini tool schemas, tools without
 arguments, a trailing assistant message, Groq reasoning_content (the e2e mock rejects each like
 the provider does; a control proves it). Traces and metrics reach the collector with metadata
-only. Slow checks (failover, hang, expiry, the grant) run with SMOKE_FULL=1 (nightly)."""
+only. Slow checks (failover, hang, expiry, the grant) run with SMOKE_FULL=1 (the full tier)."""
 import json, os, re, secrets, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
@@ -133,7 +133,7 @@ fresh = post(jbody, token=short, tries=1)[0]
 s.denial("listener http: a token with an altered signature -> 401", control=fresh == 200,
          blocked=post(jbody, token=forged, tries=1)[0] == 401, control_why=f"the fresh 10 s token got {fresh}")
 if not s.full:
-    s.skip("listener http: an expired token -> 401", "waits 75 s; nightly: SMOKE_FULL=1")
+    s.skip("listener http: an expired token -> 401", "waits 75 s; full tier: SMOKE_FULL=1")
 elif fresh == 200:
     time.sleep(max(0, jwt_claims(short).get("exp", 0) + 65 - time.time()))  # v1.8.1 allows 60 s leeway
     old = post(jbody, token=short, tries=1)[0]
@@ -282,7 +282,7 @@ P0 = f'POST {GEMINI} HTTP/1.1"'
 P1 = 'POST /gemini-flash-lite/v1beta/models/gemini-3.5-flash-lite:generateContent HTTP/1.1"'
 on_tier = lambda tier: (lambda r: r[0] == 200 and content(r[1]) == "mock " + tier)(chat("coder", tries=1))
 if not s.full:
-    s.skip("failover, eviction, the hung provider", "waits ~2 min; nightly: SMOKE_FULL=1")
+    s.skip("failover, eviction, the hung provider", "waits ~2 min; full tier: SMOKE_FULL=1")
 elif not on_tier("gemini-flash"):
     s.bad("failover checks", "control: coder isn't served by gemini-flash before the 429")
 else:
@@ -372,7 +372,9 @@ leaks = [x for x in (canary, reply, "AIza-fake-e2e") if x and x in json.dumps(tr
 s.denial("the trace holds neither the prompt, the reply nor the provider key", control=traced, blocked=not leaks, why=str(leaks))
 s.denial("the model span carries the caller's pseudonymous id (the token's sub)", control=traced,
          blocked=sp is not None and sp[9] == jwt_claims(ct.token()).get("sub"), why=str(sp and sp[9]))
-if content(chat("fast", tries=1)[1]) != "mock groq-gpt-oss-20b":
+if not s.full:
+    s.skip("a failed-over request's span names the model that served it", "evicts fast's first model for ~30 s; full tier: SMOKE_FULL=1")
+elif content(chat("fast", tries=1)[1]) != "mock groq-gpt-oss-20b":
     s.skip("a failed-over request's span names the model that served it", "control: fast isn't on groq-gpt-oss-20b")
 else:
     mock("touch /tmp/429-groq-gpt-oss-20b")
@@ -393,7 +395,7 @@ def restore_grant():
 
 
 if not s.full:
-    s.skip("a missing ReferenceGrant stops the traces", "waits ~1 min; nightly: SMOKE_FULL=1")
+    s.skip("a missing ReferenceGrant stops the traces", "waits ~1 min; full tier: SMOKE_FULL=1")
 elif traced:
     s.on_exit(restore_grant)
     s.k("-n", O, "delete", "referencegrant", "agentgateway-tracing", "--wait")
@@ -513,6 +515,8 @@ def ask(text, messages=None, stream=False, headers=()):
     return post(body, tries=1, headers=headers)
 
 
+# An eviction by the failover checks above ends first: `reached` counts one model only.
+wait_until(lambda: content(chat("fast", tries=1)[1]) == "mock groq-gpt-oss-20b", 90, step=3)
 before = reached()
 code, d = ask("what you heard: ok")
 normal = code == 200 and reached() == before + 1

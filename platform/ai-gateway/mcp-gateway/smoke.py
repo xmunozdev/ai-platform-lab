@@ -309,6 +309,39 @@ else:
             "get_salary_bands" in tools(old)[0] and rows(run("get_salary_bands", {}, token=old)[2]))
     ct.group("add", "ana", "hr")
 
+# ---------------------------------------------------------------- site binding (ADR 0020)
+site = s.out("-n", F, "get", "configmap", "lab-settings", "-o", "jsonpath={.data.cloudId}")
+tag = secrets.token_hex(4)
+sid, _ = session()
+post(URL, sid, call("getJiraIssue", {"issueIdOrKey": f"CID-{tag}-none"}))
+post(URL, sid, call("getJiraIssue", {"cloudId": "other-site", "issueIdOrKey": f"CID-{tag}-other"}))
+seen = jload(s.curl(direct, MOCK + "/cloudids", timeout=5)[1], {}) or {}
+got = (seen.get(f"CID-{tag}-none"), seen.get(f"CID-{tag}-other"))
+s.denial("calls without cloudId and with another site both reach the stand-in with the configured site",
+         control=None not in got, blocked=got == (site, site), why=str(got), control_why="the stand-in didn't record the calls")
+schemas = (tools()[1] or {}).get("result", {}).get("tools", [])
+has_cid = [t["name"] for t in schemas
+           if "cloudId" in (t.get("inputSchema", {}).get("properties") or {}) or "cloudId" in (t.get("inputSchema", {}).get("required") or [])]
+s.check("tools/list hides the cloudId parameter (models never fill it in)", bool(listed) and not has_cid, str(has_cid))
+
+# ---------------------------------------------------------------- web_search
+tid3 = secrets.token_hex(16)
+st, _, msg = run("web_search", {"query": "kubernetes release"}, headers=("-H", f"traceparent: 00-{tid3}-{secrets.token_hex(8)}-01"))
+urls = [r.get("url") for r in (jload(text(msg), {}) or {}).get("results", [])]
+ws = s.check("Marta's web_search through /mcp returns the stand-in's result URLs", urls[:1] == ["https://news.example.org/fake-1"],
+             f"{st} {urls}")
+if ws:
+    # The gateway's span may land a batch after the server's.
+    who = wait_until(lambda: [x.get("enduser.pseudo.id") for x in tool_spans(jtrace(tid3, '"enduser.pseudo.id"'))
+                              if x.get("gen_ai.tool.name") == "web_search" and x.get("enduser.pseudo.id")], 15, step=3)
+    s.check("the web_search span carries Marta's pseudonymous id", who and who[0] == claims.get("sub"), str(who))
+code, _ = s.curl(c, URL, "-o", "/dev/null", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream",
+                 "-d", call("web_search", {"query": "kubernetes release"}), timeout=10)
+s.denial("web_search through /mcp without a token gets 401", control=ws, blocked=code == 401, why=str(code))
+
+s.flux_ready()
+s.core_ends()
+
 # ---------------------------------------------------------------- retries: models only
 # A tool call may not be idempotent: the gateway sends it once. Model requests on the same
 # listener keep their retry (the control: a 429 is retried and served by the next tier).
@@ -374,7 +407,7 @@ s.denial("with contoso-hr down, Rovo still lists and answers", control="get_my_a
 scale(1)
 s.k("-n", "tools", "rollout", "status", "deployment/contoso-hr", "--timeout=120s", timeout=150)
 
-# ---------------------------------------------------------------- site binding (ADR 0020)
+# ---------------------------------------------------------------- the site ConfigMap missing
 site_chk = lambda *a: subprocess.run([os.path.join(HERE, "check-site.sh"), *a], capture_output=True, text=True,
                                      env={**os.environ, "KUBE_CONTEXT": s.ctx})
 ok_site, no_site = site_chk(F), site_chk("tools")
@@ -382,19 +415,6 @@ s.denial("check-site.sh fails clearly without the ConfigMap and rejects a non-UU
          blocked=no_site.returncode != 0 and "lab-settings" in no_site.stderr + no_site.stdout
          and site_chk("--value", "other-site").returncode and site_chk("--value", "00000000-0000-0000-0000-000000000000").returncode,
          why=(no_site.stderr + no_site.stdout)[-160:], control_why="the owner's site isn't accepted: " + ok_site.stderr[-120:])
-site = s.out("-n", F, "get", "configmap", "lab-settings", "-o", "jsonpath={.data.cloudId}")
-tag = secrets.token_hex(4)
-sid, _ = session()
-post(URL, sid, call("getJiraIssue", {"issueIdOrKey": f"CID-{tag}-none"}))
-post(URL, sid, call("getJiraIssue", {"cloudId": "other-site", "issueIdOrKey": f"CID-{tag}-other"}))
-seen = jload(s.curl(direct, MOCK + "/cloudids", timeout=5)[1], {}) or {}
-got = (seen.get(f"CID-{tag}-none"), seen.get(f"CID-{tag}-other"))
-s.denial("calls without cloudId and with another site both reach the stand-in with the configured site",
-         control=None not in got, blocked=got == (site, site), why=str(got), control_why="the stand-in didn't record the calls")
-schemas = (tools()[1] or {}).get("result", {}).get("tools", [])
-has_cid = [t["name"] for t in schemas
-           if "cloudId" in (t.get("inputSchema", {}).get("properties") or {}) or "cloudId" in (t.get("inputSchema", {}).get("required") or [])]
-s.check("tools/list hides the cloudId parameter (models never fill it in)", bool(listed) and not has_cid, str(has_cid))
 
 
 def nosite():
@@ -430,21 +450,6 @@ s.denial("with lab-settings lacking key cloudId the Kustomization is not Ready, 
          blocked=got and got[0] == "False" and "cloudId" in got[1] and not got[2], why=str(got)[:200],
          control_why="mcp-gateway itself isn't Ready")
 
-# ---------------------------------------------------------------- web_search
-tid3 = secrets.token_hex(16)
-st, _, msg = run("web_search", {"query": "kubernetes release"}, headers=("-H", f"traceparent: 00-{tid3}-{secrets.token_hex(8)}-01"))
-urls = [r.get("url") for r in (jload(text(msg), {}) or {}).get("results", [])]
-ws = s.check("Marta's web_search through /mcp returns the stand-in's result URLs", urls[:1] == ["https://news.example.org/fake-1"],
-             f"{st} {urls}")
-if ws:
-    # The gateway's span may land a batch after the server's.
-    who = wait_until(lambda: [x.get("enduser.pseudo.id") for x in tool_spans(jtrace(tid3, '"enduser.pseudo.id"'))
-                              if x.get("gen_ai.tool.name") == "web_search" and x.get("enduser.pseudo.id")], 15, step=3)
-    s.check("the web_search span carries Marta's pseudonymous id", who and who[0] == claims.get("sub"), str(who))
-code, _ = s.curl(c, URL, "-o", "/dev/null", "-H", "content-type: application/json", "-H", "accept: application/json, text/event-stream",
-                 "-d", call("web_search", {"query": "kubernetes release"}), timeout=10)
-s.denial("web_search through /mcp without a token gets 401", control=ws, blocked=code == 401, why=str(code))
-
 # contoso-hr rejects Marta's gateway token sent directly (it admits only the proxy's label), so
 # the /mcp call above carried an exchanged one. Last: no /mcp call follows this probe.
 if not hr_ok:
@@ -456,5 +461,4 @@ else:
                      "-H", "accept: application/json, text/event-stream", "-d", call("get_my_absences", {}), timeout=10)
     s.k("-n", P, "delete", "pod", "smoke-mcp-proxylike", "--ignore-not-found", "--timeout=60s")
     s.check("contoso-hr rejects Marta's un-exchanged gateway token (401), so /mcp sent an exchanged one", code == 401, str(code))
-s.flux_ready()
 s.done()

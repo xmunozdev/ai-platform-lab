@@ -2,8 +2,8 @@
 # (e2e.sh --all: boundary contracts, < 15 min), on Sunday and on demand (tier: full) the full tier
 # (e2e.sh --full: every smoke check, each component installed twice). The core run is skipped when
 # main is at the commit of the last run that finished (success or failure); the Sunday run and a
-# manual run always run. On failure it opens a `fix:` bug issue for /nightly, or comments on the
-# one that is still open.
+# manual run always run. Three clusters at once, each with every component, smoke a third of them
+# each. On failure it opens a `fix:` bug issue for /nightly, or comments on the one that is still open.
 name: E2E nightly
 
 on:
@@ -31,14 +31,19 @@ permissions:
   contents: read
   issues: write
 
+env:
+  # The flag of e2e.sh that picks the tier.
+  TIER: ${{ (inputs.tier == 'full' || github.event.schedule == '23 3 * * 0') && '--full' || '--all' }}
+
 jobs:
   e2e-all:
-    name: e2e ${{ (inputs.tier == 'full' || github.event.schedule == '23 3 * * 0') && '--full' || '--all' }}
+    name: e2e ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    env:
-      # The flag of e2e.sh that picks the tier.
-      TIER: ${{ (inputs.tier == 'full' || github.event.schedule == '23 3 * * 0') && '--full' || '--all' }}
     steps:
       - name: Skip if main is unchanged since the last nightly
         id: gate
@@ -76,24 +81,44 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         timeout-minutes: 45 # a step timeout is a failure, so the issue step still runs
         env:
+          E2E_SHARD: ${{ matrix.shard }}
           E2E_FORCE_FAIL: ${{ inputs.force_fail && '1' || '' }}
         run: |
           set -o pipefail
           ./scripts/e2e.sh "$TIER" 2>&1 | tee e2e.log
-      - name: Open or update the bug issue
+      - name: Keep the log for the bug issue
         if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-log-${{ strategy.job-index }}
+          path: e2e.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    name: report
+    needs: e2e-all
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v5
+        with: {pattern: e2e-log-*, path: logs}
+      - name: Open or update the bug issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FORCED: ${{ inputs.force_fail && '1' || '' }}
         run: |
-          sha="$(git rev-parse --short HEAD)"
+          sha="${GITHUB_SHA:0:7}"
+          cat logs/*/e2e.log >e2e.log 2>/dev/null || true # none when a job failed before e2e.sh ran
           prefix="fix: e2e $TIER failed on" labels="bug,ready,priority:high"
           # A forced test run must not hand /nightly a bug to fix, nor touch a real failure issue.
           [[ "$FORCED" == 1 ]] && prefix="test: e2e $TIER forced failure on" labels=""
           lines="$(grep -E '^FAIL |\[e2e +[0-9]+s\] (FAILED|smoke checks failed)' e2e.log 2>/dev/null || true)"
-          [[ -n "$lines" ]] || lines="$(tail -40 e2e.log 2>/dev/null || echo 'no e2e.log: the job failed before e2e.sh ran')"
+          [[ -n "$lines" ]] || lines="$(tail -40 e2e.log)"
+          [[ -n "$lines" ]] || lines="no e2e.log: the job failed before e2e.sh ran"
           {
             echo "Nightly \`scripts/e2e.sh $TIER\` failed on \`main\` at $sha."
             echo

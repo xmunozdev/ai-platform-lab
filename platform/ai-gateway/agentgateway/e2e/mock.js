@@ -147,10 +147,10 @@ function unoffered(fds, parts) {
   return !!use && !fds.some(function (f) { return f.name === use[1]; });
 }
 // The first <source> of the context: Open WebUI's RAG template itself names `<source>` and shows `<source id="1">`
-// before the <context> that holds the real ones.
+// before the <context> that holds the real ones. A masked digit run in the tag's id leaves a `<PHONE_NUMBER>` in it.
 function firstSource(s) {
   var at = s.lastIndexOf('<context>');
-  return (at < 0 ? s : s.slice(at)).match(/<source[^>]*>([\s\S]*?)<\/source>/);
+  return (at < 0 ? s : s.slice(at)).match(/<source(?:<[A-Z_]+>|[^>])*>([\s\S]*?)<\/source>/);
 }
 // What a text reply repeats of the request: the user preferences (anywhere: the provider may put a
 // later system message in systemInstruction or in contents) and the last text part's first <source>.

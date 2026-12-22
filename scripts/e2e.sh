@@ -23,6 +23,7 @@
 #      SMOKE_FULL=1 runs the full-tier smoke checks without --full.
 #      E2E_NO_SMOKE=1 installs as usual but runs no smoke.py (PR CI, unless the PR changes an
 #      authorization path); --all and --full ignore it.
+#      E2E_SHARD=<i>/<n> with --all or --full: installs every component, smokes the i-th of n parts.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/delivery/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
@@ -77,6 +78,7 @@ smoke_all() { # runs the smoke.py of each `smoke` line; logs the skipped depende
   for line in "${plan[@]}"; do
     c="${line#* }"
     if [[ "$line" == skip* ]]; then log "skip smoke $c (dependency)"; continue; fi
+    if [[ "$line" == shard* ]]; then log "skip smoke $c (another shard's)"; continue; fi
     if [[ "$line" == dependent* ]]; then log "skip smoke $c (dependent: deployed, not smoked on PRs; nightly --all smokes it)"; continue; fi
     if ((NO_SMOKE)); then log "skip smoke $c (E2E_NO_SMOKE=1: nightly --all smokes it)"; continue; fi
     if ((DRY)); then log "smoke $c"; else smoke_one "$c" || failed=1; fi
@@ -199,6 +201,13 @@ for c in "${order[@]}"; do
   if [[ "$c" == platform/delivery/flux && "${order[0]}" == infra/k3s ]] && flux_managed infra/k3s; then installs+=(infra/k3s); fi
 done
 mapfile -t plan < <(smoke_plan "$mode" "${targets[@]}")
+if [[ -n "${E2E_SHARD:-}" ]]; then
+  if ! [[ "$mode" == all && "$E2E_SHARD" =~ ^([1-9])/([1-9])$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+    echo "E2E_SHARD=$E2E_SHARD: use <i>/<n>, i <= n, with --all or --full"; exit 2
+  fi
+  mine="$(smoke_shard "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${plan[@]#* }")"
+  for i in "${!plan[@]}"; do [[ $'\n'"$mine"$'\n' == *$'\n'"${plan[$i]#* }"$'\n'* ]] || plan[i]="shard ${plan[$i]#* }"; done
+fi
 if [[ "$mode" == changed ]]; then # smoke what the diff touched; dependents only prove they install
   for i in "${!plan[@]}"; do
     c="${plan[$i]#* }"

@@ -45,6 +45,7 @@ s.ready(kc, outside)
 SC = "source-controller.flux-system.svc.cluster.local."
 s.denial("a pod outside flux-system can't reach source-controller", control=s.tcp(kc, SC, 80),
          blocked=not s.tcp(outside, SC, 80), control_why="a pod with kustomize-controller's labels can't either")
+s.core_ends()
 
 # Apply and prune from the artifact scripts/e2e.sh pushed.
 reg = os.environ.get("E2E_REGISTRY", "127.0.0.1:5055")
@@ -72,7 +73,7 @@ else:
         s.bad("the fixture is back after re-pushing the tree")
 
 # Drift: Flux reverts a scale of a Kustomization's Deployment and a hand-edited limit of a
-# HelmRelease's. Needs web-search and observability in this run (nightly --all).
+# HelmRelease's. Needs web-search and observability in this run.
 OP, OC = ("tools", "searxng"), ("observability", "otel-collector")
 MEM = "/spec/template/spec/containers/0/resources/limits/memory"
 reps = lambda: s.out("-n", OP[0], "get", "deployment", OP[1], "-o", "jsonpath={.spec.replicas}")

@@ -80,7 +80,6 @@ class Smoke:
         """The core tier (nightly, PRs that change an authorization path) stops here; the checks below
         run in the full tier only (weekly `e2e.sh --full`). Put each boundary's denial above."""
         if not self.full:
-            self.flux_ready()
             self.done()
 
     def on_exit(self, fn):

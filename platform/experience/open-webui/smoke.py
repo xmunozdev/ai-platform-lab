@@ -304,8 +304,10 @@ if not signed_in:
 else:
     t0 = time.time()
     text, done, _ = turn("smoke-ow-agent")
-    calls = wait_until(lambda: mcp_calls(t0), 45, step=3)
-    who = [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in calls or []]
+    # An earlier chat's call can still arrive after t0: wait for this turn's tool.
+    callers = lambda: [(a.get("gen_ai.tool.name"), a.get("enduser.pseudo.id")) for a in mcp_calls(t0)]
+    wait_until(lambda: any(tool == "get_my_absences" for tool, _ in callers()), 45, step=3)
+    who = callers()
     one = s.check("a web chat on contoso-assistant answers 'my absences' with only Marta's rows; the agent's /mcp call "
                   "is traced as Marta", martas(text) and bool(marta_id) and ("get_my_absences", marta_id) in who,
                   f"rows '{rows(text)}', spans {who}: {text[-120:]}")
@@ -350,7 +352,9 @@ s.check("code execution, direct connections, sharing, sign-up, tools/functions, 
 # ---------------------------------------------------------------- history on the PVC
 code, d = api("POST", "/api/v1/chats/new", token, '{"chat":{"title":"smoke-ow-keep","messages":[]}}')
 cid = d.get("id", "") if isinstance(d, dict) else ""
-if code != 200 or not cid:
+if not s.full:
+    s.skip("chats, menus and projects survive a pod replacement", "waits ~1 min; full tier: SMOKE_FULL=1")
+elif code != 200 or not cid:
     s.bad("a chat survives its pod being replaced", f"creating it failed: {code} {str(d)[:120]}")
 else:
     chats.append(cid)
@@ -444,9 +448,14 @@ def gw_http(tok, message, model="contoso-assistant"):
         return code, ""
 
 
+chat_seen = ""  # status and start of the last web_chat() reply, for failure messages
+
+
 def web_chat(tok):
     """(served, refused by the gateway's rate limit) for a web chat call on contoso-assistant."""
+    global chat_seen
     code, reply = say(tok, "contoso-assistant")
+    chat_seen = f"{code} {reply[:200]}"
     return code == 200 and reply.startswith("mock "), code == 429 or "rate limit" in reply.lower() or " 429" in reply
 
 
@@ -458,9 +467,11 @@ spent = bool(spender_cli) and gw_http(spender_cli, "spend 20000 tokens")[0] == 2
 after = gw_http(spender_cli, "ok")[0] if spent else 0
 s.check("a user past their daily token budget on listener http (OpenCode's path): the next model call there gets 429",
         spent and after == 429, f"spent={spent}, then {after}")
+marta_chats = bool(spender and marta) and web_chat(marta)[0]
+marta_seen = chat_seen
 s.denial("the web chat refuses that user's model calls too (one budget per user across OpenCode and the web)",
-         control=bool(spender and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(spender) == (False, True),
-         control_why="Marta's web chat failed (or a sign-in failed)")
+         control=marta_chats, blocked=after == 429 and web_chat(spender) == (False, True), why=chat_seen,
+         control_why=f"signed in {bool(spender)}, {bool(marta)}; Marta's web chat: {marta_seen}")
 
 # ---------------------------------------------------------------- platform-admin: a plain user with no budget
 ana, pa = signin("ana"), signin("platform-admin")
@@ -483,7 +494,7 @@ pa_spent = bool(pa and pa_cli) and gw_http(pa_cli, "spend 30000 tokens", "fast")
 pa_after = web_chat(pa) if pa_spent else (False, False)
 user_now = web_chat(spender) if spender else (False, False)
 s.check("platform-admin past the users' daily token budget still gets model answers (a user past theirs gets 429)",
-        pa_after == (True, False) and user_now == (False, True), f"spent={pa_spent}, then {pa_after}; the user {user_now}")
+        pa_after == (True, False) and user_now == (False, True), f"spent={pa_spent}, then {pa_after}; the user {user_now}: {chat_seen}")
 
 s.flux_ready()
 s.done()
