@@ -60,9 +60,10 @@ jobs:
       - name: Static checks (scripts/check.sh)
         run: ./scripts/check.sh
 
-  # PRs only: deploys the changed components and their deps on a throwaway k3s, without smoke
-  # (E2E_NO_SMOKE=1); on main, vm-smoke proves each merge on the VM and the nightly e2e --all
-  # smokes everything.
+  # PRs only: deploys the changed components and their deps on a throwaway k3s. A PR that changes an
+  # authorization path (authorization_paths, scripts/lib/guarded.sh) also runs the core smoke of the
+  # components it changes; the others run none (E2E_NO_SMOKE=1): on main, vm-smoke proves each merge
+  # on the VM and the nightly e2e --all smokes everything.
   e2e:
     name: e2e
     if: github.event_name == 'pull_request'
@@ -82,9 +83,16 @@ jobs:
         run: |
           ./scripts/install-tools.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Throwaway k3s for changed components, no smoke (scripts/e2e.sh)
-        env: {E2E_NO_SMOKE: "1"}
-        run: ./scripts/e2e.sh --changed "origin/${{ github.base_ref }}"
+      - name: Throwaway k3s for changed components, smoke if authorization changes (scripts/e2e.sh)
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          source scripts/lib/guarded.sh
+          # --no-renames: a file moved out of an authorization path shows as a deletion there.
+          files="$(git diff --name-only --no-renames "$BASE"...HEAD | authorization_paths)"
+          if [[ -n "$files" ]]; then printf 'Authorization paths, smoke runs:\n%s\n' "$files"
+          else export E2E_NO_SMOKE=1; fi
+          ./scripts/e2e.sh --changed "$BASE"
 
   # Eval gate: a PR that can change an agent's answers (check's eval-gate step) checks CI's eval
   # path at auth.lab.xmunoz.dev/eval (ADR 0030) as both eval identities: token, model list, MCP

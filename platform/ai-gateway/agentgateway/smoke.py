@@ -18,6 +18,7 @@ PROVIDER_MODEL = {"groq-gpt-oss-20b": "openai/gpt-oss-20b", "groq-gpt-oss-120b":
                   "groq-qwen-27b": "qwen/qwen3.8-27b", "gemini-flash": "gemini-3.6-flash",
                   "gemini-flash-lite": "gemini-3.5-flash-lite", "openrouter-gemma": "google/gemma-4-31b-it:free"}
 ALIASES = {"coder": "gemini-flash", "fast": "groq-gpt-oss-20b", "judge": "groq-gpt-oss-120b"}  # priority 0
+BUDGET_USER = "smoke-budget-gateway"  # its override: flux/e2e/kustomization.yaml
 s = Smoke("platform/ai-gateway/agentgateway")
 
 ctrl = s.probe(P, "smoke-ctrl", {"app.kubernetes.io/name": "agentgateway", "app.kubernetes.io/instance": "agentgateway"})
@@ -477,20 +478,20 @@ s.denial("an unlabelled platform pod can't reach the metrics port", control=scra
 s.denial("the proxy's ingress rejects an unlabelled pod on 15020 whose egress allows it", control=scraped,
          blocked=not s.tcp(ctl, f"{MSVC}.{P}.svc", 15020), control_why="the collector's scrape failed")
 
-# Users' daily budgets (e2e: the default is 20000 tokens, Luis's override 40000; the mock reports N
+# Users' daily budgets (e2e: the default is 20000 tokens, BUDGET_USER's override 40000; the mock reports N
 # tokens for "spend N tokens"). Usage counts after the response: a call is refused once the bucket is empty.
-luis = ct.mint("luis")
-say = lambda text: post({"model": "fast", "messages": [{"role": "user", "content": text}]}, token=luis, tries=1)[0]
-spent = say("spend 30000 tokens") if luis else 0
+spender = ct.mint(BUDGET_USER) if ct.add_user(BUDGET_USER, ["employee", "developer"]) else ""
+say = lambda text: post({"model": "fast", "messages": [{"role": "user", "content": text}]}, token=spender, tries=1)[0]
+spent = say("spend 30000 tokens") if spender else 0
 after = say("ok") if spent == 200 else 0
 served = spent == 200 and after == 200
-s.check("Luis's budget override applies: past the users' default (30000 tokens spent, default 20000) his next model "
+s.check("a user's budget override applies: past the users' default (30000 tokens spent, default 20000) the next model "
         "call is still served", served, f"spend {spent}, then {after}")
 more = say("spend 15000 tokens") if served else 0
 last = say("ok") if more == 200 else 0
-s.denial("past his own override (40000) Luis's next model call gets 429: his limit is enforced, not lifted",
+s.denial("past their own override (40000) the user's next model call gets 429: the limit is enforced, not lifted",
          control=served, blocked=more == 200 and last == 429, why=f"spend {more}, then {last}",
-         control_why="Luis wasn't served past the default")
+         control_why="the user wasn't served past the default")
 COLL = "app.kubernetes.io/name=opentelemetry-collector,app.kubernetes.io/instance=otel-collector"
 
 

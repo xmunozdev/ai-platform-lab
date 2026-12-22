@@ -12,7 +12,7 @@ built-in web search are off; chat history
 survives a pod replacement; Marta's private Projects (a folder with instructions and a file): her project chat answers from the
 file's text and her instructions reach the agent, a chat outside it doesn't, a file over 10 MB is refused, her folder and
 file survive the pod replacement, and neither Ana nor platform-admin (no Open WebUI admin) can read them; one daily token budget per user spans OpenCode's listener and the
-web chat (Ana spends through contoso-assistant), and role platform-admin has none; listener web takes only
+web chat (a throwaway user spends through contoso-assistant), and role platform-admin has none; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet.
 Each hosted agent shows one On/Off menu per MCP server it uses (kept after the pod is replaced); Marta's chat with Contoso HR
 Off answers "my absences" without a get_my_absences call, the default On calls it."""
@@ -24,6 +24,7 @@ A, P = "agents", "platform"
 OW = "http://open-webui:8080"
 GWURL = f"http://lab-gateway.{P}.svc.cluster.local:8082/v1"
 MARTA = "marta@contoso.example"
+BUDGET_USER = "smoke-budget-chat"
 s = Smoke("platform/experience/open-webui")
 
 br = Browser(s, "smoke-ow-node")
@@ -426,7 +427,7 @@ def signin(user):
     if not r.form("password"):
         return ""
     r = br.follow(user, br.submit(user, "password", r, username=user,
-                                  password=s.secret("identity", "keycloak-contoso-users", user)))
+                                  password=ct.passwords.get(user) or s.secret("identity", "keycloak-contoso-users", user)))
     if r.st != 302 or not r.loc.startswith(f"https://{CODE}/oauth/oidc/callback?"):
         return ""
     return next((c.split(";")[0].split("=", 1)[1] for c in br.get(user, r.loc).cookies if c.startswith("token=")), "")
@@ -449,20 +450,20 @@ def web_chat(tok):
     return code == 200 and reply.startswith("mock "), code == 429 or "rate limit" in reply.lower() or " 429" in reply
 
 
-# Ana (no developer role: no raw alias) spends her whole day (the e2e budget is 20000) through
+# An employee (no developer role: no raw alias) spends their whole day (the e2e budget is 20000) through
 # contoso-assistant on OpenCode's listener.
-ana_cli = ct_ok and ct.mint("ana")
-ana, marta = signin("ana"), signin("marta")
-spent = bool(ana_cli) and gw_http(ana_cli, "spend 20000 tokens")[0] == 200
-after = gw_http(ana_cli, "ok")[0] if spent else 0
-s.check("Ana past her daily token budget on listener http (OpenCode's path): her next model call there gets 429",
+spender_cli = ct.mint(BUDGET_USER) if ct_ok and ct.add_user(BUDGET_USER, ["employee"]) else ""
+spender, marta = signin(BUDGET_USER) if spender_cli else "", signin("marta")
+spent = bool(spender_cli) and gw_http(spender_cli, "spend 20000 tokens")[0] == 200
+after = gw_http(spender_cli, "ok")[0] if spent else 0
+s.check("a user past their daily token budget on listener http (OpenCode's path): the next model call there gets 429",
         spent and after == 429, f"spent={spent}, then {after}")
-s.denial("the web chat refuses Ana's model calls too (one budget per user across OpenCode and the web)",
-         control=bool(ana and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(ana) == (False, True),
+s.denial("the web chat refuses that user's model calls too (one budget per user across OpenCode and the web)",
+         control=bool(spender and marta) and web_chat(marta)[0], blocked=after == 429 and web_chat(spender) == (False, True),
          control_why="Marta's web chat failed (or a sign-in failed)")
 
 # ---------------------------------------------------------------- platform-admin: a plain user with no budget
-pa = signin("platform-admin")
+ana, pa = signin("ana"), signin("platform-admin")
 pa_role = (api("GET", "/api/v1/auths/", pa)[1] or {}).get("role") if pa else None
 reads = lambda tok: (api("GET", f"/api/v1/folders/{proj['folder']}", tok)[0], api("GET", f"/api/v1/files/{proj['file']}/data/content", tok)[0])
 mine = reads(token) if proj["file"] else (0, 0)
@@ -473,16 +474,16 @@ s.denial("Marta's project and its file are private: Ana's and platform-admin's r
          control=mine == (200, 200) and bool(ana and pa), blocked=pa_role == "user" and share != 200 and reads(ana) == (404, 404) and reads(pa) == (404, 404),
          why=f"platform-admin's role {pa_role}, sharing {share}, Ana {reads(ana) if ana else None}, platform-admin {reads(pa) if pa else None}",
          control_why=f"Marta's own reads {mine} or a sign-in failed")
-# Past the users' daily budget (20000 in e2e) in one call; Ana, past hers above, is refused.
+# Past the users' daily budget (20000 in e2e) in one call; BUDGET_USER, past theirs above, is refused.
 # platform-admin's contoso token for listener http (the web chat has no alias to spend on).
 pa_cli = ct_ok and (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
                                  'username=platform-admin --data-urlencode "password=$PA" '
                                  '"$KC/realms/contoso/protocol/openid-connect/token"', f"smoke-gw-{ct.tag}"), {}) or {}).get("access_token", "")
 pa_spent = bool(pa and pa_cli) and gw_http(pa_cli, "spend 30000 tokens", "fast")[0] == 200
 pa_after = web_chat(pa) if pa_spent else (False, False)
-ana_now = web_chat(ana) if ana else (False, False)
-s.check("platform-admin past the users' daily token budget still gets model answers (Ana past hers gets 429)",
-        pa_after == (True, False) and ana_now == (False, True), f"spent={pa_spent}, then {pa_after}; Ana {ana_now}")
+user_now = web_chat(spender) if spender else (False, False)
+s.check("platform-admin past the users' daily token budget still gets model answers (a user past theirs gets 429)",
+        pa_after == (True, False) and user_now == (False, True), f"spent={pa_spent}, then {pa_after}; the user {user_now}")
 
 s.flux_ready()
 s.done()

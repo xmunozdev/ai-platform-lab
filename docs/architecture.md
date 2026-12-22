@@ -181,8 +181,9 @@ flowchart LR
 ```
 
 - Nothing in GitHub Actions can reach the VM. No smoke on the VM: Flux health is the signal
-  (ADRs 0021, 0022). PR e2e deploys the changed components without smoke; nightly `e2e --all`
-  smokes everything on `main` when it changed.
+  (ADRs 0021, 0022). PR e2e deploys the changed components, and smokes them when the PR
+  changes an authorization path (`authorization_paths` in `scripts/lib/guarded.sh`). Nightly `e2e --all`
+  runs every component's core smoke on `main` when it changed; weekly `e2e --full` runs every check.
 - Flux reverts drift on fields it set; it keeps fields it never set.
 
 ## Resources (VM, 8 GB)

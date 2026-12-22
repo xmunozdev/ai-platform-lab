@@ -3,10 +3,10 @@
 # pointed at the mock. Providers, Secrets and aliases stay exactly as on the VM. The
 # path names the model, so the mock's reply shows which concrete model served an alias. The
 # agents' daily token budget is 300 (the mock reports 5 tokens per call), so smoke can spend it; each eval identity's
-# is 300 refilled by 150 each minute, so smoke spends it in one call and later smokes wait a minute;
-# each user's is 20000, far above the other smokes' calls; smoke spends it with one "spend N tokens" call.
-# Luis has an override of 40000, in the block shape the hub portal's users form writes; smoke spends it
-# (later smokes use Marta, not Luis, as a user with budget left).
+# is 300 refilled by 150 each minute;
+# each user's is 20000, far above the other smokes' calls; a smoke spends it with one "spend N tokens" call,
+# as a throwaway user of its own (BUDGET_USER in its smoke.py). Luis (whom the hub portal shows) and
+# agentgateway's BUDGET_USER have an override of 40000, in the block shape the portal's users form writes.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # ../sync.yaml, not ..: kustomize refuses an overlay inside its base. Build with
@@ -49,6 +49,11 @@ patches:
                 path: /spec/traffic/rateLimit/conditional/2
                 value:
                   condition: has(jwt.preferred_username) && jwt.preferred_username == "luis" && !request.path.startsWith("/mcp")
+                  policy: {local: [{key: jwt.sub, tokens: 1667, burst: 38333, unit: Hours}]}
+              - op: add
+                path: /spec/traffic/rateLimit/conditional/2
+                value:
+                  condition: has(jwt.preferred_username) && jwt.preferred_username == "smoke-budget-gateway" && !request.path.startsWith("/mcp")
                   policy: {local: [{key: jwt.sub, tokens: 1667, burst: 38333, unit: Hours}]}
           - target: {kind: AgentgatewayPolicy, name: lab-gateway-eval}
             patch: |-

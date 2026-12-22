@@ -7,10 +7,10 @@ token, or hers with an altered signature, gets 401; a model that keeps calling t
 Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
 them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses each step) gets 504
-non-streamed and answers once streamed (nightly). Ana, not Luis: the agentgateway smoke spends Luis's budget.
+non-streamed and answers once streamed (nightly).
 On listener eval, from a probe with the public-gateway proxy's label: CI's eval-ci-hr gets salary-band
 figures and the answer's X-Agent-Tools names get_salary_bands; eval-ci-employee gets neither (its role has
-no such tool). platform/edge/public-gateway's smoke spends eval-ci-employee's budget: e2e refills it within a minute.
+no such tool).
 The model is the e2e mock behind coder: it calls the tool named in the question and echoes the
 tool's result. Caller prompts and tools, and the cap's count: manifests/test_agent.py.
 contoso-coder (role developer, web and GitHub tools): Marta without a linked GitHub gets "Link GitHub: …" and
@@ -435,7 +435,7 @@ s.denial("create_pull_request with Marta's contoso-assistant or own token, or An
          why="; ".join(f"{k}: {v[-80:]}" for k, v in tried.items()))
 
 # ---------------------------------------------------------------- workflows (model workflow-<name> on lab-gateway)
-# platform-admin holds manager and has no model budget: the agentgateway smoke spends Luis's.
+# platform-admin holds manager and has no model budget.
 def admin_token():
     return (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid --data-urlencode '
                          'username=platform-admin --data-urlencode "password=$PA" '
@@ -590,10 +590,8 @@ code, answer, called = bands("eval-ci-hr")
 hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-band figures and the answer names get_salary_bands",
              code == 200 and bool(shown(answer)) and called == "get_salary_bands",
              f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
-emp = [(0, "", "")]
-wait_until(lambda: emp.__setitem__(0, bands("eval-ci-employee")) or emp[0][0] != 429, 90, 10)
-code, answer, called = emp[0]
+code, answer, called = bands("eval-ci-employee")
 s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
          blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
-         why=("eval-ci-employee's eval budget stayed spent for 90 s. " if code == 429 else "") + f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+         why=f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
 s.done()

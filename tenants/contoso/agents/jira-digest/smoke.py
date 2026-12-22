@@ -20,6 +20,7 @@ MOCK = f"http://mcp-mock.{P}.svc:8080"
 CONFLUENCE = ("getConfluenceContent", "searchConfluence")
 ISSUES = json.load(open(os.path.join(HERE, "..", "..", "systems", "fake-contoso", "jira.json")))
 OPEN = {i["key"] for i in ISSUES if i["key"].startswith("ITS-") and i["status"] != "Done"}
+BUDGET_USER = "smoke-budget-jira-digest"  # an agent identity's client
 s = Smoke("tenants/contoso/agents/jira-digest")
 
 client = s.probe(A, "smoke-jd-a2a", {"lab.ai/a2a-client": "true"}, image=s.CURL)
@@ -124,7 +125,7 @@ s.check("a run that keeps calling tools, two at a time if allowed, stops at exac
 def budget_agent():
     """A throwaway agent identity (role agent-jira-digest, its own sub and buckets, so the real
     agent's budget stays untouched): its access token, or ""."""
-    cid_name, sec = f"smoke-agent-{ct.tag}", uuid.uuid4().hex
+    cid_name, sec = BUDGET_USER, uuid.uuid4().hex
     drop = lambda: [ct.adm("DELETE", f"/clients/{c['id']}") for c in ct.adm("GET", f"/clients?clientId={cid_name}") or []]
     s.on_exit(drop)
     drop()

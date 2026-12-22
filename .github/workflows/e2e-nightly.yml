@@ -1,14 +1,22 @@
-# Nightly full regression: PR runs deploy the changed components without smoke; this run
-# installs and smokes every component on main. A scheduled run is skipped when main is at the
-# commit of the last nightly that finished (success or failure); a manual run always runs. On
-# failure it opens a `fix:` bug issue for /nightly, or comments on the one that is still open.
+# Nightly regression: installs and smokes every component on main. Monday to Saturday the core tier
+# (e2e.sh --all: boundary contracts, < 15 min), on Sunday and on demand (tier: full) the full tier
+# (e2e.sh --full: every smoke check, each component installed twice). The core run is skipped when
+# main is at the commit of the last run that finished (success or failure); the Sunday run and a
+# manual run always run. On failure it opens a `fix:` bug issue for /nightly, or comments on the
+# one that is still open.
 name: E2E nightly
 
 on:
   schedule:
-    - cron: "23 3 * * *" # 03:23 UTC = evening in US Pacific, outside 06:00-09:00 PT
+    - cron: "23 3 * * 1-6" # core tier; 03:23 UTC = evening in US Pacific, outside 06:00-09:00 PT
+    - cron: "23 3 * * 0" # full tier
   workflow_dispatch:
     inputs:
+      tier:
+        description: "core = the nightly's checks; full = every check, installs twice"
+        type: choice
+        options: [core, full]
+        default: core
       force_fail:
         description: "Fail before the cluster (tests the issue-on-failure step)"
         type: boolean
@@ -25,9 +33,12 @@ permissions:
 
 jobs:
   e2e-all:
-    name: e2e --all
+    name: e2e ${{ (inputs.tier == 'full' || github.event.schedule == '23 3 * * 0') && '--full' || '--all' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
+    env:
+      # The flag of e2e.sh that picks the tier.
+      TIER: ${{ (inputs.tier == 'full' || github.event.schedule == '23 3 * * 0') && '--full' || '--all' }}
     steps:
       - name: Skip if main is unchanged since the last nightly
         id: gate
@@ -40,7 +51,7 @@ jobs:
           head="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
           last="$(gh api "repos/$GH_REPO/actions/workflows/e2e-nightly.yml/runs?status=completed&per_page=20" \
             --jq "[.workflow_runs[] | select(.id != $RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].head_sha // empty")"
-          if [[ "$EVENT" == schedule && "$head" == "$last" ]]; then
+          if [[ "$EVENT" == schedule && "$TIER" == --all && "$head" == "$last" ]]; then
             echo "main is still at ${head:0:7}, already run: skipping"; echo "run=false" >>"$GITHUB_OUTPUT"
           else
             echo "main at ${head:0:7}, last nightly at ${last:0:7}: running"; echo "run=true" >>"$GITHUB_OUTPUT"
@@ -61,14 +72,14 @@ jobs:
         run: |
           ./scripts/install-tools.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Throwaway k3s, every component (scripts/e2e.sh --all)
+      - name: Throwaway k3s, every component (scripts/e2e.sh --all or --full)
         if: steps.gate.outputs.run == 'true'
-        timeout-minutes: 40 # a step timeout is a failure, so the issue step still runs
+        timeout-minutes: 45 # a step timeout is a failure, so the issue step still runs
         env:
           E2E_FORCE_FAIL: ${{ inputs.force_fail && '1' || '' }}
         run: |
           set -o pipefail
-          ./scripts/e2e.sh --all 2>&1 | tee e2e.log
+          ./scripts/e2e.sh "$TIER" 2>&1 | tee e2e.log
       - name: Open or update the bug issue
         if: failure()
         env:
@@ -78,13 +89,13 @@ jobs:
           FORCED: ${{ inputs.force_fail && '1' || '' }}
         run: |
           sha="$(git rev-parse --short HEAD)"
-          prefix="fix: e2e --all failed on" labels="bug,ready,priority:high"
+          prefix="fix: e2e $TIER failed on" labels="bug,ready,priority:high"
           # A forced test run must not hand /nightly a bug to fix, nor touch a real failure issue.
-          [[ "$FORCED" == 1 ]] && prefix="test: e2e --all forced failure on" labels=""
+          [[ "$FORCED" == 1 ]] && prefix="test: e2e $TIER forced failure on" labels=""
           lines="$(grep -E '^FAIL |\[e2e +[0-9]+s\] (FAILED|smoke checks failed)' e2e.log 2>/dev/null || true)"
           [[ -n "$lines" ]] || lines="$(tail -40 e2e.log 2>/dev/null || echo 'no e2e.log: the job failed before e2e.sh ran')"
           {
-            echo "Nightly \`scripts/e2e.sh --all\` failed on \`main\` at $sha."
+            echo "Nightly \`scripts/e2e.sh $TIER\` failed on \`main\` at $sha."
             echo
             echo "Run: $RUN_URL"
             echo

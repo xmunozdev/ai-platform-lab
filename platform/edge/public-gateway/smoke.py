@@ -15,6 +15,7 @@ P = "platform"
 ISSUER = f"https://{AUTH}/realms/lab-admin"
 EVAL = f"https://{AUTH}/eval"
 API = "api.lab.xmunoz.dev"
+BUDGET_USER = "smoke-budget-eval"
 s = Smoke("platform/edge/public-gateway")
 
 br = Browser(s, "smoke-pgw-node")
@@ -193,15 +194,26 @@ else:
              control_why=f"hr lists {sorted(hr_list)}, call error {hr_call.get('isError')}, employee lists {sorted(emp_list)}")
 
 # Budgets (e2e: 300 tokens each, refilled by 150 each minute; the mock reports n tokens for
-# "spend n tokens"): eval-ci-employee spends past its own and is refused right after; eval-ci-hr
-# still gets answers.
+# "spend n tokens"). The bucket is per `sub`: BUDGET_USER, signed in through client eval-ci-employee
+# (its direct grant is on for this check only), spends its own, not the bucket other smokes need;
+# eval-ci-hr still gets answers.
+cid = ct._client_id("eval-ci-employee")
+client = ct.adm("GET", f"/clients/{cid}") or {} if cid else {}
+spender = ""
+if client.get("id") and ct.add_user(BUDGET_USER, ["employee"]):
+    s.on_exit(lambda: ct.adm("PUT", f"/clients/{cid}", client))
+    ct.adm("PUT", f"/clients/{cid}", {**client, "directAccessGrantsEnabled": True})
+    spender = (jload(ct._sh('curl -sS -m 30 -d grant_type=password -d scope=openid -d client_id=eval-ci-employee --data-urlencode "client_secret=$1" '
+                            '--data-urlencode "username=$2" --data-urlencode "password=$3" "$KC/realms/contoso/protocol/openid-connect/token"',
+                            client.get("secret", ""), BUDGET_USER, ct.passwords[BUDGET_USER]), {}) or {}).get("access_token", "")
+    ct.adm("PUT", f"/clients/{cid}", client)
 rc, out = s.sh(br.pod, 't="$1"; shift; for q in "spend 1000 tokens" "Reply with one word: ok"; do '
                'curl -sS -m 20 -o /dev/null -w "%{http_code} " --cacert /tmp/ca.pem "$@" -H "authorization: Bearer $t" '
                '-d "{\\"model\\":\\"fast\\",\\"max_tokens\\":16,\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"$q\\"}]}"; done',
-               ci["eval-ci-employee"] or "x", *br.res, "-H", "content-type: application/json",
+               spender or "x", *br.res, "-H", "content-type: application/json",
                f"{EVAL}/v1/chat/completions", timeout=120)
 spent = out.split()
-s.denial("an eval identity past its daily token budget gets 429 at auth.lab/eval; the other identity's budget is its own",
+s.denial("an eval client's caller past its daily token budget gets 429 at auth.lab/eval; the other identity's budget is its own",
          control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked=spent[1:] == ["429"], why=" ".join(spent))
 
 # ---------------------------------------------------------------- the admin console and realm master on auth.lab

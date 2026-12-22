@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Throwaway k3s in Docker (ADR 0009): create the cluster, install the components and their deps
-# with the same install.sh the VM uses, prove idempotency (not on PRs: --changed), smoke-test the
-# targets, tear down. Their images are pulled in parallel in the background while installs run;
+# with the same install.sh the VM uses, prove idempotency (--full and named components), smoke-test
+# the targets, tear down. Their images are pulled in parallel in the background while installs run;
 # a component installs as soon as its deps have (several at once: install_all, scripts/lib/components.sh).
 #   scripts/e2e.sh <component> [...]   smoke these; their deps are installed, not smoked
 #   scripts/e2e.sh --changed <base>    smoke components changed since <base>; their dependents are
 #                                      installed but not smoked, and nothing is installed twice
-#                                      (the nightly --all does both)
 #                                      A diff of only our images' digest pins (pin_only) passes at once.
-#   scripts/e2e.sh --all               install and smoke every component (nightly), with the
-#                                      slow smoke checks too (SMOKE_FULL=1, scripts/lib/smoke.py)
+#   scripts/e2e.sh --all               core tier (nightly): install every component once and smoke
+#                                      it without the full-tier checks (`s.full`, scripts/lib/smoke.py)
+#   scripts/e2e.sh --full              full tier (weekly, on demand): --all with every smoke check
+#                                      (SMOKE_FULL=1), each component installed twice
 #   scripts/e2e.sh --takeover <ref> <component> [...]   install <ref>'s version the old way first,
 #                                      then this tree through Flux: same objects, no duplicates;
 #                                      a target's e2e/takeover.sh before|after <dir> adds its own
@@ -19,8 +20,9 @@
 #                                      only these, smoke only these. No deps, never in CI.
 # Env: E2E_KEEP=1 keeps the cluster (context k3d-lab-e2e) for debugging.
 #      E2E_JOBS (default 4): installs at once.
-#      SMOKE_FULL=1 runs the slow smoke checks without --all.
-#      E2E_NO_SMOKE=1 installs as usual but runs no smoke.py (PR CI: the nightly --all smokes).
+#      SMOKE_FULL=1 runs the full-tier smoke checks without --full.
+#      E2E_NO_SMOKE=1 installs as usual but runs no smoke.py (PR CI, unless the PR changes an
+#      authorization path); --all and --full ignore it.
 #      E2E_REGISTRY_PORT (default 5055): host port of the registry for platform/delivery/flux.
 #      E2E_DRY_RUN=1 prints the installs and smoke decisions, no cluster.
 # Smoke output: each component prints only its FAIL and SKIP lines (all non-ok lines if it
@@ -44,6 +46,7 @@ t0=$SECONDS
 log() { printf '[e2e %3ss] %s\n' "$((SECONDS - t0))" "$*"; }
 
 mode=targets
+full=0
 takeover=""
 reuse=0
 if [[ "${1:-}" == --takeover ]]; then takeover="${2:?--takeover needs a git ref}"; shift 2; fi
@@ -60,7 +63,10 @@ case "${1:-}" in
     if pin_only "${2:?--changed needs a base ref}"; then log "only digest pins of images e2e builds from the tree: nothing to test"; exit 0; fi
     mapfile -t direct < <(changed_direct "${2:?--changed needs a base ref}")
     mapfile -t targets < <(changed_components "$2") ;;
-  --all) mode=all; export SMOKE_FULL=1; mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
+  --all | --full)
+    mode=all
+    if [[ "$1" == --full ]]; then full=1; export SMOKE_FULL=1; fi
+    mapfile -t targets < <(list_components | grep -v '^scripts/tests/') ;;
   "" | -h | --help) sed -n '2,/^set -/{/^set -/!p}' "$0"; exit 2 ;;
   *) targets=("$@") ;;
 esac
@@ -87,6 +93,8 @@ smoke_one() { # <component>: prints its FAIL and SKIP lines (every non-ok line i
 }
 DRY=0
 [[ "${E2E_DRY_RUN:-}" == 1 ]] && DRY=1
+TWICE=0 # the second install pass proves idempotency: the full tier and named components
+[[ "$mode" == targets ]] || ((full)) && TWICE=1
 NO_SMOKE=0
 [[ "${E2E_NO_SMOKE:-}" == 1 && "$mode" != all ]] && NO_SMOKE=1
 mirror_charts() { # <dir> <component>...: the charts of the Flux-managed ones into the k3d registry
@@ -202,7 +210,7 @@ log "components (install order): ${installs[*]}"
 if [[ "${E2E_FORCE_FAIL:-}" == 1 ]]; then echo "FAIL forced (E2E_FORCE_FAIL=1)"; exit 1; fi
 if ((DRY)); then
   for c in "${installs[@]}"; do log "install $c"; done
-  [[ "$mode" == changed ]] || for c in "${order[@]}"; do log "install $c again"; done
+  ((TWICE)) && for c in "${order[@]}"; do log "install $c again"; done
   smoke_all
   exit 0
 fi
@@ -323,7 +331,7 @@ if [[ -n "$takeover" ]]; then
   done
 fi
 install_all "$work" "${installs[@]}" || exit 1
-if [[ "$mode" != changed ]]; then # nightly and local runs; PRs skip the second pass
+if ((TWICE)); then
   for c in "${order[@]}"; do
     log "install $c again (must be idempotent)"
     "./$c/install.sh" >/dev/null

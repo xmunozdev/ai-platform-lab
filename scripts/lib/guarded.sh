@@ -25,7 +25,13 @@ AUTHORIZATION+='|platform/([^/]+/)?mcp-gateway/manifests/tool-allowlist\.yaml"?$
 # the e2e Flux overlays (`<component>/flux/e2e/`, they reach only the throwaway cluster),
 # except what only looks like one: component flux's own e2e/ in slice delivery, a flux/e2e/ inside a
 # component's manifests/ or flux/, a policy-exemptions file.
-guarded_paths() {
-  LC_ALL=C grep -E "^\"?($AUTOMATION|$AUTHORIZATION)" |
+guarded_paths() { paths_in "$AUTOMATION|$AUTHORIZATION"; }
+
+# The authorization ones of them: a PR changing one runs the smoke of the components it changes
+# (.github/workflows/ci.yml); any other PR deploys without smoke.
+authorization_paths() { paths_in "$AUTHORIZATION"; }
+
+paths_in() { # <regex>
+  LC_ALL=C grep -E "^\"?($1)" |
     LC_ALL=C sed -E "\\#^\"?tenants/[^/]+/agents/inventory\.yaml\"?\$#d; /^platform\/delivery\/flux\//b; \\#/(flux|manifests)/(.*/)?flux/e2e/#b; /policy-exemptions$/b; \\#^$COMPONENT/flux/e2e/#d" || true
 }

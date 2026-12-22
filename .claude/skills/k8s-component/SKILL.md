@@ -47,10 +47,12 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   denial **plus a control** in the same run.
 - Never check: fields from our own manifests (images, limits, ports…), upstream product
   behaviour, docs text. Probe from settled in-cluster pods.
-- Slow checks (minutes of waiting) that aren't a boundary's only proof: `if not s.full:
-  s.skip(what, "nightly: SMOKE_FULL=1")`.
-- Smokes share the fake users' budgets and run in any order: a check that needs model budget runs
-  as `platform-admin` (no budget) or a user no other smoke spends; never rely on another smoke's state.
+- Two tiers: the core one (nightly, < 15 min in all, and PRs that change an authorization path) keeps
+  boundary contracts: the happy path and each boundary's denial. Everything else, and any wait, goes
+  in the full one (weekly): below `s.core_ends()`, or `if s.full:`.
+- Smokes run in any order; never rely on another smoke's state. A check that spends model budget
+  runs as a throwaway caller of its component: `BUDGET_USER = "smoke-budget-<name>"` and
+  `ct.add_user(BUDGET_USER, groups)`; `code_rules.py` rejects one name in two smokes.
 - Name a check by what it proves ("no token → 401"), never by issue or AC number.
 - `scripts/lib/code_rules.py` (in `check.sh`) rejects the "never" reads and > 60 checks per
   smoke.py; a read that is itself an outcome (a dry-run pod's defaults, drift Flux must revert)

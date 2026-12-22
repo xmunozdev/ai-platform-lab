@@ -11,6 +11,9 @@
    annotations. Git, scripts/policy.py and Flux already cover those (k8s-component skill).
 3. A smoke.py holds at most MAX_CHECKS checks (s.check, s.denial, s.internet, s.ok): past that,
    cut before adding.
+4. A smoke.py that spends a caller's model budget ("spend N tokens" to the e2e mock) does it as a
+   fake caller of its own, declared as BUDGET_USER = "<name>": no two components claim one name and
+   no other smoke.py names it, so no smoke finds its caller's budget spent by another.
 A smoke line that reads such a field as an outcome (a value the smoke itself made the cluster
 produce: an admitted dry-run pod's defaults, a field Flux must revert) ends with
 `# lint-ok: <why it is an outcome>`.
@@ -35,6 +38,26 @@ SMOKE = re.compile(r"^(infra|platform|tenants)/([^/]+/){1,3}smoke\.py$")
 LINT_OK = re.compile(r"#\s*lint-ok:\s*\S")
 OK_CHECK = re.compile(r"\bs\.(check|denial|internet|ok)\(")
 MAX_CHECKS = 60
+CLAIM = re.compile(r'^BUDGET_USER = "([^"]+)"', re.M)
+SPENDS = re.compile(r"\bspend \d+ tokens\b")
+
+
+def budget_findings(smokes):
+    """Rule 4 over {smoke.py path: text}."""
+    out, owner = [], {}
+    for f, text in sorted(smokes.items()):
+        claims = CLAIM.findall(text)
+        if SPENDS.search(text) and not claims:
+            out.append(f'{f}: spends model budget without a caller of its own: declare BUDGET_USER = "<name>"')
+        for user in claims:
+            if user in owner:
+                out.append(f"{f}: BUDGET_USER {user} is already claimed by {owner[user]}")
+            owner.setdefault(user, f)
+    for user, f in owner.items():
+        for other, text in sorted(smokes.items()):
+            if other != f and user not in CLAIM.findall(text) and re.search(rf"[\"']{re.escape(user)}[\"']", text):
+                out.append(f"{other}: uses {user}, whose model budget {f} spends")
+    return out
 
 
 def tracked():
@@ -44,7 +67,7 @@ def tracked():
 
 
 def main(paths):
-    findings = []
+    findings, smokes = [], {}
     for f in paths:
         if SKIP.match(f):
             continue
@@ -54,6 +77,8 @@ def main(paths):
             continue
         smoke = bool(SMOKE.match(f))
         checks = 0
+        if smoke:
+            smokes[f] = text
         for n, line in enumerate(text.splitlines(), 1):
             m = ISSUE_REF.search(line)
             if m:
@@ -66,6 +91,7 @@ def main(paths):
                     findings.append(f"{f}:{n}: smoke.py reads back {what}: check an outcome instead")
         if smoke and checks > MAX_CHECKS:
             findings.append(f"{f}: {checks} checks (max {MAX_CHECKS}): delete config or duplicate checks before adding")
+    findings += budget_findings(smokes)
     print("\n".join(findings) if findings else f"code rules: {len(paths)} files clean")
     return 1 if findings else 0
 

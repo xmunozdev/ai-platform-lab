@@ -41,8 +41,6 @@ Copilot UI: the user signs in to `contoso`, the gateway authorizes. Deps: `agent
   the answer. OpenCode and the evals (listener `http`/`eval`) get the plain answer.
 - Gotcha: users who picked a model in their settings keep it; `DEFAULT_MODELS` applies only to
   users with none.
-- Gotcha: smoke spends Ana's whole e2e token budget, which refills in hourly steps in the proxy's
-  memory: a rerun on a kept cluster within the hour fails until `lab-gateway` restarts.
 - The old trusted-header admin `owner@lab.xmunoz.dev` can't sign in any more (its chats stay in
   the DB); it only keeps the first contoso user from becoming admin.
 - Gotcha: the model list is fetched with the user's own sign-in and kept in memory: after a pod

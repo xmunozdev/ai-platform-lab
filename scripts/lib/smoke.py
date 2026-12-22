@@ -15,7 +15,7 @@ state back (images, limits, specs): Git, scripts/policy.py and Flux cover that
 Output: one `ok <what>` / `FAIL <what>: <why>` / `SKIP <what> (<why>)` line per check; scripts/e2e.sh
 counts them. Probe pods carry the label smoke=<component> and are deleted on exit.
 """
-import atexit, base64, hashlib, hmac, json, os, re, signal, struct, subprocess, sys, time
+import atexit, base64, hashlib, hmac, json, os, re, secrets, signal, struct, subprocess, sys, time
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
@@ -35,7 +35,7 @@ class Smoke:
         self.component = component
         self.label = "smoke=" + component.rsplit("/", 1)[-1]
         self.ctx = os.environ["KUBE_CONTEXT"]
-        self.full = os.environ.get("SMOKE_FULL") == "1"  # slow checks: nightly `e2e.sh --all`
+        self.full = os.environ.get("SMOKE_FULL") == "1"  # the full tier: weekly `e2e.sh --full`
         self.ci = os.environ.get("GITHUB_ACTIONS") == "true"  # a CI runner has direct internet
         self.failed = 0
         self._cleanups = []
@@ -75,6 +75,13 @@ class Smoke:
 
     def done(self):
         sys.exit(1 if self.failed else 0)
+
+    def core_ends(self):
+        """The core tier (nightly, PRs that change an authorization path) stops here; the checks below
+        run in the full tier only (weekly `e2e.sh --full`). Put each boundary's denial above."""
+        if not self.full:
+            self.flux_ready()
+            self.done()
 
     def on_exit(self, fn):
         """Runs fn on exit (before the probes are deleted), even after a failure or SIGTERM."""
@@ -249,6 +256,7 @@ class Contoso:
     def __init__(self, s, tag):
         self.s, self.tag, self.pod = s, tag, None
         self._tok, self._at = "", 0.0
+        self.passwords = {}  # of add_user's users
 
     def _sh(self, script, *args):
         """Runs in the probe with $KC, $AT (a master admin token) and the users' passwords set."""
@@ -309,13 +317,25 @@ class Contoso:
             self.adm("POST", f"/clients/{cid}/scope-mappings/realm", roles)
         return True
 
+    def add_user(self, user, groups):
+        """A throwaway user in these groups, deleted on exit: its own `sub`, so its own full budget.
+        For BUDGET_USER (scripts/lib/code_rules.py). True once it exists; its password: self.passwords."""
+        drop = lambda: [self.adm("DELETE", f"/users/{u['id']}") for u in self.adm("GET", f"/users?exact=true&username={user}") or []]
+        self.s.on_exit(drop)
+        drop()
+        self.passwords[user] = secrets.token_hex(16)
+        return self.admin("POST", "/contoso/users", {
+            "username": user, "email": f"{user}@contoso.example", "emailVerified": True, "firstName": "Smoke", "lastName": "Budget",
+            "enabled": True, "groups": ["/" + g for g in groups],
+            "credentials": [{"type": "password", "value": self.passwords[user], "temporary": False}]})[0] == 201
+
     def grant(self, user="marta", short=False):
         """The token endpoint's JSON for a password grant ({} on failure)."""
         client = f"smoke-gw-{self.tag}" + ("-short" if short else "")
-        out = self._sh('case "$2" in ana) PW="$AN" ;; luis) PW="$LU" ;; *) PW="$MA" ;; esac; '
+        out = self._sh('case "$2" in ana) PW="$AN" ;; luis) PW="$LU" ;; marta) PW="$MA" ;; *) PW="$3" ;; esac; '
                        'curl -sS -m 30 -d grant_type=password -d client_id="$1" -d scope=openid '
                        '--data-urlencode username="$2" --data-urlencode "password=$PW" '
-                       '"$KC/realms/contoso/protocol/openid-connect/token"', client, user)
+                       '"$KC/realms/contoso/protocol/openid-connect/token"', client, user, self.passwords.get(user, ""))
         return jload(out, {}) or {}
 
     def mint(self, user="marta", short=False):
