@@ -1,11 +1,14 @@
 """workflows/workflow.py against a fake Keycloak and lab-gateway (no network, no model)."""
 import base64
 import calendar
+import http.server
 import json
 import os
 import pathlib
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 
 os.environ.setdefault("AGENT_NAME", "contoso-assistant")
@@ -343,6 +346,23 @@ class Webhook(unittest.TestCase):
 
     def tearDown(self):
         self.dir.cleanup()
+
+    def test_a_refused_requests_body_never_reaches_the_next_request(self):
+        for handler, path in ((workflow.Hooks, "/hooks/none"), (workflow.History, "/runs"), (workflow.Handler, "/v1/chat/completions"),
+                              (workflow.agent.Handler, "/v1/chat/completions"), (workflow.agent.Handler, "/healthz")):
+            quiet = type("Quiet", (handler,), {"log_message": lambda *a: None})
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), quiet)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            inner = b"GET /inner HTTP/1.1\r\nHost: x\r\n\r\n"
+            for method in (b"POST", b"GET"):
+                with self.subTest(handler=handler.__qualname__, path=path, method=method), \
+                        socket.create_connection(srv.server_address, timeout=5) as c:
+                    c.sendall(b"%s %s HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n%s" % (method, path.encode(), len(inner), inner))
+                    got = b"".join(iter(lambda: c.recv(65536), b""))  # until the server closes: a timeout fails the test
+                    self.assertEqual(got.count(b"HTTP/1.1 "), 1, got)
+                    self.assertIn(b"Connection: close", got)
 
     def post(self, body=EVENT, path="/hooks/triage", sig="", delivery="d-1"):
         sig = sig or "sha256=" + workflow.hmac.new(b"s3cret", body, workflow.hashlib.sha256).hexdigest()
