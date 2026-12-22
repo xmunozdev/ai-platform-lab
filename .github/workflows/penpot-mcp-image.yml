@@ -48,7 +48,11 @@ jobs:
             exit 0
           fi
           docker build -f tenants/contoso/tools/penpot-mcp/app/Dockerfile -t "$IMAGE" .
-          docker push "$IMAGE"
+          for try in 1 2 3; do # ghcr.io sometimes answers `unknown blob`; a new try sends what is missing
+            docker push "$IMAGE" && break
+            ((try < 3)) || exit 1
+            sleep 10
+          done
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
           echo "Pushed \`$IMAGE\` → \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
           echo "digest=${digest#*@}" >>"$GITHUB_OUTPUT"
