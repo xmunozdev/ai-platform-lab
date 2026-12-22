@@ -493,7 +493,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   source scripts/lib/guarded.sh
   ok=0
   for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
-    infra/k3s/manifests/namespaces.yaml platform/web-search/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
+    infra/k3s/manifests/namespaces.yaml platform/x/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
     platform/edge/x/flux/sync.yaml platform/edge/x/manifests/network-policies.yaml platform/edge/x/policy-exemptions \
@@ -587,23 +587,23 @@ grep -q "queries \`decision\`" <<<"$out" &&
 
 # --- image_tags.py: image code without a tag bump fails; tests, a bump or a digest-only pin don't ---
 files() { printf '%s\n' "$@"; }
-manifest='{"filename":"platform/hub-portal/manifests/hub-portal.yaml","patch":"@@ -1 +1 @@\n-          image: ghcr.io/xmunozdev/hub-portal:0.1.0@sha256:aa\n+          image: ghcr.io/xmunozdev/hub-portal:@TAG@"}'
-code='{"filename":"platform/hub-portal/app/server.py"}'
+manifest='{"filename":"platform/demo/manifests/demo.yaml","patch":"@@ -1 +1 @@\n-          image: ghcr.io/xmunozdev/demo:0.1.0@sha256:aa\n+          image: ghcr.io/xmunozdev/demo:@TAG@"}'
+code='{"filename":"platform/demo/app/server.py"}'
 out="$(files "$code" | python3 scripts/lib/image_tags.py)"
-[[ $? -ne 0 && "$out" == hub-portal:* ]] && pass "image_tags: app code without a manifest change fails" ||
+[[ $? -ne 0 && "$out" == demo:* ]] && pass "image_tags: app code without a manifest change fails" ||
   fail "image_tags: app code without a manifest change fails" "$out"
 files "$code" "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: the same tag with a new digest fails" || pass "image_tags: the same tag with a new digest fails"
 files "$code" "${manifest/@TAG@/0.2.0}" | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: app code with a bumped tag passes (control)" || fail "image_tags: app code with a bumped tag passes (control)"
-sliced() { sed 's|platform/hub-portal/|platform/experience/hub-portal/|'; }
+sliced() { sed 's|platform/demo/|platform/experience/demo/|'; }
 files "$code" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a sliced component's code needs a bump" || pass "image_tags: a sliced component's code needs a bump"
 files "$code" "${manifest/@TAG@/0.2.0}" | sliced | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: a sliced component with a bumped tag passes (control)" || fail "image_tags: a sliced component with a bumped tag passes (control)"
 echo '{"filename":"platform/catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a catalog file the image copies needs a bump" || pass "image_tags: a catalog file the image copies needs a bump"
-files '{"filename":"platform/experience/hub-portal/app/test_server.py"}' '{"filename":"platform/experience/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
+files '{"filename":"platform/demo/app/test_server.py"}' '{"filename":"platform/demo/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: tests and docs need no bump" || fail "image_tags: tests and docs need no bump"
 files "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: a pin PR (manifest only) passes" || fail "image_tags: a pin PR (manifest only) passes"
