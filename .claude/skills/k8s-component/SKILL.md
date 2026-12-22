@@ -9,7 +9,7 @@ description: The ai-platform-lab component contract - folder layout, install.sh,
 namespaces, RBAC, open policies, no Secret values, Openrouter `:free` and last in failover,
 realms closed to sign-up with brute-force protection; kubeconform; Flux rules in
 `scripts/lib/flux_check.py`). Copy an existing component of the same shape: chart →
-`platform/observability/observability`; manifests → `platform/open-webui`; controller-created workload →
+`platform/observability/observability`; manifests → `platform/experience/open-webui`; controller-created workload →
 `platform/edge/public-gateway`.
 
 ## Layout

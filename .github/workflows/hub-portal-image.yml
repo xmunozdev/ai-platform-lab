@@ -1,5 +1,5 @@
 # Builds and pushes ghcr.io/xmunozdev/hub-portal from main. The tag is the one the
-# Deployment names (platform/hub-portal/manifests/hub-portal.yaml). A pushed tag is never
+# Deployment names (platform/experience/hub-portal/manifests/hub-portal.yaml). A pushed tag is never
 # overwritten: when it already exists the job only warns, so a change to the code needs
 # a new tag in that manifest. The build runs the server's unit tests.
 # Automerge's GITHUB_TOKEN merges trigger no `push` run; Automerge dispatches this workflow for
@@ -13,8 +13,8 @@ on:
   push:
     branches: [main]
     paths:
-      - platform/hub-portal/app/**
-      - platform/hub-portal/manifests/hub-portal.yaml
+      - platform/experience/hub-portal/app/**
+      - platform/experience/hub-portal/manifests/hub-portal.yaml
       - .github/workflows/hub-portal-image.yml
   workflow_dispatch:
 
@@ -37,7 +37,7 @@ jobs:
       - name: Tag from the manifest
         id: tag
         run: |
-          image="$(grep -oE 'ghcr\.io/xmunozdev/hub-portal:[^ @"]+' platform/hub-portal/manifests/hub-portal.yaml)"
+          image="$(grep -oE 'ghcr\.io/xmunozdev/hub-portal:[^ @"]+' platform/experience/hub-portal/manifests/hub-portal.yaml)"
           [[ -n "$image" ]] || { echo "::error::no ghcr.io/xmunozdev/hub-portal:<tag> in the manifest"; exit 1; }
           echo "image=$image" >>"$GITHUB_OUTPUT"
       - name: Log in to GHCR
@@ -54,7 +54,7 @@ jobs:
             echo "::warning::$IMAGE already exists; not overwritten. Bump the tag to publish a change."
             exit 0
           fi
-          docker build -f platform/hub-portal/app/Dockerfile -t "$IMAGE" .
+          docker build -f platform/experience/hub-portal/app/Dockerfile -t "$IMAGE" .
           for try in 1 2 3; do # ghcr.io sometimes answers `unknown blob`; a new try sends what is missing
             docker push "$IMAGE" && break
             ((try < 3)) || exit 1
@@ -72,7 +72,7 @@ jobs:
         run: |
           [[ -n "$PIN_TOKEN" ]] || { echo "::warning::Secret PIN_TOKEN is missing: pin $IMAGE@$DIGEST by hand"; exit 0; }
           tag="${IMAGE##*:}"; branch="claude/pin-hub-portal-$tag"
-          sed -i -E "s|${IMAGE}(@sha256:[0-9a-f]+)?|${IMAGE}@${DIGEST}|" platform/hub-portal/manifests/hub-portal.yaml
+          sed -i -E "s|${IMAGE}(@sha256:[0-9a-f]+)?|${IMAGE}@${DIGEST}|" platform/experience/hub-portal/manifests/hub-portal.yaml
           git diff --quiet && { echo "Already pinned."; exit 0; }
           git checkout -q -b "$branch"
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \

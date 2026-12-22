@@ -86,7 +86,7 @@ else:
     # The fixture restore pushed a new revision: bring the dependency chain to it first, or each
     # link waits out Flux's 30 s dependency retry inside the 60 s budget below.
     rc, out = s.run(["bash", "-c", 'source "$1/scripts/lib/components.sh"; source "$1/scripts/lib/flux.sh"; '
-                     'rev="$(flux_expected_rev)"; for c in $(resolve_order platform/web-search platform/observability/observability); do '
+                     'rev="$(flux_expected_rev)"; for c in $(resolve_order platform/tools/web-search platform/observability/observability); do '
                      'flux_managed "$c" || continue; flux_wait "$(flux_name "$c")" 300 "$rev" >/dev/null || '
                      '{ echo "$c not Ready at $rev"; exit 1; }; done', "bash", ROOT], timeout=1800)
     if rc:

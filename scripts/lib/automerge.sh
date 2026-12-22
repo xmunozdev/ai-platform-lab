@@ -30,9 +30,9 @@ image_workflows() {
     grep -qE "$re" <<<"$files" && echo "$wf"
   done <<'EOF'
 contoso-hr-image.yml ^tenants/contoso/systems/(contoso-hr/(app/|manifests/contoso-hr\.yaml$)|fake-contoso/hr/)
-hub-portal-image.yml ^platform/hub-portal/(app/|manifests/hub-portal\.yaml$)
+hub-portal-image.yml ^platform/experience/hub-portal/(app/|manifests/hub-portal\.yaml$)
 penpot-mcp-image.yml ^tenants/contoso/tools/penpot-mcp/app/
-web-search-image.yml ^platform/web-search/(app/|manifests/web-search\.yaml$)
+web-search-image.yml ^platform/tools/web-search/(app/|manifests/web-search\.yaml$)
 EOF
   return 0
 }

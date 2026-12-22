@@ -3,7 +3,7 @@
 A miniature enterprise AI platform on one k3s VM, built to learn each layer: model gateway,
 identity + OBO, MCP gateway, catalog, agent runtimes, observability, evals. €0, fake data only.
 
-- What's running and who can open it: <https://lab.xmunoz.dev/> (generated, `platform/landing`)
+- What's running and who can open it: <https://lab.xmunoz.dev/> (generated, `platform/experience/landing`)
 - How it fits together: [`docs/architecture.md`](docs/architecture.md)
 - What's next: [`docs/phases.md`](docs/phases.md) · decisions: [`docs/adr/`](docs/adr/) ·
   lessons: [`docs/learning-log.md`](docs/learning-log.md)

@@ -36,7 +36,7 @@ file ≤ 60 lines: merge or drop old rules rather than grow.
 ## Map
 
 Vertical slices (ADR 0049 maps each old path): `platform/<slice>/<name>` (components, contract: `k8s-component`
-skill), `tenants/contoso/` (workloads, catalog content, evals, fake data), `platform/catalog/` (generators). Not moved yet: flat `platform/<name>`.
+skill), `tenants/contoso/` (workloads, catalog content, evals, fake data), `platform/catalog/` (generators).
 `infra/k3s` · `clusters/vm` (Flux root) · `clients/` (laptop) · `deploy/` (VM bootstrap, verify agent) · `scripts/` · `docs/`
 
 | Task | Command |

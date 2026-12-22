@@ -119,7 +119,7 @@ class WorkflowTests(unittest.TestCase):
     def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self):
         # In its own process: the portal's changes.py loads its own copies of the catalog modules.
         script = (
-            "import subprocess, sys; sys.path.insert(0, 'platform/hub-portal/app'); import changes\n"
+            "import subprocess, sys; sys.path.insert(0, 'platform/experience/hub-portal/app'); import changes\n"
             "paths = set(subprocess.check_output(['git', 'ls-files'], text=True).split()) - {'tenants/contoso/workflows/leave-request.yaml'}\n"
             "rows = [dict(id='approval', kind='approval', target='manager', text='Leave for {{requester}} from {{start}} to {{end}}'),\n"
             "        dict(id='book', kind='tool', target='book_absence', text='employee={{requester}}\\nstart={{start}}\\nend={{end}}\\n"

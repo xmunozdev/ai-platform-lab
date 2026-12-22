@@ -8,7 +8,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
 - **Add an agent:** the hub portal's `/agents/new` form does all of this in one PR (the realm change waits for the owner's `human-approved`); by hand: `tenants/contoso/agents/<name>.md`, `tenants/contoso/agents/prompts/<name>.md`, an inventory entry with
   `hosted: {model, maxToolCalls, linkedAccount?}` (`tenants/contoso/agents/inventory.yaml`), a role of `tenants/contoso/roles.yaml` listing it in `agents` (who may call it), its `tools` (servers or
   `<server>:<tool>`) in the same entry, then `python3 platform/catalog/hosted.py`. It writes `manifests/<name>.{yaml,json}`,
-  `manifests/kustomization.yaml`, the web chat's menus (`platform/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
+  `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`) and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
   to Keycloak with its pod's service-account token (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. With
   a role granting the agent (`agents` in `tenants/contoso/roles.yaml`), a user whose token has none of its groups gets 403 (Open WebUI still lists the model to everyone).

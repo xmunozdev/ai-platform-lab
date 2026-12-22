@@ -1,0 +1,21 @@
+# Applies manifests/: the landing page (nginx + its generated page), its NetworkPolicies and
+# public-gateway's route for lab.xmunoz.dev. wait: Ready only once the Deployment is Available and
+# the route's backend resolves. Orphan: removing this object deletes nothing.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: landing}
+spec:
+  dependsOn: [{name: public-gateway}]
+  sourceRef: {kind: GitRepository, name: lab}
+  path: ./platform/experience/landing/manifests
+  prune: true
+  deletionPolicy: Orphan
+  wait: true
+  # kstatus reads no ResolvedRefs condition on an HTTPRoute: it would call it Current at once.
+  healthCheckExprs:
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      inProgress: "!has(status.parents)"
+      current: status.parents.exists(p, p.conditions.exists(c, c.type == 'ResolvedRefs' && c.status == 'True'))
+  interval: 10m
+  timeout: 5m

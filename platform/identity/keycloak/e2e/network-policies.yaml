@@ -1,4 +1,4 @@
-# e2e only: smoke helpers, as in platform/open-webui/e2e.
+# e2e only: smoke helpers, as in platform/experience/open-webui/e2e.
 # A private target listening on 443 that accepts anyone, so only the caller's egress decides.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

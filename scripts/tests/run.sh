@@ -395,12 +395,12 @@ else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf 
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
 
-# --- platform/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
+# --- platform/experience/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
 if fd="$(scripts/render.sh platform/agent-runtime/kagent-crds vm 2>/dev/null |
-  python3 platform/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer)" &&
-  [[ -n "$fd" ]] && diff -q <(echo "$fd") platform/hub-portal/app/field-docs.json >/dev/null; then
+  python3 platform/experience/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer)" &&
+  [[ -n "$fd" ]] && diff -q <(echo "$fd") platform/experience/hub-portal/app/field-docs.json >/dev/null; then
   pass "hub-portal field-docs.json matches the pinned kagent CRDs"
-else fail "hub-portal field-docs.json matches the pinned kagent CRDs" "regenerate it (platform/hub-portal/README.md)"; fi
+else fail "hub-portal field-docs.json matches the pinned kagent CRDs" "regenerate it (platform/experience/hub-portal/README.md)"; fi
 
 # --- scripts/lib/unit_tests.py: finds every test_*.py by itself; one failing or empty suite fails the stage ---
 ut="$tmp/ut"; mkdir -p "$ut/new/folder" "$ut/other"; git -C "$ut" init -q
@@ -550,8 +550,8 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
   done
   ((seen > 0)) || ok=1
   # Past the first 100 files of a long list too.
-  [[ "$({ seq 1 150; echo platform/hub-portal/app/server.py; } | image_workflows)" == hub-portal-image.yml ]] || ok=1
-  [[ -z "$(printf '%s\n' README.md platform/hub-portal/README.md platform/hub-portal/manifests/hub-portal.yaml.bak x/platform/web-search/app/a | image_workflows)" ]] || ok=1
+  [[ "$({ seq 1 150; echo platform/experience/hub-portal/app/server.py; } | image_workflows)" == hub-portal-image.yml ]] || ok=1
+  [[ -z "$(printf '%s\n' README.md platform/experience/hub-portal/README.md platform/experience/hub-portal/manifests/hub-portal.yaml.bak x/platform/tools/web-search/app/a | image_workflows)" ]] || ok=1
   exit "$ok"
 ) && pass "image_workflows: each image workflow's push paths start it, wherever they are in the list; others don't" ||
   fail "image_workflows: each image workflow's push paths start it, wherever they are in the list; others don't"
@@ -603,7 +603,7 @@ files "$code" "${manifest/@TAG@/0.2.0}" | sliced | python3 scripts/lib/image_tag
   pass "image_tags: a sliced component with a bumped tag passes (control)" || fail "image_tags: a sliced component with a bumped tag passes (control)"
 echo '{"filename":"platform/catalog/mcp.py"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   fail "image_tags: a catalog file the image copies needs a bump" || pass "image_tags: a catalog file the image copies needs a bump"
-files '{"filename":"platform/hub-portal/app/test_server.py"}' '{"filename":"platform/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
+files '{"filename":"platform/experience/hub-portal/app/test_server.py"}' '{"filename":"platform/experience/hub-portal/README.md"}' | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: tests and docs need no bump" || fail "image_tags: tests and docs need no bump"
 files "${manifest/@TAG@/0.1.0@sha256:bb}" | python3 scripts/lib/image_tags.py >/dev/null &&
   pass "image_tags: a pin PR (manifest only) passes" || fail "image_tags: a pin PR (manifest only) passes"
