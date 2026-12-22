@@ -459,6 +459,40 @@ done
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
+# --- slice_rules.py: a read inside another slice fails; contracts and a stated reason pass ---
+(
+  sr="$tmp/sr"; ok=0
+  mkdir -p "$sr"/platform/{edge/gw/flux,identity/kc,catalog} "$sr"/tenants/acme/tools/x
+  echo '{"_generated": "by platform/catalog/x.py from tenants/"}' >"$sr/platform/identity/kc/gen.json"
+  echo '{}' >"$sr/platform/identity/kc/own.json"
+  try() { # <file> <text>: exit code of the rules on that file
+    printf '%s\n' "$2" >"$sr/$1"; (cd "$sr" && python3 "$OLDPWD/scripts/lib/slice_rules.py" "$1")
+  }
+  bad() { try "$@" >/dev/null && { echo "passes: $1: $2"; ok=1; }; }
+  good() { try "$@" || { echo "fails: $1: $2"; ok=1; }; }
+  bad platform/edge/gw/smoke.py 'x = open("platform/identity/kc/own.json")'
+  bad platform/edge/gw/install.sh '../../identity/kc/check.sh'
+  bad platform/edge/gw/smoke.py 'x = os.path.join(HERE, "..", "..", "identity", "kc", "own.json")'
+  bad platform/edge/gw/smoke.py 'x = os.path.join(ROOT, "platform", "identity", "kc", "own.json")'
+  bad platform/edge/gw/smoke.py 'x = ROOT / "tenants" / "acme" / "roles.yaml"'
+  bad tenants/acme/tools/x/kustomization.yaml 'resources: [../../../../platform/edge/gw/manifests]'
+  bad platform/edge/gw/install.sh '../../identity/kc/check.sh # slice-ok:'
+  good platform/edge/gw/deps 'platform/identity/kc'
+  good platform/edge/gw/flux/sync.yaml 'path: ./platform/identity/kc/manifests'
+  good platform/edge/gw/README.md 'see platform/identity/kc/own.json'
+  good platform/edge/gw/smoke.py 'x = open("platform/identity/kc/gen.json")'
+  good platform/edge/gw/smoke.py 'x = os.path.join(ROOT, "platform", "catalog", "mcp.py")'
+  good platform/edge/gw/smoke.py 'k("-n", "platform", "get", "httproutes", "-o", "json")'
+  good platform/edge/gw/smoke.py 'x = open("platform/edge/other/y.json")  # platform/identity/kc/own.json'
+  good platform/edge/gw/smoke.py '"""Like platform/identity/kc/own.json."""'
+  good platform/edge/gw/install.sh 'echo "install platform/identity/kc first"'
+  good platform/edge/gw/install.sh '../../identity/kc/check.sh # slice-ok: one shared check'
+  good platform/edge/gw/install.sh $'# slice-ok: one shared check\n../../identity/kc/check.sh \\\n  --now'
+  good platform/catalog/gen.py 'x = open("tenants/acme/roles.yaml")'
+  exit "$ok"
+) && pass "slice_rules: a read inside another slice fails; contracts and a stated reason pass" ||
+  fail "slice_rules: a read inside another slice fails; contracts and a stated reason pass"
+
 # --- flux_gave_up: stop waiting only when Flux gave up on our reconcile at our revision ---
 (
   # shellcheck source=scripts/lib/flux.sh

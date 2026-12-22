@@ -24,6 +24,9 @@ if python3 -m py_compile "${pys[@]}"; then echo "${#pys[@]} files"; else fail "P
 step "code rules (no issue numbers; smoke.py proves outcomes, not config)"
 python3 scripts/lib/code_rules.py || fail "code rules (scripts/lib/code_rules.py)"
 
+step "a slice reads another only through contracts"
+python3 scripts/lib/slice_rules.py || fail "slice rules (scripts/lib/slice_rules.py)"
+
 step "dashboards query only fields the gateway's access log emits"
 python3 scripts/lib/dashboard_fields.py || fail "dashboard fields (scripts/lib/dashboard_fields.py)"
 

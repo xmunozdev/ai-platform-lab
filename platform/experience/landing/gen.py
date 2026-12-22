@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 HERE = ROOT / "platform/experience/landing"
 OUT = HERE / "manifests/index.html"
 ICON = ROOT / "platform/experience/hub-portal/app/static/favicon.svg"  # the one icon: hub portal tab icon, landing tab icon and title mark
-REALM = "platform/identity/keycloak/manifests/realms/contoso.json"
+REALM = "platform/identity/keycloak/manifests/realms/contoso.json"  # slice-ok: a generator; the page lists the realm's people
 sys.path.insert(0, str(ROOT / "platform/catalog"))
 import mcp  # noqa: E402
 
