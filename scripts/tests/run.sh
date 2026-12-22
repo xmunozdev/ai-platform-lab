@@ -533,6 +533,29 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
 ) && pass "eval_gated: catalog, agent, tool, gateway and evals changes run the evals; others don't" ||
   fail "eval_gated: catalog, agent, tool, gateway and evals changes run the evals; others don't"
 
+# --- automerge.sh: which image workflows a merge starts ---
+(
+  # shellcheck source=scripts/lib/automerge.sh
+  source scripts/lib/automerge.sh
+  ok=0; seen=0
+  for f in .github/workflows/*-image.yml; do
+    wf="${f##*/}"; seen=$((seen + 1))
+    # The workflow's own path is left out: a PR that changes .github/ is never automerged.
+    paths="$(sed -n '/^    paths:/,/^  workflow_dispatch/s/^      - //p' "$f" | grep -v '^\.github/')"
+    [[ -n "$paths" ]] || { echo "$wf: no push paths"; ok=1; }
+    while read -r p; do
+      p="${p/%\*\*/x/y.py}"
+      [[ "$(image_workflows <<<"$p")" == "$wf" ]] || { echo "$wf: $p doesn't start it alone"; ok=1; }
+    done <<<"$paths"
+  done
+  ((seen > 0)) || ok=1
+  # Past the first 100 files of a long list too.
+  [[ "$({ seq 1 150; echo platform/hub-portal/app/server.py; } | image_workflows)" == hub-portal-image.yml ]] || ok=1
+  [[ -z "$(printf '%s\n' README.md platform/hub-portal/README.md platform/hub-portal/manifests/hub-portal.yaml.bak x/platform/web-search/app/a | image_workflows)" ]] || ok=1
+  exit "$ok"
+) && pass "image_workflows: each image workflow's push paths start it, wherever they are in the list; others don't" ||
+  fail "image_workflows: each image workflow's push paths start it, wherever they are in the list; others don't"
+
 # --- automerge.sh: PRs Automerge leaves to the owner, whatever Guard says ---
 (
   # shellcheck source=scripts/lib/automerge.sh
