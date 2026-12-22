@@ -1,7 +1,8 @@
 # Realm contoso from Git after the first import: --import-realm skips a realm that exists, so
 # reconcile.py applies realms/contoso.json's clients (settings, secret, protocol mappers, scope
-# mappings, service-account roles), realm roles and identity providers through the admin API. Never users, passwords,
-# TOTP or linked accounts; never deletes a client, and a role only if retired (README "Realms").
+# mappings, service-account roles), realm roles and identity providers, and the hosted agents' clients of
+# realms/agents.json (generated from the catalog), through the admin API. Never users, passwords,
+# TOTP or linked accounts; never deletes a client (but one sharing a live agent's service account), and a role only if retired (README "Realms").
 # - Python (standard library) in the pinned base image, no image of our own; a JVM (kcadm)
 #   doesn't fit the identity memory quota.
 # - Signs in to master as client lab-bootstrap (Secret keycloak-bootstrap-client), like
@@ -35,6 +36,7 @@ spec:
           env:
             - {name: KC, value: "http://keycloak:8080"}
             - {name: REALM_FILE, value: /realms/contoso.json}
+            - {name: AGENTS_FILE, value: /app/agents.json}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             - {name: PYTHONUNBUFFERED, value: "1"}
             - name: CID

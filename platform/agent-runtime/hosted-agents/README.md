@@ -7,7 +7,7 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
 
 - **Add an agent:** the hub portal's `/agents/new` form, or by hand one file, `tenants/contoso/agents/<name>.yaml` (ADR 0050; steps in
   `platform/catalog/README.md`); it waits for the owner's `human-approved`. `python3 platform/catalog/hosted.py` writes its overlay `manifests/<name>/` on the shared workload `manifests/base/`, its `manifests/<name>.json`,
-  `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`), OpenCode's files and its client in Keycloak's `contoso.json` (`check.sh` fails if stale). No Secret to make: the agent signs in
+  `manifests/kustomization.yaml`, the web chat's menus (`platform/experience/open-webui/manifests/models.json`), OpenCode's files and its client in Keycloak's `realms/agents.json`, which the realm reconcile Job applies (`check.sh` fails if stale). No Secret to make: the agent signs in
   to Keycloak with its pod's service-account token (below).
 - Caller: `lab-gateway`'s proxy only, with the user's token `aud: <agent>`; otherwise 401. A user
   whose token has none of the agent's `groups` gets 403 (Open WebUI still lists the model to everyone).
@@ -84,6 +84,5 @@ Service with OBO). Agents: `contoso-assistant` (group `employee`), `contoso-code
   `identity/keycloak-<agent>` for each hosted agent (old ones are unused).
 - Via `lab-gateway` a non-streamed run must answer within 30 s, else 504 (streams aren't cut).
   e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
-- Removing an agent keeps its client in `contoso.json` and Keycloak: delete the client there and in
-  Keycloak, then run `platform/catalog/hosted.py`.
+- Removing an agent keeps its client in Keycloak, without its audience on `lab-gateway-exchange`: delete it in the console.
 Docs: https://www.keycloak.org/securing-apps/token-exchange (26.8, standard token exchange)

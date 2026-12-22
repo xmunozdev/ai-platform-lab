@@ -16,7 +16,7 @@ AUTOMATION+='|([^/]+/)*policy-exemptions"?$'
 # connect (NetworkPolicies, the flows they may open, the cluster baseline), realm contoso, the guardrail rules.
 AUTHORIZATION='tenants/[^/]+/(roles\.yaml"?$|tools/[^/]+$|agents/[^/]+\.yaml"?$)|infra/k3s/manifests/|docs/flows\.yaml"?$'
 AUTHORIZATION+="|$COMPONENT/manifests/network-policies\.yaml\"?\$"
-AUTHORIZATION+='|platform/([^/]+/)?keycloak/manifests/realms/contoso\.json"?$|platform/([^/]+/)?guardrails/manifests/rules\.yaml"?$'
+AUTHORIZATION+='|platform/([^/]+/)?keycloak/manifests/realms/(contoso|agents)\.json"?$|platform/([^/]+/)?guardrails/manifests/rules\.yaml"?$'
 AUTHORIZATION+='|platform/([^/]+/)?mcp-gateway/manifests/tool-allowlist\.yaml"?$'
 
 # The guarded ones of the changed paths on stdin (one per line; git quotes an unusual name,

@@ -311,7 +311,7 @@ new = writes()[before:]
 trees = [[e["path"] for e in b["tree"]] for u, b in new if u == "trees"]
 built = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
          and {"tenants/contoso/agents/hr-helper.yaml", "platform/agent-runtime/hosted-agents/manifests/hr-helper/kustomization.yaml",
-              "platform/identity/keycloak/manifests/realms/contoso.json"} <= set(trees[0])
+              "platform/identity/keycloak/manifests/realms/agents.json"} <= set(trees[0])
          and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/agent-hr-helper-"))
 s.check("building hr-helper from catalog parts opens one portal/ PR with its agent file and its Keycloak client",
         built, f"{r.brief() if r else 'no session'}; files {trees}")
@@ -371,7 +371,7 @@ new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
            and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
-           and "platform/identity/keycloak/manifests/realms/contoso.json" not in trees[0]
+           and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
            and "approval:\n      role: manager" in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
 s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",

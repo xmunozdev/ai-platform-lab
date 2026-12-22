@@ -549,7 +549,7 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     platform/edge/x/flux/sync.yaml platform/edge/x/manifests/network-policies.yaml platform/edge/x/policy-exemptions \
     tenants/acme/tools/x/flux/sync.yaml tenants/acme/tools/x/manifests/network-policies.yaml platform/delivery/flux/README.md \
     platform/delivery/flux/e2e/source.yaml platform/ai-gateway/guardrails/manifests/rules.yaml \
-    platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml platform/identity/keycloak/manifests/realms/contoso.json \
+    platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml platform/identity/keycloak/manifests/realms/{contoso,agents}.json \
     platform/identity/keycloak/manifests/realms/lab-admin.json infra/k3s/manifests/flux/e2e/x.yaml \
     platform/delivery/flux/manifests/flux/e2e/x.yaml platform/delivery/flux/e2e/flux/e2e/x.yaml platform/x/flux/flux/e2e/x.yaml \
     platform/x/flux/e2e/flux/e2e/x.yaml platform/flux/README.md platform/keycloak/manifests/realms/contoso.json platform/keycloak/manifests/realms/lab-admin.json \

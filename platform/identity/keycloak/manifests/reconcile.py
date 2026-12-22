@@ -1,4 +1,5 @@
-"""Reconciles realm contoso's clients, roles and identity providers with realms/contoso.json, after --import-realm.
+"""Reconciles realm contoso's clients, roles and identity providers with realms/contoso.json, after --import-realm,
+plus realms/agents.json: the hosted agents' clients, generated from the catalog, never in the import.
 
 --import-realm skips a realm that exists, so this applies the file's realm roles (created, and
 their description), groups (created) and the file's users' memberships of them (added, never removed),
@@ -7,9 +8,9 @@ roles (missing ones added, extra ones among the file's realm roles removed), and
 providers (created, or updated in place: settings and config). Never otherwise users,
 passwords, credentials, sessions or linked accounts; never deletes a provider, and a role only if it is RETIRED (the business
 roles that are groups now: deleting one drops it from every user, client scope and service account). The one client it deletes
-is one federated to a service account of namespace agents (ours, made from the catalog) that the file no longer
-has: Keycloak finds a federated client by its subject alone, so a stale one sharing a subject would break the
-live one. Other clients that aren't in the file (the owner's, a smoke's) are left alone.
+is one federated to the same service account of namespace agents as a client of the files, which don't have it:
+Keycloak finds a federated client by its subject alone, so it would break the live one. Other clients that aren't in the
+files (a removed agent's, the owner's, a smoke's) are left alone.
 
 Signs in to realm master as client lab-bootstrap (client credentials). A client's `${VAR}`
 secret and a provider's `${VAR}` config values are filled from the environment; an unset one
@@ -27,8 +28,11 @@ import urllib.request
 
 KC = os.environ.get("KC", "http://keycloak:8080").rstrip("/")
 REALM_FILE = os.environ.get("REALM_FILE", "/realms/contoso.json")
+AGENTS_FILE = os.environ.get("AGENTS_FILE", "/app/agents.json")
 VAR = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 RETIRED = {"employee", "hr", "finance", "manager", "developer"}  # business roles that are groups now (ADR 0046)
+# Never an agent's client: Keycloak's built-in ones, and the audience of every user's gateway token (as in hosted.py).
+RESERVED = {"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console", "lab-gateway"}
 AGENTS_SUBJECT = "system:serviceaccount:agents:"  # a federated client of this subject is ours
 
 
@@ -164,6 +168,20 @@ def sync_groups(realm, adm):
             print(f"user {u['username']}: +{len(add)} groups")
 
 
+def with_agents(realm, agents):
+    """The realm file plus the agents' clients and scope mappings, and the protocol mappers they add to its clients.
+    An agent never takes over a client of the realm file or a reserved one."""
+    clients = {c["clientId"]: c for c in realm["clients"]}
+    taken = sorted((clients.keys() | RESERVED) & {c["clientId"] for c in agents["clients"]})
+    lost = sorted(agents["protocolMappers"].keys() - clients.keys())
+    if taken or lost:
+        raise Failed(f"agents.json: clients already in the realm: {taken}; mappers for clients not in it: {lost}")
+    own = [{**c, "protocolMappers": c.get("protocolMappers", []) + agents["protocolMappers"][c["clientId"]]}
+           if c["clientId"] in agents["protocolMappers"] else c for c in realm["clients"]]
+    return {**realm, "clients": agents["clients"] + own,
+            "scopeMappings": realm.get("scopeMappings", []) + agents["scopeMappings"]}
+
+
 def mapper_key(m):
     return (m.get("protocol"), m.get("protocolMapper"), json.dumps(m.get("config") or {}, sort_keys=True))
 
@@ -192,11 +210,13 @@ def reconcile(realm, adm):
     accounts = {u["serviceAccountClientId"]: u.get("realmRoles", []) for u in realm.get("users", [])
                 if u.get("serviceAccountClientId")}
     mine = {c["clientId"] for c in realm.get("clients", [])}
+    subjects = {(c.get("attributes") or {}).get("jwt.credential.sub") for c in realm.get("clients", [])}
     for cur in adm("GET", "/clients?max=1000") or []:
         sub = (cur.get("attributes") or {}).get("jwt.credential.sub", "")
-        if cur.get("clientAuthenticatorType") == "federated-jwt" and sub.startswith(AGENTS_SUBJECT) and cur["clientId"] not in mine:
+        if cur.get("clientAuthenticatorType") == "federated-jwt" and sub.startswith(AGENTS_SUBJECT) and sub in subjects \
+                and cur["clientId"] not in mine:
             adm("DELETE", f"/clients/{cur['id']}")
-            print(f"client {cur['clientId']}: deleted (federated to {sub}, no longer in the file)")
+            print(f"client {cur['clientId']}: deleted (federated to {sub}, another client's)")
     for c in realm.get("clients", []):
         c = fill_secret(c)
         cid = c["clientId"]
@@ -235,6 +255,8 @@ def reconcile(realm, adm):
 def main():
     with open(REALM_FILE) as f:
         realm = json.load(f)
+    with open(AGENTS_FILE) as f:
+        agents = json.load(f)
     for _ in range(200):  # Keycloak's first boot is slow
         try:
             if call("GET", "/realms/" + realm["realm"])[0] == 200:
@@ -246,11 +268,11 @@ def main():
         print("Keycloak or realm " + realm["realm"] + " not up after 10 min")
         return 1
     try:
-        reconcile(realm, Admin(realm["realm"]))
+        reconcile(with_agents(realm, agents), Admin(realm["realm"]))
     except Failed as e:
         print(f"realm {realm['realm']}: {e}")
         return 1
-    print(f"realm {realm['realm']}: clients, roles, groups and identity providers match the file")
+    print(f"realm {realm['realm']}: clients, roles, groups and identity providers match the files")
     return 0
 
 
