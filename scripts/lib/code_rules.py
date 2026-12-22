@@ -39,11 +39,11 @@ LINT_OK = re.compile(r"#\s*lint-ok:\s*\S")
 OK_CHECK = re.compile(r"\bs\.(check|denial|internet|ok)\(")
 MAX_CHECKS = 60
 CLAIM = re.compile(r'^BUDGET_USER = "([^"]+)"', re.M)
-SPENDS = re.compile(r"\bspend \d+ tokens\b")
+SPENDS = re.compile(r"\bspend (\d+|\{[^}]*\}) tokens\b")
 
 
 def budget_findings(smokes):
-    """Rule 4 over {smoke.py path: text}."""
+    """Rule 4 over {smoke.py path: text}. It can't see whose token a spending call carries: review that."""
     out, owner = [], {}
     for f, text in sorted(smokes.items()):
         claims = CLAIM.findall(text)

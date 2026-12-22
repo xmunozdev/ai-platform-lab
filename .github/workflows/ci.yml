@@ -63,7 +63,7 @@ jobs:
   # PRs only: deploys the changed components and their deps on a throwaway k3s. A PR that changes an
   # authorization path (authorization_paths, scripts/lib/guarded.sh) also runs the core smoke of the
   # components it changes; the others run none (E2E_NO_SMOKE=1): on main, vm-smoke proves each merge
-  # on the VM and the nightly e2e --all smokes everything.
+  # on the VM and the nightly e2e smokes every component (core tier; full tier weekly).
   e2e:
     name: e2e
     if: github.event_name == 'pull_request'
@@ -89,7 +89,8 @@ jobs:
         run: |
           source scripts/lib/guarded.sh
           # --no-renames: a file moved out of an authorization path shows as a deletion there.
-          files="$(git diff --name-only --no-renames "$BASE"...HEAD | authorization_paths)"
+          changed="$(git diff --name-only --no-renames "$BASE"...HEAD)" # its own line: a failing diff stops the job
+          files="$(authorization_paths <<<"$changed")"
           if [[ -n "$files" ]]; then printf 'Authorization paths, smoke runs:\n%s\n' "$files"
           else export E2E_NO_SMOKE=1; fi
           ./scripts/e2e.sh --changed "$BASE"

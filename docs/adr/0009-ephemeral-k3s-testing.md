@@ -8,7 +8,8 @@
 1. Static checks (`scripts/check.sh`): render, kubeconform, `policy.py`, gitleaks.
 2. `scripts/e2e.sh`: k3d with the VM's k3s version; installs changed components + deps +
    dependents, smokes the changed ones; stand-ins for SaaS (mock LLM with 429s, trace
-   receiver); Keycloak runs for real. Nightly `--all` smokes everything.
+   receiver); Keycloak runs for real. Nightly `--all` smokes everything at the
+   core tier, weekly `--full` at the full tier.
 3. VM: Flux health only (ADR 0022).
 
 Cloud sandbox workarounds (auto-detected by `e2e.sh`): cgroup v1, proxy CA in the node,

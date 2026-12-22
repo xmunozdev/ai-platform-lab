@@ -451,7 +451,8 @@ s.denial("with lab-settings lacking key cloudId the Kustomization is not Ready, 
          control_why="mcp-gateway itself isn't Ready")
 
 # contoso-hr rejects Marta's gateway token sent directly (it admits only the proxy's label), so
-# the /mcp call above carried an exchanged one. Last: no /mcp call follows this probe.
+# the /mcp call above carried an exchanged one. Last: no /mcp call follows this probe. The core tier has
+# the same refusal in contoso-hr's own smoke.
 if not hr_ok:
     s.skip("contoso-hr rejects the user's gateway token", "control: the /mcp call failed")
 else:

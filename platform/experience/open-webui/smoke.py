@@ -350,7 +350,7 @@ s.check("code execution, direct connections, sharing, sign-up, tools/functions, 
         "built-in web search are off", not on and feat.get("enable_web_search") is False, f"on: {on}, web search {feat.get('enable_web_search')}")
 
 # ---------------------------------------------------------------- history on the PVC
-code, d = api("POST", "/api/v1/chats/new", token, '{"chat":{"title":"smoke-ow-keep","messages":[]}}')
+code, d = api("POST", "/api/v1/chats/new", token, '{"chat":{"title":"smoke-ow-keep","messages":[]}}') if s.full else (0, "")
 cid = d.get("id", "") if isinstance(d, dict) else ""
 if not s.full:
     s.skip("chats, menus and projects survive a pod replacement", "waits ~1 min; full tier: SMOKE_FULL=1")

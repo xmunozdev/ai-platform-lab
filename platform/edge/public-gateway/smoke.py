@@ -207,6 +207,8 @@ if client.get("id") and ct.add_user(BUDGET_USER, ["employee"]):
                             '--data-urlencode "username=$2" --data-urlencode "password=$3" "$KC/realms/contoso/protocol/openid-connect/token"',
                             client.get("secret", ""), BUDGET_USER, ct.passwords[BUDGET_USER]), {}) or {}).get("access_token", "")
     ct.adm("PUT", f"/clients/{cid}", client)
+s.check("setup: the budget caller signs in through client eval-ci-employee", spender,
+        f"client read {bool(client.get('id'))}, with its secret {bool(client.get('secret'))}")
 rc, out = s.sh(br.pod, 't="$1"; shift; for q in "spend 1000 tokens" "Reply with one word: ok"; do '
                'curl -sS -m 20 -o /dev/null -w "%{http_code} " --cacert /tmp/ca.pem "$@" -H "authorization: Bearer $t" '
                '-d "{\\"model\\":\\"fast\\",\\"max_tokens\\":16,\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"$q\\"}]}"; done',
@@ -214,7 +216,8 @@ rc, out = s.sh(br.pod, 't="$1"; shift; for q in "spend 1000 tokens" "Reply with 
                f"{EVAL}/v1/chat/completions", timeout=120)
 spent = out.split()
 s.denial("an eval client's caller past its daily token budget gets 429 at auth.lab/eval; the other identity's budget is its own",
-         control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked=spent[1:] == ["429"], why=" ".join(spent))
+         control=spent[:1] == ["200"] and ask(ci["eval-ci-hr"])[0] == 200, blocked=spent[1:] == ["429"], why=" ".join(spent),
+         control_why=f"the caller's calls: {' '.join(spent)}; eval-ci-hr's own call must be 200")
 
 # ---------------------------------------------------------------- the admin console and realm master on auth.lab
 con = get(f"https://{AUTH}/admin/master/console/")
