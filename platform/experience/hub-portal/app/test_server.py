@@ -409,6 +409,9 @@ class BuildAgent(unittest.TestCase):
         args.update(over)
         return changes.skill_change(self.repo.get, set(self.repo), *args.values())
 
+    def test_forms_parse_the_catalog_with_libyaml(self):
+        self.assertIs(changes.mcp.LOADER, getattr(changes.mcp.yaml, "CSafeLoader", None))  # else a form takes a minute in the pod
+
     def test_new_skill_gets_its_file_inventory_line_and_generated_files_and_agents_can_then_list_it(self):
         files = self.skill()
         self.assertEqual(set(files), {"tenants/contoso/agents/skills/meeting-notes/SKILL.md", "tenants/contoso/agents/inventory.yaml", "platform/catalog/README.md"})
