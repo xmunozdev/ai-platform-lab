@@ -424,6 +424,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         for k, v in extra:
             self.send_header(k, v)
+        if code >= 400 or self.command != "POST":
+            # The request's body may be unread: on a kept connection (a gateway's, shared by its callers) it would
+            # be taken for the next request. http.server closes after this header.
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
