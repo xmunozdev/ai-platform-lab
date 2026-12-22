@@ -77,8 +77,12 @@ jobs:
             [[ "$latest" == "success" ]] || exit 0
           done
           gh pr merge "$pr" --squash --delete-branch --match-head-commit "$SHA"
-          for wf in $(image_workflows <<<"$files"); do gh workflow run "$wf" --ref main; done
+          failed=0
+          for wf in $(image_workflows <<<"$files"); do
+            gh workflow run "$wf" --ref main || { echo "::error::$wf didn't start: run it by hand on main"; failed=1; }
+          done
           # Merges made with GITHUB_TOKEN don't close the PR's "Closes #n" issues, so close those here.
           for issue in $(jq -r '.closingIssuesReferences[].url' <<<"$info"); do
             gh issue close "$issue" --reason completed --comment "Closed by #$pr (merged by Automerge)."
           done
+          exit "$failed"

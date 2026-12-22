@@ -544,8 +544,9 @@ crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 che
     paths="$(sed -n '/^    paths:/,/^  workflow_dispatch/s/^      - //p' "$f" | grep -v '^\.github/')"
     [[ -n "$paths" ]] || { echo "$wf: no push paths"; ok=1; }
     while read -r p; do
-      p="${p/%\*\*/x/y.py}"
-      [[ "$(image_workflows <<<"$p")" == "$wf" ]] || { echo "$wf: $p doesn't start it alone"; ok=1; }
+      for sample in "${p/%\*\*/x/y.py}" "${p/%\*\*/Dockerfile}"; do
+        [[ "$(image_workflows <<<"$sample")" == "$wf" ]] || { echo "$wf: $sample doesn't start it alone"; ok=1; }
+      done
     done <<<"$paths"
   done
   ((seen > 0)) || ok=1
