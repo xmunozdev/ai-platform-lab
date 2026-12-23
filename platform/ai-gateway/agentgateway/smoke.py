@@ -533,10 +533,10 @@ c3, d3 = ask("", messages=tool_msgs("DNI 12345678Z"))
 s.denial("a card in a prompt, an IBAN and a DNI in tool results get 422 and the provider receives no request", control=normal,
          blocked=all(c == 422 and BLOCKED in json.dumps(d) for c, d in ((c1, d1), (c2, d2), (c3, d3))) and reached() == before,
          why=f"{brief(c1, d1)} | {brief(c2, d2)} | {brief(c3, d3)}, reached {reached() - before}")
-code, d = ask("Call me on +34 612 345 678 or 612345678. what you heard?")
+code, d = ask("Call +34 612 345 678 or 612345678 from 2026-08-03. what you heard?")
 heard = content(d).replace("what you heard", "")
-s.check("a phone number reaches the provider as a placeholder and the turn is answered",
-        code == 200 and "(heard:" in heard and "612" not in heard and "<" in heard, brief(code, d))
+s.check("phone numbers reach the provider as placeholders, a date unchanged, and the turn is answered",
+        code == 200 and "(heard:" in heard and "612" not in heard and "<" in heard and "2026-08-03" in heard, brief(code, d))
 before = reached()
 r1, e1 = ask("leak a card")
 r2, e2 = ask("leak a card", stream=True)

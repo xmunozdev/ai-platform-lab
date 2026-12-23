@@ -46,7 +46,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
@@ -111,7 +115,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
@@ -179,7 +187,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
@@ -244,7 +256,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
@@ -326,7 +342,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
@@ -409,7 +429,11 @@ spec:
               - '\b\d{8}-?[A-HJ-NP-TV-Z]\b'
               - '\b[XYZ]-?\d{7}-?[A-HJ-NP-TV-Z]\b'
           response: {statusCode: 422, message: "Card numbers, IBANs and ID numbers are not allowed"}
-        - regex: {action: Mask, builtins: [PhoneNumber]}
+        - regex:  # phones: +<country code>, or Spanish (builtin PhoneNumber takes dates for phones)
+            action: Mask
+            matches:
+              - '\+(?:[17][ .-]?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}|[2-9]\d{1,2}[ .-]?(?:\(0\)[ .-]?)?\d(?:[ .-]?\d){6,11})\b'
+              - '\b[6-9]\d{2}[ .-]?(?:\d{3}[ .-]?\d{3}|\d{2}[ .-]?\d{2}[ .-]?\d{2})\b'
         - webhook:
             backendRef: {name: guardrails, port: 8080}
             failureMode: FailClosed
