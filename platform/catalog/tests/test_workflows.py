@@ -36,7 +36,7 @@ class WorkflowTests(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         for d in ["platform/catalog", "tenants/contoso", hosted.COMPONENT, "platform/identity/keycloak/manifests/realms",
-                  hosted.MODELS, hosted.CHAT_MODELS, "clients/opencode"]:
+                  hosted.MODELS, hosted.CHAT_MODELS, "clients/opencode"] + [f.relative_to(ROOT).as_posix() for f in ROOT.glob("platform/*/*/mcp-server.yaml")]:
             (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
 

@@ -75,7 +75,7 @@ s.check("the MCP page lists every catalog tool with the roles allowed to call it
 with open(os.path.join(ROOT, "platform", "catalog", "schema.yaml")) as f:
     after_doc = re.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1])
 hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
-shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/tools/contoso-hr.yaml</code>" in hr.body
+shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/systems/contoso-hr/mcp-server.yaml</code>" in hr.body
          and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + after_doc, html.unescape(hr.body), re.S) is not None)
 s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")

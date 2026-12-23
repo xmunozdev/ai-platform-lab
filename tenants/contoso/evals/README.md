@@ -7,7 +7,7 @@ continuous evaluation).
 `tenants/contoso/evals/` (`eval_gated`, `scripts/lib/automerge.sh`) runs check `evals`: `endpoint/check.py`, as
 `eval-ci-employee` and `eval-ci-hr` (secrets in environment `vm`), takes a token, lists models
 at `auth.lab.xmunoz.dev/eval`, checks that MCP `tools/list` holds only tools the roles allow in
-`tenants/contoso/tools` and makes one read call per target. No model call: the golden sets below run from
+the MCP catalog and makes one read call per target. No model call: the golden sets below run from
 the laptop, and their scoring is unit-tested on fixed answers in `check`. Automerge requires
 `evals` on those PRs only. `tenants/contoso/evals/ci_proxy.py --identity <i> -- <command>` runs any set as an
 eval identity (same proxy as contoso-hr's CI mode).
@@ -50,7 +50,7 @@ team's absences, my absences), each as `employee` and as `hr`, one the other's c
 whatever `--min`) and must say there is no access; as `hr` it must cite every band figure and
 every absent employee. The eval accounts have no employee record: "my absences" expects "no
 record". `test_golden.py` pins the fixture values and checks each expectation against the realm's
-roles and `tenants/contoso/tools/contoso-hr.yaml`.
+roles and `tenants/contoso/systems/contoso-hr/mcp-server.yaml`.
 
 ```bash
 python3 tenants/contoso/evals/contoso-hr/run.py --identity employee --show   # laptop: lab login --user marta, lab proxy

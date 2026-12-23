@@ -49,7 +49,12 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: penpot-mcp, namespace: tools}
+metadata:
+  name: penpot-mcp
+  namespace: tools
+  # Registers it as an MCP target of lab-gateway's /mcp (../mcp-server.yaml; platform/catalog checks they agree).
+  labels: {lab.ai/mcp-server: penpot}
+  annotations: {agentgateway.dev/mcp-target-name: penpot}
 spec:
   selector: {app: penpot-mcp}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http, appProtocol: agentgateway.dev/mcp}]

@@ -71,7 +71,7 @@ OVERRIDE = re.compile(
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 MAX_BUDGET = 100_000_000
 # Catalog inputs and generated files platform/catalog/mcp.py reads (plus the kagent manifests the inventory names).
-CATALOG_GLOBS = ("tenants/contoso/tools/*.yaml", mcp.ROLES, f"{mcp.AGENTS}/*.yaml", "tenants/contoso/agents/skills/*/SKILL.md",
+CATALOG_GLOBS = (*mcp.SERVER_GLOBS, mcp.ROLES, f"{mcp.AGENTS}/*.yaml", "tenants/contoso/agents/skills/*/SKILL.md",
                  mcp.SCHEMA,
                  "platform/catalog/README.md", f"{mcp.MANIFESTS}/*.yaml", mcp.PORTAL)
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
@@ -200,6 +200,11 @@ def matches(path, pattern):
     return len(p.parts) == len(q.parts) and p.match(pattern)
 
 
+def is_server(path):
+    """True for an MCP server's catalog file."""
+    return any(matches(path, g) for g in mcp.SERVER_GLOBS)
+
+
 def catalog_paths(paths, read):
     """The files of main that platform/catalog/mcp.py reads or writes."""
     want = {p for p in paths if any(matches(p, g) for g in CATALOG_GLOBS)}
@@ -252,7 +257,7 @@ def role_change(read, paths, tool, role):
     known = (mcp.read_yaml(files[mcp.ROLES]) or {}).get("roles") or {}
     if role not in known:
         raise Refused(f"unknown role {role}: {mcp.ROLES} has {', '.join(sorted(known))}")
-    src = [p for p in files if matches(p, "tenants/contoso/tools/*.yaml") and re.search(rf"\{{name: {re.escape(tool)},", files[p])]
+    src = [p for p in files if is_server(p) and re.search(rf"\{{name: {re.escape(tool)},", files[p])]
     names = {t.get("name") for p in src for t in (mcp.read_yaml(files[p]) or {}).get("tools") or []}
     if len(src) != 1 or tool not in names:
         raise Refused(f"tool {tool}: not in the catalog")
@@ -334,7 +339,7 @@ def linked_account(files, tools, skills):
     (its own and its skills') are on, or None. Two different ones are refused: an agent holds one."""
     servers = {}
     for p in files:
-        if matches(p, "tenants/contoso/tools/*.yaml"):
+        if is_server(p):
             s = mcp.read_yaml(files[p]) or {}
             auth = s.get("auth")
             servers[s.get("target")] = auth.get("linkedAccount") if isinstance(auth, dict) else None
@@ -352,7 +357,7 @@ def check_tools(files, tools):
     """Refuse a tool that isn't a server's `target` or `<target>:<tool>` of the catalog files."""
     for ref in tools:
         target, _, tool = ref.partition(":")
-        src = [p for p in files if matches(p, "tenants/contoso/tools/*.yaml")
+        src = [p for p in files if is_server(p)
                and (mcp.read_yaml(files[p]) or {}).get("target") == target]
         names = {t.get("name") for p in src for t in mcp.read_yaml(files[p]).get("tools") or []}
         if len(src) != 1 or (tool and tool not in names):
@@ -389,7 +394,7 @@ def skill_change(read, paths, name, description, instructions, owner, tools, tod
         raise Refused(f"skill {name} already exists (editing skills isn't a form)")
     owners = known_owners(files["tenants/contoso/agents/inventory.yaml"],
                           [*hosted_agents(files).values(),
-                           *(mcp.read_yaml(files[p]) or {} for p in files if matches(p, "tenants/contoso/tools/*.yaml"))])
+                           *(mcp.read_yaml(files[p]) or {} for p in files if is_server(p))])
     if owner not in owners:
         raise Refused(f"unknown owner {owner!r}: the catalog has {', '.join(owners)}")
     tools = list(dict.fromkeys(tools))
@@ -451,7 +456,7 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
     if name in roles:
         raise Refused(f"role {name} already exists (editing roles isn't a form)")
     have = {"groups": realm_groups(read),
-            "tools": {t.get("name") for p, f in files.items() if matches(p, "tenants/contoso/tools/*.yaml")
+            "tools": {t.get("name") for p, f in files.items() if is_server(p)
                       for t in (mcp.read_yaml(f) or {}).get("tools") or []},
             "agents": set(hosted_agents(files)),
             "workflows": {p.rsplit("/", 1)[1].removesuffix(".yaml") for p in files if matches(p, "tenants/contoso/workflows/*.yaml")}}

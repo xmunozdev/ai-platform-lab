@@ -1,7 +1,7 @@
 # hosted-agents
 
 Hosted agents (ADRs 0032, 0035): one runtime, and per agent one Deployment, service account and Keycloak client, each an OpenAI-style
-`/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent Service with OBO). Deps: `keycloak`, `mcp-gateway`, `public-gateway`.
+`/v1/chat/completions` in `agents` that acts as the signed-in user (Foundry Agent Service with OBO). Deps: `keycloak`, `mcp-gateway`, `public-gateway`, and the agents' tools (`contoso-hr`, `web-search`, `penpot-mcp`).
 
 - **Add an agent:** the hub portal's `/agents/new`, or one file `tenants/contoso/agents/<name>.yaml` (ADR 0050; steps in `platform/catalog/README.md`), then
   `python3 platform/catalog/hosted.py` writes everything else. It waits for `human-approved`; there is no Secret to make.

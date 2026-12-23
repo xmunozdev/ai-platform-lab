@@ -19,7 +19,7 @@ spec.loader.exec_module(mcp)
 import sys
 sys.path.insert(0, str(ROOT / "platform/catalog"))
 import chat_prompt  # noqa: E402
-HR = (ROOT / "tenants/contoso/tools/contoso-hr.yaml").read_text()
+HR = (ROOT / "tenants/contoso/systems/contoso-hr/mcp-server.yaml").read_text()
 TOOL = "  - {name: get_my_absences, access: read, flow: [private]}\n"
 ROLES = "tenants/contoso/roles.yaml"
 ASSISTANT = "tenants/contoso/agents/contoso-assistant.yaml"
@@ -31,7 +31,7 @@ class McpCatalogTests(unittest.TestCase):
         # A copy of everything the generator reads and writes, so a test can break it.
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("platform/catalog", "tenants/contoso", mcp.MANIFESTS,
+        for d in ("platform/catalog", "platform/tools/web-search", "platform/agent-runtime/hosted-agents", "tenants/contoso", mcp.MANIFESTS,
                   "platform/experience/hub-portal/manifests"):
             shutil.copytree(ROOT / d, self.tmp / d)
 
@@ -40,7 +40,7 @@ class McpCatalogTests(unittest.TestCase):
         self.assertIn(old, p.read_text())
         p.write_text(p.read_text().replace(old, new, 1))
 
-    def rejects(self, want, rel="tenants/contoso/tools/contoso-hr.yaml", old=TOOL, new=TOOL):
+    def rejects(self, want, rel="tenants/contoso/systems/contoso-hr/mcp-server.yaml", old=TOOL, new=TOOL):
         self.edit(rel, old, new)
         with self.assertRaises(mcp.CatalogError) as e:
             mcp.load_all(self.tmp)
@@ -78,7 +78,7 @@ class McpCatalogTests(unittest.TestCase):
 
     def test_rejects_tool_without_role(self):
         self.edit(ROLES, "get_my_absences, ", "")
-        with self.assertRaisesRegex(mcp.CatalogError, "contoso-hr.yaml: tool get_my_absences: no role in tenants/contoso/roles.yaml grants it"):
+        with self.assertRaisesRegex(mcp.CatalogError, "contoso-hr/mcp-server.yaml: tool get_my_absences: no role in tenants/contoso/roles.yaml grants it"):
             mcp.load_all(self.tmp)
         self.setUp()
         self.edit(ROLES, "get_my_absences, ", "get_my_absences, no_such_tool, ")
@@ -95,13 +95,13 @@ class McpCatalogTests(unittest.TestCase):
         self.assertIn('g in ["hr", "finance", "auditors"]', rule)
 
     def test_rejects_write_tool(self):
-        self.rejects("contoso-hr.yaml: tool get_my_absences: access write: only", new=TOOL.replace("read", "write"))
+        self.rejects("contoso-hr/mcp-server.yaml: tool get_my_absences: access write: only", new=TOOL.replace("read", "write"))
         self.setUp()
         # A listed write tool, but not on a linkedAccount server.
-        self.rejects("contoso-hr.yaml: tool create_branch: access write: only",
+        self.rejects("contoso-hr/mcp-server.yaml: tool create_branch: access write: only",
                      new=TOOL + TOOL.replace("get_my_absences", "create_branch").replace("read", "write"))
         self.setUp()
-        self.rejects("contoso-hr.yaml: tool updateAbsence: write tool",
+        self.rejects("contoso-hr/mcp-server.yaml: tool updateAbsence: write tool",
                      new=TOOL + TOOL.replace("get_my_absences", "updateAbsence"))
 
     def test_every_tool_says_what_it_does_to_a_run(self):
@@ -109,12 +109,12 @@ class McpCatalogTests(unittest.TestCase):
                           (TOOL.replace("[private]", "[secret]"), "flow must list one or more of"),
                           (TOOL.replace("[private]", "[egress]"), "a read tool's result is untrusted, private or both")):
             self.rejects(want, new=new)
-            self.edit("tenants/contoso/tools/contoso-hr.yaml", new, TOOL)
+            self.edit("tenants/contoso/systems/contoso-hr/mcp-server.yaml", new, TOOL)
         self.rejects("a write tool is egress", rel="tenants/contoso/tools/github.yaml", old="create_branch, access: write, flow: [egress]",
                      new="create_branch, access: write, flow: [private]")
 
     def test_a_tool_only_the_runners_role_holds_is_nobodys_own(self):
-        self.edit("tenants/contoso/tools/contoso-hr.yaml", TOOL, TOOL + TOOL.replace("get_my_absences", "runner_only"))
+        self.edit("tenants/contoso/systems/contoso-hr/mcp-server.yaml", TOOL, TOOL + TOOL.replace("get_my_absences", "runner_only"))
         self.edit(ROLES, "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [", "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [runner_only, ")
         servers = mcp.load_all(self.tmp)
         self.assertNotIn("runner_only", {t["name"] for t in mcp.own_tools(servers)})
@@ -132,11 +132,11 @@ class McpCatalogTests(unittest.TestCase):
         self.assertEqual((holders, mapped), ([], ["lab-gateway-exchange", "workflows"]))  # the exchange, and the runner itself
 
     def test_rejects_tool_on_two_servers(self):
-        self.rejects("contoso-hr.yaml: tool getJiraIssue: also on tenants/contoso/tools/atlassian-rovo.yaml",
+        self.rejects("contoso-hr/mcp-server.yaml: tool getJiraIssue: also on tenants/contoso/tools/atlassian-rovo.yaml",
                      new=TOOL + TOOL.replace("get_my_absences", "getJiraIssue"))
 
     def test_rejects_inline_credential(self):
-        self.rejects("contoso-hr.yaml: inline credential at auth.headers",
+        self.rejects("contoso-hr/mcp-server.yaml: inline credential at auth.headers",
                      old="  obo: {audience: contoso-hr}\n",
                      new="  obo: {audience: contoso-hr}\n  headers: {Authorization: x}\n")
         self.setUp()
@@ -148,7 +148,7 @@ class McpCatalogTests(unittest.TestCase):
                      old="tenantBinding: true\n", new="tenantBinding: true\ntoken: fake\n")
 
     def test_auth_none_only_for_public_data(self):
-        self.rejects("contoso-hr.yaml: auth: none needs dataClass: public (got 'confidential')",
+        self.rejects("contoso-hr/mcp-server.yaml: auth: none needs dataClass: public (got 'confidential')",
                      old="auth:\n  obo: {audience: contoso-hr}\n", new="auth: none\n")
         self.setUp()
         self.rejects("auth must be", old="auth:\n  obo: {audience: contoso-hr}\n", new="auth: anonymous\n")
@@ -169,6 +169,58 @@ class McpCatalogTests(unittest.TestCase):
         tenant = "\n".join(mcp.guardrails(servers)).split("# Set cloudId")[1]
         self.assertIn("'get_salary_bands'", tenant)
         self.assertNotIn("getJiraIssue", tenant)
+
+    def add_tool_slice(self):
+        """A tool component `notes` in its own folder: its catalog entry and its Service."""
+        home = self.tmp / "platform/tools/notes"
+        (home / "manifests").mkdir(parents=True)
+        (home / "mcp-server.yaml").write_text(
+            "target: a-notes\ntitle: Notes\ndescription: Notes\nowner: it\ntier: internal\ndataClass: internal\n"
+            "url: http://notes-mcp.tools.svc.cluster.local:8080/mcp\nauth:\n  obo: {audience: notes}\ntenantBinding: false\n"
+            "tools:\n  - {name: list_notes, access: read, flow: [private]}\n")
+        (home / "manifests/notes.yaml").write_text(
+            "apiVersion: v1\nkind: Service\nmetadata:\n  name: notes-mcp\n  namespace: tools\n"
+            "  labels: {lab.ai/mcp-server: a-notes}\n  annotations: {agentgateway.dev/mcp-target-name: a-notes}\n"
+            "spec:\n  ports: [{port: 8080, appProtocol: agentgateway.dev/mcp}]\n")
+        self.edit(ROLES, "    groups: [finance]\n    tools: [", "    groups: [finance]\n    tools: [list_notes, ")
+
+    def test_a_tool_slice_is_aggregated_into_the_gateway(self):
+        before = mcp.targets(mcp.load_all(self.tmp))
+        self.add_tool_slice()
+        servers = mcp.load_all(self.tmp)
+        self.assertEqual([], mcp.unregistered(servers, self.tmp))
+        added = ["- name: a-notes", "  selector:", "    namespaces: {matchLabels: {kubernetes.io/metadata.name: tools}}",
+                 "    services: {matchLabels: {lab.ai/mcp-server: a-notes}}"]
+        after = mcp.targets(servers)
+        at = after.index(added[0])
+        self.assertEqual((added, before), (after[at:at + 4], after[:at] + after[at + 4:]))  # nothing else changes
+        self.assertEqual(["- name: atlassian", "- name: github"], [l for l in after if l.startswith("- name")][:2])  # as the e2e overlay's indexes
+        self.assertIn("sectionName: a-notes}", "\n".join(mcp.exchanges(servers)))
+        self.assertIn('["list_notes"]', "\n".join(mcp.allowlist(servers)))
+
+    def test_a_service_the_gateway_would_not_find_or_name_is_reported(self):
+        self.add_tool_slice()
+        svc = "platform/tools/notes/manifests/notes.yaml"
+        good = (self.tmp / svc).read_text()
+        for old, new, why in (("lab.ai/mcp-server: a-notes", "app: notes", "label lab.ai/mcp-server is None, want 'a-notes'"),
+                              ("mcp-target-name: a-notes", "mcp-target-name: other", "is 'other', want 'a-notes'"),
+                              (", appProtocol: agentgateway.dev/mcp", "", "is [], want [8080]"),
+                              ("name: notes-mcp", "name: notes", "want one Service notes-mcp")):
+            (self.tmp / svc).write_text(good.replace(old, new))
+            lost = mcp.unregistered(mcp.load_all(self.tmp), self.tmp)
+            self.assertIn(why, "\n".join(lost))
+
+    def test_a_labelled_service_without_a_catalog_entry_is_reported(self):
+        stray = self.tmp / "platform/tools/stray/manifests/stray.yaml"
+        stray.parent.mkdir(parents=True)
+        stray.write_text("kind: Service\nmetadata: {name: stray, namespace: tools, labels: {lab.ai/mcp-server: contoso-hr}}\n")
+        self.assertEqual(["platform/tools/stray/manifests/stray.yaml: Service stray has label lab.ai/mcp-server but no catalog entry"],
+                         mcp.unregistered(mcp.load_all(self.tmp), self.tmp))
+
+    def test_a_server_file_in_the_other_kinds_place_is_rejected(self):
+        shutil.move(self.tmp / "platform/tools/web-search/mcp-server.yaml", self.tmp / "tenants/contoso/tools/web-search.yaml")
+        with self.assertRaisesRegex(mcp.CatalogError, "tools/web-search.yaml: a server in the cluster is <its component>/mcp-server.yaml"):
+            mcp.load_all(self.tmp)
 
     def test_write_tools_are_rejected_off_coder_branches(self):
         guard = "\n".join(mcp.guardrails(mcp.load_all(ROOT))).split("# Set cloudId")[0]

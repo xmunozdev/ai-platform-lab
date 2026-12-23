@@ -54,7 +54,12 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: contoso-hr, namespace: tools}
+metadata:
+  name: contoso-hr
+  namespace: tools
+  # Registers it as an MCP target of lab-gateway's /mcp (../mcp-server.yaml; platform/catalog checks they agree).
+  labels: {lab.ai/mcp-server: contoso-hr}
+  annotations: {agentgateway.dev/mcp-target-name: contoso-hr}
 spec:
   selector: {app: contoso-hr}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http, appProtocol: agentgateway.dev/mcp}]

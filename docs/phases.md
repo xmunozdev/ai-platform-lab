@@ -21,7 +21,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   `contoso-hr` MCP server (own image, validates its token, filters by subject); federated behind
   `/mcp` with per-target exchange; CEL rules by role; web research as `/mcp` tools (`web_search` +
   `web_fetch`, SearXNG in `tools`) with a `web-research` skill.
-- **7 Catalog** (ADR 0027) — catalog as code (`tenants/contoso/tools/<server>.yaml`, inventory) generates the
+- **7 Catalog** (ADR 0027) — catalog as code (`<component>/mcp-server.yaml`, `tenants/contoso/tools/<server>.yaml`, inventory) generates the
   gateway's targets, role rules, exchange and agent tool lists; hosted `contoso-assistant` acting as
   the user through two-hop OBO (ADR 0032). The web chat offers only the hosted agents (raw aliases
   for builders only); a chat's instructions reach the agent as preferences, never rules (ADR 0038);

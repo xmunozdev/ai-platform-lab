@@ -78,10 +78,10 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: workflows, namespace: agents}
+metadata: {name: workflows, namespace: agents, labels: {lab.ai/mcp-server: workflows}, annotations: {agentgateway.dev/mcp-target-name: workflows}}
 spec:
   selector: {app: workflows}
-  ports: [{name: http, port: 8080, targetPort: http}, {name: history, port: 8081, targetPort: history}, {name: hooks, port: 8082, targetPort: hooks}]
+  ports: [{name: http, port: 8080, targetPort: http, appProtocol: agentgateway.dev/mcp}, {name: history, port: 8081, targetPort: history}, {name: hooks, port: 8082, targetPort: hooks}]
 ---
 # Only the lab-gateway proxy may connect (the workflow runner's run history on 8081: the hub portal pod). Egress: Keycloak's token endpoint (its ingress admits
 # lab.ai/keycloak-client) and lab-gateway's listener http (pod port 80; its ingress admits

@@ -589,7 +589,7 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   # shellcheck source=scripts/lib/guarded.sh
   source scripts/lib/guarded.sh
   ok=0
-  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
+  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml platform/tools/x/mcp-server.yaml tenants/acme/systems/x/mcp-server.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
     infra/k3s/manifests/namespaces.yaml platform/x/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
     .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
@@ -619,7 +619,7 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   # shellcheck source=scripts/lib/guarded.sh
   source scripts/lib/guarded.sh
   ok=0
-  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml \
+  for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml platform/tools/x/mcp-server.yaml tenants/acme/systems/x/mcp-server.yaml \
     infra/k3s/manifests/namespaces.yaml platform/edge/x/manifests/network-policies.yaml tenants/acme/tools/x/manifests/network-policies.yaml \
     platform/identity/keycloak/manifests/realms/{contoso,agents}.json platform/ai-gateway/guardrails/manifests/rules.yaml \
     platform/ai-gateway/mcp-gateway/manifests/tool-allowlist.yaml; do
@@ -641,7 +641,7 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   ok=0
   for f in tenants/contoso/agents/contoso-assistant.yaml platform/agentgateway/manifests/eval.yaml \
     platform/ai-gateway/mcp-gateway/install.sh platform/ai-gateway/agentgateway/values.yaml tenants/contoso/evals/judge/judge.py \
-    platform/catalog/mcp.py tenants/contoso/tools/github.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml \
+    platform/catalog/mcp.py tenants/contoso/tools/github.yaml platform/tools/x/mcp-server.yaml tenants/acme/systems/x/mcp-server.yaml tenants/contoso/roles.yaml tenants/contoso/workflows/x.yaml \
     tenants/contoso/agents/jira-digest/manifests/agent.yaml; do printf 'README.md\n%s\n' "$f" | eval_gated || ok=1; done
   for f in README.md tenants/contoso/systems/contoso-hr/app/server.py docs/tenants/contoso/agents/x.md tenants/contoso/tools/x/app/server.py clients/lab/lab.py platform/agentgateway-x/a \
     .github/workflows/ci.yml; do printf '%s\n' "$f" | eval_gated && ok=1; done

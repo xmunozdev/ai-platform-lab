@@ -163,7 +163,7 @@ def check_steps(file, steps, seen, tools, agents, groups, me, top=False):
         texts = []
         if kind == "tool":
             if st["tool"] not in tools:
-                fail(file, f"step {st['id']}: unknown tool {st['tool']!r} (tenants/contoso/tools)")
+                fail(file, f"step {st['id']}: unknown tool {st['tool']!r}: not in the MCP catalog")
             if st["tool"] in mcp.DECISIONS:
                 fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
             t = tools[st["tool"]]

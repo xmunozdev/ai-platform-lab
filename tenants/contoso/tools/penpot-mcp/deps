@@ -1,1 +1,2 @@
 platform/ai-gateway/agentgateway # lab-gateway, the only caller
+platform/ai-gateway/mcp-gateway # lab-gateway's /mcp, where it registers

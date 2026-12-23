@@ -625,7 +625,7 @@ def catalog_file(snap, kind, name):
         listed = name in ((yaml.safe_load(snap.read(changes.mcp.INVENTORY)) or {}).get("skills") or {})
         return (path, "skill", True) if listed and path in snap.blobs else None
     if kind == "mcp":
-        for path in sorted(p for p in snap.blobs if re.fullmatch(r"tenants/contoso/tools/[a-z0-9-]+\.yaml", p)):
+        for path in sorted(filter(changes.is_server, snap.blobs)):
             if (yaml.safe_load(snap.read(path)) or {}).get("target") == name:
                 return path, "mcp", False
         return None

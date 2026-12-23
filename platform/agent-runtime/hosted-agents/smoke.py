@@ -364,7 +364,7 @@ s.denial("Marta's own lab-gateway token (not contoso-coder's), with her GitHub t
          blocked='"search_pull_requests"' not in own_list and f"as {GH_LOGIN}:" not in own_call,
          why=f"azp {jwt_claims(own).get('azp')!r}: {own_call[-160:]}")
 
-# Penpot tools (tenants/contoso/tools/penpot.yaml): the server holds its own service token; only contoso-coder's token may call them.
+# Penpot tools (tenants/contoso/tools/penpot-mcp/mcp-server.yaml): the server holds its own service token; only contoso-coder's token may call them.
 code, answer, called = coder("marta", "Use list_designs")
 design = s.check("Marta asking contoso-coder to use list_designs gets 'Leave request' from Penpot",
                  code == 200 and called == "list_designs" and "Leave request" in str(answer),

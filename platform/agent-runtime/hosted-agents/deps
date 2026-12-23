@@ -1,3 +1,6 @@
 platform/identity/keycloak # client contoso-assistant: the token exchange
 platform/ai-gateway/mcp-gateway # lab-gateway's /mcp, its tool allowlist, the contoso-hr exchange and the proxy's egress to Keycloak (the model's exchange)
 platform/edge/public-gateway # the smoke links Marta's GitHub through the public sign-in (auth.lab)
+tenants/contoso/systems/contoso-hr # tools of contoso-assistant and of the workflows
+platform/tools/web-search # tools of every agent
+tenants/contoso/tools/penpot-mcp # tools of contoso-coder

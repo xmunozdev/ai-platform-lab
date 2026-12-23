@@ -5,7 +5,7 @@
 
 For each eval identity (ADR 0030): a client-credentials token; GET /v1/models at the eval
 endpoint (no completion, no token budget spent); MCP tools/list, which must hold only tools the
-identity's realm roles allow in tenants/contoso/tools/*.yaml and at least one per target; one read call
+identity's realm roles allow in the MCP catalog and at least one per target; one read call
 per target (PROBES). Prints one line per check; exits 1 on any failure, 2 without a secret.
 The golden sets themselves run from the laptop (tenants/contoso/evals/README.md).
 """
@@ -38,7 +38,7 @@ _spec.loader.exec_module(ci)
 
 
 def catalog():
-    """{tool: (target, roles)} from tenants/contoso/tools and tenants/contoso/roles.yaml; a linkedAccount or service server's tools
+    """{tool: (target, roles)} from the MCP catalog and tenants/contoso/roles.yaml; a linkedAccount or service server's tools
     are only its hosted agents' (the gateway refuses them to an eval identity), so not listed."""
     spec = importlib.util.spec_from_file_location("catalog_mcp", REPO / "platform/catalog/mcp.py")
     mcp = importlib.util.module_from_spec(spec)

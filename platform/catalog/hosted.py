@@ -169,6 +169,9 @@ spec:
     flow = runtime == "workflow.py"  # the workflow runner serves its run history on 8081
     history_port = ", {name: history, containerPort: 8081}" if flow else ""
     history_svc = ", {name: history, port: 8081, targetPort: history}" if flow else ""
+    # The runner is also an MCP server (../../mcp-server.yaml): lab-gateway's /mcp finds its Service by these.
+    mcp_meta = f", labels: {{{mcp.SERVER_LABEL}: {name}}}, annotations: {{{mcp.TARGET_NAME}: {name}}}" if flow else ""
+    mcp_port = f", appProtocol: {mcp.MCP_PROTOCOL}" if flow else ""
     history_in = """
     # The run history (GET /runs, every user's runs): the hub portal pod only.
     - from:
@@ -252,10 +255,10 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {{name: {name}, namespace: agents}}
+metadata: {{name: {name}, namespace: agents{mcp_meta}}}
 spec:
   selector: {{app: {name}}}
-  ports: [{{name: http, port: 8080, targetPort: http}}{history_svc}{hook_svc}]
+  ports: [{{name: http, port: 8080, targetPort: http{mcp_port}}}{history_svc}{hook_svc}]
 ---
 # Only the lab-gateway proxy may connect (the workflow runner's run history on 8081: the hub portal pod). Egress: Keycloak's token endpoint (its ingress admits
 # lab.ai/keycloak-client) and lab-gateway's listener http (pod port 80; its ingress admits

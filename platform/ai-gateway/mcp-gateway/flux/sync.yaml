@@ -1,4 +1,4 @@
-# Applies manifests/: the MCP backend lab-mcp (Rovo, contoso-hr, GitHub, web-search, Penpot), its HTTPRoute, its policies
+# Applies manifests/: the MCP backend lab-mcp (Rovo, GitHub and the servers in the cluster, which register themselves), its HTTPRoute, its policies
 # and the proxy's egress to Keycloak, on the existing proxy (no pods). wait: Ready only once the
 # health checks below hold. Orphan: removing this object deletes nothing.
 #
@@ -13,7 +13,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: mcp-gateway}
 spec:
-  dependsOn: [{name: agentgateway}, {name: observability}, {name: keycloak}, {name: contoso-hr}, {name: web-search}, {name: penpot-mcp}]
+  dependsOn: [{name: agentgateway}, {name: observability}, {name: keycloak}]
   sourceRef: {kind: GitRepository, name: lab}
   path: ./platform/ai-gateway/mcp-gateway/manifests
   prune: true
