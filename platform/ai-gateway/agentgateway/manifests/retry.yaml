@@ -1,7 +1,7 @@
 # Retry on the Gateway listener (ADR 0012): a request that gets a 5xx or 429 is sent again,
 # and the failover picks the next healthy priority, so the client doesn't see the error. The
 # backoff lets the 429's eviction land before the retry. Bodies are replayed up to the frontend
-# buffer limit, capped at 2Mi below (README). Policies
+# buffer limit, capped at 2Mi below. Policies
 # can't target an AgentgatewayModel, so this covers both listeners: `http` and `chat`.
 # A `/mcp` tools/call is still sent once: the MCP backend doesn't replay it (mcp-gateway smoke).
 apiVersion: agentgateway.dev/v1alpha1

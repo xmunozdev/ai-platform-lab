@@ -1,41 +1,16 @@
 """The hosted-agent runtime (ADR 0035): an OpenAI-style /v1/chat/completions that acts as the caller.
-One Deployment per agent (platform/catalog/hosted.py); AGENT_NAME is its name and Keycloak client,
-AGENT_MODEL its lab-gateway model, MAX_TOOL_CALLS its cap, REQUIRED_GROUPS (optional, comma-separated) the groups one of which a
-user needs (else 403, read from the token Keycloak's exchange returns). LINKED_ACCOUNT (optional) is
-a realm identity provider: after the exchange the agent fetches the user's stored token for it
-(Keycloak's Identity Brokering API V2, POST /broker/<alias>/token as its own client and with the
-user's aud AGENT_NAME token) and holds it for the run only: it goes to lab-gateway's /mcp in header
-x-<LINKED_ACCOUNT>-token (the gateway sends it to that provider's MCP target alone), never to the
-model; no link or an expired token → the answer LINK_ANSWER, with no model or tool call.
 
-Each request carries the signed-in user's access token issued for this agent (`aud: <AGENT_NAME>`).
-The agent exchanges it at Keycloak (RFC 8693, its own confidential client AGENT_NAME, which it signs in
-to with its pod's service-account token in CLIENT_TOKEN_FILE: no client secret) for the
-user's `aud: lab-gateway` token, then runs the tool loop against lab-gateway with that token:
-model AGENT_MODEL and `/mcp` on listener http. Keycloak validates the
-subject token (signature, expiry, and that this client is in its audience); a token it refuses →
-401. The prompt and the tool list come from the catalog (catalog.json, platform/catalog/hosted.py);
-the caller's tools and tool results are dropped; `agent_tools: {"<server>": false}` in the request
-drops that MCP server's tools (or a sub-agent's `ask_<agent>`) for the run (true or an unknown name changes
-nothing: a request only narrows); a sub-agent (catalog.json `agents`) is another hosted agent the model asks
-through `ask_<agent>(query)`: the run sends it the question as the same user on lab-gateway's
-listener http with the exchanged token (so its role rule, budget and audit apply; 401/403 → "not available
-to you", any other failure → a tool error), one level only (the callee's own sub-agents are not offered); its system text (an Open WebUI project's
-instructions) follows the prompt as fenced, capped user preferences that can't change rules, tools
-or citations (the prompt's own rules and the tool list don't depend on them). A run ends after MAX_TOOL_CALLS
-tool calls. Rule of Two (ADR 0048): each tool's flags (catalog.json `flow`) say whether its result is untrusted or
-private and whether it is egress (a write, or arguments sent outside); once the run has read both kinds, its egress
-tools are no longer offered, a call to one is refused before /mcp and the answer says why. A sub-agent has the
-flags of its own tools and starts from what the caller's run has read (`agent_reads` in the request: like
-agent_tools it only narrows). The answer's TOOLS_HEADER lists the tools the model asked for, in order (a name outside
-the catalog as `other`), so evals can check them. With `stream: true` the headers and a first chunk
-go out once the exchange succeeds, a chunk follows each tool call and the answer ends the stream, so
-a run longer than lab-gateway's 30 s backend timeout (to headers) isn't cut and retried; streamed
-answers carry no TOOLS_HEADER. With DISPLAY_HEADER `web` (lab-gateway sets it on listener web, the
-web chat) a streamed answer also carries Open WebUI status events for each step and, before the
-answer, one `<details type="tool_calls">` entry per tool call (name and arguments, never results).
-Standard library only; logs carry no tokens,
-prompts or tool data.
+One Deployment per agent (platform/catalog/hosted.py). Env: AGENT_NAME (also its Keycloak client), AGENT_MODEL,
+MAX_TOOL_CALLS, REQUIRED_GROUPS (optional: a user in none of them gets 403), LINKED_ACCOUNT (optional: the identity
+provider whose stored user token, held for the run only, goes to /mcp, never to the model; without one the answer is LINK_ANSWER).
+
+A request carries the user's token for this agent (else 401). The agent signs in with its pod's service-account token,
+exchanges the user's token (RFC 8693) for their lab-gateway one and runs the tool loop with it:
+AGENT_MODEL, /mcp and sub-agents (ADR 0041), so the gateway's roles, budgets and audit see the user. Prompt and tools come
+from catalog.json: the caller's tools are dropped, its system text is fenced as preferences (ADR 0038), and
+`agent_tools`/`agent_reads` only narrow. A run that read untrusted and private data loses its egress tools (ADR 0048).
+Streams send headers after the exchange, so lab-gateway's 30 s timeout doesn't cut a long run; only other answers carry
+TOOLS_HEADER. DISPLAY_HEADER `web` adds Open WebUI status events. Standard library only; logs carry no tokens, prompts or tool data.
 """
 
 import base64

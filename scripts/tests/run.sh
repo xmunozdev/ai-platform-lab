@@ -81,6 +81,11 @@ grep -q '^error: \[resources\]' <<<"$nestout" && pass "a sliced component is ren
 mkdir -p "$nest/tenants/acme/agents/web"; touch "$nest/tenants/acme/agents/web/install.sh"
 [[ "$(nested duplicate_names)" == "web: platform/edge/web tenants/acme/agents/web" ]] &&
   pass "duplicate_names: two components with one folder name are named" || fail "duplicate_names: two components with one folder name are named" "$(nested duplicate_names)"
+seq 40 >"$nest/platform/flat/README.md"
+[[ -z "$(nested long_readmes)" ]] && pass "long_readmes: a 40-line README passes" || fail "long_readmes: a 40-line README passes" "$(nested long_readmes)"
+seq 41 >"$nest/platform/edge/web/README.md"
+[[ "$(nested long_readmes)" == "platform/edge/web/README.md: 41 lines" ]] &&
+  pass "long_readmes: a 41-line README is named" || fail "long_readmes: a 41-line README is named" "$(nested long_readmes)"
 [[ "$(smoke_plan targets platform/c | tr '\n' ' ')" == "skip infra/a skip platform/b smoke platform/c " ]] &&
   pass "smoke_plan smokes targets, skips deps" || fail "smoke_plan smokes targets, skips deps" "$(smoke_plan targets platform/c)"
 [[ "$(smoke_plan all platform/c | tr '\n' ' ')" == "smoke infra/a smoke platform/b smoke platform/c " ]] &&

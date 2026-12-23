@@ -22,7 +22,7 @@ Code that scans components matches `infra/`, `platform/` and `tenants/` at any d
 `platform/*` globs and `| platform/` rows when one moves. Any edit under `app/`, a comment too, needs an image tag bump.
 
 ```
-README.md          ≤ 40 lines: what + enterprise equivalent, deps, gotchas, owner Secrets, docs link
+README.md          ≤ 40 lines (`check.sh`), reference detail in manifest comments and ADRs: what + enterprise equivalent, deps, gotchas, owner Secrets, docs link
 install.sh         e2e installer: e2e/ stand-ins → check-secret.sh → flux_apply <component>;
                    `set -euo pipefail`, uses KUBE_CONTEXT + LAB_ENV, idempotent, never
                    creates real Secrets
@@ -50,6 +50,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 - Two tiers: the core one (nightly, < 15 min in all, and PRs that change an authorization path) keeps
   boundary contracts: the happy path and each boundary's denial. Everything else, and any wait, goes
   in the full one (weekly): below `s.core_ends()`, or `if s.full:`.
+- A smoke that revokes access removes the group (`ct.group`): a platform role is its IdP groups, so a realm role changes nothing for
+  users. A Secret it reads is stripped as the app does: an owner's file ends in a newline.
 - Smokes run in any order; never rely on another smoke's state. A check that spends model budget
   runs as a throwaway caller of its component: `BUDGET_USER = "smoke-budget-<name>"` and
   `ct.add_user(BUDGET_USER, groups)`; `code_rules.py` rejects one name in two smokes.
@@ -80,6 +82,15 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   `flux-system/lab-settings` (`postBuild.substituteFrom`; write literal `${…}` as `$${…}`).
 - **Shared fake Secret** (two components' e2e): `kubectl create` it if missing in install.sh;
   server-side applying `stringData` from two field managers always conflicts.
+
+## Our images
+
+- `ghcr.io/xmunozdev/<name>:<tag>@<digest>`, pinned in the component's manifests. Workflow `<name>-image` pushes the tag from `main`,
+  never over an existing one, then opens the PR that pins the digest (repo Secret `PIN_TOKEN`; without it, pin by hand from the job summary).
+- Changing what the image holds (`app/`, baked-in data): bump the tag and drop the digest, or the VM keeps the old image.
+- Automerge's merges start no `push` workflow, so it dispatches the image workflow: change both path lists together. A lost
+  dispatch: run the workflow on `main` by hand, no new tag.
+- The GHCR package must be public (no pull Secret), else `ImagePullBackOff` and the Kustomization is not Ready.
 
 ## Flux
 

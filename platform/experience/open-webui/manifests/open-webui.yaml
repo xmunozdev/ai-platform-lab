@@ -1,5 +1,5 @@
 # Open WebUI, the hosted chat (ADR 0018). Env vars are those of v0.13.3 (config.py/env.py at
-# that tag; README lists each). ENABLE_PERSISTENT_CONFIG=false: env is the only truth, admin UI
+# that tag). ENABLE_PERSISTENT_CONFIG=false: env is the only truth, admin UI
 # changes last until the next restart.
 apiVersion: v1
 kind: PersistentVolumeClaim

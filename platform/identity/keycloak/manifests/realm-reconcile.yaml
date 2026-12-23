@@ -2,7 +2,7 @@
 # reconcile.py applies realms/contoso.json's clients (settings, secret, protocol mappers, scope
 # mappings, service-account roles), realm roles and identity providers, and the hosted agents' clients of
 # realms/agents.json (generated from the catalog), through the admin API. Never users, passwords,
-# TOTP or linked accounts; never deletes a client (but one sharing a live agent's service account), and a role only if retired (README "Realms").
+# TOTP or linked accounts; never deletes a client (but one sharing a live agent's service account), and a role only if retired (reconcile.py).
 # - Python (standard library) in the pinned base image, no image of our own; a JVM (kcadm)
 #   doesn't fit the identity memory quota.
 # - Signs in to master as client lab-bootstrap (Secret keycloak-bootstrap-client), like
