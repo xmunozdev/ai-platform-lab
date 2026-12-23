@@ -204,7 +204,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/experience/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/experience/landing | landing 16Mi/32Mi | 32 MiB |
 | platform/experience/open-webui | open-webui 384Mi/640Mi | 640 MiB |
-| platform/identity/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-master-frontend-url 16Mi/32Mi (Job), keycloak-realm-contoso 48Mi/48Mi (Job) | 1.28 GiB |
+| platform/identity/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-backup 32Mi/128Mi (Job), keycloak-restore 32Mi/128Mi (Job), keycloak-master-frontend-url 16Mi/32Mi (Job), keycloak-realm-contoso 48Mi/48Mi (Job) | 1.28 GiB |
 | platform/observability/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/tools/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
 | tenants/contoso/agents/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |

@@ -8,7 +8,7 @@ on stale tables and a local check.sh run fixes them.
 """
 import pathlib, re, sys, yaml
 
-WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
 
 
 def mib(q):
@@ -29,6 +29,8 @@ def pod_spec(o):
     if o["kind"] in WORKLOADS:
         if s.get("replicas") == 0:  # scaled to zero: no pod (e.g. a chart part with no off switch)
             return None
+        if o["kind"] == "CronJob":
+            s = (s.get("jobTemplate") or {}).get("spec") or {}
         return ((s.get("template") or {}).get("spec")) or {}
     return None
 
@@ -48,7 +50,7 @@ def scan(path):
                 images.add(c["image"].split("@")[0])
             r = c.get("resources") or {}
             req, lim = (r.get("requests") or {}).get("memory"), (r.get("limits") or {}).get("memory")
-            rows.append((name, req, lim, o["kind"] == "Job"))
+            rows.append((name, req, lim, o["kind"] in ("Job", "CronJob")))
     return images, rows
 
 

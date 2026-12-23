@@ -1,6 +1,6 @@
 # Keycloak
 
-The lab IdP (stands in for Entra ID), in `identity` with its own Postgres (1Gi PVC, no backup). Issuer: `https://auth.lab.xmunoz.dev`,
+The lab IdP (stands in for Entra ID), in `identity` with its own Postgres (1Gi PVC). Issuer: `https://auth.lab.xmunoz.dev`,
 admin console at `/admin/` (ADR 0033). Deps: `infra/k3s`, `agentgateway-crds`.
 
 ## Realms (`manifests/realms/`, imported at first boot only)
@@ -14,6 +14,8 @@ admin console at `/admin/` (ADR 0033). Deps: `infra/k3s`, `agentgateway-crds`.
   `jira-digest-agent` and `eval-ci-*` (client credentials; the owner copies the eval secrets to GitHub, ADR 0030). Provider `github` is link-only; only agents with `linkedAccount: github` may read its tokens.
 - **`lab-admin`**: the owner only, TOTP required; client `hub-portal`. No users in Git: the owner creates theirs with email `owner@lab.xmunoz.dev`, verified.
 - **Revocation lag:** tokens are validated offline, so a removed role works until the access token expires (≤ 5 min; `open-webui` 10). Faster: Users → Sessions → Sign out.
+- **Backup:** CronJob `keycloak-backup`, 02:17 UTC, keeps 7 copies on claim `keycloak-backup` (the VM's own disk: losing the VM loses them). Restore, on the VM: `scripts/restore.sh keycloak [copy]`
+  (after a data loss name a copy from before it: a week later there is none).
 
 ## Gotchas (26.8)
 

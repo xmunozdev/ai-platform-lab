@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: identity
 resources: [network-policies.yaml, postgres.yaml, keycloak.yaml, nodeport.yaml, reference-grants.yaml,
-            master-frontend-url.yaml, realm-reconcile.yaml]
+            master-frontend-url.yaml, realm-reconcile.yaml, backup.yaml]
 # Realm files for --import-realm. The hash suffix restarts Keycloak when a realm file changes, but
 # import skips a realm that already exists: Job keycloak-realm-contoso applies contoso's clients and roles.
 # The hosted agents' clients (agents.json, generated from the catalog) reach the Job alone: a new agent restarts no Keycloak.
@@ -11,3 +11,5 @@ configMapGenerator:
     files: [lab-admin.json=realms/lab-admin.json, contoso.json=realms/contoso.json]
   - name: keycloak-realm-reconcile
     files: [reconcile.py, agents.json=realms/agents.json]
+  - name: keycloak-backup-scripts
+    files: [backup.sh, restore.sh]
