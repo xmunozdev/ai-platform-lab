@@ -35,6 +35,7 @@ case "$*" in
   *"--kubeconfig"*"describe pod"*) [[ -f "$FAKE/big" ]] && { echo Containers:; seq 1 100000; } || echo "fake-inspect: $*" ;;
   *"get gitrepository lab"*) echo "main@sha1:$(cat "$FAKE/sha") $(cat "$FAKE/digest") http://source-controller.flux-system.svc.cluster.local./artifact/lab.tar.gz" ;;
   *"get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases"*) cat "$FAKE/flux.json" ;;
+  *"get cronjobs.batch"*) cat "$FAKE/cronjobs.json" ;;
   *"get kustomization "*) ks="$*"; ks="${ks##*get kustomization }"; ks="${ks%% *}"
     if [[ -f "$FAKE/ns-$ks" ]]; then echo "{\"status\":{\"inventory\":{\"entries\":[{\"id\":\"$(cat "$FAKE/ns-$ks")_d_apps_Deployment\"}]}}}"
     else echo '{"status":{"inventory":{"entries":[{"id":"platform_b_apps_Deployment","v":"v1"},{"id":"kube-system_x_apps_Deployment","v":"v1"}]}}}'; fi ;;
@@ -140,9 +141,40 @@ run env; rc=$?
   pass "Ready -> pending, success (Flux applied), current -> its tree" || fail "Ready -> success" "rc=$rc $(calls) $(states) $(tail -3 "$FAKE/out")"
 
 # 2. Same commit again -> nothing, not even the Flux objects or the token.
+date +%s >"$tmp/home/backups-checked"
 run env VERIFY_TOKEN_FILE=/nonexistent; rc=$?
 [[ $rc == 0 && ! -s "$FAKE/api.log" && "$(wc -l <"$FAKE/kubectl.log")" == 1 ]] &&
   pass "no new revision -> no API call" || fail "no new revision -> no API call" "rc=$rc $(calls) $(cat "$FAKE/kubectl.log")"
+
+# 2b. The hourly look at the backups: a fresh one is silent; a stale one gets one issue, opened again only once closed;
+# one that never succeeded counts from its creation; a failed POST is retried next minute.
+cronjobs() { # <name=hours since the last success, or name=never:hours since creation> ...
+  python3 -c 'import datetime, json, sys
+at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=int(h))).strftime("%Y-%m-%dT%H:%M:%SZ")
+out = []
+for a in sys.argv[1:]:
+    name, h = a.split("=")
+    never = h.startswith("never:")
+    out.append({"metadata": {"namespace": "identity", "name": name, "creationTimestamp": at(h[6:] if never else 9999)},
+                "status": {} if never else {"lastSuccessfulTime": at(h)}})
+print(json.dumps({"items": out}))' "$@" >"$FAKE/cronjobs.json"
+}
+hourly() { rm -f "$tmp/home/backups-checked"; run env; }
+opened() { grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | grep -oE '"title": "[^"]*"' | cut -d'"' -f4 | tr '\n' ';'; }
+cronjobs a-backup=20 b-backup=never:5; hourly; fresh="$?$(calls)"
+cronjobs a-backup=31 b-backup=never:40 c-backup=2; hourly; first="$?$(opened)"
+grep -q 'succeeded for 31h.*Inspect: identity.*describe b-1' "$FAKE/api.log" && told=1 || told=0
+hourly; again="$?$(opened)"
+run env; soon="$?$(calls)$(grep -c cronjobs "$FAKE/kubectl.log")"
+[[ "$fresh" == 0 && "$told" == 1 && "$again" == 0 && "$soon" == 00 ]] &&
+  [[ "$first" == "0fix: backup identity/a-backup is stale;fix: backup identity/b-backup is stale;" ]] &&
+  pass "stale backups -> one issue each, looked at once an hour; fresh ones none" ||
+  fail "stale backups -> one issue each" "fresh=$fresh first=$first told=$told again=$again soon=$soon $(tail -3 "$FAKE/out")"
+cronjobs d-backup=99; rm -f "$tmp/home/backups-checked"
+run env VERIFY_TOKEN_FILE=/nonexistent; rc1=$?; [[ -e "$tmp/home/backups-checked" ]] && saved=1 || saved=0
+run env; rc=$?
+[[ $rc1 != 0 && $saved == 0 && $rc == 0 && "$(opened)" == "fix: backup identity/d-backup is stale;" ]] &&
+  pass "a stale backup that couldn't be reported is retried" || fail "a stale backup that couldn't be reported is retried" "rc1=$rc1 saved=$saved rc=$rc $(opened)"
 
 # 3. The success POST fails -> the commit is not saved as verified; the next run posts it again.
 echo $sha2 >"$FAKE/sha"; flux_json True; echo success >"$FAKE/fail-state"

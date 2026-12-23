@@ -9,6 +9,7 @@
 #      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
 #   4. Keep that tree as VERIFY_TREES/releases/<sha> and point VERIFY_TREES/current at it (the
 #      owner re-runs current/deploy/bootstrap-vm.sh from there); keep the 5 newest trees.
+# With no new commit it looks at the backups once an hour: a stale one gets an issue (check_backups).
 # It runs no smoke.py: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
 # Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
 # output (lab-inspector) for their namespaces, scanned by gitleaks first.
@@ -17,7 +18,7 @@
 # is something to report, and reaches curl on stdin, never on a command line or in a log.
 #
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
-#   VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
+#   VERIFY_BACKUP_MAX_AGE, VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
 set -euo pipefail
 # No `| head`: systemd runs services with SIGPIPE ignored, so a writer cut off by head fails
 # (EPIPE) and pipefail stops the agent. Filters that read all their input (awk) instead.
@@ -27,6 +28,7 @@ TOKEN_FILE="${VERIFY_TOKEN_FILE:-/etc/ai-platform-lab/verify-token}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
 GITHUB_REPO="${GITHUB_REPO:-xmunozdev/ai-platform-lab}"
 READY_TIMEOUT="${VERIFY_READY_TIMEOUT:-900}"
+BACKUP_MAX_AGE="${VERIFY_BACKUP_MAX_AGE:-108000}" # 30 h: a nightly run, late
 TREES="${VERIFY_TREES:-/srv/ai-platform-lab}"
 STATE="$VERIFY_HOME/state"
 CONTEXT=vm-smoke
@@ -50,7 +52,6 @@ read -r rev digest url < <(k -n flux-system get gitrepository lab \
   -o jsonpath='{.status.artifact.revision} {.status.artifact.digest} {.status.artifact.url}{"\n"}' 2>/dev/null || echo "")
 sha="${rev##*:}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { log "GitRepository lab has no artifact revision yet ('${rev:-}')"; exit 0; }
-[[ "$sha" == "$verified" ]] && exit 0
 
 # ---------------------------------------------------------------- GitHub
 TOKEN=""
@@ -80,6 +81,85 @@ status() { # sha state description
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# A read-only view of one namespace, as lab-inspector (never Secrets).
+inspect() {
+  local ns="$1" ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
+  echo "== pods ($ns)"; "${ki[@]}" get pods -o wide 2>&1
+  echo; echo "== warning events ($ns)"
+  "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | tail -30
+  # Up to 5 pods: the 2 newest failed ones first (a failed Job's pod is often the cause), then any
+  # other pod not Running and ready.
+  { "${ki[@]}" get pods --field-selector=status.phase=Failed --sort-by=.metadata.creationTimestamp \
+      --no-headers -o custom-columns=:metadata.name 2>/dev/null | awk '{l[NR] = $0} END {for (i = NR; i > 0 && i > NR - 2; i--) print l[i]}' || true
+    "${ki[@]}" get pods --no-headers 2>/dev/null |
+      awk '{split($2, r, "/")} $3 == "Completed" {next} $3 != "Running" || r[1] != r[2] {print $1}' || true
+  } | awk 'NF && !seen[$1]++ && n++ < 5' |
+    while read -r pod; do
+      echo; echo "== describe $pod"; "${ki[@]}" describe pod "$pod" 2>&1 | awk '/^Containers:/ {f = 1} f && n++ < 80'
+      echo; echo "== logs $pod (last 60 lines per container)"
+      "${ki[@]}" logs "$pod" --all-containers --tail=60 2>&1 || true
+    done
+}
+# Makes report $1 fit to publish: withheld if gitleaks flags it, cut to GitHub's size.
+publishable() {
+  if ! gitleaks stdin --no-banner --redact --exit-code 1 <"$1" >/dev/null 2>&1; then
+    log "gitleaks flagged the report (or could not run): withheld"
+    printf '%s\n\n%s\n' "$(head -3 "$1")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Inspect the namespaces involved with kubectl over the SSH tunnel." >"$1"
+  fi
+  if (($(wc -c <"$1") > 60000)); then # GitHub refuses bodies over 65536 characters
+    { head -c 60000 "$1"; printf '\n```\n\n(truncated at 60000 characters)\n'; } >"$1.cut" && mv "$1.cut" "$1"
+  fi
+}
+open_issue() { # <title>: the number of the open issue with it, or nothing
+  gh GET "/repos/$GITHUB_REPO/issues?state=open&labels=bug&per_page=100" |
+    python3 -c 'import json, sys; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1]), ""))' "$1"
+}
+create_issue() { # <title> <body-file>
+  local n
+  python3 -c 'import json, sys; print(json.dumps({"title": sys.argv[2], "body": open(sys.argv[1]).read(),
+    "labels": ["bug", "ready", "priority:high"]}))' "$2" "$1" >"$work/issue.json"
+  n="$(gh POST "/repos/$GITHUB_REPO/issues" "$work/issue.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["number"])')" ||
+    return 1
+  log "opened issue #$n"
+}
+
+# ---------------------------------------------------------------- backups
+# Once an hour while there is no new commit: a CronJob labelled lab.ai/backup=true whose last success (or, before
+# the first, its creation) is over BACKUP_MAX_AGE old gets one issue; an open one is left as it is.
+# "<namespace> <name> <hours>" per stale one.
+stale_backups() {
+  k get cronjobs.batch -A -l lab.ai/backup=true -o json | python3 -c 'import datetime, json, sys
+now = datetime.datetime.now(datetime.timezone.utc)
+for o in json.load(sys.stdin)["items"]:
+    last = o.get("status", {}).get("lastSuccessfulTime") or o["metadata"]["creationTimestamp"]
+    age = (now - datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds()
+    if age > int(sys.argv[1]):
+        print(o["metadata"]["namespace"], o["metadata"]["name"], int(age // 3600))' "$BACKUP_MAX_AGE"
+}
+check_backups() {
+  local ns name hours title n stale
+  stale="$(stale_backups)" || return 1
+  while read -r ns name hours; do
+    [[ -n "$ns" ]] || continue
+    title="fix: backup $ns/$name is stale"
+    n="$(open_issue "$title")" || return 1
+    [[ -z "$n" ]] || continue
+    {
+      echo "The VM verify agent (deploy/verify.sh): CronJob \`$name\` in \`$ns\` hasn't succeeded for ${hours}h. The copies it made before are still there."
+      echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'
+    } >"$work/backup.md"
+    publishable "$work/backup.md"
+    create_issue "$title" "$work/backup.md" || return 1
+  done <<<"$stale"
+}
+if [[ "$sha" == "$verified" ]]; then
+  checked="$(cat "$VERIFY_HOME/backups-checked" 2>/dev/null || true)"
+  [[ "$checked" =~ ^[0-9]+$ ]] || checked=0
+  (($(date +%s) - checked >= 3600)) || exit 0
+  check_backups || { log "backups not checked; retrying next minute"; exit 1; }
+  date +%s >"$VERIFY_HOME/backups-checked"
+  exit 0
+fi
 
 if [[ "$sha" != "$pending" ]]; then
   [[ -n "$pending" ]] && status "$pending" error "not verified: main moved on to ${sha:0:7} first" || true
@@ -142,51 +222,17 @@ report_namespaces() {
       done
   } | tr ' ' '\n' | awk -v lab="$INSPECT_NS" 'BEGIN {split(lab, l, " "); for (i in l) ok[l[i]] = 1} ok[$1] && !seen[$1]++'
 }
-# A read-only view of one namespace, as lab-inspector (never Secrets).
-inspect() {
-  local ns="$1" ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
-  echo "== pods ($ns)"; "${ki[@]}" get pods -o wide 2>&1
-  echo; echo "== warning events ($ns)"
-  "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | tail -30
-  # Up to 5 pods: the 2 newest failed ones first (a failed Job's pod is often the cause), then any
-  # other pod not Running and ready.
-  { "${ki[@]}" get pods --field-selector=status.phase=Failed --sort-by=.metadata.creationTimestamp \
-      --no-headers -o custom-columns=:metadata.name 2>/dev/null | awk '{l[NR] = $0} END {for (i = NR; i > 0 && i > NR - 2; i--) print l[i]}' || true
-    "${ki[@]}" get pods --no-headers 2>/dev/null |
-      awk '{split($2, r, "/")} $3 == "Completed" {next} $3 != "Running" || r[1] != r[2] {print $1}' || true
-  } | awk 'NF && !seen[$1]++ && n++ < 5' |
-    while read -r pod; do
-      echo; echo "== describe $pod"; "${ki[@]}" describe pod "$pod" 2>&1 | awk '/^Containers:/ {f = 1} f && n++ < 80'
-      echo; echo "== logs $pod (last 60 lines per container)"
-      "${ki[@]}" logs "$pod" --all-containers --tail=60 2>&1 || true
-    done
-}
 # fail <description> <body-file>: status failure, then open the issue or comment on it. Returns 1
 # if any GitHub call failed (explicitly: callers may run it where set -e is off).
 fail() {
   local title="fix: VM smoke failed on ${sha:0:7}" n
   status "$sha" failure "$1" || return 1
-  if ! gitleaks stdin --no-banner --redact --exit-code 1 <"$2" >/dev/null 2>&1; then
-    log "gitleaks flagged the report (or could not run): withheld"
-    printf '%s\n\n%s\n' "$(head -3 "$2")" "The rest of this report was withheld: gitleaks flagged a possible secret in it (or could not run). Inspect the namespaces involved with kubectl over the SSH tunnel." >"$2"
-  fi
-  if (($(wc -c <"$2") > 60000)); then # GitHub refuses bodies over 65536 characters
-    { head -c 60000 "$2"; printf '\n```\n\n(truncated at 60000 characters)\n'; } >"$2.cut" && mv "$2.cut" "$2"
-  fi
-  n="$(gh GET "/repos/$GITHUB_REPO/issues?state=open&labels=bug&per_page=100" |
-    python3 -c 'import json, sys; print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1]), ""))' "$title")" ||
-    return 1
-  if [[ -n "$n" ]]; then
-    python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$2" >"$work/issue.json"
-    gh POST "/repos/$GITHUB_REPO/issues/$n/comments" "$work/issue.json" >/dev/null || return 1
-    log "commented on issue #$n"
-  else
-    python3 -c 'import json, sys; print(json.dumps({"title": sys.argv[2], "body": open(sys.argv[1]).read(),
-      "labels": ["bug", "ready", "priority:high"]}))' "$2" "$title" >"$work/issue.json"
-    n="$(gh POST "/repos/$GITHUB_REPO/issues" "$work/issue.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["number"])')" ||
-      return 1
-    log "opened issue #$n"
-  fi
+  publishable "$2"
+  n="$(open_issue "$title")" || return 1
+  [[ -n "$n" ]] || { create_issue "$title" "$2"; return; }
+  python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$2" >"$work/issue.json"
+  gh POST "/repos/$GITHUB_REPO/issues/$n/comments" "$work/issue.json" >/dev/null || return 1
+  log "commented on issue #$n"
 }
 done_with() { verified="$sha" pending="" since=0; save_state; }
 
