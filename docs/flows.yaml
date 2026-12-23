@@ -17,7 +17,7 @@ pods:
   observability/otel-client: {lab.ai/otel-client: "true"}
   platform/otel-client: {lab.ai/otel-client: "true"}
 
-# Flows every pod of a component has are listed once under this name, so one more hosted agent changes nothing here.
+# Flows every pod of a component (its jobs apart) has are listed once under this name, so one more hosted agent changes nothing here.
 groups:
   agents/hosted-agent: platform/agent-runtime/hosted-agents
 

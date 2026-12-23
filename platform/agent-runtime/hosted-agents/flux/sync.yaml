@@ -11,5 +11,10 @@ spec:
   prune: true
   deletionPolicy: Orphan
   wait: true
+  # Claim workflows-backup is Pending until the first nightly run mounts it.
+  healthCheckExprs:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      current: has(status.phase) && status.phase in ['Bound', 'Pending']
   interval: 10m
   timeout: 5m

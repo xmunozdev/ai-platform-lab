@@ -1,0 +1,126 @@
+# Nightly copy of the chats, projects and files on a volume of its own, on the VM's disk (losing the VM loses
+# both), made by hosted-agents' manifests/backup/backup.py (ConfigMap data-backup).
+# Readable by uid 65534 alone, Open WebUI's own; no other manifest mounts the volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+# Never pruned. Bound by the first run: flux/sync.yaml doesn't wait for that.
+metadata:
+  name: open-webui-backup
+  namespace: agents
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: open-webui-backup
+  namespace: agents
+  labels: {lab.ai/backup: "true"} # deploy/verify.sh opens an issue when its last success is old
+spec:
+  schedule: "37 2 * * *" # UTC
+  startingDeadlineSeconds: 43200 # the VM was down at that time: run when it is back
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app: open-webui-backup} # no NetworkPolicy names it: no traffic at all
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534 # as open-webui itself
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+              imagePullPolicy: IfNotPresent
+              command: [python, -I, /scripts/backup.py, backup]
+              env:
+                - {name: SRC, value: /data}
+                - {name: DIR, value: /backup/open-webui}
+                - {name: NAME, value: open-webui}
+                - {name: KEEP, value: "7"}
+                - {name: REQUIRE, value: "webui.db"}
+                - {name: SKIP, value: "cache"}
+              resources:
+                requests: {cpu: 20m, memory: 32Mi}
+                limits: {cpu: 500m, memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: backup, mountPath: /backup}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+          volumes:
+            - {name: data, persistentVolumeClaim: {claimName: open-webui-data}}
+            - {name: backup, persistentVolumeClaim: {claimName: open-webui-backup}}
+            - {name: scripts, configMap: {name: data-backup}}
+---
+# Never runs by itself: the owner starts it with scripts/restore.sh, which stops open-webui meanwhile.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: open-webui-restore, namespace: agents}
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app: open-webui-backup} # no NetworkPolicy names it: no traffic at all
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534 # as open-webui itself
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: restore
+              image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+              imagePullPolicy: IfNotPresent
+              command: [python, -I, /scripts/backup.py, restore]
+              env:
+                - {name: SRC, value: /data}
+                - {name: DIR, value: /backup/open-webui}
+                - {name: NAME, value: open-webui}
+                - {name: COPY, value: ""}
+                - {name: REQUIRE, value: "webui.db"}
+                - {name: SKIP, value: "cache"}
+              resources:
+                requests: {cpu: 20m, memory: 32Mi}
+                limits: {cpu: 500m, memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: backup, mountPath: /backup}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+          volumes:
+            - {name: data, persistentVolumeClaim: {claimName: open-webui-data}}
+            - {name: backup, persistentVolumeClaim: {claimName: open-webui-backup}}
+            - {name: scripts, configMap: {name: data-backup}}

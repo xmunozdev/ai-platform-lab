@@ -10,8 +10,10 @@ Hosted agents (ADRs 0032, 0035): one runtime, and per agent one Deployment, serv
 - **Tools:** those whose catalog entry lists the agent, among those `/mcp` lists for the user; a request can only narrow them (`agent_tools`). `linkedAccount`: the user's
   GitHub token, else a "Link GitHub" answer. Sub-agents are tools, one level (ADR 0041). Rule of Two (ADR 0048): a run that read both untrusted and private data loses its egress tools.
 - **Workflows** (ADRs 0042, 0045): `tenants/contoso/workflows/<name>.yaml` is model `workflow-<name>`, run by Deployment `workflows` (`manifests/workflows/workflow.py`) as the caller, and after an
-  approval as the approver. Timers (UTC) and webhooks run as client `workflows` (role `workflow-runner`), tool steps only. Runs are kept 30 days on PVC `workflows-state`.
-- Tests: `manifests/test_agent.py`, `manifests/test_workflow.py`, `platform/catalog/tests/test_hosted.py`. e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
+  approval as the approver. Timers (UTC) and webhooks run as client `workflows` (role `workflow-runner`), tool steps only. Runs are kept 30 days on PVC `workflows-state`,
+  copied nightly to `workflows-backup` (7 copies, same disk). Restore, on the VM: `scripts/restore.sh workflows [copy]`;
+  approvals decided since the copy wait again: look at them before anyone approves twice.
+- Tests: `manifests/test_*.py`, `manifests/backup/test_backup.py`, `platform/catalog/tests/test_hosted.py`. e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
 
 ## Gotchas
 

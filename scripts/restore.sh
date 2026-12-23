@@ -2,8 +2,8 @@
 # Puts a service's data back from a nightly copy on the cluster. The owner runs it (on the VM, from
 # /srv/ai-platform-lab/current); smoke.py runs the same on k3d. The service is down meanwhile, and what it wrote
 # since the copy is lost (it stays in before-restore-* next to the copies).
-#   scripts/restore.sh keycloak          the newest copy
-#   scripts/restore.sh keycloak <copy>   that one; a wrong name lists the copies and changes no data
+#   scripts/restore.sh keycloak|open-webui|workflows          the newest copy
+#   scripts/restore.sh keycloak|open-webui|workflows <copy>   that one; a wrong name lists the copies and changes no data
 # Env: KUBE_CONTEXT (default: kubectl's current one); FORCE=1 goes on when the data as it is can't be saved first.
 set -euo pipefail
 usage() { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
@@ -11,6 +11,7 @@ usage() { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 # rerun: the Job that applies what Git says to the service's data; the copy may be older than Git.
 case "$1" in
   keycloak) ns=identity deploy=keycloak rerun=keycloak-realm-contoso ;;
+  open-webui|workflows) ns=agents deploy="$1" rerun="" ;;
   *) usage ;;
 esac
 job="$deploy-restore-$(date +%s)"

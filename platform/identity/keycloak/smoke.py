@@ -178,18 +178,7 @@ s.check(f"Job {JOB}'s log holds no token, no client secret and not the admin pas
         "empty log" if not logs else "leak")
 
 # ---------------------------------------------------------------- nightly backup
-def backup(tag):
-    """Runs CronJob keycloak-backup now: (it completed, its log)."""
-    job = "smoke-backup-" + tag
-    drop = lambda: s.k("-n", I, "delete", "job", job, "--ignore-not-found", "--wait=true", timeout=90)
-    drop()
-    s.on_exit(drop)
-    s.k("-n", I, "create", "job", job, "--from=cronjob/keycloak-backup")
-    ok = s.k("-n", I, "wait", "job/" + job, "--for=condition=complete", "--timeout=120s", timeout=150)[0] == 0
-    return ok, s.out("-n", I, "logs", "job/" + job, "--tail=-1")
-
-
-saved, blog = backup("core")
+saved, blog = s.backup(I, "keycloak", "core")
 owner, other = (s.probe(I, "smoke-backup-" + n, {"role": "other"}, uid=u, claim="keycloak-backup") for n, u in (("owner", 70), ("other", 65534)))
 s.ready(owner, other, settle=False)
 READ = "for f in $(find /claim -name '*.dump'); do head -c 5 $f; done"
@@ -202,21 +191,20 @@ s.flux_ready()
 s.core_ends()
 
 # ---------------------------------------------------------------- restore
-RESTORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts", "restore.sh")
 KEEPER = {"username": "smoke-restore", "enabled": True}
 kept = lambda: [u["id"] for u in ct.adm("GET", "/users?exact=true&username=smoke-restore") or []]
 drop_kept = lambda: [ct.adm("DELETE", "/users/" + u) for u in kept()]
 drop_kept()
 s.on_exit(drop_kept)
 made = ct.admin("POST", "/contoso/users", KEEPER)[0] == 201
-saved, blog = backup("full")
+saved, blog = s.backup(I, "keycloak", "full")
 drop_kept()
 gone = made and saved and not kept()
-rc, rlog = s.run([RESTORE, "keycloak"], timeout=900)
+rc, rlog = s.restore("keycloak")
 back = wait_until(kept, 120, step=5) if gone else []
 s.check("a user deleted after the backup is back after scripts/restore.sh keycloak", gone and rc == 0 and bool(back),
         f"made {made}, saved {saved}, gone {gone}, restore exit {rc}: {rlog[-300:]}")
-rc, rlog = s.run([RESTORE, "keycloak", "no-such-copy"], timeout=900)
+rc, rlog = s.restore("keycloak", "no-such-copy")
 s.denial("restoring a copy that doesn't exist fails, and Keycloak comes back with its data", control=bool(back),
          blocked=rc != 0 and "no copy" in rlog and bool(wait_until(kept, 420, step=5)), why=f"exit {rc}: {rlog[-300:]}")
 

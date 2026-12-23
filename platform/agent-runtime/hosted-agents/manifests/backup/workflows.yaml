@@ -1,0 +1,121 @@
+# Nightly copy of the workflow runner's runs on a volume of its own, on the VM's disk (losing the VM loses
+# both), made by backup.py; Open WebUI's job uses it too, from ConfigMap data-backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+# Never pruned. Bound by the first run: flux/sync.yaml doesn't wait for that.
+metadata:
+  name: workflows-backup
+  namespace: agents
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 256Mi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: workflows-backup
+  namespace: agents
+  labels: {lab.ai/backup: "true"} # deploy/verify.sh opens an issue when its last success is old
+spec:
+  schedule: "27 2 * * *" # UTC
+  startingDeadlineSeconds: 43200 # the VM was down at that time: run when it is back
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app: workflows-backup} # no NetworkPolicy names it: no traffic at all
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001 # as workflows itself
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: backup
+              image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+              imagePullPolicy: IfNotPresent
+              command: [python, -I, /scripts/backup.py, backup]
+              env:
+                - {name: SRC, value: /data}
+                - {name: DIR, value: /backup/workflows}
+                - {name: NAME, value: workflows}
+                - {name: KEEP, value: "7"}
+              resources:
+                requests: {cpu: 20m, memory: 32Mi}
+                limits: {cpu: 500m, memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: backup, mountPath: /backup}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+          volumes:
+            - {name: data, persistentVolumeClaim: {claimName: workflows-state}}
+            - {name: backup, persistentVolumeClaim: {claimName: workflows-backup}}
+            - {name: scripts, configMap: {name: data-backup}}
+---
+# Never runs by itself: the owner starts it with scripts/restore.sh, which stops workflows meanwhile.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: workflows-restore, namespace: agents}
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels: {app: workflows-backup} # no NetworkPolicy names it: no traffic at all
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001 # as workflows itself
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: restore
+              image: python:3.13.18-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+              imagePullPolicy: IfNotPresent
+              command: [python, -I, /scripts/backup.py, restore]
+              env:
+                - {name: SRC, value: /data}
+                - {name: DIR, value: /backup/workflows}
+                - {name: NAME, value: workflows}
+                - {name: COPY, value: ""}
+              resources:
+                requests: {cpu: 20m, memory: 32Mi}
+                limits: {cpu: 500m, memory: 128Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: data, mountPath: /data}
+                - {name: backup, mountPath: /backup}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+          volumes:
+            - {name: data, persistentVolumeClaim: {claimName: workflows-state}}
+            - {name: backup, persistentVolumeClaim: {claimName: workflows-backup}}
+            - {name: scripts, configMap: {name: data-backup}}
