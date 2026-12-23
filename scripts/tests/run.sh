@@ -465,6 +465,25 @@ done
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
+# Skills: name, description and size. At the limits passes; one past each fails with its reason.
+skill_of() { # <description length> <body lines> [front matter line to drop]
+  mkdir -p "$cr/.claude/skills/s"
+  { echo ---; echo "name: s"; printf 'description: %s\n' "$(printf 'd%.0s' $(seq "$1"))"; echo ---; seq "$2"; } |
+    sed "/^${3:-none}:/d" >"$cr/.claude/skills/s/SKILL.md"
+}
+skill_of 400 150
+crout="$(cr_run .claude/skills/s/SKILL.md)" && pass "skill lint: a skill at the limits passes" || fail "skill lint: a skill at the limits passes" "$crout"
+skill_fails() { # <what> <reason>
+  crout="$(cr_run .claude/skills/s/SKILL.md)" && fail "skill lint: $1 fails" ||
+    { grep -q "$2" <<<"$crout" && pass "skill lint: $1 fails" || fail "skill lint: $1 fails" "$crout"; }
+}
+skill_of 401 150; skill_fails "an oversized description" "description of 401 characters"
+skill_of 400 151; skill_fails "an oversized body" "body of 151 lines"
+skill_of 40 5 name; skill_fails "no name" "no name in the front matter"
+skill_of 40 5 description; skill_fails "no description" "no description in the front matter"
+seq 5 >"$cr/.claude/skills/s/SKILL.md"; skill_fails "no front matter" "no YAML front matter"
+printf -- '---\nname: s\ndescription: a: b\n---\nx\n' >"$cr/.claude/skills/s/SKILL.md"; skill_fails "invalid YAML" "not valid YAML"
+
 # Model budget: each smoke that spends it claims a caller no other smoke uses.
 bu="$tmp/bu"; mkdir -p "$bu/platform/a" "$bu/platform/b"
 smoke_of() { printf '%s\n' "${@:2}" >"$bu/platform/$1/smoke.py"; }

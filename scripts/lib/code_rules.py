@@ -14,11 +14,15 @@
 4. A smoke.py that spends a caller's model budget ("spend N tokens" to the e2e mock) does it as a
    fake caller of its own, declared as BUDGET_USER = "<name>": no two components claim one name and
    no other smoke.py names it, so no smoke finds its caller's budget spent by another.
+5. A SKILL.md has a name and a description of at most MAX_DESCRIPTION characters (every session
+   loads it) and a body of at most MAX_BODY lines (loaded when the skill triggers).
 A smoke line that reads such a field as an outcome (a value the smoke itself made the cluster
 produce: an admitted dry-run pod's defaults, a field Flux must revert) ends with
 `# lint-ok: <why it is an outcome>`.
 """
 import pathlib, re, subprocess, sys
+
+import yaml
 
 ISSUE_REF = re.compile(r"(?<![\w&$/{])#\d{1,4}\b|\bAC\d+\b")
 # Vendored upstream files, and the ADRs (history is their job).
@@ -40,6 +44,10 @@ OK_CHECK = re.compile(r"\bs\.(check|denial|internet|ok)\(")
 MAX_CHECKS = 60
 CLAIM = re.compile(r'^BUDGET_USER = "([^"]+)"', re.M)
 SPENDS = re.compile(r"\bspend (\d+|\{[^}]*\}) tokens\b")
+SKILL = re.compile(r"(^|/)SKILL\.md$")
+FRONT_MATTER = re.compile(r"\A---\n(.*?\n)---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+MAX_DESCRIPTION = 400
+MAX_BODY = 150
 
 
 def budget_findings(smokes):
@@ -60,6 +68,25 @@ def budget_findings(smokes):
     return out
 
 
+def skill_findings(f, text):
+    """Rule 5 over one SKILL.md."""
+    m = FRONT_MATTER.match(text)
+    try:
+        meta = yaml.safe_load(m.group(1)) if m else None
+    except yaml.YAMLError as e:
+        return [f"{f}: front matter is not valid YAML ({getattr(e, 'problem', None) or e}): quote a value with ': ' in it"]
+    if not isinstance(meta, dict):
+        return [f"{f}: no YAML front matter with name and description"]
+    out = [f"{f}: no {key} in the front matter" for key in ("name", "description")
+           if not isinstance(meta.get(key), str) or not meta[key].strip()]
+    if len(str(meta.get("description") or "")) > MAX_DESCRIPTION:
+        out.append(f"{f}: description of {len(str(meta['description']))} characters (max {MAX_DESCRIPTION}): say what it does and when to use it")
+    body = len(m.group(2).splitlines())
+    if body > MAX_BODY:
+        out.append(f"{f}: body of {body} lines (max {MAX_BODY}): cut it, or move reference text to a file beside it")
+    return out
+
+
 def tracked():
     """Tracked files plus new ones not yet added, so a local run sees what CI will."""
     git = lambda *a: subprocess.run(["git", "ls-files", *a], capture_output=True, text=True, check=True).stdout.split()
@@ -75,6 +102,8 @@ def main(paths):
             text = pathlib.Path(f).read_text()
         except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
             continue
+        if SKILL.search(f):
+            findings += skill_findings(f, text)
         smoke = bool(SMOKE.match(f))
         checks = 0
         if smoke:

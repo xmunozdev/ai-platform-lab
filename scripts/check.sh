@@ -21,7 +21,7 @@ step "Python compiles (smoke.py files, scripts/lib)"
 mapfile -t pys < <(git ls-files '*.py'; git ls-files --others --exclude-standard '*.py')
 if python3 -m py_compile "${pys[@]}"; then echo "${#pys[@]} files"; else fail "Python compile"; fi
 
-step "code rules (no issue numbers; smoke.py proves outcomes, not config)"
+step "code rules (no issue numbers; smoke.py proves outcomes, not config; skill sizes)"
 python3 scripts/lib/code_rules.py || fail "code rules (scripts/lib/code_rules.py)"
 
 step "a slice reads another only through contracts"
