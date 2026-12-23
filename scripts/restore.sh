@@ -53,9 +53,12 @@ for _ in $(seq 1 130); do # the job's own deadline is 10 minutes
 done
 k logs "job/$job" --tail=20 || true
 [[ "$state" == complete ]] || { echo "restore $state: see its log above" >&2; exit 1; }
-trap - EXIT
 start
-k rollout status "deployment/$deploy" --timeout=600s
+trap - EXIT
+k rollout status "deployment/$deploy" --timeout=600s || {
+  echo "$deploy has its data back but isn't ready yet.${rerun:+ Once it is: kubectl -n $ns delete job $rerun (Flux makes it again, with what Git says now)}" >&2
+  exit 1
+}
 if [[ -n "$rerun" ]]; then
   k delete job "$rerun" --ignore-not-found --wait=true >/dev/null
   k -n flux-system annotate kustomization.kustomize.toolkit.fluxcd.io "$deploy" "reconcile.fluxcd.io/requestedAt=$(date +%s)" --overwrite >/dev/null
