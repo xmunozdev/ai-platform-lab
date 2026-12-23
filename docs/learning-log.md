@@ -149,3 +149,14 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
 - GitOps can't always change a live object's shape: Flux's dry-run refused switching the runner's
   Deployment to `Recreate`, so a pod with a volume claim rolls with no surge instead.
 - **Takeaway:** like Copilot Studio agent flows: approvals are an identity hand-off, not a flag.
+
+## Phase 13h — Delivery hardening (2026-12-23)
+- A gate proves only what it checks: a label shows that someone with write access set it, not that a
+  person approved.
+- Test pure logic (role rules, network flows) in seconds and keep the cluster for boundaries: the
+  nightly got twice as fast and failures point at one cause.
+- A random red is a bug with a cause: `kubectl exec -i` can lose its input and still exit 0, and Flux
+  restarts what a test stopped.
+- Rule of Two: decide per run what an agent may still do from what it has read, not from its prompt.
+- **Takeaway:** protect the delivery path like production: whoever can change the pipeline or the
+  permissions can change everything behind them.
