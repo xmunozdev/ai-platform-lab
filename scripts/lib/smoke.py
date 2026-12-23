@@ -28,6 +28,14 @@ SETTLE = 10  # seconds for the policy controller to program a new pod (infra/k3s
 AUTH, CODE, HUB = "auth.lab.xmunoz.dev", "code.lab.xmunoz.dev", "hub.lab.xmunoz.dev"
 
 
+# `kubectl exec -i` now and then delivers no stdin and still exits 0. Runs script $2 only when all $1
+# bytes arrived, else exits STDIN_LOST. The x keeps trailing newlines.
+STDIN_LOST = 117  # not one of curl's exit codes
+WHOLE_STDIN = ('n="$1"; run="$2"; shift 2; in="$(cat; echo x)"; in="${in%x}"; '
+               f'[ "$(printf %s "$in" | wc -c)" -eq "$n" ] || exit {STDIN_LOST}; '
+               'printf %s "$in" | sh -c "$run" sh "$@"')
+
+
 class Smoke:
     BUSYBOX, CURL, NODE_NS = BUSYBOX, CURL, NODE_NS
 
@@ -171,10 +179,16 @@ class Smoke:
         return bad
 
     def sh(self, pod, script, *args, input=None, timeout=120):
-        """(rc, output) of `sh -c script` in a pod; args are $1..."""
+        """(rc, output) of `sh -c script` in a pod; args are $1... input (text) reaches the script whole or not at all."""
         ns, name = pod.split("/")
-        extra = ["-i"] if input is not None else []
-        return self.k("-n", ns, "exec", *extra, name, "--", "sh", "-c", script, "sh", *args, input=input, timeout=timeout)
+        if input is None:
+            return self.k("-n", ns, "exec", name, "--", "sh", "-c", script, "sh", *args, timeout=timeout)
+        for _ in range(5):  # the script hasn't run when stdin was lost: a retry repeats nothing
+            rc, out = self.k("-n", ns, "exec", "-i", name, "--", "sh", "-c", WHOLE_STDIN, "sh", str(len(input.encode())),
+                             script, *args, input=input, timeout=timeout)
+            if rc != STDIN_LOST:
+                return rc, out
+        return rc, "kubectl exec lost stdin 5 times"
 
     def tcp(self, pod, host, port, wait=5):
         """True if pod connects to host:port (busybox or curl nc)."""
@@ -188,6 +202,14 @@ class Smoke:
         body, _, code = out.rpartition("\n")
         code = code.strip()
         return (int(code), body) if code.isdigit() and int(code) else (0, out)
+
+    def scale(self, ns, deployment, n):
+        """Scales a Deployment. At 0 Flux leaves it alone, else its 10-minute reconcile starts it again mid-check."""
+        pause = "disabled" if n == 0 else None
+        rc, out = self.k("-n", ns, "patch", "deployment", deployment, "--type=merge", "-p", json.dumps(
+            {"metadata": {"annotations": {"kustomize.toolkit.fluxcd.io/reconcile": pause}}, "spec": {"replicas": n}}))
+        if rc:
+            print(f"scale {ns}/{deployment} to {n} failed: {out[:200]}", flush=True)
 
     def _cleanup_probes(self):
         for ns in sorted(self._probe_ns) or [None]:
@@ -449,7 +471,9 @@ class Response:
         return "ok" if not errs else " ".join(sorted(errs))
 
     def brief(self):
-        """What a failed step may print: status, Location without its query, the page title."""
+        """What a failed step may print: status, Location without its query, the page title; curl's error if no answer."""
+        if not self.st:
+            return "0 " + (re.findall(r"curl: \(\d+\).*|<no form with .*>", self.raw) or ["no answer"])[0]
         title = (re.findall(r"<title>([^<]*)", self.body) or ["-"])[0].strip()
         return f"{self.st} {self.loc.split('?')[0]} {title}"
 
@@ -478,8 +502,7 @@ class Browser:
         self.res = [x for h in (AUTH, CODE, HUB) for x in ("--resolve", f"{h}:443:{self.lb}", "--resolve", f"{h}:80:{self.lb}")]
         chain = self.s.secret("platform", "public-gateway-tls", "tls.crt")
         ca = "".join(re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----\n?", chain, re.S)[1:2])
-        self.s.sh(self.pod, "cat > /tmp/ca.pem", input=ca)
-        return bool(self.lb and ca)
+        return bool(self.lb and ca) and self.s.sh(self.pod, "cat > /tmp/ca.pem", input=ca)[0] == 0
 
     def get(self, jar, *args, timeout=30):
         """curl -i in the pod with its own cookie jar; no -L, so each hop is checked."""

@@ -392,19 +392,15 @@ s.denial("a tools/call whose server answers 503 reaches it once and the client g
          why=f"{n} call(s), {st} {str(msg)[:120]}", control_why=f"a model request on /mcp's listener got no retry after a 429: {tried}")
 
 # contoso-hr at 0 replicas: Rovo still lists and answers (control: its tools are gone).
-def scale(n):
-    s.k("-n", "tools", "scale", "deployment/contoso-hr", f"--replicas={n}")
-
-
-s.on_exit(lambda: scale(1))
-scale(0)
+s.on_exit(lambda: s.scale("tools", "contoso-hr", 1))
+s.scale("tools", "contoso-hr", 0)
 s.k("-n", "tools", "wait", "pod", "-l", "app=contoso-hr", "--for=delete", "--timeout=60s", timeout=90)
 down = tools()[0]
 st, _, msg = run("searchJiraIssuesUsingJql", {"jql": "project = ITS"})
 s.denial("with contoso-hr down, Rovo still lists and answers", control="get_my_absences" not in down,
          blocked="searchJiraIssuesUsingJql" in down and text(msg) == "mock searchJiraIssuesUsingJql auth-ok",
          why=f"{sorted(down)} / {text(msg)[:80]}", control_why="contoso-hr's tools are still listed")
-scale(1)
+s.scale("tools", "contoso-hr", 1)
 s.k("-n", "tools", "rollout", "status", "deployment/contoso-hr", "--timeout=120s", timeout=150)
 
 # ---------------------------------------------------------------- the site ConfigMap missing

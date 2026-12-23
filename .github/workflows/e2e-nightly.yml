@@ -123,7 +123,8 @@ jobs:
           FORCED: ${{ inputs.force_fail && '1' || '' }}
         run: |
           sha="${SHA:0:7}"
-          cat logs/*/e2e.log >e2e.log 2>/dev/null || true # none when a job failed before e2e.sh ran
+          # A single artifact unpacks into logs/ itself, several into a folder each; none when no e2e.sh ran.
+          find logs -name e2e.log -exec cat {} + >e2e.log 2>/dev/null || true
           prefix="fix: e2e $TIER failed on" labels="bug,ready,priority:high"
           # A forced test run must not hand /nightly a bug to fix, nor touch a real failure issue.
           [[ "$FORCED" == 1 ]] && prefix="test: e2e $TIER forced failure on" labels=""
