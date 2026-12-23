@@ -51,21 +51,14 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13b Workflows** (ADRs 0042, 0045) — workflows as code in `tenants/contoso/workflows/`: chat, schedule
   and signed Jira webhook triggers; approval steps by a different person with the step's role,
   later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
+- **13h Delivery hardening** (ADRs 0047, 0048, 0049, 0050) — `main` takes changes only through PRs with green
+  checks; secret scanning and push protection; actions pinned by SHA, updates by Renovate; every unit
+  test gates the PR; authorization paths wait for the owner; a hosted-agent run that read untrusted
+  content and private data loses its write and egress tools; role rules and network flows proven by unit
+  tests, a sharded nightly; vertical slices with a checked boundary, one authored file per hosted agent,
+  in-cluster tools registered from their own slice.
 
 ## Next
-- **13h Delivery hardening** — `main` takes changes only through PRs with green checks; secret
-  scanning and push protection on; every unit test gates the PR; authorization paths (roles, MCP
-  catalog, NetworkPolicies, the contoso realm, guardrail rules) wait for the owner; a hosted-agent
-  run that read untrusted content and private data loses its write and egress tools (Meta's Rule
-  of Two); role rules and network flows proven by unit tests, e2e kept to boundary contracts; one
-  authored file per agent; actions pinned by SHA with Renovate. The repo is laid out in vertical
-  slices: platform capabilities by namespace domain, Contoso's workloads and catalog content in
-  `tenants/contoso/`; in-cluster tools register with `mcp-gateway` from their own slice; `check` rejects a cross-slice read outside contracts. Like a platform team's
-  release gates, two-person rule on IAM changes, and platform/tenant repo boundaries.
-  *Verify:* a direct push to `main` is refused; a PR breaking a hub-portal unit test fails before
-  merge; a PR changing `tenants/contoso/roles.yaml` waits for `human-approved`; the nightly finishes in
-  < 15 min; a new hosted agent is one authored file; a new in-cluster tool changes only its slice.
-
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
   `tenants/contoso/roles.yaml` defines each platform role (groups → tools, workflows) and
   generates the gateway's rules; systems of record decide data rules from their own data plus
