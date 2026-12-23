@@ -470,6 +470,18 @@ done
 crout="$(cr_run platform/x/smoke.py)" && fail "code rules cap smoke.py at 60 checks" ||
   { grep -q '61 checks' <<<"$crout" && pass "code rules cap smoke.py at 60 checks" || fail "code rules cap smoke.py at 60 checks" "$crout"; }
 
+# Actions: a tag fails however the key is spelled, a commit SHA with its tag passes.
+mkdir -p "$cr/.github/workflows"
+wf=.github/workflows/x.yml sha="$(printf 'a%.0s' {1..40})"
+for bad in "- uses: actions/checkout@v5" "  uses: actions/checkout@v5 # $sha" "- {uses: actions/checkout@v5}" "- 'uses': actions/checkout@v5" '- {"uses":"actions/checkout@v5"}' "- uses: ./tools/y" \
+  "- uses: actions/checkout@$sha" "- uses: actions/checkout@${sha:1} # v5.1.0" "- uses: docker://alpine:3"; do
+  echo "      $bad" >"$cr/$wf"
+  crout="$(cr_run "$wf")" || true
+  grep -q "action not pinned" <<<"$crout" && pass "code rules reject '${bad:0:34}…'" || fail "code rules reject '$bad'" "$crout"
+done
+printf '      %s\n' "- uses: actions/checkout@$sha # v5.1.0" "  uses: a/b/sub@$sha # v1" "- uses: ./.github/actions/y" "# uses: a/b@v1" >"$cr/$wf"
+crout="$(cr_run "$wf")" && pass "code rules accept an action pinned by SHA" || fail "code rules accept an action pinned by SHA" "$crout"
+
 # Skills: name, description and size. At the limits passes; one past each fails with its reason.
 skill_of() { # <description length> <body lines> [front matter line to drop]
   mkdir -p "$cr/.claude/skills/s"
@@ -578,7 +590,7 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   source scripts/lib/automerge.sh
   ok=0
   for b in claude/268-x portal/agent-budget-20261208-1-ab12; do automerge_branch "$b" false || ok=1; done
-  for b in feature/x main claude portal/ claude// xportal/a dependabot/npm/x; do automerge_branch "$b" false && ok=1; done
+  for b in feature/x main claude portal/ claude// xportal/a renovate/github-actions dependabot/npm/x; do automerge_branch "$b" false && ok=1; done
   automerge_branch portal/a true && ok=1  # a fork's branch of the same name
   exit "$ok"
 ) && pass "automerge_branch: this repo's claude/ and portal/ PRs merge; other prefixes and forks don't" ||
@@ -591,7 +603,7 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   ok=0
   for f in docs/flows.yaml tenants/contoso/roles.yaml tenants/contoso/agents/contoso-coder.yaml tenants/contoso/tools/github.yaml platform/tools/x/mcp-server.yaml tenants/acme/systems/x/mcp-server.yaml infra/k3s/manifests/network-policies.yaml infra/k3s/manifests/lab-smoke.yaml \
     infra/k3s/manifests/namespaces.yaml platform/x/manifests/network-policies.yaml platform/guardrails/manifests/rules.yaml platform/mcp-gateway/manifests/tool-allowlist.yaml \
-    .github/workflows/ci.yml .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
+    .github/workflows/ci.yml renovate.json .claude/settings.json CLAUDE.md docs/adr/0047-x.md deploy/verify.sh clusters/vm/lab-root.yaml \
     platform/x/flux/sync.yaml platform/x/policy-exemptions scripts/check.sh scripts/lib/guarded.sh \
     platform/edge/x/flux/sync.yaml platform/edge/x/manifests/network-policies.yaml platform/edge/x/policy-exemptions \
     tenants/acme/tools/x/flux/sync.yaml tenants/acme/tools/x/manifests/network-policies.yaml platform/delivery/flux/README.md \

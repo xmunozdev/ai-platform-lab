@@ -16,6 +16,8 @@
    no other smoke.py names it, so no smoke finds its caller's budget spent by another.
 5. A SKILL.md has a name and a description of at most MAX_DESCRIPTION characters (every session
    loads it) and a body of at most MAX_BODY lines (loaded when the skill triggers).
+6. An action in .github/ is pinned like an image: `uses: owner/repo@<40-hex commit> # <tag>`. A tag
+   can be moved to other code. Actions of this repo (`./.github/…`, checked too) need no pin.
 A smoke line that reads such a field as an outcome (a value the smoke itself made the cluster
 produce: an admitted dry-run pod's defaults, a field Flux must revert) ends with
 `# lint-ok: <why it is an outcome>`.
@@ -46,6 +48,10 @@ CLAIM = re.compile(r'^BUDGET_USER = "([^"]+)"', re.M)
 SPENDS = re.compile(r"\bspend (\d+|\{[^}]*\}) tokens\b")
 SKILL = re.compile(r"(^|/)SKILL\.md$")
 FRONT_MATTER = re.compile(r"\A---\n(.*?\n)---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
+# A `uses` key, plain, quoted or in a flow mapping, and the one spelling of the line that passes.
+ACTION_FILE = re.compile(r"^\.github/.+\.ya?ml$")
+USES = re.compile(r"""^(?!\s*#).*?(?:^|[\s{,])(?:["']uses["']\s*:|uses\s*:(?:\s|$))""")
+PINNED = re.compile(r"\s*(?:- )?uses: (?:\./\.github/\S+|[\w.-]+/[\w./-]+@[0-9a-f]{40} # v?\d\S*)\s*")
 MAX_DESCRIPTION = 400
 MAX_BODY = 150
 
@@ -112,6 +118,8 @@ def main(paths):
             m = ISSUE_REF.search(line)
             if m:
                 findings.append(f"{f}:{n}: issue reference '{m.group(0)}': say what it does, not which ticket")
+            if ACTION_FILE.match(f) and USES.match(line) and not PINNED.fullmatch(line):
+                findings.append(f"{f}:{n}: action not pinned: write `uses: owner/repo@<commit SHA> # <tag>`")
             if not smoke:
                 continue
             checks += len(OK_CHECK.findall(line))

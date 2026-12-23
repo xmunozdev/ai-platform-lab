@@ -39,7 +39,9 @@ def python_for(root, folder):
             shutil.rmtree(venv, ignore_errors=True)  # an interrupted build
             # --no-deps: the lock names every package, as in the image build.
             for cmd in ([sys.executable, "-m", "venv", str(venv)],
-                        [str(python), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-deps", "-r", str(lock)]):
+                        [str(python), "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-deps", "-r", str(lock)],
+                        # A lock bumped package by package can hold versions that exclude each other.
+                        [str(python), "-m", "pip", "check", "--disable-pip-version-check"]):
                 subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             (venv / "complete").touch()
     return str(python)
