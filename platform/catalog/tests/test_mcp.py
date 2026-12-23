@@ -113,6 +113,15 @@ class McpCatalogTests(unittest.TestCase):
         self.rejects("a write tool is egress", rel="tenants/contoso/tools/github.yaml", old="create_branch, access: write, flow: [egress]",
                      new="create_branch, access: write, flow: [private]")
 
+    def test_own_when_needs_an_owner_and_a_way_to_know_the_user(self):
+        rel = "tenants/contoso/tools/github.yaml"
+        for old, new, want in (("{user: owner, ", "{", "user required"), ("branch: ref", "branch: owner", "each argument once"),
+                               ("any: [path, fields]", "any: path", "ownWhen: want"),
+                               (", whoami: login", "", "one tool of the server needs whoami"),
+                               ("flow: [untrusted, private], ownWhen", "flow: [private], ownWhen", "only on a read tool whose flow is untrusted and private")):
+            self.rejects(want, rel=rel, old=old, new=new)
+            self.setUp()
+
     def test_a_tool_only_the_runners_role_holds_is_nobodys_own(self):
         self.edit("tenants/contoso/systems/contoso-hr/mcp-server.yaml", TOOL, TOOL + TOOL.replace("get_my_absences", "runner_only"))
         self.edit(ROLES, "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [", "  workflow-runner:\n    realmRoles: [workflow-runner]\n    tools: [runner_only, ")

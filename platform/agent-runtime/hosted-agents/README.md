@@ -8,7 +8,7 @@ Hosted agents (ADRs 0032, 0035): one runtime, and per agent one Deployment, serv
 - **Request path:** `lab-gateway` exchanges the caller's token for `aud: <agent>`; the agent (`manifests/agent.py`) signs in with its pod's service-account token (ADR 0040), exchanges
   that for the user's `lab-gateway` token and calls its model and `/mcp` on listener `http`, so budgets, roles and audit see the user. Not from the gateway → 401, not in its `groups` → 403.
 - **Tools:** those whose catalog entry lists the agent, among those `/mcp` lists for the user; a request can only narrow them (`agent_tools`). `linkedAccount`: the user's
-  GitHub token, else a "Link GitHub" answer. Sub-agents are tools, one level (ADR 0041). Rule of Two (ADR 0048): a run that read both untrusted and private data loses its egress tools.
+  GitHub token, else a "Link GitHub" answer. Sub-agents are tools, one level (ADR 0041). Rule of Two (ADR 0048): a run that read both untrusted and private data loses its egress tools; on GitHub only files of the user's own repositories aren't untrusted.
 - **Workflows** (ADRs 0042, 0045): `tenants/contoso/workflows/<name>.yaml` is model `workflow-<name>`, run by Deployment `workflows` (`manifests/workflows/workflow.py`) as the caller, and after an
   approval as the approver. Timers (UTC) and webhooks run as client `workflows` (role `workflow-runner`), tool steps only. Runs are kept 30 days on PVC `workflows-state`.
 - Tests: `manifests/test_agent.py`, `manifests/test_workflow.py`, `platform/catalog/tests/test_hosted.py`. e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
@@ -22,7 +22,7 @@ Hosted agents (ADRs 0032, 0035): one runtime, and per agent one Deployment, serv
 - Webhook (`trigger: {webhook: jira}`): a signed POST to `api.lab/hooks/<name>`; without Secret `workflow-<name>-hook` every request is 401.
 - Removing an agent leaves its Keycloak client, without its audience on `lab-gateway-exchange`: delete it in the console.
 - Accepted risks: service-account tokens have no reuse protection (short life and NetworkPolicy limit it). The runner acts as the approver after an approval, and anyone with the step's role may
-  approve (never their own request). Stored results can hold HR data, shown to the portal's owner. GitHub content counts as private only, so an instruction planted in an issue is up to the prompt.
+  approve (never their own request). Stored results can hold HR data, shown to the portal's owner. A file in the user's own repository counts as theirs, whoever wrote it (a fork, a merged pull request).
 
 **Secrets** (owner, ns `agents`): `workflow-<name>-hook` (`secret`, the webhook's HMAC key; a replaced one is live within a minute).
 
