@@ -4,7 +4,7 @@
 # reports `vm-smoke` (ADR 0021). Guard fails a PR with guarded paths until `human-approved`.
 # Add the `hold` label to a PR to stop it from merging. Guard runs from the PR's own
 # files, so this job (always main's) also checks guarded paths itself (owner_hold): no merge without
-# `human-approved`, and the owner merges any PR that changes .github/.
+# `human-approved` set by the owner (not through an app), and the owner merges any PR that changes .github/.
 # A GITHUB_TOKEN merge starts no `push` workflows, so the image workflows (contoso-hr-image,
 # web-search-image, penpot-mcp-image, hub-portal-image) are dispatched here (workflow_dispatch is the exception
 # GITHUB_TOKEN may start).
@@ -65,7 +65,9 @@ jobs:
           # One array per file: a renamed one counts at both paths. The API lists at most 3000 files.
           entries="$(gh api "repos/$GH_REPO/pulls/$pr/files?per_page=100" --paginate --jq '.[] | [.filename, .previous_filename // empty] | tojson')"
           files="$(jq -r '.[]' <<<"$entries")"
-          hold="$(owner_hold "$(jq 'any(.labels[]; .name == "human-approved")' <<<"$info")" \
+          approval="not set"
+          if jq -e 'any(.labels[]; .name == "human-approved")' <<<"$info" >/dev/null; then approval="$(owner_approval "$pr")"; fi
+          hold="$(owner_hold "$approval" \
             "$(jq .changedFiles <<<"$info")" "$(wc -l <<<"$entries")" <<<"$files")"
           [[ -z "$hold" ]] || { echo "Left to the owner: $hold"; exit 0; }
           required="check e2e guard"

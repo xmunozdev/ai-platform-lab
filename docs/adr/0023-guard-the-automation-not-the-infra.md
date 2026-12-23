@@ -9,7 +9,7 @@
   0007/0023, `deploy/`, `clusters/`, every `flux/` folder but the e2e overlays (`flux/e2e/`),
   check tooling but its self-tests (`scripts/tests/`), `policy-exemptions` files,
   `infra/k3s/manifests/lab-smoke.yaml`, realm `lab-admin`, and realm `contoso` in a `portal/` PR (the agent builder adds a Keycloak client; the same file in a `claude/` PR stays proven by rules). A push keeps the approval only if the
-  PR's own changes to guarded files are unchanged.
+  PR's own changes to guarded files are unchanged; only one the owner set, not an app, counts (ADR 0047).
 - **Proven by rules** (everything else): `policy.py` rejects dangerous RBAC (cluster-admin,
   escalation, tokens, exec, wildcards, cluster-wide Secret reads), open NetworkPolicies
   (every peer, internet in, internet out beyond :443/:6443), host access, borrowed
