@@ -25,7 +25,7 @@ jobs:
     outputs:
       evals: ${{ steps.eval-gate.outputs.run }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Eval-gated paths changed?
         id: eval-gate
         if: github.event_name == 'pull_request'
@@ -44,10 +44,10 @@ jobs:
           PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
         run: gh api "$PR_FILES" --paginate --jq '.[]' | python3 scripts/lib/image_tags.py
       # The Python of the app images: unit tests run on it, app venvs are cached per version.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13.18"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ai-platform-lab
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       # A full run's images plus the ones built from the tree don't fit beside the runner's
@@ -109,7 +109,7 @@ jobs:
     # The eval identities' client secrets are environment secrets of vm (set by the owner).
     environment: vm
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Eval path as eval-ci-employee and eval-ci-hr (no model call)
         env:
           EVAL_EMPLOYEE_SECRET: ${{ secrets.EVAL_EMPLOYEE_SECRET }}

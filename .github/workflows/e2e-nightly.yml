@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.gate.outputs.sha }}
       # A full run's images plus the ones built from the tree don't fit beside the runner's
@@ -96,7 +96,7 @@ jobs:
           ./scripts/e2e.sh "$TIER" 2>&1 | tee e2e.log
       - name: Keep the log for the bug issue
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-log-${{ strategy.job-index }}
           path: e2e.log
@@ -112,7 +112,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with: {pattern: e2e-log-*, path: logs}
       - name: Open or update the bug issue
         env:

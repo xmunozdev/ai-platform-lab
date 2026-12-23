@@ -1,0 +1,106 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Weekly grouped update PRs for the owner to merge: Automerge only takes claude/ and portal/ branches. A red check usually means: run scripts/check.sh and commit the tables, bump an app image's tag, or refresh a pip lock.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "enabledManagers": ["github-actions", "dockerfile", "kubernetes", "helm-values", "pip_requirements", "custom.regex"],
+  "ignorePaths": ["platform/delivery/flux/manifests/gotk-components.yaml"],
+  "branchPrefix": "renovate/",
+  "automerge": false,
+  "schedule": ["* 0-6 * * 1"],
+  "semanticCommits": "enabled",
+  "labels": ["needs-human"],
+  "kubernetes": {
+    "managerFilePatterns": ["/^(infra|platform|tenants)/.+/(manifests|e2e)/.+\\.yaml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Charts: the pin, and its copy in the Flux source",
+      "managerFilePatterns": ["/(^|/)chart\\.env$/", "/(^|/)flux/release/helmrelease\\.yaml$/"],
+      "matchStrings": [
+        "CHART=oci://(?<depName>\\S+)\\nCHART_VERSION=(?<currentValue>\\S+)",
+        "url: oci://(?<depName>\\S+)\\n\\s*ref: \\{tag: (?<currentValue>[^}\\s]+)\\}"
+      ],
+      "datasourceTemplate": "docker",
+      "depTypeTemplate": "chart"
+    },
+    {
+      "customType": "regex",
+      "description": "The agentgateway image tag is the chart's version",
+      "managerFilePatterns": ["platform/ai-gateway/agentgateway/values.yaml"],
+      "matchStrings": ["\\n  tag: (?<currentValue>v\\S+)"],
+      "depNameTemplate": "cr.agentgateway.dev/charts/agentgateway",
+      "datasourceTemplate": "docker",
+      "depTypeTemplate": "chart"
+    },
+    {
+      "customType": "regex",
+      "description": "Images named in code: the hosted-agent generator (its output changes with it) and the smoke tooling",
+      "managerFilePatterns": [
+        "platform/catalog/hosted.py",
+        "platform/identity/keycloak/e2e/takeover.sh",
+        "scripts/lib/smoke.py",
+        "infra/k3s/smoke.py"
+      ],
+      "matchStrings": [
+        "(?:image: |IMG=|CURL = \"|NGINX = \")(?<depName>[a-z][a-z0-9./-]+):(?<currentValue>[A-Za-z0-9._-]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "matchManagers": ["dockerfile", "kubernetes", "helm-values", "custom.regex"],
+      "groupName": "container images"
+    },
+    {
+      "matchDepTypes": ["chart"],
+      "groupName": "helm charts"
+    },
+    {
+      "description": "The collector image moves with its chart",
+      "matchPackageNames": ["otel/opentelemetry-collector-k8s"],
+      "groupName": "helm charts"
+    },
+    {
+      "matchManagers": ["pip_requirements"],
+      "groupName": "pip locks"
+    },
+    {
+      "description": "Python moves with the image, minor by hand: the pip locks are frozen on 3.13",
+      "matchDepNames": ["python"],
+      "groupName": "container images",
+      "allowedVersions": "/^3\\.13\\./"
+    },
+    {
+      "description": "kagent 1.x needs a newer Kubernetes and Substrate",
+      "matchPackageNames": ["ghcr.io/kagent-dev/kagent/**"],
+      "allowedVersions": "<1.0.0"
+    },
+    {
+      "description": "A new major can't read the old data directory: a migration, not a bump",
+      "matchPackageNames": ["postgres"],
+      "allowedVersions": "/^18\\./"
+    },
+    {
+      "description": "Date tags with a commit suffix",
+      "matchPackageNames": ["searxng/searxng"],
+      "versioning": "regex:^(?<major>\\d{4})\\.(?<minor>\\d{1,2})\\.(?<patch>\\d{1,2})-[0-9a-f]+$",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Our own images: their workflows open the pin PR",
+      "matchPackageNames": ["ghcr.io/xmunozdev/**"],
+      "enabled": false
+    },
+    {
+      "description": "apiVersions are not pins",
+      "matchDatasources": ["kubernetes-api"],
+      "enabled": false
+    }
+  ]
+}

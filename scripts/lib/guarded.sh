@@ -5,10 +5,10 @@
 #
 # A component is at <root>/<name>/ or in a slice, <root>/<slice>/<name>/ (ADR 0049).
 COMPONENT='(infra|platform|tenants/[^/]+)/([^/]+/)?[^/]+'
-# Automation: CI; Claude's config, instructions and the ADRs that define this gate; the deploy path;
+# Automation: CI; Renovate's config (it could merge its own PRs); Claude's config, instructions and the ADRs that define this gate; the deploy path;
 # Flux, its cluster root and every component's Flux objects (applied as cluster-admin, never seen by
 # policy.py); the checks and their exemptions; the owner's own login realm.
-AUTOMATION='\.github/|\.claude/|CLAUDE\.md"?$|docs/adr/(0007|0023|0047)-|deploy/|platform/([^/]+/)?flux/|clusters/'
+AUTOMATION='\.github/|renovate\.json"?$|\.claude/|CLAUDE\.md"?$|docs/adr/(0007|0023|0047)-|deploy/|platform/([^/]+/)?flux/|clusters/'
 AUTOMATION+="|$COMPONENT/flux/"
 AUTOMATION+='|scripts/(check\.sh|e2e\.sh|render\.sh|policy\.py|install-tools\.sh|lib/)|platform/([^/]+/)?keycloak/manifests/realms/lab-admin\.json"?$'
 AUTOMATION+='|([^/]+/)*policy-exemptions"?$'
