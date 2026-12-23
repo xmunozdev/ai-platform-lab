@@ -30,8 +30,8 @@ Read `docs/architecture.md` first; `docs/phases.md` for scope. English only.
   to debug a red e2e).
 - **Learn once:** when CI, review or the owner catches a mistake that could recur, add one line
   where it is read next time: the component README's Gotchas, the skill concerned, or here if it
-  applies everywhere; a `fix:` PR adds its line or says in its body why none applies. Keep this
-file ≤ 60 lines: merge or drop old rules rather than grow.
+  applies everywhere; a `fix:` PR adds its line or says in its body why none applies. A README at its
+  40 lines (`check.sh`) or this file at 60 merges or drops a line instead of growing.
 
 ## Map
 

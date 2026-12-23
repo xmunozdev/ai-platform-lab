@@ -24,6 +24,6 @@ controller:
   revisionHistoryLimit: 3
   # (owner decision): a policy's backendRef to another namespace (tracing → observability)
   # needs a ReferenceGrant there. `route-and-policy` checks grants for policies too, not only
-  # routes; a missing grant still shows Accepted=True, it just drops the traffic (README → Tracing).
+  # routes; a missing grant still shows Accepted=True, it just drops the traffic.
   extraEnv:
     AGW_BACKEND_REF_GRANT_MODE: route-and-policy

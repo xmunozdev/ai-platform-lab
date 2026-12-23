@@ -57,6 +57,12 @@ step "component folder names are unique (Flux names a Kustomization after the fo
 dups="$(duplicate_names)"
 if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "two components share a folder name"; fi
 
+step "component READMEs within $MAX_README lines"
+long="$(long_readmes)"
+if [[ -z "$long" ]]; then echo "ok"; else
+  echo "$long"; fail "component README over $MAX_README lines: merge or drop lines; detail goes in manifest comments, ADRs or a skill"
+fi
+
 for c in $(list_components); do
   step "component $c"
   for f in README.md install.sh smoke.py; do [[ -f "$c/$f" ]] || fail "$c: missing $f"; done

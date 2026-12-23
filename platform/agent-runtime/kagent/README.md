@@ -31,8 +31,7 @@ pods that answer over A2A. Interactive agents stay in OpenCode (ADR 0003). Deps:
   key reaches the agent as an env `secretKeyRef`.
 - Listener `chat` prepends the catalog's assistant prompt to every request, ahead of the Agent's
   own system message.
-- Agent pods default to 384Mi/1Gi: always set `deployment.resources`. Runtime `go` (default) is
-  far lighter than `python`.
+- Agent pods default to 384Mi/1Gi: always set `deployment.resources`. Runtime `go` is the light one.
 - The agent image is `ghcr.io/kagent-dev/kagent/golang-adk:0.10.7` (chart version), pulled on
   first use; it is not in any render.
 

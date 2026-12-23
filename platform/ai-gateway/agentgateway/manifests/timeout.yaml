@@ -5,7 +5,7 @@
 # retry lands on the next priority: 30 s + 0.5 s backoff + the next tier, inside a 60 s client.
 # v1.8.1 has no timeout on AgentgatewayModel, so this covers both listeners, `http` and `chat`.
 # The deadline is to the response headers: a streamed reply is never cut once it starts, but a
-# non-streaming reply that takes > 30 s is (README "Failover").
+# non-streaming reply that takes > 30 s is.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: lab-gateway-timeout}

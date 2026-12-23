@@ -19,6 +19,15 @@ duplicate_names() {
   list_components | awk -F/ '{n[$NF]++; at[$NF] = at[$NF] " " $0} END {for (k in n) if (n[k] > 1) print k ":" at[k]}' | sort
 }
 
+# Component READMEs over MAX_README lines, "<path>: <n> lines" each: agents read them every session.
+MAX_README=40
+long_readmes() {
+  list_components | while read -r c; do
+    [[ -f "$LAB_ROOT/$c/README.md" ]] || continue
+    awk -v f="$c/README.md" -v max="$MAX_README" 'END {if (NR > max) print f ": " NR " lines"}' "$LAB_ROOT/$c/README.md"
+  done
+}
+
 # Direct dependencies of one component (its deps file, comments and blanks ignored).
 deps_of() {
   local f="$LAB_ROOT/$1/deps"

@@ -21,22 +21,7 @@ validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloa
   collector (OTLP HTTP; spans carry method and tool names, no arguments).
 - Unit tests (`app/test_server.py`) run in `scripts/check.sh` and in the image build.
 
-## Image
-
-`ghcr.io/xmunozdev/contoso-hr:<tag>@<digest>`, pinned in `manifests/contoso-hr.yaml`. Workflow
-`contoso-hr-image` pushes the tag from `main` (a pushed tag is never overwritten) and prints its
-digest in the job summary.
-
-## Gotchas
-
-- Changing `app/` or the data: bump the tag and drop the digest, or the VM keeps the old image;
-  once the workflow has pushed it, a follow-up PR must pin the digest from its job summary.
-- Automerge's merges start no `push` workflows (`GITHUB_TOKEN`); Automerge dispatches
-  `contoso-hr-image` itself when the PR touched its paths. Change both path lists together.
-  If a dispatch is lost, run `contoso-hr-image` on `main` by hand; no new tag is needed.
-- The GHCR package must be public (no pull Secret); a private one leaves the pod in
-  `ImagePullBackOff` and the Flux Kustomization not Ready.
-- e2e builds the image from the tree as `:e2e` and imports it into k3d (`install.sh`); the e2e
-  Flux overlay patches the Deployment to that image, without the digest.
+- Image: `contoso-hr-image` builds it from `app/` and the data (`k8s-component` skill, "Our images"); e2e builds it from the tree as `:e2e`
+  and patches the Deployment to it, without the digest.
 
 Docs: https://py.sdk.modelcontextprotocol.io/v2/ · https://pyjwt.readthedocs.io/en/2.15.1/

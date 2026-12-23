@@ -1,5 +1,5 @@
 # Keycloak (ADR 0016): the lab's identity provider, production mode (`start`). Options are
-# those of 26.8.2 (keycloak.org/server/all-config); the README explains each group.
+# those of 26.8.2 (keycloak.org/server/all-config).
 # Its own service account's token stays mounted: identity provider `kubernetes` (realm contoso) has
 # Keycloak read the cluster's token issuer discovery and keys with it, to check the hosted agents' tokens.
 apiVersion: v1
