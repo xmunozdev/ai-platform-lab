@@ -51,7 +51,12 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: web-search, namespace: tools}
+metadata:
+  name: web-search
+  namespace: tools
+  # Registers it as an MCP target of lab-gateway's /mcp (../mcp-server.yaml; platform/catalog checks they agree).
+  labels: {lab.ai/mcp-server: web-search}
+  annotations: {agentgateway.dev/mcp-target-name: web-search}
 spec:
   selector: {app: web-search}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http, appProtocol: agentgateway.dev/mcp}]

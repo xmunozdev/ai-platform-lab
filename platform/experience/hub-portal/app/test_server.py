@@ -696,9 +696,9 @@ spec:
 
     def test_only_files_the_catalog_names_are_shown(self):
         class Snap:
-            blobs = {"tenants/contoso/tools/hr.yaml": 0, "tenants/contoso/agents/inventory.yaml": 0, "tenants/contoso/agents/helper.yaml": 0,
+            blobs = {"tenants/contoso/tools/hr.yaml": 0, "platform/tools/web/mcp-server.yaml": 0, "tenants/contoso/agents/inventory.yaml": 0, "tenants/contoso/agents/helper.yaml": 0,
                      "platform/x/agent.yaml": 0, "tenants/contoso/secret.yaml": 0}
-            texts = {"tenants/contoso/tools/hr.yaml": "target: contoso-hr\n",
+            texts = {"tenants/contoso/tools/hr.yaml": "target: contoso-hr\n", "platform/tools/web/mcp-server.yaml": "target: web\n",
                      "tenants/contoso/agents/inventory.yaml": "agents:\n  digest: {manifest: platform/x/agent.yaml}\n"
                                                "  gone: {manifest: platform/y.yaml}\n"}
 
@@ -706,6 +706,7 @@ spec:
                 return self.texts[path]
         snap = Snap()
         self.assertEqual(server.catalog_file(snap, "mcp", "contoso-hr"), ("tenants/contoso/tools/hr.yaml", "mcp", False))
+        self.assertEqual(server.catalog_file(snap, "mcp", "web"), ("platform/tools/web/mcp-server.yaml", "mcp", False))
         self.assertEqual(server.catalog_file(snap, "agents", "helper"), ("tenants/contoso/agents/helper.yaml", "agent", False))
         self.assertEqual(server.catalog_file(snap, "agents", "digest"), ("platform/x/agent.yaml", None, False))
         for kind, name in (("mcp", "secret"), ("mcp", "hr"), ("agents", "gone"), ("agents", "nobody"),

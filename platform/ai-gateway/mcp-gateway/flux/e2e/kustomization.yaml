@@ -20,7 +20,7 @@ patches:
               - {op: replace, path: /spec/mcp/targets/0/static/host, value: mcp-mock.platform.svc.cluster.local}
               - {op: replace, path: /spec/mcp/targets/0/static/port, value: 8080}
               - {op: remove, path: /spec/mcp/targets/0/static/policies/tls}
-              - {op: test, path: /spec/mcp/targets/2/name, value: github}
-              - {op: replace, path: /spec/mcp/targets/2/static/host, value: mcp-mock.platform.svc.cluster.local}
-              - {op: replace, path: /spec/mcp/targets/2/static/port, value: 8080}
-              - {op: remove, path: /spec/mcp/targets/2/static/policies}
+              - {op: test, path: /spec/mcp/targets/1/name, value: github}
+              - {op: replace, path: /spec/mcp/targets/1/static/host, value: mcp-mock.platform.svc.cluster.local}
+              - {op: replace, path: /spec/mcp/targets/1/static/port, value: 8080}
+              - {op: remove, path: /spec/mcp/targets/1/static/policies}

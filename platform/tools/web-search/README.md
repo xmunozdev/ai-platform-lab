@@ -4,7 +4,7 @@ Web search and page reading as two `/mcp` tools, `web_search` and `web_fetch`: o
 `tools` in front of an in-cluster SearXNG and the public web (like APIM in front of a search API).
 The gateway authenticates the user, applies the role rule (`employee`) and traces the call with
 the user's pseudonymous id; the server gets no credential (catalog `auth: none`, allowed only for
-`dataClass: public`). Deps: `observability`, `agentgateway`.
+`dataClass: public`). Deps: `observability`, `agentgateway`, `mcp-gateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on
   `web-search.tools.svc:8080/mcp`. Code `app/`; unit tests run in `scripts/check.sh` and in the image build.
@@ -35,6 +35,6 @@ job summary.
   from the job summary. Automerge dispatches `web-search-image` (its path list must match).
 - `policy-exemptions` exempts all of NetworkPolicy/web-search: keep its internet rule at :80/:443.
 - The GHCR package must be public (no pull Secret), else `ImagePullBackOff`, Kustomization
-  `web-search` not Ready and `mcp-gateway` (which depends on it) held back.
+  `web-search` not Ready and `hosted-agents` (which depends on it) held back.
 
 Docs: https://py.sdk.modelcontextprotocol.io/v2/ · https://docs.searxng.org/dev/search_api.html

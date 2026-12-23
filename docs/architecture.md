@@ -85,7 +85,7 @@ flowchart LR
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/ai-gateway/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
 | `platform/ai-gateway/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
-| `platform/ai-gateway/mcp-gateway` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); 19 read and 4 write tools | MCP gateway, PEP |
+| `platform/ai-gateway/mcp-gateway` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); servers in the cluster register from their own slice, by their Service's labels; 19 read and 4 write tools | MCP gateway, PEP |
 | `tenants/contoso/systems/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/tools/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
 | `tenants/contoso/tools/penpot-mcp` | Our MCP server: three read-only tools over one pinned Penpot team (`list_designs`, `get_design`, `get_design_tokens`), labelled untrusted; holds the one service token | APIM in front of a SaaS API with no user OAuth |
@@ -231,7 +231,7 @@ Provider model IDs: `platform/ai-gateway/agentgateway/manifests/models.yaml`.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.31`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.32`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |

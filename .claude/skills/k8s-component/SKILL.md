@@ -31,6 +31,7 @@ deps               components needed first, one per line
 chart.env          charts only: CHART_REPO, CHART, CHART_VERSION, RELEASE, NAMESPACE (the one pin)
 values.yaml        and/or manifests/kustomization.yaml (sets namespace)
 values-e2e.yaml, e2e/   stand-ins, fake Secrets (obviously fake values)
+mcp-server.yaml    optional, guarded: the catalog entry of an MCP server (`platform/catalog/README.md`, "Add a server we run")
 policy-exemptions  optional, guarded: `<rule> <Kind>/<name>  # reason`
 flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization named after the
                    component), release/ for charts, e2e/ overlay

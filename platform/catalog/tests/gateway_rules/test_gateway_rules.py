@@ -122,7 +122,7 @@ class GatewayRulesTests(unittest.TestCase):
     def test_every_write_or_confidential_tool_has_a_limit(self):
         must = {t["name"] for s in self.servers for t in s["tools"] if t["access"] == "write" or s["dataClass"] == "confidential"}
         self.assertEqual(must - set(CONFINED), set(), "add them to CONFINED")
-        self.assertEqual(set(CONFINED) - {t["name"] for t in mcp.tools(self.servers)}, set(), "no such tool in tenants/contoso/tools")
+        self.assertEqual(set(CONFINED) - {t["name"] for t in mcp.tools(self.servers)}, set(), "no such tool in the MCP catalog")
 
 
 if __name__ == "__main__":

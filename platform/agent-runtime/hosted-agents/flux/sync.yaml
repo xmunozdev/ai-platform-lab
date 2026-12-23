@@ -5,7 +5,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata: {name: hosted-agents}
 spec:
-  dependsOn: [{name: keycloak}, {name: mcp-gateway}, {name: public-gateway}]
+  dependsOn: [{name: keycloak}, {name: mcp-gateway}, {name: public-gateway}, {name: contoso-hr}, {name: web-search}, {name: penpot-mcp}]
   sourceRef: {kind: GitRepository, name: lab}
   path: ./platform/agent-runtime/hosted-agents/manifests
   prune: true

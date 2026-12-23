@@ -2,7 +2,7 @@
 
 Our own MCP server in `tools`: fake HR data, filtered by who is asking (a resource server that
 validates its own token, like an API behind Entra OBO; ADR 0025). Deps: `keycloak`,
-`observability`, `agentgateway`.
+`observability`, `agentgateway`, `mcp-gateway`.
 
 - Python, MCP SDK 2.3.0 (`MCPServer`), Streamable HTTP, stateless, JSON responses on
   `contoso-hr.tools.svc:8080/mcp`. Code `app/`, data `tenants/contoso/systems/fake-contoso/hr/` (baked in).

@@ -1,13 +1,13 @@
 # One line per field of the catalog's files: what it means. platform/catalog/mcp.py rejects a field that
 # isn't here, so a new field arrives with its description. A list's items share its path (tools.name is every tool's name).
-mcp:  # tenants/contoso/tools/<server>.yaml, one MCP server behind lab-gateway's /mcp (ADR 0027)
+mcp:  # <component>/mcp-server.yaml (ours) or tenants/contoso/tools/<server>.yaml (SaaS), one MCP server behind lab-gateway's /mcp (ADR 0027)
   target: Name of the server's target on the gateway's lab-mcp backend; unique across servers.
   title: Human-readable name of the server, shown in the portal and the catalog table.
   description: What the server offers, in one sentence.
   owner: Team that owns the server and answers for its tools.
   tier: internal (we run it) or external (a vendor runs it).
   dataClass: Highest class of data its tools return (public, internal, confidential, restricted); an agent's class is the highest of its servers'.
-  url: Where the gateway reaches the server (http(s)://host[:port]/path), never with credentials.
+  url: Where the server answers (http(s)://host[:port]/path), never with credentials. In the cluster, http://<Service>.<namespace>.svc.cluster.local:<port>/mcp - the gateway finds that Service by its labels.
   auth: How the server is authenticated to - obo, secret (gateway sends it), service (the server holds it), linkedAccount, or none (public data only).
   auth.obo: On-behalf-of - the gateway exchanges the caller's token for one meant for the server.
   auth.obo.audience: Keycloak client the exchanged token is issued for (its aud).
@@ -27,7 +27,7 @@ mcp:  # tenants/contoso/tools/<server>.yaml, one MCP server behind lab-gateway's
 roles:  # a role of tenants/contoso/roles.yaml (ADR 0046); the gateway refuses a tool to every token no role grants it to
   groups: IdP groups (the token's `groups` claim) whose members hold the role.
   realmRoles: Realm roles of a platform identity (an agent's or the workflow runner's own token) that hold the role.
-  tools: Tools the role grants, by name (any server of tenants/contoso/tools).
+  tools: Tools the role grants, by name (any server of the MCP catalog).
   workflows: Chat workflows the role's groups may run; every chat workflow needs a role.
 agent:  # tenants/contoso/agents/<name>.yaml, the one authored file of a hosted agent (ADR 0050)
   owner: Team that owns the agent.

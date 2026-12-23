@@ -1,7 +1,7 @@
 # The lab's sites for the public landing page (lab.xmunoz.dev). Edit this file, then run
 # `python3 platform/experience/landing/gen.py`: it writes manifests/index.html from this file, realm contoso's
 # users and roles (platform/identity/keycloak/manifests/realms/contoso.json) and the MCP catalog
-# (tenants/contoso/tools/*.yaml). Every hostname a public-gateway HTTPRoute serves needs a site here (the
+# (platform/catalog). Every hostname a public-gateway HTTPRoute serves needs a site here (the
 # self-tests fail otherwise), so a new public site can't ship without its entry.
 #
 # access: `public: true` (anyone), `roles: [...]` (realm contoso users with any of them), `who:`
