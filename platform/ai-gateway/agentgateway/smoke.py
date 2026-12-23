@@ -576,11 +576,11 @@ rec = jload(logs[-1], {}) if logs else {}
 s.check("the withheld result has one record with the caller's sub, the tool and withheld, and no page text",
         len(logs) == n_before + 1 and rec.get("sub") == sub and rec.get("tool") == "web_fetch" and rec.get("withheld") is True
         and "SECRET-LURE" not in logs[-1], str(logs[-1:])[:300])
-s.on_exit(lambda: s.k("-n", P, "scale", "deployment/guardrails", "--replicas=1"))
-s.k("-n", P, "scale", "deployment/guardrails", "--replicas=0")
+s.on_exit(lambda: s.scale(P, "guardrails", 1))
+s.scale(P, "guardrails", 0)
 wait_until(lambda: not s.out("-n", P, "get", "pods", "-l", "app=guardrails", "-o", "name"), 60, step=2)
 down, _ = ask("ok")
-s.k("-n", P, "scale", "deployment/guardrails", "--replicas=1")
+s.scale(P, "guardrails", 1)
 s.k("-n", P, "rollout", "status", "deployment/guardrails", "--timeout=120s")
 back = wait_until(lambda: ask("ok")[0] == 200, 60, step=3)
 s.denial("with the webhook down a model call fails (fail closed) and recovers when it is back", control=code == 200 and c4 == 200,

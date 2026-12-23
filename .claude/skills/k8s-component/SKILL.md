@@ -53,6 +53,8 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
   in the full one (weekly): below `s.core_ends()`, or `if s.full:`.
 - A smoke that revokes access removes the group (`ct.group`): a platform role is its IdP groups, so a realm role changes nothing for
   users. A Secret it reads is stripped as the app does: an owner's file ends in a newline.
+- Stop a workload with `s.scale(ns, name, 0)`, never `kubectl scale` (Flux restores it within 10 min), and send
+  stdin to a pod only through `s.sh(..., input=)` (`kubectl exec -i` can lose it and exit 0).
 - Smokes run in any order; never rely on another smoke's state. A check that spends model budget
   runs as a throwaway caller of its component: `BUDGET_USER = "smoke-budget-<name>"` and
   `ct.add_user(BUDGET_USER, groups)`; `code_rules.py` rejects one name in two smokes.
