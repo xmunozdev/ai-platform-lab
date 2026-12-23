@@ -149,7 +149,7 @@ run env VERIFY_TOKEN_FILE=/nonexistent; rc=$?
   pass "no new revision -> no API call" || fail "no new revision -> no API call" "rc=$rc $(calls) $(cat "$FAKE/kubectl.log")"
 
 # 2b. The hourly look at the backups: a fresh one is silent; a stale one gets one issue, again only a night after it was closed;
-# one that never succeeded counts from its creation; a failed POST is retried next minute.
+# stale at a single look: silent; one that never succeeded counts from its creation; a failed POST is retried next minute.
 cronjobs() { # <name=hours since the last success, or name=never:hours since creation, or name=active:hours> ...
   python3 -c 'import datetime, json, sys
 at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=int(h))).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -162,23 +162,24 @@ for a in sys.argv[1:]:
 print(json.dumps({"items": out}))' "$@" >"$FAKE/cronjobs.json"
 }
 hourly() { rm -f "$tmp/home/backups-checked"; run env; }
+cronjobs z-backup=50; hourly; once="$?$(calls)"
 opened() { grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | grep -oE '"title": "[^"]*"' | cut -d'"' -f4 | tr '\n' ';'; }
-cronjobs a-backup=20 b-backup=never:5 c-backup=active:50; hourly; fresh="$?$(calls)"
-cronjobs a-backup=31 b-backup=never:40 c-backup=2; hourly; first="$?$(opened)"
+cronjobs a-backup=20 b-backup=never:5 c-backup=active:50; hourly; hourly; fresh="$?$(calls)"
+cronjobs a-backup=31 b-backup=never:40 c-backup=2; hourly; hourly; first="$?$(opened)"
 grep -q 'succeeded for 31h.*logs -l app=a-backup' "$FAKE/api.log" && told=1 || told=0
 hourly; again="$?$(opened)"
 run env; soon="$?$(calls)$(grep -c cronjobs "$FAKE/kubectl.log")"
-[[ "$fresh" == 0 && "$told" == 1 && "$again" == 0 && "$soon" == 00 ]] &&
+[[ "$once" == 0 && "$fresh" == 0 && "$told" == 1 && "$again" == 0 && "$soon" == 00 ]] &&
   [[ "$first" == "0fix: backup identity/a-backup is stale;fix: backup identity/b-backup is stale;" ]] &&
   pass "stale backups -> one issue each, looked at once an hour; fresh ones none" ||
-  fail "stale backups -> one issue each" "fresh=$fresh first=$first told=$told again=$again soon=$soon $(tail -3 "$FAKE/out")"
+  fail "stale backups -> one issue each" "once=$once fresh=$fresh first=$first told=$told again=$again soon=$soon $(tail -3 "$FAKE/out")"
 date -u -d '-2 hours' +%Y-%m-%dT%H:%M:%SZ >"$FAKE/closed-at"; hourly; mended="$?$(opened)"
 date -u -d '-40 hours' +%Y-%m-%dT%H:%M:%SZ >"$FAKE/closed-at"; hourly; still="$?$(opened)"
 rm "$FAKE/closed-at"
 [[ "$mended" == 0 && "$still" == "$first" ]] &&
   pass "an issue closed today isn't opened again before the next night; one closed long ago is" ||
   fail "a closed stale-backup issue" "mended=$mended still=$still"
-cronjobs d-backup=99; rm -f "$tmp/home/backups-checked"
+cronjobs d-backup=99; hourly; rm -f "$tmp/home/backups-checked"
 run env VERIFY_TOKEN_FILE=/nonexistent; rc1=$?; [[ -e "$tmp/home/backups-checked" ]] && saved=1 || saved=0
 run env; rc=$?
 [[ $rc1 != 0 && $saved == 0 && $rc == 0 && "$(opened)" == "fix: backup identity/d-backup is stale;" ]] &&

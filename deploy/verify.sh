@@ -126,7 +126,8 @@ create_issue() { # <title> <body-file>
 # ---------------------------------------------------------------- backups
 # Once an hour while there is no new commit: a CronJob labelled lab.ai/backup=true whose last success (or, before
 # the first, its creation) is over BACKUP_MAX_AGE old gets one issue; an open one is left as it is, and one closed
-# within that time too: the fix waits for its first night. A running one is left alone (the VM was off at night).
+# within that time too: the fix waits for its first night. Stale means at two looks in a row and not
+# running: after a night with the VM off, Kubernetes first makes up for the missed run.
 # "<namespace> <name> <hours>" per stale one.
 stale_backups() {
   k get cronjobs.batch -A -l lab.ai/backup=true -o json | python3 -c 'import datetime, json, sys
@@ -149,13 +150,15 @@ print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.
 backup_logs() { # <namespace> <name>: of the CronJob's own pods, labelled app=<name>
   local ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
   "${ki[@]}" get pods -l "app=$2" -o wide 2>&1 || true
+  "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | grep -F -- "$2" | tail -10 || true
   "${ki[@]}" logs -l "app=$2" --all-containers --prefix --tail=30 2>&1 || true
 }
 check_backups() {
-  local ns name hours title n stale
+  local ns name hours title n stale before
   stale="$(stale_backups)" || return 1
+  before="$(cat "$VERIFY_HOME/backups-stale" 2>/dev/null || true)"
   while read -r ns name hours; do
-    [[ -n "$ns" ]] || continue
+    if [[ -z "$ns" ]] || ! grep -qxF "$ns $name" <<<"$before"; then continue; fi
     title="fix: backup $ns/$name is stale"
     n="$(open_issue "$title")" || return 1
     [[ -n "$n" ]] || n="$(just_closed "$title")" || return 1
@@ -167,6 +170,7 @@ check_backups() {
     publishable "$work/backup.md"
     create_issue "$title" "$work/backup.md" || return 1
   done <<<"$stale"
+  cut -d' ' -f1,2 <<<"$stale" >"$VERIFY_HOME/backups-stale"
 }
 if [[ "$sha" == "$verified" ]]; then
   checked="$(cat "$VERIFY_HOME/backups-checked" 2>/dev/null || true)"
