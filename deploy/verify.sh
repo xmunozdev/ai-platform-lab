@@ -125,16 +125,31 @@ create_issue() { # <title> <body-file>
 
 # ---------------------------------------------------------------- backups
 # Once an hour while there is no new commit: a CronJob labelled lab.ai/backup=true whose last success (or, before
-# the first, its creation) is over BACKUP_MAX_AGE old gets one issue; an open one is left as it is.
+# the first, its creation) is over BACKUP_MAX_AGE old gets one issue; an open one is left as it is, and one closed
+# within that time too: the fix waits for its first night. A running one is left alone (the VM was off at night).
 # "<namespace> <name> <hours>" per stale one.
 stale_backups() {
   k get cronjobs.batch -A -l lab.ai/backup=true -o json | python3 -c 'import datetime, json, sys
 now = datetime.datetime.now(datetime.timezone.utc)
 for o in json.load(sys.stdin)["items"]:
+    if o.get("status", {}).get("active"):
+        continue
     last = o.get("status", {}).get("lastSuccessfulTime") or o["metadata"]["creationTimestamp"]
     age = (now - datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds()
     if age > int(sys.argv[1]):
         print(o["metadata"]["namespace"], o["metadata"]["name"], int(age // 3600))' "$BACKUP_MAX_AGE"
+}
+just_closed() { # <title>: the number of an issue with it closed within BACKUP_MAX_AGE, or nothing
+  local since
+  since="$(date -u -d "-$BACKUP_MAX_AGE seconds" +%Y-%m-%dT%H:%M:%SZ)"
+  gh GET "/repos/$GITHUB_REPO/issues?state=closed&labels=bug&since=$since&per_page=100" |
+    python3 -c 'import json, sys
+print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1] and (i.get("closed_at") or "") >= sys.argv[2]), ""))' "$1" "$since"
+}
+backup_logs() { # <namespace> <name>: of the CronJob's own pods, labelled app=<name>
+  local ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
+  "${ki[@]}" get pods -l "app=$2" -o wide 2>&1 || true
+  "${ki[@]}" logs -l "app=$2" --all-containers --prefix --tail=30 2>&1 || true
 }
 check_backups() {
   local ns name hours title n stale
@@ -143,10 +158,11 @@ check_backups() {
     [[ -n "$ns" ]] || continue
     title="fix: backup $ns/$name is stale"
     n="$(open_issue "$title")" || return 1
+    [[ -n "$n" ]] || n="$(just_closed "$title")" || return 1
     [[ -z "$n" ]] || continue
     {
-      echo "The VM verify agent (deploy/verify.sh): CronJob \`$name\` in \`$ns\` hasn't succeeded for ${hours}h. The copies it made before are still there."
-      echo; echo "### Inspect: $ns"; echo '```'; inspect "$ns"; echo '```'
+      echo "The VM verify agent (deploy/verify.sh): CronJob \`$name\` in \`$ns\` hasn't succeeded for ${hours}h."
+      echo; echo "### Its pods"; echo '```'; backup_logs "$ns" "$name"; echo '```'
     } >"$work/backup.md"
     publishable "$work/backup.md"
     create_issue "$title" "$work/backup.md" || return 1

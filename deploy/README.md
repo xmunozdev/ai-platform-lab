@@ -8,7 +8,7 @@ Actions can log in to the VM (ADR 0021).
 | `bootstrap-vm.sh` | once, as root | k3s (pinned), ufw, ServiceAccounts + kubeconfigs, `labverify` user + timer |
 | `firewall.sh` | from bootstrap | ufw: inbound SSH + pod/service networks; fails unless active |
 | `k3s-config.sh` | from bootstrap | kube-proxy `nodeport-addresses=127.0.0.1/32` (NodePorts on loopback only) |
-| `verify.sh` | every minute as `labverify` | Flux Ready at a new commit → `vm-smoke` success; 15 min not Ready → failure + `fix:` issue; hourly: a backup without a success for 30 h → `fix:` issue |
+| `verify.sh` | every minute as `labverify` | Flux Ready at a new commit → `vm-smoke` success; 15 min not Ready → failure + `fix:` issue; hourly: a backup (CronJob labelled `lab.ai/backup=true`, pods `app=<its name>`) without a success for 30 h → `fix:` issue |
 
 ## New VM
 

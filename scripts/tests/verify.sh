@@ -97,7 +97,9 @@ class H(BaseHTTPRequestHandler):
         self.note()
         if self.headers.get("Authorization") != "Bearer fake-token": return self.reply(401, {})
         if self.path.startswith("/repos/o/r/issues?"):
-            return self.reply(200, [i for i in issues if i["state"] == "open"])
+            closed = os.path.exists(F + "/closed-at") and open(F + "/closed-at").read().strip()
+            if closed: issues[:] = [{**i, "state": "closed", "closed_at": closed} for i in issues]
+            return self.reply(200, [i for i in issues if f"state={i['state']}" in self.path])
         self.reply(404, {})
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"])).decode()
@@ -146,30 +148,36 @@ run env VERIFY_TOKEN_FILE=/nonexistent; rc=$?
 [[ $rc == 0 && ! -s "$FAKE/api.log" && "$(wc -l <"$FAKE/kubectl.log")" == 1 ]] &&
   pass "no new revision -> no API call" || fail "no new revision -> no API call" "rc=$rc $(calls) $(cat "$FAKE/kubectl.log")"
 
-# 2b. The hourly look at the backups: a fresh one is silent; a stale one gets one issue, opened again only once closed;
+# 2b. The hourly look at the backups: a fresh one is silent; a stale one gets one issue, again only a night after it was closed;
 # one that never succeeded counts from its creation; a failed POST is retried next minute.
-cronjobs() { # <name=hours since the last success, or name=never:hours since creation> ...
+cronjobs() { # <name=hours since the last success, or name=never:hours since creation, or name=active:hours> ...
   python3 -c 'import datetime, json, sys
 at = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=int(h))).strftime("%Y-%m-%dT%H:%M:%SZ")
 out = []
 for a in sys.argv[1:]:
     name, h = a.split("=")
-    never = h.startswith("never:")
+    never, active = h.startswith("never:"), h.startswith("active:")
     out.append({"metadata": {"namespace": "identity", "name": name, "creationTimestamp": at(h[6:] if never else 9999)},
-                "status": {} if never else {"lastSuccessfulTime": at(h)}})
+                "status": {} if never else {"lastSuccessfulTime": at(h.split(":")[-1]), **({"active": [{}]} if active else {})}})
 print(json.dumps({"items": out}))' "$@" >"$FAKE/cronjobs.json"
 }
 hourly() { rm -f "$tmp/home/backups-checked"; run env; }
 opened() { grep '^POST /repos/o/r/issues ' "$FAKE/api.log" | grep -oE '"title": "[^"]*"' | cut -d'"' -f4 | tr '\n' ';'; }
-cronjobs a-backup=20 b-backup=never:5; hourly; fresh="$?$(calls)"
+cronjobs a-backup=20 b-backup=never:5 c-backup=active:50; hourly; fresh="$?$(calls)"
 cronjobs a-backup=31 b-backup=never:40 c-backup=2; hourly; first="$?$(opened)"
-grep -q 'succeeded for 31h.*Inspect: identity.*describe b-1' "$FAKE/api.log" && told=1 || told=0
+grep -q 'succeeded for 31h.*logs -l app=a-backup' "$FAKE/api.log" && told=1 || told=0
 hourly; again="$?$(opened)"
 run env; soon="$?$(calls)$(grep -c cronjobs "$FAKE/kubectl.log")"
 [[ "$fresh" == 0 && "$told" == 1 && "$again" == 0 && "$soon" == 00 ]] &&
   [[ "$first" == "0fix: backup identity/a-backup is stale;fix: backup identity/b-backup is stale;" ]] &&
   pass "stale backups -> one issue each, looked at once an hour; fresh ones none" ||
   fail "stale backups -> one issue each" "fresh=$fresh first=$first told=$told again=$again soon=$soon $(tail -3 "$FAKE/out")"
+date -u -d '-2 hours' +%Y-%m-%dT%H:%M:%SZ >"$FAKE/closed-at"; hourly; mended="$?$(opened)"
+date -u -d '-40 hours' +%Y-%m-%dT%H:%M:%SZ >"$FAKE/closed-at"; hourly; still="$?$(opened)"
+rm "$FAKE/closed-at"
+[[ "$mended" == 0 && "$still" == "$first" ]] &&
+  pass "an issue closed today isn't opened again before the next night; one closed long ago is" ||
+  fail "a closed stale-backup issue" "mended=$mended still=$still"
 cronjobs d-backup=99; rm -f "$tmp/home/backups-checked"
 run env VERIFY_TOKEN_FILE=/nonexistent; rc1=$?; [[ -e "$tmp/home/backups-checked" ]] && saved=1 || saved=0
 run env; rc=$?
