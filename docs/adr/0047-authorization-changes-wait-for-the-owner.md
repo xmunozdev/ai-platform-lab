@@ -13,9 +13,9 @@ and leaves every PR that changes `.github/` for the owner to merge. The ruleset 
 a PR with green `check`, `e2e` and `guard`: the portal's and Actions' tokens can't skip it. The owner, and any token acting
 as the owner, can bypass it on a PR. The label counts
 only when its event shows the owner's login and no GitHub App: Claude's token acts as the owner, but through an app.
-It can't tell the owner from
-a personal token of theirs: Actions' `PIN_TOKEN` (a same-repository PR's workflow can read it), the VM's verify token and a `gh`
-login would count, so agents get none of them.
+It can't tell the owner from a personal token of theirs. Three exist, and agents get none of them: Actions' `PIN_TOKEN`
+(a same-repository PR's workflow can read it unless it exists only in GitHub environment `pin`, restricted to `main`), the VM's verify token (Issues write, so it could label a PR;
+it runs only `main`'s code) and a `gh` login on the owner's laptop.
 Rejected: detecting RBAC changes by content (rules miss intent).
 
 **Consequences:** a new tool, role or hosted agent waits for the owner, from the hub portal too. NetworkPolicies in other

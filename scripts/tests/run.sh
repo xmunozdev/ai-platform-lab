@@ -482,6 +482,35 @@ done
 printf '      %s\n' "- uses: actions/checkout@$sha # v5.1.0" "  uses: a/b/sub@$sha # v1" "- uses: ./.github/actions/y" "# uses: a/b@v1" >"$cr/$wf"
 crout="$(cr_run "$wf")" && pass "code rules accept an action pinned by SHA" || fail "code rules accept an action pinned by SHA" "$crout"
 
+# PIN_TOKEN: only a job in environment pin reads it, however the expression is spelled.
+# shellcheck disable=SC2016 # a GitHub expression, not for this shell
+pin_wf() { # <environment line> <expression>
+  printf 'on: push\njobs:\n  push:\n    runs-on: x\n%s    steps:\n      - run: x\n        env: {T: "${{ %s }}"}\n' "$1" "$2" >"$cr/$wf"
+}
+for good in $'    environment: pin\n' $'    environment: {name: pin}\n'; do
+  pin_wf "$good" secrets.PIN_TOKEN
+  crout="$(cr_run "$wf")" && pass "code rules accept PIN_TOKEN with ${good:4:-1}" || fail "code rules accept PIN_TOKEN with ${good:4:-1}" "$crout"
+done
+for bad in secrets.PIN_TOKEN "secrets['pin_token']" "toJSON (secrets)" "secrets[matrix.name]" "secrets.*"; do
+  for env in "" $'    environment: vm\n'; do
+    pin_wf "$env" "$bad"
+    crout="$(cr_run "$wf")" || true
+    grep -q "in job push without" <<<"$crout" && pass "code rules reject $bad with '${env:4:15}'" || fail "code rules reject $bad with '${env:4:15}'" "$crout"
+  done
+done
+# shellcheck disable=SC2016 # a GitHub expression, not for this shell
+printf 'on: push\nenv: {T: "${{ secrets.PIN_TOKEN }}"}\njobs: {push: {environment: pin}}\n' >"$cr/$wf"
+crout="$(cr_run "$wf")" || true
+grep -q "outside its jobs without" <<<"$crout" && pass "code rules reject PIN_TOKEN for a whole workflow" || fail "code rules reject PIN_TOKEN for a whole workflow" "$crout"
+printf 'on: push\njobs: {call: {uses: ./.github/workflows/y.yml, secrets: inherit}}\n' >"$cr/$wf"
+crout="$(cr_run "$wf")" || true
+grep -q "in job call without" <<<"$crout" && pass "code rules reject secrets: inherit" || fail "code rules reject secrets: inherit" "$crout"
+for other in secrets.PIN_TOKEN_2 "secrets['DEPLOY_HOST'] || '22'"; do
+  pin_wf "" "$other"
+  crout="$(cr_run "$wf")" && pass "code rules accept $other in any job" || fail "code rules accept $other in any job" "$crout"
+done
+rm "$cr/$wf"
+
 # Skills: name, description and size. At the limits passes; one past each fails with its reason.
 skill_of() { # <description length> <body lines> [front matter line to drop]
   mkdir -p "$cr/.claude/skills/s"

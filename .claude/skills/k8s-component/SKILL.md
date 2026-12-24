@@ -89,7 +89,7 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 ## Our images
 
 - `ghcr.io/xmunozdev/<name>:<tag>@<digest>`, pinned in the component's manifests. Workflow `<name>-image` pushes the tag from `main`,
-  never over an existing one, then opens the PR that pins the digest (repo Secret `PIN_TOKEN`; without it, pin by hand from the job summary).
+  never over an existing one, then opens the PR that pins the digest (Secret `PIN_TOKEN`: its job names GitHub environment `pin`; without the Secret, pin by hand from the job summary).
 - Changing what the image holds (`app/`, baked-in data; hub-portal's holds `platform/catalog/*.py`): bump the tag and drop the digest, or the VM keeps the old image.
 - Automerge's merges start no `push` workflow, so it dispatches the image workflow: change both path lists together. A lost
   dispatch: run the workflow on `main` by hand, no new tag.
