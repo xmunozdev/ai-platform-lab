@@ -11,11 +11,17 @@ image:
   tag: 0.163.2
 command:
   name: otelcol-k8s
-# No presets and no ClusterRole: the collector needs no Kubernetes API access.
+# Two reads on the kubelet: pods' use (nodes/stats) and their specs (nodes/pods), for the limits; a
+# spec shows a pod's plain environment values, and Secrets by name only. Nothing at the API server: no pods, no Secrets. Not nodes/proxy, which runs commands in any pod. The kubelet
+# presets grant more and skip its certificate check, so they stay off.
 clusterRole:
-  create: false
+  create: true
+  rules:
+    - apiGroups: [""]
+      resources: [nodes/stats, nodes/pods]
+      verbs: [get]
 serviceAccount:
-  automountServiceAccountToken: false
+  automountServiceAccountToken: true
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 10001
@@ -41,6 +47,8 @@ ports:
   zipkin: {enabled: false}
 # Secret grafana-cloud-otlp is created by the owner; only its name is here.
 extraEnvs:
+  - name: K8S_NODE_NAME
+    valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
   - name: GRAFANA_OTLP_ENDPOINT
     valueFrom: {secretKeyRef: {name: grafana-cloud-otlp, key: endpoint}}
   - name: GRAFANA_OTLP_USERNAME
@@ -86,11 +94,41 @@ config:
               - source_labels: [__name__]
                 regex: agentgateway_gen_ai_client_token_usage_bucket
                 action: drop
-              # Process memory and tokio runtime internals (~30 series): resource use is read
-              # with `kubectl top`, and node/runtime metrics are out of scope.
+              # Process memory and tokio runtime internals (~30 series): receiver kubeletstats has
+              # every container's memory and CPU.
               - source_labels: [__name__]
                 regex: agentgateway_(process|tokio)_.*
                 action: drop
+    # Each container's memory and CPU, from the kubelet of the node (one node, so one collector
+    # sees every pod). CoreDNS resolves the node's name, which its certificate carries; k3s signs that
+    # with the CA in the pod's service account, the receiver's default. Five metrics per container.
+    kubeletstats:
+      auth_type: serviceAccount
+      endpoint: https://${env:K8S_NODE_NAME}:10250
+      collection_interval: 30s
+      metric_groups: [container]
+      resource_attributes:
+        k8s.namespace.name: {enabled: true}
+        k8s.pod.name: {enabled: true}
+        k8s.container.name: {enabled: true}
+        container.id: {enabled: false}
+        k8s.pod.uid: {enabled: false}
+      metrics:
+        # What the out-of-memory killer counts. The limit isn't a metric: usage ÷ share of the limit
+        # gives it, because the receiver computes that share from usage, page cache included.
+        container.memory.working_set: {enabled: true}
+        container.memory.usage: {enabled: true}
+        k8s.container.memory_limit_utilization: {enabled: true}
+        container.cpu.usage: {enabled: true}
+        k8s.container.cpu_limit_utilization: {enabled: true}
+        container.cpu.time: {enabled: false}
+        container.filesystem.available: {enabled: false}
+        container.filesystem.capacity: {enabled: false}
+        container.filesystem.usage: {enabled: false}
+        container.memory.available: {enabled: false}
+        container.memory.major_page_faults: {enabled: false}
+        container.memory.page_faults: {enabled: false}
+        container.memory.rss: {enabled: false}
   processors:
     # Explicit MiB, not percentages: those depend on cgroup detection (k3d in cloud sessions is
     # cgroup v1). 100 of the 128Mi limit; above limit - spike the collector starts refusing data.
@@ -121,5 +159,10 @@ config:
         exporters: [otlp_http/grafana]
       metrics:
         receivers: [otlp, prometheus]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_http/grafana]
+      # Apart from the others, so e2e can export it elsewhere.
+      metrics/pods:
+        receivers: [kubeletstats]
         processors: [memory_limiter, batch]
         exporters: [otlp_http/grafana]

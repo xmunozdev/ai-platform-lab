@@ -27,7 +27,7 @@ python3 scripts/lib/code_rules.py || fail "code rules (scripts/lib/code_rules.py
 step "a slice reads another only through contracts"
 python3 scripts/lib/slice_rules.py || fail "slice rules (scripts/lib/slice_rules.py)"
 
-step "dashboards query only fields the gateway's access log emits"
+step "dashboards query only what the gateway's access log and the collector send"
 python3 scripts/lib/dashboard_fields.py || fail "dashboard fields (scripts/lib/dashboard_fields.py)"
 
 step "tooling self-tests"

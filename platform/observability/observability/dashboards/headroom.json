@@ -1,0 +1,429 @@
+{
+  "title": "Headroom",
+  "uid": "lab-headroom",
+  "tags": [
+    "lab",
+    "resources"
+  ],
+  "editable": true,
+  "description": "What each container uses against its limits, from the kubelet through the OTel collector. The VM has 8 GB; the OS and k3s take about 1.5 GB of it and are not in these numbers.",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "datasource",
+        "label": "Metrics",
+        "query": "prometheus",
+        "current": {}
+      },
+      {
+        "type": "textbox",
+        "name": "namespace",
+        "label": "Namespace",
+        "query": ".*",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "description": "Regex, whole value."
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "gauge",
+      "title": "Sum of 7-day peaks, of the VM's 8 GB",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "description": "The worst case: every container at its peak at once, jobs included, one pod per workload. Orange above 5 GiB: with 1.5 GB for the OS and k3s, less than 1.5 GB is left.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "max": 8589934592,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 5368709120
+              },
+              {
+                "color": "red",
+                "value": 6979321856.0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(max_over_time(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")))",
+          "instant": true,
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Used now",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      },
+      "description": "Working sets of all running containers. A pod that just ended counts for about 5 more minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"})",
+          "instant": true,
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Limits of what runs now",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "description": "What the running containers that have a memory limit may use in all. A pod that just ended counts for about 5 more minutes.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(container_memory_usage_bytes{k8s_namespace_name=~\"$namespace\"} / k8s_container_memory_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"})",
+          "instant": true,
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Memory over time: the ten largest",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "description": "Working set per container.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(10, max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}, \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")))",
+          "range": true,
+          "legendFormat": "{{k8s_namespace_name}}/{{workload}} {{k8s_container_name}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Each container: use against its limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 16,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "description": "Memory is the working set (what the out-of-memory killer counts), CPU is in cores. Peaks cover 7 days whatever the time range, and pods replaced meanwhile. A sample every 30 s: a shorter spike or job can be missing. Panel menu → Inspect → Data → Download CSV exports it.",
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Now"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Peak 7 d"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Peak ÷ limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "transparent",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.95
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU peak 7 d"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Peak ÷ limit",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "k8s_namespace_name": "Namespace",
+              "workload": "Workload",
+              "k8s_container_name": "Container",
+              "Value #A": "Now",
+              "Value #B": "Peak 7 d",
+              "Value #C": "Limit",
+              "Value #D": "Peak ÷ limit",
+              "Value #E": "CPU peak 7 d",
+              "Value #F": "CPU limit"
+            },
+            "indexByName": {
+              "k8s_namespace_name": 0,
+              "workload": 1,
+              "k8s_container_name": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Value #F": 8
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}, \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\"))",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(max_over_time(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\"))",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "(max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(container_memory_usage_bytes{k8s_namespace_name=~\"$namespace\"} / k8s_container_memory_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}, \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")) or max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(last_over_time(container_memory_usage_bytes{k8s_namespace_name=~\"$namespace\"}[7d]) / last_over_time(k8s_container_memory_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")))",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(max_over_time(container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")) / (max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(container_memory_usage_bytes{k8s_namespace_name=~\"$namespace\"} / k8s_container_memory_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}, \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")) or max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(last_over_time(container_memory_usage_bytes{k8s_namespace_name=~\"$namespace\"}[7d]) / last_over_time(k8s_container_memory_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")))",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(max_over_time(container_cpu_usage{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\"))",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "(max by (k8s_namespace_name, workload, k8s_container_name) (label_replace((container_cpu_usage{k8s_namespace_name=~\"$namespace\"} > 0) / k8s_container_cpu_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}, \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")) or max by (k8s_namespace_name, workload, k8s_container_name) (label_replace(max_over_time(container_cpu_usage{k8s_namespace_name=~\"$namespace\"}[7d]) / max_over_time(k8s_container_cpu_limit_utilization_ratio{k8s_namespace_name=~\"$namespace\"}[7d]), \"workload\", \"$1\", \"k8s_pod_name\", \"(.+?)(-([bcdfghjklmnpqrstvwxz2456789]{6,10}|[0-9]{8})-[bcdfghjklmnpqrstvwxz2456789]{5}|-[0-9]+|-[bcdfghjklmnpqrstvwxz2456789]{5})?\")))",
+          "instant": true,
+          "format": "table"
+        }
+      ]
+    }
+  ]
+}

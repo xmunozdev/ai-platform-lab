@@ -9,6 +9,7 @@
 #   NetworkPolicies can't match hostnames (ADR 0012);
 # - egress: the agentgateway proxy's metrics port 15020 in platform, for the Prometheus scrape
 #. The proxy's own ingress admits the collector on 15020 only (platform/ai-gateway/agentgateway).
+# - egress: the kubelet's port 10250, for pods' memory and CPU (policy otel-collector-kubelet).
 # Self-metrics (8888) get no rule: smoke reads them through the API server, i.e. from the node.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -38,6 +39,19 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform}}
           podSelector: {matchLabels: {gateway.networking.k8s.io/gateway-name: lab-gateway}}
       ports: [{port: 15020, protocol: TCP}]
+---
+# The kubelet, at the node's own address. That address differs between k3d and the VM and may be
+# public, hence 0.0.0.0/0 on this port only; the collector verifies the certificate (the cluster's CA) and the node's name.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: otel-collector-kubelet, namespace: observability}
+spec:
+  podSelector:
+    matchLabels: {lab.ai/otel-collector: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 10250, protocol: TCP}]
 ---
 # OTel clients in platform: pods labelled lab.ai/otel-client=true may send OTLP to the collector.
 apiVersion: networking.k8s.io/v1
