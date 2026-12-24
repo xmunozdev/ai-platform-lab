@@ -22,7 +22,7 @@
 // github: the GitHub MCP stand-in on /mcp/ (the github target, flux/e2e). 401 unless
 // Authorization is "Bearer ghu-e2e-fake-<login>", the token platform/identity/keycloak's GitHub stand-in
 // issues; tools/call answers "mock github <tool> as <login>: …", so a smoke sees whose token
-// arrived (create_pull_request: "opened PR 8 from <head> into <base>"). Like the real server it
+// arrived (create_pull_request: "opened PR 8 from <head> into <base>"; get_me: {"login"} as JSON). Like the real server it
 // also offers merge_pull_request and delete_file, which the allowlist must hide. Every tools/call
 // is counted as calls "github:<tool>" (GET /calls). A request still carrying header
 // x-github-token counts as leaks "github".
@@ -130,6 +130,9 @@ function github(r) {
       if (p.name === 'create_pull_request') {
         return result(r, req.id, {content: [{type: 'text', text: 'mock github create_pull_request as ' + m[1] +
           ': opened PR 8 from ' + a.head + ' into ' + a.base}], isError: false});
+      }
+      if (p.name === 'get_me') {  // like the real server's: the account as JSON
+        return result(r, req.id, {content: [{type: 'text', text: JSON.stringify({login: m[1]})}], isError: false});
       }
       var prs = [{number: 7, title: 'Fix flaky test', state: 'open', user: {login: m[1]}}];
       return result(r, req.id, {content: [{type: 'text', text: 'mock github ' + p.name + ' as ' + m[1] + ': ' +

@@ -32,6 +32,30 @@ guarded_paths() { paths_in "$AUTOMATION|$AUTHORIZATION"; }
 # (.github/workflows/ci.yml); any other PR deploys without smoke.
 authorization_paths() { paths_in "$AUTHORIZATION"; }
 
+# Whether the owner set the PR's `human-approved` label: `true`, or why it doesn't count. The PR's issue
+# events on stdin, one JSON object each. A label Claude or another GitHub App adds carries the owner's
+# login too, but names the app; an event without that field doesn't count.
+owner_approved() { # <owner's login>
+  jq -rs --arg owner "$1" '
+    map(select((.event == "labeled" or .event == "unlabeled") and .label.name == "human-approved")) | sort_by(.id) | last
+    | if .event != "labeled" then "no event shows who set it"
+      elif has("performed_via_github_app") | not then "its event does not say whether an app set it"
+      elif .performed_via_github_app != null then "set through the app \(.performed_via_github_app.slug // "?"), not by the owner"
+      elif .actor.login != $owner then "set by \(.actor.login // "?"), not by the owner"
+      else true end' 2>/dev/null || echo "its events can't be read"
+}
+
+# The same for a PR of this repository, read from GitHub. A new event can take seconds to show.
+owner_approval() { # <PR number>
+  local try events answer
+  for try in 1 2 3; do
+    events="$(gh api "repos/$GITHUB_REPOSITORY/issues/$1/events?per_page=100" --paginate --jq '.[]')" || events=unreadable
+    answer="$(owner_approved "${GITHUB_REPOSITORY%%/*}" <<<"$events")"
+    [[ "$answer" == true || "$answer" == set\ * || "$try" == 3 ]] || { sleep 5; continue; }
+    echo "$answer"; return
+  done
+}
+
 paths_in() { # <regex>
   LC_ALL=C grep -E "^\"?($1)" |
     LC_ALL=C sed -E "\\#^\"?tenants/[^/]+/agents/inventory\.yaml\"?\$#d; /^platform\/delivery\/flux\//b; \\#/(flux|manifests)/(.*/)?flux/e2e/#b; /policy-exemptions$/b; \\#^$COMPONENT/flux/e2e/#d" || true

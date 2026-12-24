@@ -39,6 +39,10 @@ LINK_ANSWER = os.environ.get("LINK_ANSWER", f"Link {LINKED_ACCOUNT} in your Keyc
 BROKER_URL = TOKEN_URL.replace("/protocol/openid-connect/token", f"/broker/{LINKED_ACCOUNT}/token")
 MAX_BODY = 1 << 20
 TAINTS = {"untrusted", "private"}  # a run that has read both kinds loses its egress tools
+# What an argument of the catalog's `ownWhen` must look like. A branch (or tag) is no pull request's ref and no commit:
+# those can hold a stranger's code in anyone's repository.
+OWN_FORMS = {"branch": re.compile(r"(?!/|(?i:refs/)?(?i:pull/))(?!(?i:refs)/(?!heads/|tags/))(?![0-9a-fA-F]{7,}$)[^\s?#%]+"),
+             "name": re.compile(r"(?!\.+$)[A-Za-z0-9._-]+")}
 LOCKED = ("this run has read both untrusted content and private data, so its write and web tools are off "
           "until a new question")
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
@@ -75,7 +79,7 @@ def load_catalog(path):
     with open(path) as f:
         c = json.load(f)
     return c["prompt"], list(c["tools"]), {k: list(v) for k, v in c["servers"].items()}, dict(c.get("agents", {})), \
-        {k: set(v) for k, v in c["flow"].items()}
+        {k: set(v) for k, v in c["flow"].items()}, dict(c.get("ownWhen", {}))
 
 
 def claims(token):
@@ -296,6 +300,34 @@ def ask_agent(token, agent, args, post=http, reads=()):
     return answer
 
 
+def login_of(mcp, whoami):
+    """The linked account's login, from the catalog's `whoami` ([tool, field of its JSON result]); "" if unknown."""
+    try:
+        found = json.loads(mcp.call(whoami[0], {}))
+    except (Upstream, ValueError):
+        return ""
+    login = found.get(whoami[1]) if isinstance(found, dict) else None
+    return login if isinstance(login, str) else ""
+
+
+def reads_own(rule, args, login):
+    """Whether a call reads only what the user owns (the catalog's `ownWhen`): each argument is one the rule
+    names and is as it says. login(): the user's, asked for last."""
+    given = {k: v for k, v in args.items() if v not in (None, "")}
+    owners = [given.get(k) for k, want in rule["args"].items() if want == "user"]
+    if not all(isinstance(o, str) for o in owners):
+        return False
+    for k, v in given.items():
+        want = rule["args"].get(k)
+        form = OWN_FORMS.get(want)
+        if want not in ("user", "any") and not (form and isinstance(v, str) and form.fullmatch(v)):
+            return False
+        if isinstance(v, str) and ".." in urllib.parse.unquote(v).split("/"):  # a path out of the repository
+            return False
+    me = login().lower()
+    return bool(me) and all(o.lower() == me for o in owners)
+
+
 def switched_off(agent_tools, servers):
     """The tools of the MCP servers a request switches off (`agent_tools: {"<server>": false}`).
     Only false counts: true, unknown servers and other shapes change nothing, so a request never
@@ -310,7 +342,7 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
     succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
     streamed answer's progress; name as in TOOLS_HEADER)."""
-    prompt, allowed, servers, sub, flow = catalog
+    prompt, allowed, servers, sub, flow, own = catalog
     off = switched_off(agent_tools, servers)
     allowed = [t for t in allowed if t not in off]
     asked = {tool: agent for agent, tool in sub.items() if tool not in off}
@@ -327,6 +359,13 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     convo, calls, usage = conversation(messages, prompt), [], {}
     reads = {r for r in agent_reads if r in TAINTS} if isinstance(agent_reads, list) and all(isinstance(r, str) for r in agent_reads) else set()
     egress = {n for n in names if "egress" in flow[n]}
+    logins = {}  # the user's login per whoami tool, once known
+
+    def login(whoami):
+        if not logins.get(whoami[0]):
+            logins[whoami[0]] = login_of(mcp, whoami)
+        return logins[whoami[0]]
+
     stopped = []  # egress tools refused in this run
     said = lambda text: text + (f"\n\nNot done ({', '.join(dict.fromkeys(stopped))}): {LOCKED}." if stopped else "")
     while True:
@@ -363,7 +402,9 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
                 result = ask_agent(token, asked[fn["name"]], args, post, reads) if sub_agent else mcp.call(fn["name"], args)
                 before = reads >= TAINTS
                 if not (sub_agent and result == NOT_AVAILABLE):  # refused: the callee ran nothing
-                    reads |= flow[fn["name"]] & TAINTS
+                    rule = own.get(fn["name"])
+                    mine = rule and reads_own(rule, args, lambda: login(rule["whoami"]))
+                    reads |= flow[fn["name"]] & TAINTS - ({"untrusted"} if mine else set())
                 if reads >= TAINTS and not before and egress:
                     result += f"\n\n[Platform notice: {LOCKED}. Tell the user if they asked for one.]"
             calls.append(name)

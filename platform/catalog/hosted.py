@@ -124,6 +124,18 @@ def flows(root, name):
     return {**out, **{tool: sorted({x for f in flows(root, c).values() for x in f}) for c, tool in callees(root, name).items()}}
 
 
+def own_reads(root, name):
+    """{tool: its ownWhen, and the tool and field that name the user} of the agent's MCP tools (ADR 0048)."""
+    out = {}
+    for s in agent_servers(root, name):
+        whoami = [[t["name"], t["whoami"]] for t in s["tools"] if "whoami" in t]
+        for t in s["tools"]:
+            if name in t["agents"] and "ownWhen" in t and not any(name in x["agents"] for x in s["tools"] if "whoami" in x):
+                raise mcp.CatalogError(f"{mcp.AGENTS}/{name}.yaml: tool {t['name']} needs {whoami[0][0]} too: without it the agent can't know what is the user's own (ADR 0048)")
+        out.update({t["name"]: {"args": dict(mcp.own_args(t["ownWhen"])), "whoami": whoami[0]} for t in s["tools"] if name in t["agents"] and "ownWhen" in t})
+    return out
+
+
 def catalog(root, name):
     servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in agent_servers(root, name)}
     sub = callees(root, name)
@@ -131,7 +143,7 @@ def catalog(root, name):
                        "prompt": chat_prompt.prompt(name, root),
                        "tools": [t for v in servers.values() for t in v],
                        "servers": {**servers, **{c: [t] for c, t in sub.items()}}, "agents": sub,
-                       "flow": flows(root, name)},
+                       "flow": flows(root, name), "ownWhen": own_reads(root, name)},
                       indent=2, ensure_ascii=False) + "\n"
 
 

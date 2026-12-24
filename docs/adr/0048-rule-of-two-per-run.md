@@ -11,8 +11,10 @@ rejects a tool without it. After an untrusted and a private result the model is 
 one is refused before `/mcp`. A sub-agent has the union of its tools' flags and starts from its caller's reads; so does a workflow's agent step.
 Rejected: a rule at the gateway (it sees calls, not runs); a classifier (can itself be injected).
 
-**Consequences:** "research, read my repo, open a PR" takes two questions. GitHub counts as private only, so a
-planted issue is not covered. State is per run: an earlier answer in the chat is not counted. The answer
+**Consequences:** "research, read my repo, open a PR" takes two questions. Anyone can write on GitHub, so issues, pull
+requests, searches and other people's files are untrusted and private at once: "fix issue 12 and open a PR" takes two questions
+too. A file in the user's own repository at a branch is private only (`ownWhen`), else the agent could never open a PR; a fork's or a
+merged stranger's code there is not covered, nor is a repository since transferred, if GitHub redirects its old name. State is per run: an earlier answer in the chat is not counted. The answer
 itself stays a way out: a link in it can carry data if the user opens it or the chat loads it as an image. Lifting the
 restriction by approval is a later phase.
 

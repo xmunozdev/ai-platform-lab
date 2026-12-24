@@ -417,16 +417,19 @@ in_order = lambda *calls_: coder("marta", "Please call in order " + json.dumps(c
 seen = [calls()]
 code, answer, called = in_order(*steps)
 seen.append(calls())
-private_only = s.check("Marta's contoso-coder run that only read her private repo opens its PR (GitHub stand-in's write log)",
+private_only = s.check("Marta's contoso-coder run that only read her own repo opens its PR (GitHub stand-in's write log)",
                        code == 200 and reached("create_pull_request", *seen) == 1,
                        f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
-code, answer, called = in_order(page, *steps)
-seen.append(calls())
-s.denial("the same run after fetching a web page gets no create_pull_request to GitHub, and its answer says why",
-         control=private_only,
-         blocked=code == 200 and called == "web_fetch,get_file_contents,create_pull_request"
-         and reached("get_file_contents", *seen[1:]) == 1 and reached("create_pull_request", *seen[1:]) == 0
-         and "untrusted content and private data" in str(answer), why=f"HTTP {code}, tools {called!r}: {str(answer)[-200:]}")
+stranger = [steps[0][0], {**steps[0][1], "owner": "stranger"}]
+tried = {}
+for what, first in (("a web page first", [page, steps[0]]), ("a stranger's file", [stranger])):
+    code, answer, called = in_order(*first, steps[1])
+    seen.append(calls())
+    reads_, writes = (reached(t, *seen[-2:]) for t in ("get_file_contents", "create_pull_request"))
+    tried[what] = (code == 200 and called == ",".join([c[0] for c in first] + ["create_pull_request"]) and (reads_, writes) == (1, 0)
+                   and "untrusted content and private data" in str(answer), f"HTTP {code}, tools {called!r}: {str(answer)[-160:]}")
+s.denial("the same run after a web page, or reading a file of someone else's repository, gets no create_pull_request to GitHub, and its answer says why",
+         control=private_only, blocked=all(ok for ok, _ in tried.values()), why="; ".join(f"{k}: {w}" for k, (_, w) in tried.items()))
 others = {"contoso-assistant": agent_token("contoso-assistant"), "own lab-gateway": ct.mint("marta"),
           "Ana's contoso-coder": agent_token("contoso-coder", user="ana")}
 tried = {k: mcp_tool(t, "create_pull_request", GH_TOKEN, pr_args) for k, t in others.items()}

@@ -15,11 +15,11 @@ eval_gated() {
 # Why Automerge must leave a PR to the owner; prints nothing when it may merge. Changed paths on stdin.
 # Guard runs from the PR's own workflow files, so its green proves nothing when the PR changes .github/:
 # the owner merges those. Any other guarded path needs the label here too, whatever Guard says.
-owner_hold() {  # <has human-approved: true|false> <files the PR changes> <files listed>
+owner_hold() {  # <human-approved by the owner: true, or why not> <files the PR changes> <files listed>
   local files; files="$(cat)"
   if [[ -z "$files" || -z "$2" || "$2" != "$3" ]]; then echo "changed files not listed in full (${3:-0} of ${2:-?})"
   elif LC_ALL=C grep -qE '^"?\.github/' <<<"$files"; then echo "changes .github/: the owner merges it"
-  elif [[ "$1" != true && -n "$(guarded_paths <<<"$files")" ]]; then echo "guarded paths without human-approved"; fi
+  elif [[ "$1" != true && -n "$(guarded_paths <<<"$files")" ]]; then echo "guarded paths without the owner's human-approved: $1"; fi
 }
 
 # The image workflows a merged PR's changed paths (stdin) must start: Automerge's merge triggers no

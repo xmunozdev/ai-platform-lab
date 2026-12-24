@@ -52,9 +52,9 @@ WORKFLOW_CLIENT = "workflows"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "flow", "afterApproval"}
+TOOL_KEYS = {"name", "access", "flow", "ownWhen", "whoami", "afterApproval"}
 FLOWS = {"untrusted", "private", "egress"}  # what a call does to a hosted agent's run (ADR 0048)
-PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
+PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow", "ownWhen", "whoami"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -210,6 +210,17 @@ def load(path, root=ROOT):
             raise err("flow: a write tool is egress (ADR 0048)", n)
         if t.get("access") == "read" and not {"untrusted", "private"} & set(flow):
             raise err("flow: a read tool's result is untrusted, private or both (ADR 0048)", n)
+        if "whoami" in t and (t["access"] != "read" or not isinstance(t["whoami"], str) or not t["whoami"]):
+            raise err("whoami: the field of a read tool's result that holds the user's login", n)
+        if "ownWhen" in t:
+            own = t["ownWhen"]
+            if t["access"] != "read" or not {"untrusted", "private"} <= set(flow):
+                raise err("ownWhen: only on a read tool whose flow is untrusted and private (ADR 0048)", n)
+            args = own_args(own) if isinstance(own, dict) and set(own) <= {"user", "name", "branch", "any"} and own.get("user") else []
+            if not args or not all(isinstance(a, str) for a, _ in args) or len(dict(args)) != len(args):
+                raise err("ownWhen: want {user: <argument>, name: <argument>, branch: <argument>, any: [<arguments>]}, user required, each argument once (ADR 0048)", n)
+            if sum(isinstance(x, dict) and "whoami" in x for x in s["tools"]) != 1:
+                raise err("ownWhen: one tool of the server needs whoami (ADR 0048)", n)
     return s
 
 
@@ -263,6 +274,12 @@ def grant_roles(servers, roles):
             uniq = lambda k: list(dict.fromkeys(x for n in by for x in roles[n][k]))
             t["by"], t["groups"], t["realm"] = by, uniq("groups"), uniq("realmRoles")
             t["roles"] = t["groups"] + t["realm"]
+
+
+def own_args(own):
+    """[(argument, what it must be: user, name, branch or any)] of a tool's `ownWhen`."""
+    rest = own.get("any", [])
+    return [(own[k], k) for k in ("user", "name", "branch") if k in own] + [(a, "any") for a in (rest if isinstance(rest, list) else [None])]
 
 
 def after_approval(t):
