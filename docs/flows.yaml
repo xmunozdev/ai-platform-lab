@@ -55,7 +55,7 @@ flows:
       identity/keycloak-realm-contoso, node, platform/agentgateway, platform/lab-gateway, platform/public-gateway,
       portal/hub-portal, tools/contoso-hr]
   identity/keycloak-postgres:
-    5432: [identity/keycloak]
+    5432: [identity/keycloak, identity/keycloak-backup, identity/keycloak-restore]
   internet:
     22: [flux-system/source-controller]
     80: [cert-manager/cert-manager, tools/web-search]

@@ -3,7 +3,7 @@
 swaps them only for contoso-hr through lab-gateway-exchange; the admin console and realm master
 live on the public host (public-gateway proves the path, TOTP and lockout), and the NodePort answers
 on the node's loopback only; only labelled clients reach Keycloak and only Keycloak
-reaches Postgres; no secret leaks into a log; the realm survives Postgres and Keycloak restarts;
+reaches Postgres; no secret leaks into a log; the nightly backup's copies are read by its own user alone and scripts/restore.sh brings a deleted user back; the realm survives Postgres and Keycloak restarts;
 realm contoso drifted live (a client deleted, lab-cli's redirect URIs and scope changed) is put
 back as in Git by Job keycloak-realm-contoso, which leaves Marta's user and password alone.
 Secrets stay in a probe's env; values never reach this script's output."""
@@ -176,8 +176,49 @@ s.check(f"Job {JOB}'s log holds no token, no client secret and not the admin pas
         logs and admin_pw and boot_cs and admin_pw not in logs and boot_cs not in logs and "access_token" not in logs
         and "Bearer" not in logs,
         "empty log" if not logs else "leak")
+
+# ---------------------------------------------------------------- nightly backup
+def backup(tag):
+    """Runs CronJob keycloak-backup now: (it completed, its log)."""
+    job = "smoke-backup-" + tag
+    drop = lambda: s.k("-n", I, "delete", "job", job, "--ignore-not-found", "--wait=true", timeout=90)
+    drop()
+    s.on_exit(drop)
+    s.k("-n", I, "create", "job", job, "--from=cronjob/keycloak-backup")
+    ok = s.k("-n", I, "wait", "job/" + job, "--for=condition=complete", "--timeout=120s", timeout=150)[0] == 0
+    return ok, s.out("-n", I, "logs", "job/" + job, "--tail=-1")
+
+
+saved, blog = backup("core")
+owner, other = (s.probe(I, "smoke-backup-" + n, {"role": "other"}, uid=u, claim="keycloak-backup") for n, u in (("owner", 70), ("other", 65534)))
+s.ready(owner, other, settle=False)
+READ = "for f in $(find /claim -name '*.dump'); do head -c 5 $f; done"
+copies = s.sh(owner, READ)[1]
+copied = s.check("the nightly backup job saves a copy of Keycloak's database on a volume of its own",
+                 saved and "PGDMP" in copies, f"completed {saved}: {blog[-200:]}; read {copies[-80:]!r}")
+got = s.sh(other, READ + "; cat /claim/keycloak/* | head -c 5")[1]
+s.denial("another user mounting the same volume reads no copy", control=copied, blocked="PGDMP" not in got and "denied" in got, why=got[-160:])
 s.flux_ready()
 s.core_ends()
+
+# ---------------------------------------------------------------- restore
+RESTORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "scripts", "restore.sh")
+KEEPER = {"username": "smoke-restore", "enabled": True}
+kept = lambda: [u["id"] for u in ct.adm("GET", "/users?exact=true&username=smoke-restore") or []]
+drop_kept = lambda: [ct.adm("DELETE", "/users/" + u) for u in kept()]
+drop_kept()
+s.on_exit(drop_kept)
+made = ct.admin("POST", "/contoso/users", KEEPER)[0] == 201
+saved, blog = backup("full")
+drop_kept()
+gone = made and saved and not kept()
+rc, rlog = s.run([RESTORE, "keycloak"], timeout=900)
+back = wait_until(kept, 120, step=5) if gone else []
+s.check("a user deleted after the backup is back after scripts/restore.sh keycloak", gone and rc == 0 and bool(back),
+        f"made {made}, saved {saved}, gone {gone}, restore exit {rc}: {rlog[-300:]}")
+rc, rlog = s.run([RESTORE, "keycloak", "no-such-copy"], timeout=900)
+s.denial("restoring a copy that doesn't exist fails, and Keycloak comes back with its data", control=bool(back),
+         blocked=rc != 0 and "no copy" in rlog and bool(wait_until(kept, 420, step=5)), why=f"exit {rc}: {rlog[-300:]}")
 
 # ---------------------------------------------------------------- restart test (last)
 def persist(method, body=None):

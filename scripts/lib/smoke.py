@@ -149,8 +149,9 @@ class Smoke:
 
     # ------------------------------------------------------------ probe pods
     def probe(self, ns, name, labels=None, image=BUSYBOX, cmd=("sleep", "1800"), env=None,
-              host_network=False, pod_security=None, mem="32Mi", uid=65534):
-        """Starts a long-lived, restricted pod; returns "ns/name". labels: dict of the labels under test."""
+              host_network=False, pod_security=None, mem="32Mi", uid=65534, claim=""):
+        """Starts a long-lived, restricted pod; returns "ns/name". labels: dict of the labels under test;
+        claim: a PersistentVolumeClaim to mount read-only at /claim."""
         lab = {self.label.split("=")[0]: self.label.split("=")[1], **(labels or {})}
         c = {"name": "c", "image": image, "command": list(cmd),
              "resources": {"requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"cpu": "100m", "memory": mem}},
@@ -162,6 +163,9 @@ class Smoke:
                "spec": {"terminationGracePeriodSeconds": 1, "automountServiceAccountToken": False,
                         "hostNetwork": host_network, "restartPolicy": "Never",
                         "securityContext": pod_security or {}, "containers": [c]}}
+        if claim:
+            c["volumeMounts"] = [{"name": "claim", "mountPath": "/claim", "readOnly": True}]
+            pod["spec"]["volumes"] = [{"name": "claim", "persistentVolumeClaim": {"claimName": claim}}]
         if not self._probe_ns:
             self._cleanup_probes()  # leftovers of an interrupted run
         self._probe_ns.add(ns)
