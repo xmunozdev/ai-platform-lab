@@ -95,9 +95,9 @@ class RunTests(unittest.TestCase):
         f = Fake()
         workflow.run(catalog, "workflow-team-absences", jwt(["contoso-assistant"]), None, f)
         self.assertEqual((len(f.asked), f.agent_reads), (1, ["private"]))
+        ids = lambda steps: {x for st in steps for x in (ids(st["then"] + st.get("else", [])) if "if" in st else
+                                                         {st["id"]} if "approval" not in st else ())}
         for name, wf in catalog.items():  # every tool or agent step says what it reads
-            ids = lambda steps: {x for st in steps for x in (ids(st["then"] + st.get("else", [])) if "if" in st else
-                                                             {st["id"]} if "approval" not in st else ())}
             self.assertEqual(set(wf["reads"]), ids(wf["steps"]), name)
         f = Fake()  # control: nothing read before the agent step
         self.run_wf(f, {"workflow-team": {**WF["workflow-team"], "reads": {"summary": ["private"]}}})

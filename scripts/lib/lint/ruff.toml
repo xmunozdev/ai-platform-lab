@@ -1,0 +1,7 @@
+# Rules that find mistakes, not style: Pyflakes, syntax errors, flake8-bugbear.
+target-version = "py313" # the app images' Python
+cache-dir = "~/.cache/ai-platform-lab/ruff"
+per-file-target-version = {"clients/**" = "py310"} # the owner's laptop may have an older one
+
+[lint]
+select = ["F", "E9", "B"]

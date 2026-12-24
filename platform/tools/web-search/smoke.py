@@ -8,7 +8,7 @@ it refuses the metadata IP and a redirect to a cluster Service, and the web-sear
 a TCP connection to a private pod IP on :80, its own egress port. The call through /mcp with a user's token, without one, and its trace: platform/ai-gateway/mcp-gateway."""
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
-from smoke import Smoke, jload
+from smoke import Smoke
 
 T = "tools"
 URL = f"http://web-search.{T}.svc.cluster.local:8080/mcp"

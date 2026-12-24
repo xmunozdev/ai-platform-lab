@@ -128,7 +128,7 @@ class Backup(unittest.TestCase):
             for fail_at in range(1, 30):
                 self.clock += 1
                 calls = [0]
-                def broken(path, to):
+                def broken(path, to, calls=calls, fail_at=fail_at):
                     if pathlib.Path(to).is_relative_to(self.src):
                         calls[0] += 1
                         if calls[0] == fail_at:
@@ -138,7 +138,7 @@ class Backup(unittest.TestCase):
                 live_undo = iter(quiet)
                 try:
                     with mock.patch.object(pathlib.Path, "rename", broken), \
-                            mock.patch.object(backup, "undo", lambda *a: self.undone(next(live_undo), rename, a)):
+                            mock.patch.object(backup, "undo", lambda *a, live_undo=live_undo: self.undone(next(live_undo), rename, a)):
                         self.run_("restore")
                 except OSError:
                     backup.undo(self.src, {"cache"})

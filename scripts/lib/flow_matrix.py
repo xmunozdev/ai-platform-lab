@@ -244,7 +244,7 @@ def compute(render_dir, declared, groups):
         if not members:
             problems.append(f"group {group}: {component} renders no pod in {group.split('/')[0]}")
         for i in (0, 1):
-            put = lambda f, n: (*f[:i], n, *f[i + 1:])
+            put = lambda f, n, i=i: (*f[:i], n, *f[i + 1:])
             shared = {f for f in flows if f[i] in members and all(put(f, m) in flows for m in members)}
             flows = flows - shared | {put(f, group) for f in shared}
     return flows, problems

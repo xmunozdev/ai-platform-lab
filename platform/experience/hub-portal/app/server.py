@@ -525,7 +525,7 @@ def main_files(parse, *paths, also=None):
         return None, f"Not on main: {e}."
     except (ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as e:
         return None, f"{', '.join(paths)} on main doesn't parse ({type(e).__name__})."
-    except (OSError, ValueError, KeyError, TypeError) as e:  # urllib errors are OSErrors
+    except OSError as e:  # urllib errors are OSErrors
         forget_token(e)
         return None, f"GitHub request failed ({getattr(e, 'code', type(e).__name__)})."
     try:
@@ -734,7 +734,7 @@ def pr_page(request):
         files = gh_request(f"/repos/{REPO}/pulls/{n}/files?per_page=100", token)
     except urllib.error.HTTPError as e:
         forget_token(e)
-        raise HTTPException(404 if e.code == 404 else 502)
+        raise HTTPException(404 if e.code == 404 else 502) from e
     except (OSError, ValueError, KeyError, TypeError) as e:
         return page(request, "pr.html", pr=None, files=[], checks=CHECKS, repo=REPO,
                     error=f"GitHub request failed ({type(e).__name__}).")
@@ -1035,7 +1035,8 @@ async def workflow_post(request):
     name = one("name")
     trigger = "chat" if one("trigger") != "schedule" else one("cron")
     cols = [f.get(k, []) for k in ("step_id", "step_kind", "step_target", "step_text")]
-    rows = [dict(zip(("id", "kind", "target", "text"), r)) for r in zip(*cols)]
+    # strict=False: a hand-made post with uneven columns loses the incomplete steps.
+    rows = [dict(zip(("id", "kind", "target", "text"), r, strict=True)) for r in zip(*cols, strict=False)]
 
     def make(snap):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))

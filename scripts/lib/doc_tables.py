@@ -91,7 +91,7 @@ def main(render_dir, doc):
         pat = re.compile(rf"(<!-- generated:{name} -->\n).*?(<!-- /generated -->)", re.S)
         if not pat.search(new):
             sys.exit(f"{doc}: no <!-- generated:{name} --> block")
-        new = pat.sub(lambda m: m.group(1) + "\n".join(body) + "\n" + m.group(2), new)
+        new = pat.sub(lambda m, body=body: m.group(1) + "\n".join(body) + "\n" + m.group(2), new)
     if new != old:
         p.write_text(new)
         print(f"{doc}: generated tables were stale; rewrote them, commit the change")

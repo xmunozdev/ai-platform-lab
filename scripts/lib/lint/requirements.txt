@@ -1,0 +1,10 @@
+# Full lock (pip freeze of a clean Python 3.13 venv); installed with --no-deps, so every package is here.
+# Top level: ruff, mypy, types-PyYAML.
+ast_serialize==0.13.1
+librt==0.17.0
+mypy==2.5.0
+mypy_extensions==1.2.0
+pathspec==1.1.1
+ruff==0.17.8
+types-PyYAML==6.0.12.20261223
+typing_extensions==4.16.0

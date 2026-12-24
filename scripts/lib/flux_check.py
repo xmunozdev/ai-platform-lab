@@ -161,12 +161,13 @@ for name, path in substituted:
         env = {"PATH": os.environ.get("PATH", "")} | {n: f"SUBST-{n}-SUBST" for n in names}
         r = subprocess.run(["flux", "envsubst", "--strict"], input=text, env=env, capture_output=True, text=True)
         # $${…} is the documented escape: it becomes a literal ${…}. Any other $$ is mangled.
-        want = VAR.sub(lambda m: env[m.group(1)], text).replace("$${", "${")
+        want = VAR.sub(lambda m, env=env: env[m.group(1)], text).replace("$${", "${")
         ref = f"{o.get('kind')}/{meta.get('name')} (Kustomization {name}, postBuild)"
         if r.returncode:
             err(f"{ref}: flux envsubst --strict failed: {r.stderr.strip()[-200:]}")
         elif r.stdout != want:
-            diff = [f"{a.strip()!r} -> {b.strip()!r}" for a, b in zip(want.splitlines(), r.stdout.splitlines()) if a != b]
+            # strict=False: a substitution may add or drop lines.
+            diff = [f"{a.strip()!r} -> {b.strip()!r}" for a, b in zip(want.splitlines(), r.stdout.splitlines(), strict=False) if a != b]
             err(f"{ref}: substitution changes more than its ${{var}}s (escape literal $ forms as $${{…}}): {diff[:3]}")
 
 for e in errors:

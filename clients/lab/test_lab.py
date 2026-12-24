@@ -417,7 +417,7 @@ class TestCatalogLinks(LabTest):
 
     def test_real_file_and_dir_left_alone(self):
         links = self.links()
-        (agent_src, agent_dst), (skill_src, skill_dst) = links[0], links[len(AGENTS)]
+        (_, agent_dst), (_, skill_dst) = links[0], links[len(AGENTS)]
         agent_dst.parent.mkdir(parents=True)
         agent_dst.write_text("my own agent\n")
         (skill_dst / "SKILL.md").parent.mkdir(parents=True)

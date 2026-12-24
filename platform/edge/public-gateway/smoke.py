@@ -99,7 +99,7 @@ for base in (f"https://{AUTH}", f"https://{CODE}", f"https://{br.lb}", f"http://
     # code.lab: Open WebUI's page for the GET, 405 for the POST (it has no /v1 API).
     want = ((301,), (301,)) if base.startswith("http:") else ((200,), (405,)) if base == f"https://{CODE}" and routed \
         else ((404,), (404,))
-    if any(c not in w for c, w in zip(codes, want)):
+    if any(c not in w for c, w in zip(codes, want, strict=True)):
         wrong[base] = codes
 s.denial("/v1/models and /v1/chat/completions aren't served on auth.lab, code.lab or the bare IP", control=ctl == 401,
          blocked=not wrong, why=str(wrong), control_why=f"lab-gateway's loopback NodePort answered {ctl}, not 401")
