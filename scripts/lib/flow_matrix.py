@@ -10,7 +10,7 @@ A flow is `source pod -> target pod : port`, open when the source's egress and t
 the file's `pods`: other pods a controller creates, and one stand-in per client label. `<ns>/*` is a pod without
 labels: what every pod of the namespace may do, so it isn't repeated per pod. In a namespace without policies it is
 also any pod, with whatever labels an ingress asks for. A flow every pod of a `groups` component has is listed once, under
-the group's name. Outside the cluster: `internet` (no private ranges), `any-ip` and `node` (the VM itself).
+the group's name (its jobs aren't members: each of their flows is listed by name). Outside the cluster: `internet` (no private ranges), `any-ip` and `node` (the VM itself).
 An allow that opens no flow is an error too: its other half is missing, or it names an unknown pod or namespace.
 Not seen: a selector loosened so that it still matches only the pods known here.
 """
@@ -178,7 +178,7 @@ def load(render_dir, declared):
                 continue
             holder = spec["jobTemplate"]["spec"] if o["kind"] == "CronJob" else spec
             meta = o["metadata"] if o["kind"] == "Pod" else holder["template"].get("metadata") or {}
-            add(Pod(name, meta.get("labels") or {}, component))
+            add(Pod(name, meta.get("labels") or {}, None if o["kind"] in ("Job", "CronJob") else component))
     for name, o, component in created:
         add(Pod(name, controller_labels(o, params), component))
     for name, labels in declared.items():

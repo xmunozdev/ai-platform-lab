@@ -110,6 +110,14 @@ class FlowMatrix(unittest.TestCase):
         matrix = {**agents, "flows": {**MATRIX["flows"], "kube-system/kube-dns": {53: ["x/*"], 54: ["x/any-app"]}}}
         rc, out = self.run_check(OBJECTS + [out_all], matrix)
         self.assertEqual(rc, 0, out)
+        # A job is no member: without flows it changes nothing, and one it has must be listed by name.
+        job = {"kind": "CronJob", "metadata": {"name": "nightly", "namespace": "x"},
+               "spec": {"jobTemplate": {"spec": {"template": {"metadata": {"labels": {"job": "nightly"}}}}}}}
+        rc, out = self.run_check(OBJECTS + [out_all, job], matrix)
+        self.assertEqual(rc, 0, out)
+        own = [policy("nightly", {"matchLabels": {"job": "nightly"}}, None, [rule("to", app("api"), 8080)]),
+               policy("api3", app("api")["podSelector"], [rule("from", {"podSelector": {"matchLabels": {"job": "nightly"}}}, 8080)])]
+        self.fails("x/nightly -> x/api : 8080 is allowed", OBJECTS + [out_all, job] + own, matrix)
 
     def test_a_label_set_through_a_gateway_or_an_agent_grants_its_flow(self):
         client = policy("clients", {"matchLabels": {"client": "true"}}, None, [rule("to", app("api"), 8080)])

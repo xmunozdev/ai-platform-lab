@@ -18,5 +18,9 @@ spec:
       kind: HTTPRoute
       inProgress: "!has(status.parents)"
       current: status.parents.exists(p, p.conditions.exists(c, c.type == 'ResolvedRefs' && c.status == 'True'))
+    # Claim open-webui-backup is Pending until the first nightly run mounts it.
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      current: has(status.phase) && status.phase in ['Bound', 'Pending']
   interval: 10m
   timeout: 8m

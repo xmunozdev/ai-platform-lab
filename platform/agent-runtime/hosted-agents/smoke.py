@@ -452,23 +452,31 @@ marta_flow = flow(ct.mint("marta"))
 s.denial("Marta (not in group manager) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
-# A leave request waits for a manager: Marta asks, the runner restarts (full tier), Luis approves, and the booking (made as Luis,
+# A leave request waits for a manager: Marta asks, the runner loses its claim's data and gets it back (full tier), Luis approves, and the booking (made as Luis,
 # the approver) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
 LEAVE = "Leave from 2027-02-01 to 2027-02-05 please"
 code, answer = ask(ct.mint("marta"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")
 run_id = (re.search(r"Waiting for approval \(run ([0-9a-f]{8})\)", answer) or [None, ""])[1]
-if s.full:  # the parked run is on the claim: it survives a restart
+luis_tok = ct.mint("luis")
+survived, restored = True, "not run"
+if s.full:  # the parked run is gone with the runner's data, and comes back from the nightly copy
+    saved, blog = s.backup("agents", "workflows", "full")
+    wiped = s.k("-n", "agents", "exec", "deploy/workflows", "--", "sh", "-c", "rm $STATE_DIR/*.json")[0] == 0
     s.k("-n", "agents", "delete", "pod", "-l", "app=workflows", "--wait=true", timeout=120)
     s.k("-n", "agents", "rollout", "status", "deploy/workflows", "--timeout=120s", timeout=150)
-luis_tok = ct.mint("luis")
+    without = wait_until(lambda: (lambda t: t if '"result"' in t else "")(mcp_tool(luis_tok, "list_pending_approvals")), 60)
+    rc, rlog = s.restore("workflows")
+    survived = saved and wiped and bool(without) and bool(run_id) and run_id not in without and rc == 0
+    restored = f"backup {saved} {blog[-80:]}; wiped {wiped}, then pending {without[-80:]!r}; restore exit {rc}: {rlog[-160:]}"
+    luis_tok = ct.mint("luis")  # the first one is minutes old
 pending = mcp_tool(luis_tok, "list_pending_approvals")
 approved = mcp_tool(luis_tok, "approve", args={"id": run_id}) if run_id else ""
 absences = mcp_tool(ct.mint("marta"), "get_my_absences")
 hr_audit = [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
-s.check("Marta's leave request waits (in the full tier through a restart of the runner); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
-        code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
+s.check("Marta's leave request waits (in the full tier through a loss of the runner's data and scripts/restore.sh workflows); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
+        survived and code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
         and any("employee=marta requester=marta approver=luis by=luis" in l for l in hr_audit),
-        f"HTTP {code} run {run_id!r}: {answer[-120:]}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")
+        f"HTTP {code} run {run_id!r}: {answer[-120:]}; restored: {restored}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")
 booking = {"employee": "marta", "start": "2027-02-01", "end": "2027-02-05", "requester": "marta", "approver": "luis"}
 direct = {"his own token": mcp_tool(luis_tok, "book_absence", args=booking),
           "his contoso-assistant token": mcp_tool(agent_token("contoso-assistant", user="luis"), "book_absence", args=booking)}

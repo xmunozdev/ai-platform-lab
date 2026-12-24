@@ -107,6 +107,20 @@ class Smoke:
         """(rc, output) of kubectl --context <ctx> <args>."""
         return self.run(["kubectl", "--context", self.ctx, *args], input=input, timeout=timeout)
 
+    def backup(self, ns, name, tag):
+        """Runs CronJob <name>-backup now: (it completed, its log)."""
+        job = f"smoke-backup-{tag}"
+        drop = lambda: self.k("-n", ns, "delete", "job", job, "--ignore-not-found", "--wait=true", timeout=90)
+        drop()
+        self.on_exit(drop)
+        self.k("-n", ns, "create", "job", job, f"--from=cronjob/{name}-backup")
+        ok = self.k("-n", ns, "wait", "job/" + job, "--for=condition=complete", "--timeout=120s", timeout=150)[0] == 0
+        return ok, self.out("-n", ns, "logs", "job/" + job, "--tail=-1")
+
+    def restore(self, name, *copy):
+        """(exit code, output) of scripts/restore.sh <name> [copy]: the service is down meanwhile."""
+        return self.run([os.path.join(ROOT, "scripts", "restore.sh"), name, *copy], timeout=900)
+
     def k_split(self, *args, input=None, timeout=120):
         """(rc, stdout, stderr) of kubectl, for answers whose warnings must stay apart."""
         try:

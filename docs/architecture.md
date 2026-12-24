@@ -194,7 +194,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 <!-- generated:resources -->
 | Component | Containers (memory request / limit) | Limits total |
 |---|---|---|
-| platform/agent-runtime/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 384 MiB |
+| platform/agent-runtime/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi, workflows-backup 32Mi/128Mi (Job), workflows-restore 32Mi/128Mi (Job) | 384 MiB |
 | platform/agent-runtime/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/ai-gateway/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
 | platform/ai-gateway/guardrails | guardrails 32Mi/64Mi | 64 MiB |
@@ -203,7 +203,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | platform/edge/public-gateway | public-gateway 64Mi/256Mi | 256 MiB |
 | platform/experience/hub-portal | hub-portal/oauth2-proxy 32Mi/64Mi, hub-portal/portal 64Mi/160Mi | 224 MiB |
 | platform/experience/landing | landing 16Mi/32Mi | 32 MiB |
-| platform/experience/open-webui | open-webui 384Mi/640Mi | 640 MiB |
+| platform/experience/open-webui | open-webui 384Mi/640Mi, open-webui-backup 32Mi/128Mi (Job), open-webui-restore 32Mi/128Mi (Job) | 640 MiB |
 | platform/identity/keycloak | keycloak/wait-for-postgres 16Mi/32Mi, keycloak/keycloak 512Mi/1Gi, keycloak-postgres 64Mi/256Mi, keycloak-backup 32Mi/128Mi (Job), keycloak-restore 32Mi/128Mi (Job), keycloak-master-frontend-url 16Mi/32Mi (Job), keycloak-realm-contoso 48Mi/48Mi (Job) | 1.28 GiB |
 | platform/observability/observability | otel-collector 64Mi/128Mi | 128 MiB |
 | platform/tools/web-search | searxng 160Mi/256Mi, web-search 80Mi/160Mi | 416 MiB |
@@ -234,9 +234,9 @@ are bumped by hand.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.33`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.34`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
-| platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
+| platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim`, `python:3.13.18-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
 | platform/observability/observability | `opentelemetry-collector` 0.178.2 | `otel/opentelemetry-collector-k8s:0.163.2` |
 | platform/tools/web-search | – | `ghcr.io/xmunozdev/web-search:0.2.2`, `searxng/searxng:2026.11.9-57ff753ad` |
