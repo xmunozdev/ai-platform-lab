@@ -1,16 +1,28 @@
 # e2e only: the Jaeger stand-in stores traces only, so metrics go to a `debug` exporter
 # (one summary line per batch; smoke reads its sent counter) and logs (the gateway's audit
-# records) to a detailed one, which the mcp-gateway smoke reads from the collector's log.
+# records) to a detailed one, which the mcp-gateway smoke reads from the collector's log. Pod
+# metrics go to a detailed one too, but only the collector's own: every container's would push the
+# audit records out of the log.
 # Everything else is values.yaml.
 config:
+  processors:
+    filter/own:
+      error_mode: propagate
+      metrics:
+        datapoint: ['resource.attributes["k8s.container.name"] != "opentelemetry-collector"']
   exporters:
     debug:
       verbosity: basic
     debug/logs:
       verbosity: detailed
+    debug/pods:
+      verbosity: detailed
   service:
     pipelines:
       metrics:
         exporters: [debug]
+      metrics/pods:
+        processors: [memory_limiter, filter/own, batch]
+        exporters: [debug/pods]
       logs:
         exporters: [debug/logs]

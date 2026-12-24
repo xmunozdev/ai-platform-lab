@@ -749,6 +749,13 @@ out="$(python3 scripts/lib/dashboard_fields.py --policy "$tmp/tracing.yaml")"
 grep -q "queries \`decision\`" <<<"$out" &&
   pass "dashboard_fields: an attribute renamed in the policy fails the check" ||
   fail "dashboard_fields: an attribute renamed in the policy fails the check" "$out"
+collector=platform/observability/observability/values.yaml
+for off in container.memory.working_set k8s.pod.name; do
+  sed "s/^\( *$off: {enabled: \)true/\1false/" "$collector" >"$tmp/collector.yaml"
+  out="$(python3 scripts/lib/dashboard_fields.py --collector "$tmp/collector.yaml")"
+  grep -q "queries \`${off//./_}.*the collector" <<<"$out" && pass "dashboard_fields: $off switched off in the collector fails the check" ||
+    fail "dashboard_fields: $off switched off in the collector fails the check" "$out"
+done
 
 # --- image_tags.py: image code without a tag bump fails; tests, a bump or a digest-only pin don't ---
 files() { printf '%s\n' "$@"; }

@@ -44,6 +44,7 @@ flows:
     6443: [agents/kagent-controller, cert-manager/cert-manager, cert-manager/cert-manager-cainjector, cert-manager/cert-manager-startupapicheck,
       cert-manager/cert-manager-webhook, flux-system/helm-controller, flux-system/kustomize-controller, flux-system/source-controller,
       identity/keycloak, platform/agentgateway, portal/hub-portal]
+    10250: [observability/otel-collector]
   cert-manager/cert-manager-webhook:
     10250: [node]
   default/*:
