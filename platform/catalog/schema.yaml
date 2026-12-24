@@ -23,6 +23,12 @@ mcp:  # <component>/mcp-server.yaml (ours) or tenants/contoso/tools/<server>.yam
   tools.name: Tool name as the server exposes it; unique across all servers.
   tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037); or write on a tool marked afterApproval (ADR 0045).
   tools.flow: What a call does to a hosted agent's run (ADR 0048), a list - untrusted (its result is content outsiders write), private (its result is Contoso's or the user's data), egress (it writes, or sends its arguments to the open web; a query to a SaaS we use, like Jira or GitHub, is not). A read tool is untrusted or private, a write is egress; after an untrusted and a private result the run loses its egress tools.
+  tools.ownWhen: For a read tool whose flow is untrusted and private, when a call reads only what the signed-in user owns, so its result is not untrusted (ADR 0048). A call with an argument not named here, or when the login can't be read, stays untrusted.
+  tools.ownWhen.user: The argument that must be there and be the signed-in user's login.
+  tools.ownWhen.name: The argument that, if there, must be a plain name (letters, digits, `.`, `_`, `-`), like a repository's.
+  tools.ownWhen.branch: The argument that, if there, must be a branch or tag name (no pull request's ref, no commit).
+  tools.ownWhen.any: The arguments that may have any value.
+  tools.whoami: On one read tool without arguments of a server that uses ownWhen, the field of its JSON result that holds the signed-in user's login.
   tools.afterApproval: true - only the workflow runner calls it, after an approval, as the approver (whose roles must allow it); nobody's own token or hosted agent (ADR 0045).
 roles:  # a role of tenants/contoso/roles.yaml (ADR 0046); the gateway refuses a tool to every token no role grants it to
   groups: IdP groups (the token's `groups` claim) whose members hold the role.

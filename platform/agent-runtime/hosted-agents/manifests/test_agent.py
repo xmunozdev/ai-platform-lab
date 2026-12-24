@@ -11,13 +11,14 @@ import agent  # noqa: E402
 
 CATALOG = ("CATALOG PROMPT", ["get_my_absences", "web_search"],
            {"contoso-hr": ["get_my_absences"], "web-search": ["web_search"]}, {},
-           {"get_my_absences": {"private"}, "web_search": {"untrusted", "egress"}})
+           {"get_my_absences": {"private"}, "web_search": {"untrusted", "egress"}}, {})
 WITH_CODER = ("CATALOG PROMPT", ["web_search"], {"web-search": ["web_search"], "contoso-coder": ["ask_contoso_coder"]},
               {"contoso-coder": "ask_contoso_coder"},
-              {"web_search": {"untrusted", "egress"}, "ask_contoso_coder": {"untrusted", "private", "egress"}})
+              {"web_search": {"untrusted", "egress"}, "ask_contoso_coder": {"untrusted", "private", "egress"}}, {})
 CODER_FLOW = {"web_search": {"untrusted", "egress"}, "web_fetch": {"untrusted", "egress"}, "list_designs": {"untrusted"},
-              "get_file_contents": {"private"}, "create_pull_request": {"egress"}, "ask_helper": {"private", "egress"}}
-CODER = ("CATALOG PROMPT", [t for t in CODER_FLOW if t != "ask_helper"], {}, {"contoso-coder": "ask_helper"}, CODER_FLOW)
+              "get_file_contents": {"untrusted", "private"}, "get_me": {"private"}, "create_pull_request": {"egress"}, "ask_helper": {"private", "egress"}}
+CODER = ("CATALOG PROMPT", [t for t in CODER_FLOW if t != "ask_helper"], {}, {"contoso-coder": "ask_helper"}, CODER_FLOW,
+         {"get_file_contents": {"args": {"owner": "user", "repo": "name", "path": "any", "ref": "branch"}, "whoami": ["get_me", "login"]}})
 
 
 POD_TOKEN = "pod.service-account.token"
@@ -217,21 +218,28 @@ class RuleOfTwo(unittest.TestCase):
     """A run that has read untrusted content and private data has no egress tool left."""
 
     EGRESS = {"web_search", "web_fetch", "create_pull_request", "ask_helper"}
+    MINE = {"owner": "Marta", "repo": "demo", "path": "README.md"}
 
-    def script(self, *tools, together=False, **kw):
+    def script(self, *tools, together=False, file=MINE, me='{"login": "marta"}', **kw):
         """Runs a model that calls these tools in order (together: in one turn), offered or not. Returns the answer, the
-        tools offered at each model call, those that reached /mcp and the requests to the sub-agent."""
+        tools offered at each model call, those that reached /mcp and the requests to the sub-agent. file: the arguments of
+        get_file_contents; me: what get_me answers (asked by the runtime, not the model)."""
         f, offered, sent = Fake(listed=tuple(CODER_FLOW)), [], []
 
         def post(url, data, headers, timeout):
             req = json.loads(data) if url != agent.TOKEN_URL else {}
             if req.get("method") == "tools/call":
+                if req["params"]["name"] == "get_me":
+                    if me is None:
+                        return 502, {}, ""
+                    return 200, {}, json.dumps({"id": 1, "result": {"content": [{"type": "text", "text": me}]}})
                 sent.append(req["params"]["name"])
             if req.get("model") != agent.MODEL:
                 return f(url, data, headers, timeout)
             offered.append({t["function"]["name"] for t in req.get("tools", [])})
             turn = (tools if len(offered) == 1 else ()) if together else tools[len(offered) - 1:len(offered)]
-            calls = [{"id": f"c{n}", "function": {"name": n, "arguments": '{"query": "q"}'}} for n in turn]
+            calls = [{"id": f"c{n}", "function": {"name": n, "arguments": json.dumps(file if n == "get_file_contents" else {"query": "q"})}}
+                     for n in turn]
             msg = {"content": None, "tool_calls": calls} if calls else {"content": "the answer"}
             return 200, {}, json.dumps({"choices": [{"message": msg}]})
         text, _, _ = agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CODER, post, **kw)
@@ -257,6 +265,28 @@ class RuleOfTwo(unittest.TestCase):
             text, offered, sent, _ = self.script(*tools)
             self.assertEqual((sent, text), (list(tools), "the answer"))
             self.assertTrue(all(o == set(CODER_FLOW) for o in offered), tools)
+
+    def test_a_file_of_anyone_else_takes_the_egress_tools(self):
+        own = [self.MINE, {**self.MINE, "owner": "marta", "ref": "", "sha": None}, {**self.MINE, "ref": "main"},
+               {**self.MINE, "ref": "refs/heads/coder/fix-typo"}, {**self.MINE, "path": "app/[...slug]/a..b.tsx"}]
+        for file in own:
+            text, _, sent, _ = self.script("get_file_contents", "create_pull_request", file=file)
+            self.assertEqual((sent, text), (["get_file_contents", "create_pull_request"], "the answer"), file)
+        others = [{**self.MINE, "owner": "stranger"}, {"repo": "demo"}, {**self.MINE, "owner": ["marta"]}, {}, {**self.MINE, "note": "x"},
+                  {**self.MINE, "ref": "refs/pull/12/head"}, {**self.MINE, "ref": "a" * 40}, {**self.MINE, "ref": 7},
+                  {**self.MINE, "sha": "a" * 40}, {**self.MINE, "ref": "pull/12/head"},
+                  {**self.MINE, "ref": "/refs/pull/12/head"}, {**self.MINE, "ref": "Refs/Pull/12/head"},
+                  {**self.MINE, "repo": "../stranger/demo"}, {**self.MINE, "repo": ".."}, {**self.MINE, "repo": "%2e%2e/stranger/demo"},
+                  {**self.MINE, "repo": "demo/contents/x?ref=refs/pull/1/head#"}, {**self.MINE, "path": "docs/../../x"},
+                  {**self.MINE, "path": "%2e%2e/x"}]
+        for file in others:
+            text, offered, sent, _ = self.script("get_file_contents", "create_pull_request", file=file)
+            self.assertEqual((sent, offered[1]), (["get_file_contents"], set(CODER_FLOW) - self.EGRESS), file)
+            self.assertIn(f"Not done (create_pull_request): {agent.LOCKED}", text, file)
+
+    def test_an_unknown_login_owns_nothing(self):
+        for me in (None, "Tool error: unknown resource", "{}", "[]", '{"login": ""}', '{"login": 7}'):
+            self.assertEqual(self.script("get_file_contents", "create_pull_request", me=me)[2], ["get_file_contents"], me)
 
     def test_a_sub_agent_starts_from_what_the_caller_read(self):
         self.assertEqual(self.script("web_search", "ask_helper")[3][0]["agent_reads"], ["untrusted"])
@@ -475,7 +505,8 @@ class GeneratedCatalog(unittest.TestCase):
         files = sorted(pathlib.Path(__file__).parent.glob("*.json"))
         self.assertTrue(files)
         for f in files:
-            prompt, tools, servers, sub, flow = agent.load_catalog(f)
+            prompt, tools, servers, sub, flow, own = agent.load_catalog(f)
+            self.assertLessEqual(set(own), set(tools), f.name)
             self.assertTrue(prompt and tools, f.name)
             self.assertEqual(sorted(t for s, v in servers.items() if s not in sub for t in v), sorted(tools), f.name)
             self.assertEqual(sorted(servers[a][0] for a in sub), sorted(sub.values()), f.name)

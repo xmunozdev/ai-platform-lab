@@ -241,7 +241,9 @@ class HostedAgentsTests(unittest.TestCase):
                             (ENTRY.replace("[employee]", "[]"), "groups must list"),
                             (ENTRY.replace("[employee]", "[employes]"), "groups: employes is no group"),
                             (ENTRY.replace("[employee]", "[developer]").replace("contoso-hr:get_my_absences", "github:get_me"),
-                             "its github tools need linkedAccount: github")):
+                             "its github tools need linkedAccount: github"),
+                            (ENTRY.replace("[employee]", "[developer]\nlinkedAccount: github").replace("contoso-hr:get_my_absences", "github:get_file_contents"),
+                             "tool get_file_contents needs get_me too")):
             with self.subTest(want=want):
                 self.setUp()
                 self.add_agent(entry)
