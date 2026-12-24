@@ -29,6 +29,7 @@ permissions:
 jobs:
   push:
     name: push
+    environment: pin # the environment for PIN_TOKEN, meant for main alone
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
