@@ -1,7 +1,8 @@
 # Required check. PRs that touch guarded paths need the owner to add the `human-approved` label.
 # A new push keeps the label only if the PR's own changes to guarded files are byte-identical to
 # the approved ones (merges from the base don't count); otherwise it is removed again.
-# Agents must never add `human-approved` themselves.
+# It counts only when the owner set it on GitHub: set through an app (Claude acts as the owner that way),
+# it is removed again (owner_approved in scripts/lib/guarded.sh).
 # What is guarded: scripts/lib/guarded.sh (ADRs 0023, 0047), read from the PR's base: a PR can't
 # shorten the list for itself. This workflow does run from the PR, so
 # Automerge (main's) checks guarded paths too and never merges a change to .github/.
@@ -15,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  issues: read # the label's events
   pull-requests: write
 
 jobs:
@@ -51,6 +53,16 @@ jobs:
           if [[ -z "$guarded" ]]; then echo "No guarded changes."; exit 0; fi
           printf 'Guarded paths:\n%s\n' "$guarded"
 
+          if [[ "$HAS_APPROVAL" == "true" ]]; then
+            # A base older than owner_approval: the PR's own copy, for this answer only (never its guarded_paths).
+            approval="$(declare -F owner_approval >/dev/null || source scripts/lib/guarded.sh; owner_approval "$PR")" || true
+            if [[ "$approval" != true ]]; then
+              # Someone else's is removed; when GitHub couldn't be read it stays, and a re-run is enough.
+              [[ "$approval" != set\ * ]] || gh pr edit "$PR" --remove-label human-approved --add-label needs-human || true
+              echo "::error::'human-approved' doesn't count: ${approval:-unknown}. The owner must add it on GitHub, or re-run this job if it couldn't be read."
+              exit 1
+            fi
+          fi
           if [[ "$ACTION" == "synchronize" && "$HAS_APPROVAL" == "true" ]]; then
             # The approved commit may be gone after a force-push: then the approval goes too.
             if git cat-file -e "$BEFORE^{commit}" 2>/dev/null && [[ "$(patch_hash "$BEFORE")" == "$(patch_hash "$HEAD")" ]]; then

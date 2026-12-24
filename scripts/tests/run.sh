@@ -698,12 +698,47 @@ crout="$(bu_run)" || true; grep -q 'platform/b/smoke.py: spends model budget wit
   held false .github/workflows/guard.yml || ok=1
   held false tenants/contoso/roles.yaml || ok=1
   held "" tenants/contoso/roles.yaml || ok=1
+  held "set through the app claude, not by the owner" tenants/contoso/roles.yaml || ok=1
   held true tenants/contoso/roles.yaml && ok=1
   held false tenants/contoso/agents/skills/x/SKILL.md && ok=1
   [[ -n "$(owner_hold true 0 0 </dev/null)" && -n "$(owner_hold true 3001 3000 <<<README.md)" && -n "$(owner_hold true "" "" <<<README.md)" ]] || ok=1
   exit "$ok"
 ) && pass "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; skills merge" ||
   fail "owner_hold: .github/ is the owner's to merge, guarded paths need human-approved, a cut-off file list is held; skills merge"
+
+# --- guarded.sh: whose human-approved counts ---
+(
+  # shellcheck source=scripts/lib/guarded.sh
+  source scripts/lib/guarded.sh
+  ok=0
+  # <id> <labeled|unlabeled> <login> <app's slug, or null> [label]: fields of a GitHub issue event
+  event() {
+    jq -nc --argjson id "$1" --arg e "$2" --arg who "$3" --arg app "$4" --arg l "${5:-human-approved}" \
+      '{id: $id, event: $e, actor: {login: $who}, label: {name: $l},
+        performed_via_github_app: (if $app == "null" then null else {slug: $app} end)}'
+  }
+  counts() { [[ "$(owner_approved owner)" == true ]] || { echo "doesn't count: $1"; ok=1; }; }
+  refused() { local a; a="$(owner_approved owner)"; [[ -n "$a" && "$a" != true ]] || { echo "counts: $1"; ok=1; }; }
+  counts "the owner's" < <(event 1 labeled owner claude needs-human; event 2 labeled owner null; event 3 labeled owner claude hold)
+  counts "the app's, replaced by the owner's" < <(event 1 labeled owner claude; event 2 unlabeled 'github-actions[bot]' github-actions; event 3 labeled owner null)
+  refused "the owner's login through an app" < <(event 1 labeled owner claude)
+  refused "another login" < <(event 1 labeled someone null)
+  refused "removed, then set by an app" < <(event 1 labeled owner null; event 2 unlabeled owner claude; event 3 labeled owner claude)
+  refused "newest first" < <(event 3 labeled owner claude; event 2 unlabeled owner claude; event 1 labeled owner null)
+  refused "removed" < <(event 1 labeled owner null; event 2 unlabeled owner null)
+  refused "another label" < <(event 1 labeled owner null needs-human)
+  refused "no app field" < <(event 1 labeled owner null | jq -c 'del(.performed_via_github_app)')
+  refused "no events" </dev/null
+  refused "not JSON" <<<"HTTP 502"
+  sleep() { :; }
+  export GITHUB_REPOSITORY=owner/repo
+  gh() { event 1 labeled owner null; }
+  [[ "$(owner_approval 7)" == true ]] || { echo "read from GitHub: not counted"; ok=1; }
+  gh() { event 1 labeled owner null; return 1; }
+  [[ "$(owner_approval 7)" != true ]] || { echo "a failed read counts"; ok=1; }
+  exit "$ok"
+) && pass "owner_approved: human-approved counts only when the owner set it last, not through an app; unreadable doesn't" ||
+  fail "owner_approved: human-approved counts only when the owner set it last, not through an app; unreadable doesn't"
 
 # --- dashboard_fields.py: a dashboard field the access log stops emitting fails the check ---
 cp platform/ai-gateway/agentgateway/manifests/tracing.yaml "$tmp/tracing-same.yaml"
