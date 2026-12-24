@@ -234,7 +234,7 @@ are bumped by hand.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.33`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.34`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim`, `python:3.13.18-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |
