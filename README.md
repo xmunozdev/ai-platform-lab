@@ -31,6 +31,8 @@ lab proxy        # leave running; adds your token to every call
 lab doctor       # one PASS/FAIL line per check, with the fix
 ```
 
+A manager's waiting workflow approvals: `lab approvals`, then `lab approvals approve <id>`.
+
 Then `opencode` (model `coder`; agent `contoso-assistant`, the hosted agent, for the fake Jira/Confluence and HR data). Details:
 [`clients/lab`](clients/lab/README.md), [`clients/opencode`](clients/opencode/README.md).
 

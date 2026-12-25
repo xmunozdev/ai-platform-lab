@@ -6,6 +6,8 @@
   lab tunnel up|down|status SSH tunnel to the gateway (8080) and Keycloak (8081); optional
   lab login [--user U]      sign in to realm contoso (lab-cli, PKCE); refresh token in ~/.config/lab
   lab proxy [--port P]      127.0.0.1:8089 -> gateway (api.lab), with a valid access token on every request
+  lab approvals [approve|reject ID]
+                            workflow runs waiting for you, or your decision on one; needs no lab proxy
   lab doctor                one PASS/WARN/FAIL line per link in the path, exit 1 on any FAIL
 
 Convenience, not control (ADR 0003): every rule is enforced server-side.
@@ -569,6 +571,89 @@ def cmd_proxy(args) -> int:
     return 0
 
 
+# --- approvals -----------------------------------------------------------------------------------
+
+def read_mcp(r) -> dict:
+    """The JSON-RPC message of an MCP answer: plain JSON, or the first `data:` line of an SSE stream."""
+    if r.headers.get_content_type() != "text/event-stream":
+        return json.load(r)
+    for raw in r:
+        line = raw.decode("utf-8", "replace").strip()
+        if line.startswith("data:"):
+            return json.loads(line[5:])
+    raise ValueError("an empty event stream")
+
+
+def initialize(client: str) -> dict:
+    return {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": client, "version": "1"}}}
+
+
+def call_tool(cfg: dict, token: str, name: str, args: dict) -> tuple[str, bool]:
+    """(text, is it an error) of one tool call on the gateway's /mcp. Raises OSError or ValueError."""
+    url = cfg["gateway_url"].rstrip("/") + "/mcp"
+    # A redirect must not carry the token elsewhere; the tunnel's end is never behind a proxy.
+    opener = urllib.request.build_opener(NoRedirect, *([urllib.request.ProxyHandler({})] if via_tunnel(cfg) else []))
+    headers = {"authorization": f"Bearer {token}", "content-type": "application/json",
+               "accept": "application/json, text/event-stream"}
+
+    def post(msg, timeout):
+        return opener.open(urllib.request.Request(url, data=json.dumps(msg).encode(), method="POST", headers=headers), timeout=timeout)
+    with post(initialize("lab-approvals"), 30) as r:
+        sid = r.headers.get("mcp-session-id")
+    if sid:
+        headers["mcp-session-id"] = sid
+    post({"jsonrpc": "2.0", "method": "notifications/initialized"}, 30).close()
+    # Long: an approval answers when the steps after it have run.
+    with post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}}, 300) as r:
+        msg = read_mcp(r)
+    if not isinstance(msg, dict) or not isinstance(msg.get("result"), dict):
+        err = msg.get("error") if isinstance(msg, dict) else None
+        return str((err or {}).get("message") or "no result in the answer"), True
+    text = "\n".join(p.get("text", "") for p in msg["result"].get("content") or [] if p.get("type") == "text")
+    return text, bool(msg["result"].get("isError"))
+
+
+def shown(text) -> str:
+    """Text others wrote, safe for a terminal: an escape sequence could rewrite what is being approved."""
+    return "".join(c if c.isprintable() or c == "\n" else "\ufffd" for c in str(text))
+
+
+def cmd_approvals(args) -> int:
+    if bool(args.action) != bool(args.id):
+        print("lab approvals: give the run's id, e.g.  lab approvals approve 1a2b3c4d", file=sys.stderr)
+        return 2
+    cfg = read_config()
+    try:
+        token = Tokens().get()
+    except LoginRequired:
+        print("lab approvals: no valid session, run lab login", file=sys.stderr)
+        return 1
+    try:
+        text, failed = call_tool(cfg, token, args.action or "list_pending_approvals", {"id": args.id} if args.id else {})
+        rows = [] if failed or args.action else json.loads(text)
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        again = "; the run may have gone on: list the approvals before you try again" if args.action else ""
+        print(f"lab approvals: {cfg['gateway_url']}/mcp: {e}{again}", file=sys.stderr)
+        return 1
+    if failed:
+        print(f"lab approvals: {shown(text)}", file=sys.stderr)
+        return 1
+    if args.action:
+        print(shown(text))
+        return 0
+    user = jwt_claims(token).get("preferred_username", "you")
+    if not rows:
+        print(f"No workflow run waits for {user}.")
+    for r in rows:
+        since = datetime.datetime.fromtimestamp(r["since"]).strftime("%Y-%m-%d %H:%M")
+        print(shown(f"{r['id']}  {r['workflow']}  asked by {r['requester']}  {since}").replace("\n", " "))
+        print("    " + shown(r["text"]).replace("\n", "\n    "))
+    if rows:
+        print(f"Decide as {user}:  lab approvals approve <id>  |  lab approvals reject <id>")
+    return 0
+
+
 # --- doctor --------------------------------------------------------------------------------------
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -664,23 +749,13 @@ def check_models(cfg):
 def check_mcp(cfg):
     """An MCP `initialize` on /mcp answers, through `lab proxy`. WARN-only: the tools are optional."""
     url = via_proxy(cfg) + "/mcp"
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2025-06-18", "capabilities": {},
-        "clientInfo": {"name": "lab-doctor", "version": "1"}}}).encode()
+    body = json.dumps(initialize("lab-doctor")).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "content-type": "application/json", "accept": "application/json, text/event-stream"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never send localhost to a proxy
     try:
         with opener.open(req, timeout=10) as r:
-            if r.headers.get_content_type() == "text/event-stream":  # first `data:` line is the answer
-                msg = None
-                for raw in r:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if line.startswith("data:"):
-                        msg = json.loads(line[5:])
-                        break
-            else:
-                msg = json.load(r)
+            msg = read_mcp(r)
     except (OSError, ValueError) as e:
         return "WARN", f"MCP initialize on {url}: {e} (fix: {proxy_fix(e, cfg)})", None
     result = msg.get("result") if isinstance(msg, dict) else None
@@ -737,7 +812,7 @@ def cmd_doctor(_args) -> int:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="lab", description="AI Platform Lab laptop harness (ADR 0017).")
-    sub = p.add_subparsers(dest="cmd", required=True, metavar="{setup,tunnel,login,proxy,doctor}")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{setup,tunnel,login,proxy,approvals,doctor}")
     sub.add_parser("setup", help="check the pinned OpenCode, write its config, turn on web search, link the catalog").set_defaults(fn=cmd_setup)
     t = sub.add_parser("tunnel", help="SSH tunnel to the VM: up, down or status (exit 0 up, 1 down)")
     t.add_argument("action", choices=["up", "down", "status"])
@@ -748,6 +823,10 @@ def main(argv=None) -> int:
     px = sub.add_parser("proxy", help="local proxy to the gateway that adds a valid access token")
     px.add_argument("--port", type=int, help="default: proxy_port, 8089")
     px.set_defaults(fn=cmd_proxy)
+    ap = sub.add_parser("approvals", help="workflow runs waiting for your approval; approve or reject one by its id")
+    ap.add_argument("action", nargs="?", choices=["approve", "reject"], help="default: list them")
+    ap.add_argument("id", nargs="?", help="the run's id, from the list")
+    ap.set_defaults(fn=cmd_approvals)
     sub.add_parser("doctor", help="check every link from laptop to gateway, exit 1 on any FAIL").set_defaults(fn=cmd_doctor)
     args = p.parse_args(argv)
     return args.fn(args)
