@@ -5,7 +5,8 @@
 - Users' daily token budget: the default line of the same policy, and per-user overrides (one
   condition block per username, above the default). The username must be a user of contoso.
 - A platform role on a catalog tool: the role's `tools` in tenants/contoso/roles.yaml, then every output
-  platform/catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles).
+  platform/catalog/mcp.py generates from the catalog, with its validation (no write tool, valid roles), and the public
+  landing page when it changes what a person of realm contoso can do; a new role too.
   The role must be a role of tenants/contoso/roles.yaml.
 - A new platform role: its block in tenants/contoso/roles.yaml (a realm group, catalog tools, workflows)
   and its groups in the files of the hosted agents it may call, then every output platform/catalog/mcp.py and platform/catalog/hosted.py generate.
@@ -24,34 +25,39 @@ import pathlib
 import re
 import sys
 import tempfile
+import threading
 
 import flow_file
 
 
-def _load(file, name):
-    """platform/catalog/<file>: next to this file in the image, else in the repo checkout. Loaded by path, so
-    no installed package named mcp shadows it."""
+def _find(path):
+    """A file of the repo: next to this file in the image, else in the checkout."""
     here = pathlib.Path(__file__).resolve().parent
-    path = here / file
-    if not path.is_file():
-        path = here.parents[2] / "catalog" / file
-    spec = importlib.util.spec_from_file_location(name, path)
+    mine = here / pathlib.PurePosixPath(path).name
+    return mine if mine.is_file() else here.parents[3] / path
+
+
+def _load(file, name, folder="platform/catalog"):
+    """<folder>/<file>, loaded by path, so no installed package named mcp shadows it."""
+    spec = importlib.util.spec_from_file_location(name, _find(f"{folder}/{file}"))
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
+LANDING = "platform/experience/landing"
 mcp = _load("mcp.py", "catalog_mcp")
 
 
-def _load_hosted():
-    """platform/catalog/hosted.py and chat_prompt.py import `mcp`: give them the catalog's, then restore."""
-    before = {k: sys.modules.get(k) for k in ("mcp", "chat_prompt")}
+def _load_with_mcp():
+    """platform/catalog/hosted.py, chat_prompt.py and the landing page's gen.py import `mcp`: give them the catalog's, then restore."""
+    before = {k: sys.modules.get(k) for k in ("mcp", "chat_prompt", "walkthrough")}
     sys.modules["mcp"] = mcp
     try:
         _load("chat_prompt.py", "chat_prompt")
-        return _load("hosted.py", "catalog_hosted")
+        _load("walkthrough.py", "walkthrough", LANDING)
+        return _load("hosted.py", "catalog_hosted"), _load("gen.py", "landing_gen", LANDING)
     finally:
         for k, v in before.items():
             if v is None:
@@ -60,7 +66,7 @@ def _load_hosted():
                 sys.modules[k] = v
 
 
-hosted = _load_hosted()
+hosted, landing = _load_with_mcp()
 
 BUDGET_FILE = "platform/ai-gateway/agentgateway/manifests/agent-budget.yaml"
 REALM_FILE = "platform/identity/keycloak/manifests/realms/contoso.json"
@@ -273,7 +279,40 @@ def role_change(read, paths, tool, role):
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # a write tool, a bad role list, …
             raise Refused(str(e).replace(tmp + "/", "")) from None
     new.update({p: t for p, t in out.items() if files.get(p) != t})
-    return new
+    return {**new, **landing_page(read, paths, files, new)}
+
+
+PAGE = f"{LANDING}/manifests/index.html"
+HR = "tenants/contoso/systems/contoso-hr/app/hr.py"
+LANDING_GLOBS = (f"{LANDING}/sites.yaml", PAGE, landing.ICON, landing.REALM, f"{landing.walkthrough.HR_DATA}/*.json")
+_page = threading.Lock()  # the generator hands the HR data's folder over in os.environ
+
+
+def landing_page(read, paths, files, new):
+    """{PAGE: text} when `new` changes what the public landing page says a person can do, else {}. `files`: the catalog's on
+    main. The code that runs is the image's, never main's, so it must first give the page main has."""
+    if PAGE not in paths:
+        return {}
+    have = {p: read(p) for p in paths if any(matches(p, g) for g in LANDING_GLOBS)}
+    with _page, tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+
+        def page(texts):
+            for p, text in texts.items():
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_text(text)
+            return landing.page(root)
+        try:
+            before = page({**files, **have, HR: _find(HR).read_text()})
+            after = page(new)
+        except Exception as e:  # whatever stops it, no PR may leave the page stale
+            raise Refused(f"the landing page can't be generated ({type(e).__name__}: {e})".replace(tmp + "/", "")) from None
+    if before == after:
+        return {}
+    if before != have[PAGE]:
+        raise Refused("the portal's generator of the landing page isn't main's, or the page there is stale: "
+                      f"run {LANDING}/gen.py and give the portal's image a new tag")
+    return {PAGE: after}
 
 
 def one_line(value, what, limit):
@@ -482,7 +521,7 @@ def role_new_change(read, paths, name, groups, tools, agents, workflows):
             cur = read(p)
         if cur != body:
             new[p] = body
-    return new
+    return {**new, **landing_page(read, paths, files, new)}
 
 
 def agent_change(read, paths, name, purpose, model, role, skills, tools, subagents, cap, today=None):

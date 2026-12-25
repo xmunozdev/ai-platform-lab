@@ -29,6 +29,8 @@ a ConfigMap (a change rolls the pod). public-gateway's certificate includes `lab
 ## Gotchas
 
 - Access shown is what Git grants, not live state (a role added in the console isn't shown).
+- The hub portal's role forms run `gen.py` from the portal's image: a change to `gen.py`, `walkthrough.py` or contoso-hr's `hr.py` that
+  changes the page needs a new hub-portal tag, else those forms refuse.
 
 ## Owner values
 
