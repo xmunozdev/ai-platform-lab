@@ -172,6 +172,17 @@ class WorkflowTests(unittest.TestCase):
         self.rejects(GOOD + branch.replace("step: absences", "step: nope"), "if needs")
         self.rejects(GOOD + branch.replace("then: [{id: more, agent: contoso-assistant, ask: hi}]", "then: []"), "needs a then branch")
 
+    def test_an_editor_gets_every_steps_error_in_reading_order(self) -> None:
+        tools = {t["name"]: t for t in mcp.tools(mcp.load_all(ROOT))}
+        errors = lambda w: workflows.step_errors(w, tools, {"contoso-assistant"}, {"manager"})
+        for path in sorted((ROOT / workflows.DIR).glob("*.yaml")):
+            self.assertEqual(set(errors(yaml.safe_load(path.read_text()))), {""}, path.name)
+        got = errors({"trigger": "chat", "steps": [
+            {"id": "a", "tool": "nope"}, {"id": "b", "if": {"step": "a", "contains": "x"}, "then": [{"id": "c", "agent": "nobody", "ask": "x"}],
+                                          "else": [{"id": "d", "tool": "get_my_absences"}]}, {"id": "a", "tool": "get_my_absences"}]})
+        for text, want in zip(got, ("unknown tool 'nope'", "", "unknown agent 'nobody'", "", "needs a unique id"), strict=True):
+            self.assertTrue(text.startswith(want) and bool(text) == bool(want), (text, want))
+
     def test_max_steps_is_bounded(self) -> None:
         self.rejects(GOOD.replace("maxSteps: 3", "maxSteps: 99"), "maxSteps must be 1-20")
 

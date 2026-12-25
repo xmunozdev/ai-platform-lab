@@ -566,59 +566,86 @@ ARG_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TARGET = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
-def form_steps(rows, groups, count, top=True, old=None):
-    """The canvas's steps [{id, kind, target, text}], checked as far as their text goes into YAML (the catalog checks the
-    rest): a tool's text is its args, `name=value` per line; an `if` has {step, contains, then, else} instead. `count`
-    holds the number of steps so far, branches included; `old`: {id: step} of the file being edited, whose steps `was` names:
-    a text left as it was opened isn't checked again."""
+def form_steps(rows, count, old=None, found=None):
+    """The canvas's steps [{id, kind, target, text}] or {id, kind: "if", step, contains, then, else}, checked only as far as
+    they must be written to YAML: the catalog checks the rest. `count` holds the number of steps so far, branches included;
+    `old`: {id: step} of the file being edited, whose steps `was` names. With `found` ([] at first), a step's error goes
+    there ('' for none) in reading order, and doesn't stop the check."""
     steps = []
     for row in rows if isinstance(rows, list) else []:
+        row, error = row if isinstance(row, dict) else {}, ""
         count[0] += 1
-        n = count[0]
-        row = row if isinstance(row, dict) else {}
-        one = lambda key, row=row: str(row.get(key) or "").replace("\r\n", "\n").strip()
-        kind, target, sid, text = one("kind"), one("target"), one("id"), one("text") or one("contains")
-        data = (old or {}).get(one("was"))
-        had = flow_file.row(data) if data else {}
-        if had and (had["kind"], had.get("target", "")) != (kind, target):
-            data, had = None, {}
-        key = "contains" if kind == "if" else "text"
-        kept = had and row.get(key) == had[key]
-        if n > MAX_STEPS:
+        if count[0] > MAX_STEPS:
             raise Refused(f"1-{MAX_STEPS} steps")
-        if kind not in STEP_KINDS or (kind != "if" and not target) or not kept and (
-                len(text) > MAX_TEXT or not text.replace("\n", "").isprintable()):
-            raise Refused(f"step {n}: a kind (tool, agent, approval or if), what it uses and printable text of up to {MAX_TEXT} characters")
-        if (kind != "if" and not TARGET.match(target)) or (sid and not hosted.workflows.ID.match(sid)):
-            raise Refused(f"step {n}: an id is lowercase words joined by '_', a tool, agent or role a catalog name")
-        st = {"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": had["text"] if kept and kind != "if" else text, "args": {}}
-        if data:
-            st.update(was=one("was"), data=data)
-        if kept and kind == "tool":
-            st["args"] = data.get("args", {})
-        elif kind == "tool":
-            for line in filter(None, (l.strip() for l in text.split("\n"))):
-                k, eq, v = line.partition("=")
-                if not eq or not ARG_KEY.match(k.strip()):
-                    raise Refused(f"step {n}: a tool's arguments are `name=value`, one per line")
-                st["args"][k.strip()] = flow_file.unquoted(v.strip())
-                if not st["args"][k.strip()].replace("\n", "").isprintable():
-                    raise Refused(f"step {n}: printable text")
-        elif not text and not kept:
-            raise Refused(f"step {n}: {'a condition needs the text to look for' if kind == 'if' else kind + ' needs its text'}")
-        if kind == "approval" and target not in groups:
-            raise Refused(f"step {n}: approval by {target!r}: a group of users")
-        if kind == "if":
-            if not top:
-                raise Refused(f"step {n}: a condition inside a condition's branch")
-            if not hosted.workflows.ID.match(one("step")):
-                raise Refused(f"step {n}: a condition looks at an earlier step's result: pick the step")
-            st.update(step=one("step"), contains=had["contains"] if kept else text,
-                      **{b: form_steps(row.get(b), groups, count, top=False, old=old) for b in ("then", "else")})
-            if not st["then"]:
-                raise Refused(f"step {n}: a condition needs a step in its \"then\" branch")
+        try:
+            st = form_step(row, old or {})
+        except Refused as e:
+            if found is None:
+                raise Refused(f"step {count[0]}: {e}") from None
+            error = str(e)
+            st = {"id": str(row.get("id")), "kind": row["kind"] if row.get("kind") in STEP_KINDS else "tool", "target": str(row.get("target")),
+                  "text": "x", "args": {}, "step": str(row.get("step")), "contains": "x"}
+        if found is not None:
+            found.append(error)
+        if st["kind"] == "if":
+            st.update({b: form_steps(row.get(b), count, old, found) for b in ("then", "else")})
         steps.append(st)
     return steps
+
+
+def form_step(row, old):
+    """One step of the canvas without its branches. A text left as it was opened isn't checked again."""
+    one = lambda key: str(row.get(key) or "").replace("\r\n", "\n").strip()
+    kind, target, sid = one("kind"), one("target"), one("id")
+    key = "contains" if kind == "if" else "text"
+    text = one(key)
+    data = old.get(one("was"))
+    had = flow_file.row(data) if data else {}
+    if had and (had["kind"], had.get("target", "")) != (kind, target):
+        data, had = None, {}
+    kept = bool(had) and row.get(key) == had[key]
+    if kind not in STEP_KINDS or (kind != "if" and not TARGET.match(target)):
+        raise Refused("a kind (tool, agent, approval or if) and the catalog name of what it uses")
+    if sid and not hosted.workflows.ID.match(sid):
+        raise Refused("an id is lowercase words joined by '_'")
+    if not kept and (len(text) > MAX_TEXT or not text.replace("\n", "").isprintable()):
+        raise Refused(f"printable text of up to {MAX_TEXT} characters")
+    st = {"id": sid or step_id(kind, target), "kind": kind, "target": target, "args": {}, key: had[key] if kept else text}
+    if data:
+        st.update(was=one("was"), data=data)
+    if kind == "if":
+        st["step"] = one("step")
+        if st["step"] and not hosted.workflows.ID.match(st["step"]):
+            raise Refused("a condition looks at an earlier step's result: pick the step")
+    if kind == "tool":
+        st["args"] = data.get("args", {}) if kept else tool_args(text)
+    return st
+
+
+def tool_args(text):
+    """{name: value} of `name=value` lines."""
+    args = {}
+    for line in filter(None, (l.strip() for l in text.split("\n"))):
+        k, eq, v = line.partition("=")
+        if not eq or not ARG_KEY.match(k.strip()):
+            raise Refused("a tool's arguments are `name=value`, one per line")
+        args[k.strip()] = flow_file.unquoted(v.strip())
+        if not args[k.strip()].replace("\n", "").isprintable():
+            raise Refused("printable text")
+    return args
+
+
+def step_errors(trigger, rows, tools, agents, groups):
+    """The error of each step of the canvas ('' for none) in reading order: what saving would refuse, by the catalog's own check.
+    `trigger`: chat, schedule or webhook."""
+    if trigger not in ("chat", "schedule", "webhook"):
+        raise Refused(f"trigger {trigger!r}")
+    found = []
+    steps = form_steps(rows, [0], found=found)
+    if not steps:
+        return []
+    flow = {"trigger": trigger if trigger == "chat" else {trigger: "jira"}, "steps": [flow_file.data(st) for st in steps]}
+    return [mine or its for mine, its in zip(found, hosted.workflows.step_errors(flow, tools, agents, groups), strict=True)]
 
 
 def workflow_change(read, paths, name, description, trigger, role, rows, max_steps=None):
@@ -633,7 +660,7 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     if trigger != "chat" and not hosted.workflows.cron_ok(trigger):
         raise Refused(f"trigger {trigger!r}: chat, or five cron fields (UTC), e.g. 0 2 * * *")
     count = [0]
-    steps = form_steps(rows, realm_groups(read), count)
+    steps = form_steps(rows, count)
     if not steps:
         raise Refused(f"1-{MAX_STEPS} steps")
     chat = trigger == "chat"
@@ -709,7 +736,7 @@ def workflow_edit(read, paths, name, opened, rows, max_steps):
     if opened != version(text):
         raise Refused(f"workflow {name} changed on main since you opened it: open it again")
     old = mcp.read_yaml(text)
-    steps = form_steps(rows, realm_groups(read), [0], old=flow_file.by_id(old["steps"]))
+    steps = form_steps(rows, [0], old=flow_file.by_id(old["steps"]))
     if not steps:
         raise Refused(f"1-{MAX_STEPS} steps")
     limit = whole(max_steps)

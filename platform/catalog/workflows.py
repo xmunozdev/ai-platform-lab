@@ -139,8 +139,7 @@ def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
             fail(file, f"no role in {mcp.ROLES} grants it (a role lists it in `workflows`)")
         if type(w["maxSteps"]) is not int or not 1 <= w["maxSteps"] <= 20:
             fail(file, "maxSteps must be 1-20")
-        ids = ([MARKER] + ([HOOK] if webhook(w) else [])) if timer else []  # a timer's or webhook's steps all run as the workflow
-        check_steps(file, w["steps"], ids, tools, agents, realm_groups, RUNNER_ROLE, top=True)
+        check_steps(file, w["steps"], start(w), tools, agents, realm_groups, RUNNER_ROLE, top=True)
         out[name] = {**w, "groups": groups}
     stray = sorted({x for r in platform.values() for x in r["workflows"]} - set(out))
     if stray:
@@ -148,82 +147,108 @@ def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
     return out
 
 
+def start(w: Entry) -> list[str]:
+    """`seen` before the first step: a timer's or webhook's steps all run as the workflow."""
+    return ([MARKER] + ([HOOK] if webhook(w) else [])) if scheduled(w) else []
+
+
+def step_errors(w: Entry, tools: dict[str, Entry], agents: set[str], groups: set[str]) -> list[str]:
+    """What load() would refuse about each step of the workflow `w`, '' for a good one, in reading order (a condition, its
+    then branch, its else branch): for an editor."""
+    found: list[str] = []
+    check_steps("", w["steps"], start(w), tools, agents, groups, RUNNER_ROLE, top=True, found=found)
+    return found
+
+
 def check_steps(file: str, steps: Any, seen: list[str], tools: dict[str, Entry], agents: set[str], groups: set[str], me: str,
-                top: bool = False) -> None:
+                top: bool = False, found: list[str] | None = None) -> None:
     """`seen`: the ids so far, plus MARKER once a step parks the run, or from the start on a timer. From then on the
-    steps run as `me`: the runner's role on a timer, or the approval's role (the approver)."""
+    steps run as `me`: the runner's role on a timer, or the approval's role (the approver). With `found`, an error doesn't
+    stop the check: each step adds its message there."""
     if not isinstance(steps, list) or not steps:
         fail(file, "steps must be a non-empty list")
     for st in steps:
-        after = MARKER in seen
-        timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
-        kinds = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
-        if len(kinds) != 1:
-            fail(file, f"step {st!r}: a step is one of tool, agent or if")
-        kind = kinds[0]
-        if set(st) - STEP_KEYS[kind] or not ID.match(str(st.get("id", ""))) or st["id"] in seen:
-            fail(file, f"step {st.get('id')!r}: needs a unique id (lowercase words joined by '_'), and only "
-                       f"{', '.join(sorted(STEP_KEYS[kind]))}")
-        texts = []
-        if kind == "tool":
-            if st["tool"] not in tools:
-                fail(file, f"step {st['id']}: unknown tool {st['tool']!r}: not in the MCP catalog")
-            if st["tool"] in mcp.DECISIONS:
-                fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
-            t = tools[st["tool"]]
-            if not after and mcp.workflow_only(t):
-                fail(file, f"step {st['id']}: {st['tool']} is called as the user, so it can't be a tool only a workflow calls"
-                           + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
-            if after and me not in t["roles"]:
-                fail(file, f"step {st['id']}: {st['tool']} is called "
-                           + (f"by the runner on a timer or webhook: its roles must name {me} (granting it is a catalog change)" if timer else
-                              f"as the approver (role {me}): its roles must include {me}"))
-            if timer and mcp.after_approval(t):
-                fail(file, f"step {st['id']}: {st['tool']} runs only after an approval (afterApproval)")
-            args = st.get("args", {})
-            if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
-                fail(file, f"step {st['id']}: args must map names to text")
-            texts = list(args.values())
-        elif kind == "agent":
-            if timer:
-                fail(file, f"step {st['id']}: an agent acts as a user; on a timer only tools run")
-            if st["agent"] not in agents:
-                fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in tenants/contoso/agents)")
-            if not isinstance(st.get("ask"), str) or not st["ask"].strip():
-                fail(file, f"step {st['id']}: ask must be text")
-            texts = [st["ask"]]
-        elif kind == "approval":
-            ap = st["approval"]
-            if seen[:1] == [MARKER]:
-                fail(file, f"step {st['id']}: a scheduled workflow has no approval step (nobody is there to decide)")
-            if not top or after:
-                fail(file, f"step {st['id']}: one approval, not inside an if")
-            if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in groups \
-                    or not isinstance(ap["text"], str) or not ap["text"].strip():
-                fail(file, f"step {st['id']}: approval needs {{role: <group>, text: <text>}}")
-            texts = [ap["text"]]
-        else:
-            cond = st["if"]
-            if not top:
-                fail(file, f"step {st['id']}: an if inside an if")
-            if not isinstance(cond, dict) or set(cond) != {"step", "contains"} or cond["step"] not in seen \
-                    or not isinstance(cond["contains"], str):
-                fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
-            if not (isinstance(st.get("then"), list) and st["then"]):
-                fail(file, f"step {st['id']}: if needs a then branch")
-        hook = HOOK in seen
-        known = set(seen) | (set(HOOK_BUILTINS if hook else BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
-        for ref in (m for t in texts for m in REF.findall(t)):
-            if ref not in known:
-                fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(HOOK_BUILTINS if hook else BUILTINS[:1] if timer else BUILTINS)}")
+        try:
+            check_step(file, st, seen, tools, agents, groups, me, top)
+            error = ""
+        except mcp.CatalogError as e:
+            if found is None:
+                raise
+            error = re.sub(r"^.*?: (step [^:]*: )?", "", str(e), count=1)
+        if found is not None:
+            found.append(error)
         seen.append(st["id"])
-        if kind == "approval":
+        if "approval" in st:
             seen.append(MARKER)  # the marker: the steps from here on run as the approver
             me = st["approval"]["role"]
-        if kind == "if":
-            check_steps(file, st["then"], seen, tools, agents, groups, me)
-            if "else" in st:
-                check_steps(file, st["else"], seen, tools, agents, groups, me)
+        for branch in ("then", "else"):
+            if "if" in st and (st.get(branch) or found is None and branch in st):
+                check_steps(file, st[branch], seen, tools, agents, groups, me, found=found)
+
+
+def check_step(file: str, st: Any, seen: list[str], tools: dict[str, Entry], agents: set[str], groups: set[str], me: str, top: bool) -> None:
+    """One step's own fields, not its branches."""
+    after = MARKER in seen
+    timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
+    kinds = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
+    if len(kinds) != 1:
+        fail(file, f"step {st!r}: a step is one of tool, agent or if")
+    kind = kinds[0]
+    if set(st) - STEP_KEYS[kind] or not ID.match(str(st.get("id", ""))) or st["id"] in seen:
+        fail(file, f"step {st.get('id')!r}: needs a unique id (lowercase words joined by '_'), and only "
+                   f"{', '.join(sorted(STEP_KEYS[kind]))}")
+    texts = []
+    if kind == "tool":
+        if st["tool"] not in tools:
+            fail(file, f"step {st['id']}: unknown tool {st['tool']!r}: not in the MCP catalog")
+        if st["tool"] in mcp.DECISIONS:
+            fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
+        t = tools[st["tool"]]
+        if not after and mcp.workflow_only(t):
+            fail(file, f"step {st['id']}: {st['tool']} is called as the user, so it can't be a tool only a workflow calls"
+                       + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
+        if after and me not in t["roles"]:
+            fail(file, f"step {st['id']}: {st['tool']} is called "
+                       + (f"by the runner on a timer or webhook: its roles must name {me} (granting it is a catalog change)" if timer else
+                          f"as the approver (role {me}): its roles must include {me}"))
+        if timer and mcp.after_approval(t):
+            fail(file, f"step {st['id']}: {st['tool']} runs only after an approval (afterApproval)")
+        args = st.get("args", {})
+        if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
+            fail(file, f"step {st['id']}: args must map names to text")
+        texts = list(args.values())
+    elif kind == "agent":
+        if timer:
+            fail(file, f"step {st['id']}: an agent acts as a user; on a timer only tools run")
+        if st["agent"] not in agents:
+            fail(file, f"step {st['id']}: unknown agent {st['agent']!r} (a hosted agent in tenants/contoso/agents)")
+        if not isinstance(st.get("ask"), str) or not st["ask"].strip():
+            fail(file, f"step {st['id']}: ask must be text")
+        texts = [st["ask"]]
+    elif kind == "approval":
+        ap = st["approval"]
+        if seen[:1] == [MARKER]:
+            fail(file, f"step {st['id']}: a scheduled workflow has no approval step (nobody is there to decide)")
+        if not top or after:
+            fail(file, f"step {st['id']}: one approval, not inside an if")
+        if not isinstance(ap, dict) or set(ap) != {"role", "text"} or ap["role"] not in groups \
+                or not isinstance(ap["text"], str) or not ap["text"].strip():
+            fail(file, f"step {st['id']}: approval needs {{role: <group>, text: <text>}}")
+        texts = [ap["text"]]
+    else:
+        cond = st["if"]
+        if not top:
+            fail(file, f"step {st['id']}: an if inside an if")
+        if not isinstance(cond, dict) or set(cond) != {"step", "contains"} or cond["step"] not in seen \
+                or not isinstance(cond["contains"], str) or not cond["contains"].strip():
+            fail(file, f"step {st['id']}: if needs {{step: <earlier id>, contains: <text>}}")
+        if not (isinstance(st.get("then"), list) and st["then"]):
+            fail(file, f"step {st['id']}: if needs a then branch")
+    hook = HOOK in seen
+    known = set(seen) | (set(HOOK_BUILTINS if hook else BUILTINS[:1]) if timer else set(BUILTINS) | ({"approver"} if after else set()))
+    for ref in (m for t in texts for m in REF.findall(t)):
+        if ref not in known:
+            fail(file, f"step {st['id']}: {{{{{ref}}}}} is not an earlier step or one of {', '.join(HOOK_BUILTINS if hook else BUILTINS[:1] if timer else BUILTINS)}")
 
 
 def flat(steps: list[Entry]) -> Iterator[Entry]:

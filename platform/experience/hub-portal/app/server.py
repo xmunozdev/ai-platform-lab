@@ -34,7 +34,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
-from starlette.responses import PlainTextResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
@@ -417,6 +418,8 @@ def totals(rows):
 
 def section(path):
     """The sidebar entry a path belongs to (/prs/7 -> /prs)."""
+    if path.startswith("/workflows"):
+        return "/workflows/runs"
     return max((h for h, _ in SECTIONS if path == h or path.startswith(h.rstrip("/") + "/")), key=len, default="/")
 
 
@@ -1043,10 +1046,10 @@ def workflows_page(request):
 def opened_workflow(name, text):
     """What the canvas shows of the workflow file `text`."""
     w = yaml.safe_load(text)
-    hook = isinstance(w["trigger"], dict) and "webhook" in w["trigger"]
-    return {"name": name, "description": w["description"], "trigger": trigger_text(w["trigger"]), "chat": w["trigger"] == "chat",
+    kind = w["trigger"] if isinstance(w["trigger"], str) else next(iter(w["trigger"]))
+    return {"name": name, "description": w["description"], "trigger": trigger_text(w["trigger"]), "kind": kind,
             "max_steps": w["maxSteps"], "version": changes.version(text), "steps": [changes.flow_file.row(st) for st in w["steps"]],
-            "uses": changes.hosted.workflows.HOOK_BUILTINS if hook else changes.hosted.workflows.BUILTINS[:None if w["trigger"] == "chat" else 1]}
+            "uses": changes.hosted.workflows.HOOK_BUILTINS if kind == "webhook" else changes.hosted.workflows.BUILTINS[:None if kind == "chat" else 1]}
 
 
 def workflow_edit_page(request):
@@ -1076,6 +1079,41 @@ def canvas_steps(form):
         return json.loads(form.get("steps") or "[]")
     except (ValueError, RecursionError):
         return []
+
+
+_approvers = {"until": 0.0, "groups": set()}
+
+
+def approvers():
+    """The realm's groups on main, kept for five minutes: the canvas asks at every pause in typing."""
+    if time.monotonic() > _approvers["until"]:
+        groups, error = main_files(lambda f: changes.realm_groups(f.get), changes.REALM_FILE)
+        if error:
+            raise OSError(error)
+        _approvers.update(until=time.monotonic() + 300, groups=groups)
+    return _approvers["groups"]
+
+
+def step_errors(body):
+    """(answer, status) for the canvas's steps, checked against the catalog the portal runs with; saving checks against main."""
+    try:
+        flow = json.loads(body)
+        cat = catalog()
+        return {"errors": changes.step_errors(flow["trigger"], flow["steps"], {t["name"]: t for s in cat["servers"] for t in s["tools"]},
+                                              {n for n, a in cat["agents"].items() if "hosted" in a}, approvers())}, 200
+    except changes.Refused as e:
+        return {"error": str(e)}, 400
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return {"error": "not a workflow's steps"}, 400
+    except OSError as e:
+        return {"error": str(e)}, 503
+
+
+async def workflow_check(request):
+    if not same_origin(request):
+        return JSONResponse({"error": "not from this site"}, 403)
+    answer, status = await run_in_threadpool(step_errors, await request.body())
+    return JSONResponse(answer, status, headers={"Cache-Control": "no-store"})
 
 
 def workflow_new_page(request):
@@ -1140,6 +1178,7 @@ app = Starlette(routes=[
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/workflows/runs", workflow_runs_page), Route("/workflows/new", workflow_new_page),
     Route("/workflows", workflows_page), Route("/workflows", workflow_post, methods=["POST"]),
+    Route("/workflows/check", workflow_check, methods=["POST"]),
     Route("/workflows/{name}/edit", workflow_edit_page), Route("/workflows/{name}/edit", workflow_edit_post, methods=["POST"]), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),

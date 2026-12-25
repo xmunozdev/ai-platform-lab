@@ -550,13 +550,36 @@ class BuildWorkflow(BuildAgent):
         check = lambda **over: {"kind": "if", "step": "read_code", "contains": "x", "then": [ask], "else": [], **over}
         for rows, why in (([read, check(then=[approval])], "not inside an if"), ([approval, {**approval, "id": "again"}], "one approval"),
                           ([{**read, "text": "path={{ask}}"}, ask], "{{ask}} is not an earlier step"),
-                          ([read, check(then=[check()])], "a condition inside a condition"), ([read, check(then=[])], '"then" branch'),
-                          ([read, check(step="")], "pick the step"), ([read, check(step="x}, then: [")], "pick the step"),
-                          ([check(), read], "if needs"), ([read, check(contains="")], "the text to look for"),
+                          ([read, check(then=[check(id="inner")])], "an if inside an if"), ([read, check(then=[])], "needs a then branch"),
+                          ([read, check(step="")], "if needs"), ([read, check(step="x}, then: [")], "pick the step"),
+                          ([check(), read], "if needs"), ([read, check(contains="")], "if needs"),
                           ([{**read, "id": f"r{i}"} for i in range(21)], "1-20 steps"), ("tool", "1-20 steps"), (5, "1-20 steps"), ([7], "kind")):
             with self.assertRaises(changes.Refused, msg=rows) as e:
                 self.flow(rows=rows)
             self.assertIn(why, str(e.exception))
+
+    def errors(self, rows, trigger="chat"):
+        tools = {"read_code": {"name": "read_code", "roles": ["developer"]}, "book": {"name": "book", "roles": ["hr"], "afterApproval": True}}
+        return changes.step_errors(trigger, rows, tools, {"helper"}, {"hr", "developer"})
+
+    def test_every_wrong_step_gets_its_own_error_and_a_right_one_none(self):
+        read, ask = {**self.ROWS[0], "id": "read"}, {**self.ROWS[1], "text": "{{read}}"}
+        self.assertEqual(self.errors([read, ask]), ["", ""])
+        check = {"id": "check", "kind": "if", "step": "read", "contains": "", "then": [{**ask, "text": "{{late}}"}], "else": [{**ask, "id": "b", "text": "ok"}]}
+        late = {"id": "late", "kind": "tool", "target": "read_code", "text": "no equals"}
+        got = self.errors([read, check, late, {"id": "approval", "kind": "approval", "target": "hr", "text": "ok?"},
+                           {"id": "book", "kind": "tool", "target": "book", "text": "who={{approver}}"}, {**read, "id": "z"}])
+        for text, want in zip(got, ("", "if needs {step", "{{late}} is not an earlier step", "", "`name=value`", "", "", "as the approver (role hr)"), strict=True):
+            self.assertEqual(want in text and bool(text) == bool(want), True, (text, want))
+            self.assertNotIn("tenants/", text)
+        self.assertIn("only tools run", self.errors([ask], "schedule")[0])
+        self.assertEqual(self.errors([]), [])
+
+    def test_the_canvas_and_the_catalog_refuse_a_step_in_the_same_words(self):
+        for rows in ([{"id": "x", "kind": "tool", "target": "get_moon", "text": ""}], [{"id": "x", "kind": "agent", "target": "helper", "text": ""}]):
+            with self.assertRaises(changes.Refused) as e:
+                self.flow(rows=rows)
+            self.assertTrue(str(e.exception).endswith(f"step x: {self.errors(rows)[0]}"), str(e.exception))
 
     def test_an_agent_can_be_built_beside_a_workflow_a_role_grants(self):
         self.repo.update(self.flow())
@@ -583,11 +606,11 @@ class BuildWorkflow(BuildAgent):
                           ({"role": "agent-x"}, "needs a role"), ({"role": ""}, "needs a role"), ({"rows": []}, "steps"),
                           ({"rows": [{"kind": "tool", "target": "get_moon", "text": ""}]}, "unknown tool"),
                           ({"rows": [{"kind": "tool", "target": "read_code", "text": "no equals"}]}, "name=value"),
-                          ({"rows": [{"kind": "agent", "target": "helper", "text": ""}]}, "needs its text"),
+                          ({"rows": [{"kind": "agent", "target": "helper", "text": ""}]}, "ask must be text"),
                           ({"rows": [{"kind": "shell", "target": "rm", "text": "x"}]}, "kind"),
                           ({"rows": [{"id": "a: b", "kind": "tool", "target": "read_code", "text": ""}]}, "an id is lowercase"),
                           ({"rows": [{"kind": "tool", "target": "read_code", "text": "a b=c"}]}, "name=value"),
-                          ({"rows": [{"kind": "approval", "target": "agent-x", "text": "ok"}]}, "a group of users"),
+                          ({"rows": [{"kind": "approval", "target": "agent-x", "text": "ok"}]}, "approval needs"),
                           ({"max_steps": "40"}, "maxSteps must be 1-20"),
                           ({"trigger": "0 2 * * *", "rows": [{"kind": "agent", "target": "helper", "text": "hi"}]}, "only tools run")):
             with self.assertRaises(changes.Refused, msg=over) as e:
@@ -712,7 +735,7 @@ class EditWorkflow(unittest.TestCase):
         args = {"jql": 'project = "A" AND x >= -1d', "note": "two\nlines", "pad": " x ", "q": '"quoted"', "none": ""}
         text = flow_file.arg_text(args)
         self.assertEqual(text.count("\n"), 4)
-        st = changes.form_steps([{"kind": "tool", "target": "read_code", "text": text}], set(), [0])[0]
+        st = changes.form_steps([{"kind": "tool", "target": "read_code", "text": text}], [0])[0]
         self.assertEqual(st["args"], args)
 
 
@@ -972,6 +995,26 @@ class Pages(unittest.TestCase):
             html = self.render("workflow_new.html", options=options, flow=flow, error="")
             self.assertIn(f'data-uses="{uses}"', html)
             self.assertNotIn('data-kind="approval"', html)  # nobody is there to decide
+
+    def test_the_step_check_answers_from_the_catalog_and_says_when_it_cant(self):
+        self.addCleanup(setattr, server, "catalog", server.catalog)
+        self.addCleanup(setattr, server, "main_files", server.main_files)
+        server.catalog = lambda: {"servers": [{"tools": [{"name": "read_code", "roles": ["developer"]}]}], "agents": {"helper": {"hosted": {}}, "other": {}}}
+        reads = []
+        server.main_files = lambda *a, **k: (reads.append(1) or {"hr"}, "")
+        self.addCleanup(server._approvers.update, until=0.0)
+        server._approvers["until"] = 0.0
+        ask = lambda *steps: server.step_errors(json.dumps({"trigger": "chat", "steps": steps}))
+        step = {"id": "a", "kind": "tool", "target": "read_code", "text": ""}
+        self.assertEqual(ask(step), ({"errors": [""]}, 200))
+        answer, _ = ask({**step, "target": "get_moon"}, {"id": "b", "kind": "agent", "target": "other", "text": "hi"})
+        self.assertIn("unknown tool 'get_moon'", answer["errors"][0])
+        self.assertIn("unknown agent 'other'", answer["errors"][1])
+        self.assertEqual(len(reads), 1)  # main is read once, not at every pause in typing
+        for body in ("", "[]", '{"trigger": "chat"}', '{"trigger": "x", "steps": []}', json.dumps({"trigger": "chat", "steps": [step] * 21})):
+            self.assertEqual(server.step_errors(body)[1], 400, body)
+        server._approvers["until"], server.main_files = 0.0, lambda *a, **k: (None, "GitHub request failed (500).")
+        self.assertEqual(ask(step), ({"error": "GitHub request failed (500)."}, 503))
 
     def test_build_page_offers_the_parts_and_a_missing_main_is_an_error(self):
         options = {"models": ["fast"], "roles": ["hr"], "skills": ["notes"], "agents": ["helper"],
