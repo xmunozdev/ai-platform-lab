@@ -2,7 +2,6 @@
 name: implement
 description: Implement one `ready` GitHub issue end to end without human interaction - claim, build config plus outcome checks, static checks, PR, drive to merged and deployed. Use when asked to implement, build or ship a specific issue.
 argument-hint: <issue-number>
-disable-model-invocation: true
 ---
 
 # /implement <issue>
