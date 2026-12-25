@@ -86,7 +86,7 @@ def step_lines(steps):
         elif st["kind"] == "approval":
             out += ["    approval:", f"      role: {st['target']}", f"      text: {quoted(st['text'])}"]
         else:
-            out.append(f"    if: {{step: {st['step']}, contains: {quoted(st['contains'])}}}")
+            out.append(f"    if: {{step: {st['step'] or quoted('')}, contains: {quoted(st['contains'])}}}")
             for branch in ("then", "else"):
                 if st[branch]:
                     out += [f"    {branch}:", *("    " + line for line in step_lines(st[branch]))]
@@ -190,7 +190,7 @@ class Editor:
             edits.append(self.scalar(fields(f["approval"][1])["text"][1], quoted(st["text"])))
         if st["kind"] == "if":
             cond = fields(f["if"][1])
-            edits += [self.scalar(cond[k][1], new) for k, new in (("step", st["step"]), ("contains", quoted(st["contains"])))
+            edits += [self.scalar(cond[k][1], new) for k, new in (("step", st["step"] or quoted("")), ("contains", quoted(st["contains"])))
                       if st[k] != old["if"][k]]
             for branch in ("then", "else"):
                 if branch not in f:

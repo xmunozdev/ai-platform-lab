@@ -72,7 +72,7 @@ if (typeof module !== "undefined") module.exports = Flow;
 else document.addEventListener("DOMContentLoaded", function () {
   var root = document.getElementById("canvas");
   if (!root) return;
-  var board = root.querySelector(".board"), said = root.querySelector("[role=status]"), form = root.closest("form"), field = form.elements.steps;
+  var board = root.querySelector(".board"), said = root.querySelector("[role=status]"), unchecked = root.querySelector(".unchecked"), form = root.closest("form"), field = form.elements.steps;
   // Kept when the browser goes back from a refusal, but not once the file on main is another version.
   var version = root.dataset.version || "", back = history.state && history.state.version === version;
   var flow = back ? history.state.flow : JSON.parse(root.dataset.flow || "[]");
@@ -96,6 +96,27 @@ else document.addEventListener("DOMContentLoaded", function () {
   function save() {
     field.value = JSON.stringify(flow);
     live.forEach(function (f) { f(); });
+    check();
+  }
+  // Each step's error, from the catalog's own validation: asked at every pause, the newest answer wins.
+  var asked = 0, timer;
+  function check() {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var mine = ++asked, boxes = board.querySelectorAll(".step-error");  // in reading order, like the answer
+      if (!flow.length) return;
+      fetch("/workflows/check", { method: "POST", redirect: "error", body: JSON.stringify({ trigger: root.dataset.trigger || form.elements.trigger.value, steps: flow }) })
+        .then(function (r) { return r.json(); })
+        .catch(function () { return { error: "no answer from the portal; reload the page" }; })
+        .then(function (r) {
+          if (mine !== asked) return;
+          unchecked.textContent = r.errors ? "" : "The steps can't be checked now: " + r.error + ".";
+          boxes.forEach(function (box, i) {
+            var text = (r.errors || [])[i] || "";
+            if (box.textContent !== text) box.textContent = text;
+          });
+        });
+    }, 400);
   }
   function set(next, text) { flow = next; moving = null; draw(); say(text); }
 
@@ -166,7 +187,7 @@ else document.addEventListener("DOMContentLoaded", function () {
         here = null;
         set(Flow.remove(flow, place), "Deleted " + st.id + ".");
       } }, "Delete"));
-    var box = h("div", { class: "step " + st.kind, id: "step-" + st.id }, head);
+    var box = h("div", { class: "step " + st.kind, id: "step-" + st.id }, head, h("p", { class: "step-error", "aria-live": "polite" }));
     var id = input("id", "Id", h("input", { maxlength: "40", pattern: "[a-z][a-z0-9_]*", required: true }));
     if (st.kind === "if") {
       var pick = h("select", { required: true });
@@ -218,6 +239,7 @@ else document.addEventListener("DOMContentLoaded", function () {
     var q = e.target.value.toLowerCase();
     root.querySelectorAll("[data-kind]").forEach(function (p) { p.hidden = p.textContent.toLowerCase().indexOf(q) < 0; });
   });
+  form.addEventListener("change", function (e) { if (e.target.name === "trigger") check(); });
   form.addEventListener("submit", function (e) {
     if (!flow.length) { e.preventDefault(); say("Add at least one step."); said.scrollIntoView({ block: "center" }); }
     history.replaceState({ flow: flow, version: version }, "");

@@ -199,6 +199,9 @@ form.form-page.wide { max-width: 72rem; }
   color: var(--pico-muted-color); background: none; border: 1px solid var(--pico-muted-border-color); }
 .step-head button:hover, .step-head button[aria-pressed="true"] { color: var(--pico-primary); border-color: var(--pico-primary); background: var(--portal-accent-soft); }
 .step-head button:first-of-type { margin-left: auto; }
+.step-error, .unchecked { margin: 0 0 .5rem; font-size: .88rem; color: var(--portal-bad); }
+.step-error:empty, .unchecked:empty { display: none; }
+.step:has(> .step-error:not(:empty)) { border-color: var(--portal-bad); }
 .grip { cursor: grab; color: var(--pico-muted-color); }
 .branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
 .branch { padding: .6rem; border-radius: .5rem; background: var(--pico-card-sectioning-background-color); }

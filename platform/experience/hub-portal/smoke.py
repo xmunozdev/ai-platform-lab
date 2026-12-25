@@ -419,6 +419,15 @@ s.denial("a form post from another origin, with the owner's session, opens no PR
          blocked=r is not None and r.st == 403 and not writes()[before:], why=r.brief() if r else "no session",
          control_why="the same post from the portal's origin opened no PR")
 
+# The canvas's live check: each step's own error, from the catalog's validation.
+steps_json = lambda tool: json.dumps({"trigger": "chat", "steps": [{"id": "mine", "kind": "tool", "target": "get_my_absences", "text": ""},
+                                                                   {"id": "more", "kind": "tool", "target": tool, "text": ""}]})
+asked = [post("/workflows/check", steps_json(tool)) for tool in ("get_my_absences", "get_salary_moon")]
+answers = [json.loads(r.body).get("errors") if r is not None and r.st == 200 else None for r in asked]
+live = answers[0] == ["", ""]
+s.check("the canvas's check gives a wrong step its own error and valid ones none",
+        live and bool(answers[1]) and answers[1][0] == "" and "unknown tool" in answers[1][1], str(answers))
+
 # ---------------------------------------------------------------- no session, no page
 ct_ok = ct.start()
 tok = ct.token() if ct_ok else ""
@@ -428,6 +437,9 @@ s.denial("a realm-contoso user's token gets lab-admin's login, never a page (not
          blocked=all(x.st == 302 and x.loc.startswith(LOGIN) and x.query.get("client_id") == "hub-portal" for x in (r, *others)),
          why="; ".join(x.brief() for x in (r, *others)),
          control_why="the lab-admin login or Marta's token failed")
+r = br.get("anon", "-H", f"Authorization: Bearer {tok}", "-H", f"Origin: https://{HUB}", "--data", steps_json("get_my_absences"), f"https://{HUB}/workflows/check")
+s.denial("a realm-contoso user's token can't use the canvas's check", control=live and bool(tok),
+         blocked=r.st in (302, 401, 403) and "errors" not in r.body, why=r.brief(), control_why="the owner's session got no answer from it")
 # With a session, the user is the session's: a client's own X-Forwarded-Email is replaced.
 r = br.get("user", "-H", "X-Forwarded-Email: someone-else@contoso.example", f"https://{HUB}/") if step == "home" else None
 s.check("a forged X-Forwarded-Email doesn't change who the portal shows as signed in",

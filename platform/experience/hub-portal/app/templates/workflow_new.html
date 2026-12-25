@@ -23,7 +23,7 @@
   <fieldset><legend>Limit</legend>
     <label>Most steps a run takes (1-20{{ "" if flow else "; blank: the number of steps" }})
       <input type="number" name="max_steps" min="1" max="20" step="1"{% if flow %} value="{{ flow.max_steps }}" required{% endif %}></label></fieldset>
-  <fieldset id="canvas"{% if flow %} data-version="{{ flow.version }}" data-flow='{{ flow.steps | tojson }}' data-uses="{{ flow.uses | join(" ") }}"{% endif %}><legend>Steps</legend>
+  <fieldset id="canvas"{% if flow %} data-trigger="{{ flow.kind }}" data-version="{{ flow.version }}" data-flow='{{ flow.steps | tojson }}' data-uses="{{ flow.uses | join(" ") }}"{% endif %}><legend>Steps</legend>
     <noscript><p class="notice">The canvas needs JavaScript.</p></noscript>
     <input type="hidden" name="steps" value="[]">
     <div class="canvas">
@@ -31,7 +31,7 @@
         <input type="search" placeholder="Find a part" aria-label="Find a part">
         <b>Flow</b>
         <button type="button" draggable="true" data-kind="if">Condition</button>
-        {% if not flow or flow.chat %}<b>Approval by</b>
+        {% if not flow or flow.kind == "chat" %}<b>Approval by</b>
         {% for r in options.approvers %}<button type="button" draggable="true" data-kind="approval" data-target="{{ r }}">{{ r }}</button>
         {% endfor %}<b>Agents</b>
         {% for a in options.agents %}<button type="button" draggable="true" data-kind="agent" data-target="{{ a }}">{{ a }}</button>
@@ -39,7 +39,7 @@
         {% for t, who in options.tools %}<button type="button" draggable="true" data-kind="tool" data-target="{{ t }}">{{ t }}<small>{{ who }}</small></button>
         {% endfor %}
       </div>
-      <div><p role="status"></p><div class="board"></div></div>
+      <div><p role="status"></p><p class="unchecked" role="alert"></p><div class="board"></div></div>
     </div></fieldset>
   <div class="form-actions"><button type="submit">Open a PR</button> <a href="{{ "/workflows" if flow else "/workflows/runs" }}">Cancel</a></div>
 </form>
