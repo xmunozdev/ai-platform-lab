@@ -94,9 +94,9 @@ def steps(user, groups, tools, hr):
         ("Token exchange", "lab-gateway and Keycloak", "API Management with the on-behalf-of flow",
          f"<p>The gateway swaps {name}'s token for one that only <code>{e(AGENT)}</code> accepts. The agent now acts as {name}, "
          "never as itself.</p>"),
-        ("Guardrail", "guardrails webhook", "Azure AI Language PII and Prompt Shields",
-         "<p>Before the question reaches a model, it is checked. This one holds nothing personal and passes. A card number would be "
-         "refused and a private email address masked.</p>"),
+        ("Guardrail", "lab-gateway and its guardrails webhook", "Azure AI Language PII and Prompt Shields",
+         "<p>Before the question reaches a model, it is checked. This one holds nothing personal and passes. The gateway would "
+         "refuse a card number, and the webhook would mask a private email address.</p>"),
         ("Tool call", "MCP gateway and contoso-hr", "API Management in front of an HR system",
          f"<p>The gateway offers only the tools {name}'s groups allow. For this question: {codes(can) or 'none'}.</p><p>{call}</p>"),
         ("Answer", AGENT, "Copilot agent", f'<div class="say">{answer}</div>'),
