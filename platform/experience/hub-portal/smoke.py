@@ -19,7 +19,7 @@ The browser is a hostNetwork curl pod on the public path; the login uses a throw
 The Agent is a stand-in (e2e/agent.yaml, no kagent controller); Grafana Cloud and GitHub are API
 stand-ins with fixed answers (e2e/api-mock.yaml, e2e/prom-*.json, e2e/loki-*.json, e2e/gh-*.json);
 the GitHub one serves this checkout's files as main and logs the writes it gets."""
-import base64, html, json, os, re, secrets, subprocess, sys
+import base64, html, json, os, re, secrets, subprocess, sys, urllib.parse
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import AUTH, HUB, Browser, Contoso, Smoke
 
@@ -363,24 +363,31 @@ s.denial("a skill with an unknown tool is refused with a message and opens no PR
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="adding a valid skill opened no PR")
 before = len(writes())
-r = post("/workflows", "name=hr-leave-demo&description=Leave+once+a+manager+approves&trigger=chat&role=employee"
-         "&step_id=approval&step_kind=approval&step_target=manager&step_text=Leave+for+%7B%7Brequester%7D%7D+from+%7B%7Bstart%7D%7D+to+%7B%7Bend%7D%7D"
-         "&step_id=book&step_kind=tool&step_target=book_absence"
-         "&step_text=employee%3D%7B%7Brequester%7D%7D%0Astart%3D%7B%7Bstart%7D%7D%0Aend%3D%7B%7Bend%7D%7D%0Arequester%3D%7B%7Brequester%7D%7D%0Aapprover%3D%7B%7Bapprover%7D%7D")
+LEAVE = [{"id": "approval", "kind": "approval", "target": "manager", "text": "Leave for {{requester}} from {{start}} to {{end}}"},
+         {"id": "book", "kind": "tool", "target": "book_absence",
+          "text": "employee={{requester}}\nstart={{start}}\nend={{end}}\nrequester={{requester}}\napprover={{approver}}"},
+         {"id": "check", "kind": "if", "step": "book", "contains": "approved", "else": [],
+          "then": [{"id": "team", "kind": "tool", "target": "get_team_absences", "text": ""}]}]
+flow_post = lambda name, steps: post("/workflows", urllib.parse.urlencode({
+    "name": name, "description": "Leave once a manager approves", "trigger": "chat", "role": "employee", "steps": json.dumps(steps)}))
+r = flow_post("hr-leave-demo", LEAVE)
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
            and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
            and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
-           and "approval:\n      role: manager" in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
+           and all(x in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
+                   for x in ("approval:\n      role: manager", "then:\n      - id: team"))
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
-s.check("building the hr-leave-demo workflow from catalog parts opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",
+s.check("a workflow with an approval and a condition, posted as the canvas does, opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
-r = post("/workflows", "name=hr-leave-bad&description=Bad&trigger=chat&role=employee&step_id=peek&step_kind=tool&step_target=get_salary_moon&step_text=a%3Db")  # blank fields are dropped by the form parser
-s.denial("a workflow with an unknown tool is refused with a message and opens no PR", control=flow_pr,
-         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
-         why=r.brief() if r else "no session", control_why="building hr-leave-demo opened no PR")
+bad = {"unknown tool": [{"id": "peek", "kind": "tool", "target": "get_salary_moon", "text": ""}],
+       "not inside an if": [LEAVE[1] | {"id": "mine", "target": "get_my_absences", "text": ""}, LEAVE[2] | {"step": "mine", "then": [LEAVE[0]]}]}
+replies = {why: flow_post("hr-leave-bad", steps) for why, steps in bad.items()}
+s.denial("a workflow with an unknown tool, or with an approval inside a branch, is refused with its reason and opens no PR", control=flow_pr,
+         blocked=all(r is not None and r.st == 200 and 'id="refused"' in r.body and why in r.body for why, r in replies.items()) and not writes()[before:],
+         why=str({why: r.brief() if r else "no session" for why, r in replies.items()}), control_why="building hr-leave-demo opened no PR")
 before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
 s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,

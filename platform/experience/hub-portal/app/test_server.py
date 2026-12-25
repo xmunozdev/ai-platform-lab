@@ -533,6 +533,30 @@ class BuildWorkflow(BuildAgent):
         self.assertEqual(files[changes.hosted.REALM].count("workflow-code-digest"), 0)  # a chat workflow has no identity of its own
         self.assertNotIn("tenants/contoso/tools/dev.yaml", files)  # and no tool grant
 
+    def test_a_condition_is_written_with_its_branches(self):
+        check = {"kind": "if", "step": "read_code", "contains": "TODO", "then": [self.ROWS[1]],
+                 "else": [{"id": "again", "kind": "tool", "target": "read_code", "text": ""}]}
+        text = self.flow(rows=[self.ROWS[0], check])["tenants/contoso/workflows/code-digest.yaml"]
+        self.assertTrue(text.endswith(
+            "  - id: check\n    if: {step: read_code, contains: \"TODO\"}\n"
+            "    then:\n      - id: ask\n        agent: helper\n        ask: \"Summarise {{read_code}}\"\n"
+            "    else:\n      - id: again\n        tool: read_code\n"), text)
+        self.assertIn("maxSteps: 4\n", text)  # branches included
+
+    def test_a_misplaced_step_is_refused_with_its_reason(self):
+        read, ask = self.ROWS
+        approval = {"kind": "approval", "target": "developer", "text": "ok?"}
+        check = lambda **over: {"kind": "if", "step": "read_code", "contains": "x", "then": [ask], "else": [], **over}
+        for rows, why in (([read, check(then=[approval])], "not inside an if"), ([approval, {**approval, "id": "again"}], "one approval"),
+                          ([{**read, "text": "path={{ask}}"}, ask], "{{ask}} is not an earlier step"),
+                          ([read, check(then=[check()])], "a condition inside a condition"), ([read, check(then=[])], '"then" branch'),
+                          ([read, check(step="")], "pick the step"), ([read, check(step="x}, then: [")], "pick the step"),
+                          ([check(), read], "if needs"), ([read, check(contains="")], "the text to look for"),
+                          ([{**read, "id": f"r{i}"} for i in range(21)], "1-20 steps"), ("tool", "1-20 steps"), (5, "1-20 steps"), ([7], "kind")):
+            with self.assertRaises(changes.Refused, msg=rows) as e:
+                self.flow(rows=rows)
+            self.assertIn(why, str(e.exception))
+
     def test_an_agent_can_be_built_beside_a_workflow_a_role_grants(self):
         self.repo.update(self.flow())
         self.assertIn("code-digest", self.repo["tenants/contoso/roles.yaml"])
@@ -808,6 +832,13 @@ class Activity(unittest.TestCase):
 class Pages(unittest.TestCase):
     def render(self, template, **ctx):
         return server.templates.get_template(template).render(user="owner@lab", **ctx)
+
+    def test_the_workflow_canvas_offers_every_part_to_drag(self):
+        options = {"roles": ["employee"], "approvers": ["manager"], "agents": ["helper"], "tools": [("read_code", "developer")]}
+        html = self.render("workflow_new.html", options=options, error="")
+        for part in ('data-kind="if"', 'data-kind="approval" data-target="manager"', 'data-kind="agent" data-target="helper"',
+                     'data-kind="tool" data-target="read_code"'):
+            self.assertIn(f'draggable="true" {part}', html)
 
     def test_build_page_offers_the_parts_and_a_missing_main_is_an_error(self):
         options = {"models": ["fast"], "roles": ["hr"], "skills": ["notes"], "agents": ["helper"],

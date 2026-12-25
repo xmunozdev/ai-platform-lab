@@ -88,7 +88,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
   from catalog parts (tool, agent, approval, condition) into the flow's slots, branch on a step's result,
   open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
-  writes the same `tenants/contoso/workflows/<name>.yaml` and opens one PR as the form does today. No new
+  writes the same `tenants/contoso/workflows/<name>.yaml` and opens one PR. No new
   pod, no build step (a pinned, vendored library or plain JS). Like Copilot Studio's or Logic
   Apps' designer.
   *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a step

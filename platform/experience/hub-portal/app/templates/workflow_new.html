@@ -4,12 +4,10 @@
 {% block main %}
 <a class="back" href="/workflows/runs">{{ icon("back") }} Workflow runs</a>
 <div class="page-head"><div><h1>New workflow</h1>
-  <p>A workflow from the catalog's parts: a trigger, then the steps in order. The form opens one PR with its file and every
-    generated file; a workflow with an approval or a timer gets its own Keycloak client, so the owner approves it before it
-    merges. Texts may use <code>{{ "{{" }}requester{{ "}}" }}</code>, <code>{{ "{{" }}start{{ "}}" }}</code>, <code>{{ "{{" }}end{{ "}}" }}</code> and
-    <code>{{ "{{" }}&lt;step id&gt;{{ "}}" }}</code>.</p></div></div>
+  <p>Drag parts from the catalog into the flow, or press <b>+</b> to choose a place and then a part. Saving opens one PR with
+    the workflow and its generated files. A workflow people start from chat changes who may run what, so the owner approves its PR.</p></div></div>
 {% if error %}<p class="notice">{{ error }}</p>{% else %}
-<form class="form-page" method="post" action="/workflows" id="workflow-form">
+<form class="form-page wide" method="post" action="/workflows" id="workflow-form">
   <fieldset><legend>Workflow</legend>
     <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="hr-leave-demo" required></label>
     <label>Description <input name="description" maxlength="200" placeholder="What it does, in one line" required></label></fieldset>
@@ -22,20 +20,26 @@
     </div></fieldset>
   <fieldset><legend>Limit</legend>
     <label>Most steps a run takes (1-20; blank: the number of steps) <input type="number" name="max_steps" min="1" max="20" step="1"></label></fieldset>
-  <fieldset><legend>Steps <small>in order; leave unused rows empty</small></legend>
-    <datalist id="targets">{% for t, roles in options.tools %}<option value="{{ t }}">tool: {{ roles | join(", ") }}</option>{% endfor %}
-      {% for a in options.agents %}<option value="{{ a }}">agent</option>{% endfor %}
-      {% for r in options.approvers %}<option value="{{ r }}">approver role</option>{% endfor %}</datalist>
-    <ol class="steps">{% for i in options.rows %}
-      <li id="step-{{ i + 1 }}"><div class="grid">
-        <label>Id <input name="step_id" maxlength="40" placeholder="(from the tool)"></label>
-        <label>Kind <select name="step_kind"><option value="">unused</option><option>tool</option><option>agent</option><option value="approval">approval</option></select></label>
-        <label>Tool, agent or approver role <input name="step_target" list="targets" maxlength="80"></label>
+  <fieldset id="canvas"><legend>Steps</legend>
+    <noscript><p class="notice">The canvas needs JavaScript.</p></noscript>
+    <input type="hidden" name="steps" value="[]">
+    <div class="canvas">
+      <div class="parts" aria-label="Catalog parts" role="region">
+        <input type="search" placeholder="Find a part" aria-label="Find a part">
+        <b>Flow</b>
+        <button type="button" draggable="true" data-kind="if">Condition</button>
+        <b>Approval by</b>
+        {% for r in options.approvers %}<button type="button" draggable="true" data-kind="approval" data-target="{{ r }}">{{ r }}</button>
+        {% endfor %}<b>Agents</b>
+        {% for a in options.agents %}<button type="button" draggable="true" data-kind="agent" data-target="{{ a }}">{{ a }}</button>
+        {% endfor %}<b>Tools</b>
+        {% for t, who in options.tools %}<button type="button" draggable="true" data-kind="tool" data-target="{{ t }}">{{ t }}<small>{{ who }}</small></button>
+        {% endfor %}
       </div>
-      <label>Arguments (<code>name=value</code> per line), the question to ask, or the text to approve
-        <textarea name="step_text" rows="2" maxlength="500"></textarea></label></li>
-    {% endfor %}</ol></fieldset>
+      <div><p role="status"></p><div class="board"></div></div>
+    </div></fieldset>
   <div class="form-actions"><button type="submit">Open a PR</button> <a href="/workflows/runs">Cancel</a></div>
 </form>
+<script src="/static/canvas.js"></script>
 {% endif %}
 {% endblock %}
