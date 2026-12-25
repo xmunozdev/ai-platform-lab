@@ -23,11 +23,56 @@ code{font-size:12.5px;padding:1px 7px;border-radius:999px;background:var(--pill)
 @media (max-width:700px){thead{display:none} table,tbody,tr,td{display:block}
 tr{border-bottom:1px solid var(--line);padding:8px 0} td{border:0;padding:3px 14px}
 td[data-l]::before{content:attr(data-l);display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}}
+.walk{margin:12px 0 8px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgb(16 24 40/.05)}
+.walk>input{position:absolute;opacity:0}
+.walk>label{display:inline-block;margin:0 6px 14px 0;padding:6px 16px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-weight:600;cursor:pointer}
+.walk>input:checked+label{background:var(--link);border-color:var(--link);color:var(--card)}
+.walk>input:focus-visible+label{outline:3px solid var(--link);outline-offset:2px}
+.path{display:none;margin:0;padding:0;list-style:none}
+.path>li{position:relative;padding:0 0 20px 46px}
+.path>li:last-child{padding-bottom:0}
+.path>li::before{content:"";position:absolute;left:14px;top:30px;bottom:0;width:2px;background:var(--line);transform-origin:top}
+.path>li:last-child::before{display:none}
+.num{position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--pill);color:var(--pill-fg);font-weight:700;line-height:30px;text-align:center}
+.path h3{margin:0;font-size:16px;line-height:30px} .path p{margin:2px 0 6px}
+.by{font-size:13px}
+.say{max-width:560px;padding:10px 14px;border-radius:12px;background:var(--pill);color:var(--fg)} .say ul{margin:4px 0;padding-left:20px}
+@media (prefers-reduced-motion:no-preference){
+.path>li{animation:step .5s ease-out both} .path>li::before{animation:line .7s ease-in both}
+@keyframes step{from{opacity:0;transform:translateY(10px)}} @keyframes line{from{transform:scaleY(0)}}
+.path>li:nth-child(1){animation-delay:0.0s} .path>li:nth-child(1)::before{animation-delay:0.5s}
+.path>li:nth-child(2){animation-delay:1.2s} .path>li:nth-child(2)::before{animation-delay:1.7s}
+.path>li:nth-child(3){animation-delay:2.4s} .path>li:nth-child(3)::before{animation-delay:2.9s}
+.path>li:nth-child(4){animation-delay:3.6s} .path>li:nth-child(4)::before{animation-delay:4.1s}
+.path>li:nth-child(5){animation-delay:4.8s} .path>li:nth-child(5)::before{animation-delay:5.3s}
+}
+#as-marta:checked~#walk-marta{display:block}
+#as-ana:checked~#walk-ana{display:block}
 </style></head><body><main>
 <div class="hero"><img class="mark" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJIdWIgcG9ydGFsIj4KICA8IS0tIFRoZSBodWIgcG9ydGFsJ3MgaWNvbjogYSBodWIgd2l0aCBzaXggc3Bva2VzIG9uIGEgZ3JhZGllbnQgdGlsZS4gLS0+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InRpbGUiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNGY0NmU1Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzkzMzNlYSIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxyYWRpYWxHcmFkaWVudCBpZD0iY29yZSIgY3g9Ii4zNSIgY3k9Ii4zNSIgcj0iLjc1Ij4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZmZmZmZmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2M3ZDJmZSIvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9InVybCgjdGlsZSkiLz4KICA8ZyBzdHJva2U9IiNlMGU3ZmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuODUiPgogICAgPGxpbmUgeDE9IjMyIiB5MT0iMzIiIHgyPSIzMiIgeTI9IjExIi8+CiAgICA8bGluZSB4MT0iMzIiIHkxPSIzMiIgeDI9IjUwLjIiIHkyPSIyMS41Ii8+CiAgICA8bGluZSB4MT0iMzIiIHkxPSIzMiIgeDI9IjUwLjIiIHkyPSI0Mi41Ii8+CiAgICA8bGluZSB4MT0iMzIiIHkxPSIzMiIgeDI9IjMyIiB5Mj0iNTMiLz4KICAgIDxsaW5lIHgxPSIzMiIgeTE9IjMyIiB4Mj0iMTMuOCIgeTI9IjQyLjUiLz4KICAgIDxsaW5lIHgxPSIzMiIgeTE9IjMyIiB4Mj0iMTMuOCIgeTI9IjIxLjUiLz4KICA8L2c+CiAgPGcgZmlsbD0iI2ZmZmZmZiI+CiAgICA8Y2lyY2xlIGN4PSIzMiIgY3k9IjExIiByPSI1Ii8+CiAgICA8Y2lyY2xlIGN4PSI1MC4yIiBjeT0iMjEuNSIgcj0iNSIvPgogICAgPGNpcmNsZSBjeD0iNTAuMiIgY3k9IjQyLjUiIHI9IjUiIGZpbGw9IiMyMmQzZWUiLz4KICAgIDxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjUiLz4KICAgIDxjaXJjbGUgY3g9IjEzLjgiIGN5PSI0Mi41IiByPSI1Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMy44IiBjeT0iMjEuNSIgcj0iNSIvPgogIDwvZz4KICA8Y2lyY2xlIGN4PSIzMiIgY3k9IjMyIiByPSIxMCIgZmlsbD0idXJsKCNjb3JlKSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIiLz4KPC9zdmc+Cg==" alt="">
 <h1>AI Platform Lab</h1></div>
 <p class="lead">A small enterprise AI platform on one VM, for learning: gateway, identity, MCP tools, agents,
 observability. Contoso is a fake company; its users and data are made up.</p>
+<h2>One request, step by step</h2>
+<p>Example: an invented question, asked on 2026-12-21, with fake HR data. Switch the person: same question, other answer.</p>
+<div class="walk">
+<input type="radio" name="as" id="as-marta" checked><label for="as-marta">As Marta (Financial Analyst)</label>
+<input type="radio" name="as" id="as-ana"><label for="as-ana">As Ana (HR Business Partner)</label>
+<ol class="path" id="walk-marta">
+<li><span class="num" aria-hidden="true">1</span><h3>Login</h3><p>Marta signs in to the chat. The token says who is asking and their groups: <code>developer</code> <code>employee</code>.</p><p class="say">Who is absent next week?</p><small class="by">Done by <b>Keycloak</b> · like Microsoft Entra ID</small></li>
+<li><span class="num" aria-hidden="true">2</span><h3>Token exchange</h3><p>The gateway swaps Marta's token for one that only <code>contoso-assistant</code> accepts. The agent now acts as Marta, never as itself.</p><small class="by">Done by <b>lab-gateway and Keycloak</b> · like API Management with the on-behalf-of flow</small></li>
+<li><span class="num" aria-hidden="true">3</span><h3>Guardrail</h3><p>Before the question reaches a model, it is checked. This one holds nothing personal and passes. The gateway would refuse a card number, and the webhook would mask a private email address.</p><small class="by">Done by <b>lab-gateway and its guardrails webhook</b> · like Azure AI Language PII and Prompt Shields</small></li>
+<li><span class="num" aria-hidden="true">4</span><h3>Tool call</h3><p>The gateway offers only the tools Marta's groups allow. For this question: <code>get_my_absences</code>.</p><p>The assistant calls <code>get_my_absences</code>. The HR system checks the token again and returns only the caller&#x27;s own absences.</p><small class="by">Done by <b>MCP gateway and contoso-hr</b> · like API Management in front of an HR system</small></li>
+<li><span class="num" aria-hidden="true">5</span><h3>Answer</h3><div class="say">Next week:<ul><li>Marta Lopez: vacation, 2026-12-23 to 2026-12-31 (requested)</li></ul> I can only see your own absences.</div><small class="by">Done by <b>contoso-assistant</b> · like Copilot agent</small></li>
+</ol>
+<ol class="path" id="walk-ana">
+<li><span class="num" aria-hidden="true">1</span><h3>Login</h3><p>Ana signs in to the chat. The token says who is asking and their groups: <code>employee</code> <code>hr</code>.</p><p class="say">Who is absent next week?</p><small class="by">Done by <b>Keycloak</b> · like Microsoft Entra ID</small></li>
+<li><span class="num" aria-hidden="true">2</span><h3>Token exchange</h3><p>The gateway swaps Ana's token for one that only <code>contoso-assistant</code> accepts. The agent now acts as Ana, never as itself.</p><small class="by">Done by <b>lab-gateway and Keycloak</b> · like API Management with the on-behalf-of flow</small></li>
+<li><span class="num" aria-hidden="true">3</span><h3>Guardrail</h3><p>Before the question reaches a model, it is checked. This one holds nothing personal and passes. The gateway would refuse a card number, and the webhook would mask a private email address.</p><small class="by">Done by <b>lab-gateway and its guardrails webhook</b> · like Azure AI Language PII and Prompt Shields</small></li>
+<li><span class="num" aria-hidden="true">4</span><h3>Tool call</h3><p>The gateway offers only the tools Ana's groups allow. For this question: <code>get_team_absences</code> <code>get_my_absences</code>.</p><p>The assistant calls <code>get_team_absences</code>. The HR system checks the token again and returns every team&#x27;s absences, because the caller is in group hr.</p><small class="by">Done by <b>MCP gateway and contoso-hr</b> · like API Management in front of an HR system</small></li>
+<li><span class="num" aria-hidden="true">5</span><h3>Answer</h3><div class="say">Next week:<ul><li>Marta Lopez: vacation, 2026-12-23 to 2026-12-31 (requested)</li><li>Elena Navarro: vacation, 2026-12-28 to 2027-01-08 (requested)</li></ul></div><small class="by">Done by <b>contoso-assistant</b> · like Copilot agent</small></li>
+</ol>
+</div>
 <h2>Sites</h2>
 <div class="wrap"><table><thead><tr><th>Site</th><th>What it is</th><th>Enterprise equivalent</th><th>Who can open it</th></tr></thead>
 <tbody>

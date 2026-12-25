@@ -35,6 +35,10 @@ grafana = re.search(r'<a href="(https://[^"]+)">Grafana</a>', home.body)
 s.check("a logged-out browser at lab.xmunoz.dev gets the lab home, linking every public hostname and Grafana",
         home.st == 200 and "<title>AI Platform Lab" in home.body and LAB in hosts and not missing and bool(grafana),
         f"{home.brief()}; hosts {hosts}, missing {missing}, grafana linked: {bool(grafana)}")
+walks = {p: (re.search(rf'<ol class="path" id="walk-{p}">.*?</ol>', home.body, re.S) or [""])[0] for p in ("marta", "ana")}
+s.check("signed out, the walkthrough shows the same question answered for Marta (own absences) and Ana (every team's)",
+        "calls <code>get_my_absences</code>" in walks["marta"] and "calls <code>get_team_absences</code>" in walks["ana"],
+        f"{home.brief()}; walkthroughs {({p: len(w) for p, w in walks.items()})}")
 codes = (get("/", "-X", "POST", "-d", "x=1").st, get("/admin").st, get("/index.html").st)
 s.denial("lab.xmunoz.dev serves GET / only: POST → 405, any other path → 404", control=home.st == 200,
          blocked=codes == (405, 404, 404), why=str(codes))

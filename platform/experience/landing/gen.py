@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The public landing page (lab.xmunoz.dev) from the repo: platform/experience/landing/sites.yaml, realm
-contoso's people and roles, and the MCP catalog.
+contoso's people and roles, the MCP catalog and, for the walkthrough (walkthrough.py), the fake HR data.
 
     python3 platform/experience/landing/gen.py          # write manifests/index.html
     python3 platform/experience/landing/gen.py --check  # exit 1 if it is stale or a public hostname has no site
@@ -20,7 +20,9 @@ OUT = HERE / "manifests/index.html"
 ICON = ROOT / "platform/experience/hub-portal/app/static/favicon.svg"  # the one icon: hub portal tab icon, landing tab icon and title mark
 REALM = "platform/identity/keycloak/manifests/realms/contoso.json"  # slice-ok: a generator; the page lists the realm's people
 sys.path.insert(0, str(ROOT / "platform/catalog"))
+sys.path.insert(0, str(HERE))
 import mcp  # noqa: E402
+import walkthrough  # noqa: E402
 
 
 class SiteError(Exception):
@@ -127,12 +129,12 @@ th{{background:var(--head);color:var(--muted);font-size:12px;font-weight:600;tex
 code{{font-size:12.5px;padding:1px 7px;border-radius:999px;background:var(--pill);color:var(--pill-fg);overflow-wrap:anywhere;white-space:nowrap}}
 @media (max-width:700px){{thead{{display:none}} table,tbody,tr,td{{display:block}}
 tr{{border-bottom:1px solid var(--line);padding:8px 0}} td{{border:0;padding:3px 14px}}
-td[data-l]::before{{content:attr(data-l);display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}}}}
-</style></head><body><main>
+td[data-l]::before{{content:attr(data-l);display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}}}}{walkthrough.CSS}</style></head><body><main>
 <div class="hero"><img class="mark" src="{icon}" alt="">
 <h1>AI Platform Lab</h1></div>
 <p class="lead">A small enterprise AI platform on one VM, for learning: gateway, identity, MCP tools, agents,
 observability. Contoso is a fake company; its users and data are made up.</p>
+{walkthrough.section(users, tools, root)}
 <h2>Sites</h2>
 <div class="wrap"><table><thead><tr><th>Site</th><th>What it is</th><th>Enterprise equivalent</th><th>Who can open it</th></tr></thead>
 <tbody>

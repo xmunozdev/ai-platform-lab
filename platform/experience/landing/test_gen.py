@@ -7,6 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gen  # noqa: E402
+import mcp  # noqa: E402
+import walkthrough  # noqa: E402
 
 
 class LandingPage(unittest.TestCase):
@@ -31,6 +33,30 @@ class LandingPage(unittest.TestCase):
             self.assertEqual(re.findall(r"<code>([^<]+)</code>", row.group(1)), roles)
         self.assertNotRegex(page.lower(), r"password|secret|@lab\.xmunoz\.dev|\$\{contoso")
 
+    def test_the_walkthrough_calls_only_tools_the_persons_groups_allow(self):
+        users, tools = dict(gen.people()[0]), mcp.own_tools(mcp.load_all())
+        text = gen.page()
+        for person, tool in (("marta", "get_my_absences"), ("ana", "get_team_absences")):
+            path = re.search(rf'<ol class="path" id="walk-{person}">.*?</ol>', text, re.S)[0]
+            called = re.findall(r"calls <code>([^<]+)</code>", path)
+            self.assertEqual(called, [tool])
+            self.assertTrue(set(next(t["roles"] for t in tools if t["name"] == tool)) & set(users[person]))
+            for t in tools:
+                if t["name"] in path:
+                    self.assertTrue(set(t["roles"]) & set(users[person]), f"{person} is shown {t['name']}")
+
+    def test_the_walkthrough_answers_marta_with_her_own_absences_and_ana_with_every_teams(self):
+        answer = lambda person: re.search(rf'id="walk-{person}">.*?<div class="say">(.*?)</div>', gen.page(), re.S)[1]
+        self.assertEqual(re.findall(r"<li>([^:]+):", answer("marta")), ["Marta Lopez"])
+        self.assertEqual(re.findall(r"<li>([^:]+):", answer("ana")), ["Marta Lopez", "Elena Navarro"])
+
+    def test_a_group_or_a_tools_roles_change_the_walkthrough(self):
+        tools = mcp.own_tools(mcp.load_all())
+        moved = walkthrough.section([("marta", ["employee", "hr"]), ("ana", ["employee"])], tools)
+        self.assertIn("get_team_absences", re.findall(r"calls <code>([^<]+)</code>", moved)[0])
+        self.assertEqual(re.findall(r"calls <code>([^<]+)</code>", moved)[1], "get_my_absences")
+        closed = [dict(t, roles=[]) for t in tools]
+        self.assertIn("no tool to call", walkthrough.section(gen.people()[0], closed))
 
 
 if __name__ == "__main__":
