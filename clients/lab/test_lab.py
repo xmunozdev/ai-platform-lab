@@ -182,7 +182,7 @@ class TestAC1Cli(LabTest):
     def test_help_lists_commands(self):
         r = self.lab("--help")
         self.assertEqual(r.returncode, 0, r.stderr)
-        for cmd in ("setup", "tunnel", "login", "proxy", "doctor"):
+        for cmd in ("setup", "tunnel", "login", "proxy", "approvals", "doctor"):
             self.assertIn(cmd, r.stdout)
 
     def test_stdlib_only(self):
@@ -324,6 +324,106 @@ class TestProxy(LabTest):
         self.assertEqual(r.status, 401, body)
         self.assertIn("run lab login", json.loads(body)["error"]["message"])
         self.assertEqual(gw.upstream, [], "nothing reaches the gateway without a token")
+
+
+class RunnerStub(GatewayStub):
+    """Keycloak's token endpoint plus a /mcp with a session, which answers tools/call from `answers`."""
+    sse = False
+
+    def do_POST(self):  # noqa: N802 (stdlib name)
+        if self.path == TOKEN_PATH:
+            return super().do_POST()
+        msg = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        sid, method = self.headers.get("mcp-session-id"), msg["method"]
+        if self.path != "/mcp" or self.headers.get("authorization") != "Bearer a2" or (sid != "s1") != (method == "initialize"):
+            return self.send(400, b"{}")
+        if method == "notifications/initialized":
+            return self.send(202, b"")
+        result = INIT_RESULT
+        if method == "tools/call":
+            call = (msg["params"]["name"], msg["params"]["arguments"])
+            self.server.calls.append(call)
+            if call[0] not in self.server.answers:  # the connection drops without an answer
+                self.close_connection = True
+                return None
+            text, err = self.server.answers[call[0]]
+            result = {"content": [{"type": "text", "text": text}], "isError": err}
+        body = json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result})
+        body = (f"event: message\ndata: {body}\n\n" if self.sse else body).encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream" if self.sse else "application/json")
+        self.send_header("mcp-session-id", "s1")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class TestApprovals(LabTest):
+    """Listing and deciding workflow approvals with the `lab login` session, no proxy running."""
+    ROW = {"id": "1a2b3c4d", "workflow": "leave-request", "requester": "marta", "text": "Leave for marta\nfrom 2027-02-01",
+           "since": 1798192800}
+
+    def start(self, answers, session=True, **attrs):
+        gw = http.server.ThreadingHTTPServer(("127.0.0.1", 0), type("R", (RunnerStub,), attrs))
+        gw.token_calls, gw.calls, gw.answers = [], [], answers
+        threading.Thread(target=gw.serve_forever, daemon=True).start()
+        self.addCleanup(gw.server_close)
+        self.addCleanup(gw.shutdown)
+        url = f"http://127.0.0.1:{gw.server_address[1]}"
+        self.config(gateway_url=url)
+        if session:
+            (self.home / ".config/lab/token.json").write_text(json.dumps(
+                {"issuer": f"{url}/realms/contoso", "user": "luis", "refresh_token": "r1"}))
+        return gw
+
+    def test_lists_what_waits(self):
+        for sse in (False, True):
+            gw = self.start({"list_pending_approvals": (json.dumps([self.ROW]), False)}, sse=sse)
+            r = self.lab("approvals")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertRegex(r.stdout, r"1a2b3c4d  leave-request  asked by marta  2026-12-2\d \d\d:\d\d\n")
+            self.assertIn("    Leave for marta\n    from 2027-02-01\n", r.stdout)
+            self.assertEqual(gw.calls, [("list_pending_approvals", {})])
+        self.start({"list_pending_approvals": ("[]", False)})
+        self.assertIn("No workflow run waits", self.lab("approvals").stdout)
+
+    def test_a_request_cant_rewrite_the_terminal(self):
+        self.start({"list_pending_approvals": (json.dumps([{**self.ROW, "text": "one day\x1b[2K\rtwo"}]), False)})
+        r = subprocess.run([sys.executable, str(LAB), "approvals"], env=self.env, capture_output=True, timeout=30)
+        self.assertIn(b"one day", r.stdout)
+        self.assertFalse(b"\x1b" in r.stdout or b"\r" in r.stdout, r.stdout)
+
+    def test_decides_one_and_prints_the_result(self):
+        gw = self.start({"approve": ("- book (tool book_absence): done", False), "reject": ("Rejected run 1a2b3c4d.", False)})
+        for action, result in (("approve", "book (tool book_absence): done"), ("reject", "Rejected run 1a2b3c4d.")):
+            r = self.lab("approvals", action, "1a2b3c4d")
+            self.assertEqual((r.returncode, result in r.stdout), (0, True), r.stdout + r.stderr)
+        self.assertEqual(gw.calls, [("approve", {"id": "1a2b3c4d"}), ("reject", {"id": "1a2b3c4d"})])
+
+    def test_a_refusal_is_printed_and_exits_1(self):
+        self.start({"approve": ("You can't decide on your own request", True)})
+        r = self.lab("approvals", "approve", "1a2b3c4d")
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("You can't decide on your own request", r.stderr)
+
+    def test_no_session_says_run_lab_login(self):
+        for kv in ({"session": False}, {"token_ok": False}):
+            gw = self.start({}, **kv)
+            r = self.lab("approvals")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("run lab login", r.stderr)
+            self.assertEqual(gw.calls, [])
+
+    def test_an_id_is_needed_to_decide(self):
+        gw = self.start({})
+        self.assertEqual(self.lab("approvals", "approve").returncode, 2)
+        self.assertEqual(gw.calls, [])
+
+    def test_a_lost_answer_says_the_run_may_have_gone_on(self):
+        self.start({})
+        r = self.lab("approvals", "approve", "1a2b3c4d")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("may have gone on", r.stderr)
 
 
 class TestTemplate(unittest.TestCase):

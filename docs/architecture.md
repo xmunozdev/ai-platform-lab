@@ -99,7 +99,7 @@ flowchart LR
 | `platform/experience/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, a new platform role, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/experience/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools, and a walkthrough of one request; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/delivery/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
-| `clients/lab`, `clients/opencode` | Laptop golden path: setup, login, token proxy to `api.lab` (SSH tunnel as fallback) | `az login` + managed settings |
+| `clients/lab`, `clients/opencode` | Laptop golden path: setup, login, token proxy to `api.lab` (SSH tunnel as fallback), deciding workflow approvals | `az login` + managed settings |
 | `tenants/contoso/`, `platform/catalog/` | Agents, skills, MCP servers (generate gateway config); golden sets with rule checks (incl. what each role may see) + LLM judge (`judge` alias, calibrated against owner labels), run from the laptop or as CI's eval identities (check `evals` checks that path, without model calls, on PRs that can change answers) | API Center / Backstage catalog (APIOps); evaluators (Foundry evaluations), release gates |
 
 ## Key flows
