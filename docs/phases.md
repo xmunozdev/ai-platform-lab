@@ -83,17 +83,17 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login cannot read
   the runner's database.
 - **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
-  from catalog parts (tool, agent, approval, condition), connect them, branch on a step's result,
+  from catalog parts (tool, agent, approval, condition) into the flow's slots, branch on a step's result,
   open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
   writes the same `tenants/contoso/workflows/<name>.yaml` and opens one PR as the form does today. No new
   pod, no build step (a pinned, vendored library or plain JS). Like Copilot Studio's or Logic
   Apps' designer.
-  *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a graph
-  with a cycle or an approval without a role opens no PR; opening and saving an existing workflow
+  *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a step
+  that uses a later step's result, or an approval inside a branch, opens no PR; opening and saving an existing workflow
   gives an empty diff.
 - **13g Public demo** — `lab.xmunoz.dev` shows an animated walkthrough of one request (login,
   token exchange, guardrail, tool call, answer) with the fake users, generated from Git as the
-  landing page is; no prompt text, no secret, no login. Like a product tour.
+  landing page is; one invented question, labelled as an example, no secret, no login. Like a product tour.
   *Verify:* the page loads signed out; each step names the component that does it; Marta's and
   Ana's paths differ where their roles do.
 
