@@ -29,10 +29,13 @@ import json
 import pathlib
 import re
 import sys
+from collections.abc import Iterator
+from typing import Any, NoReturn
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # in the portal image: /, never read
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import mcp  # noqa: E402
+from mcp import Entry  # noqa: E402
 
 DIR = "tenants/contoso/workflows"
 OUT = "platform/agent-runtime/hosted-agents/manifests/workflows"
@@ -60,32 +63,32 @@ HOOK_BUILTINS = ["requester", "issue"]  # {{name}} in a webhook workflow's texts
 RUNNER_ROLE = mcp.WORKFLOW_ROLE  # the realm role of the runner client's own token: what every timer runs as
 
 
-def scheduled(w):
+def scheduled(w: Entry) -> bool:
     """True for a workflow that runs as the runner's own client (a timer or a webhook), not as a user."""
     return isinstance(w["trigger"], dict)
 
 
-def webhook(w):
+def webhook(w: Entry) -> str:
     """The source of a webhook workflow's POSTs, else ''."""
     return w["trigger"].get("webhook", "") if scheduled(w) else ""
 
 
-def secret_name(name):
+def secret_name(name: str) -> str:
     """The Secret holding webhook workflow `name`'s signing key (key `secret`), made by the owner."""
     return f"workflow-{name}-hook"
 
 
-def chat(loaded):
+def chat(loaded: dict[str, Entry]) -> dict[str, Entry]:
     """The workflows a user starts from chat (each a gateway model)."""
     return {n: w for n, w in loaded.items() if not scheduled(w)}
 
 
-def cron_ok(text):
+def cron_ok(text: Any) -> bool:
     """True for five cron fields of `*`, numbers, ranges, lists and steps within their bounds."""
     fields = text.split() if isinstance(text, str) else []
     if len(fields) != 5:
         return False
-    for field, (lo, hi) in zip(fields, CRON_FIELDS):
+    for field, (lo, hi) in zip(fields, CRON_FIELDS, strict=True):
         for part in field.split(","):
             if not CRON_PART.match(part):
                 return False
@@ -95,11 +98,11 @@ def cron_ok(text):
     return True
 
 
-def fail(file, msg):
+def fail(file: str, msg: str) -> NoReturn:
     raise mcp.CatalogError(f"{DIR}/{file}: {msg}")
 
 
-def load(root=ROOT):
+def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
     """{name: workflow} of tenants/contoso/workflows/*.yaml, validated against the MCP catalog, the hosted
     agents and the realm's groups."""
     # hosted is imported late: it imports this module for the runner's client and files.
@@ -145,7 +148,8 @@ def load(root=ROOT):
     return out
 
 
-def check_steps(file, steps, seen, tools, agents, groups, me, top=False):
+def check_steps(file: str, steps: Any, seen: list[str], tools: dict[str, Entry], agents: set[str], groups: set[str], me: str,
+                top: bool = False) -> None:
     """`seen`: the ids so far, plus MARKER once a step parks the run, or from the start on a timer. From then on the
     steps run as `me`: the runner's role on a timer, or the approval's role (the approver)."""
     if not isinstance(steps, list) or not steps:
@@ -153,10 +157,10 @@ def check_steps(file, steps, seen, tools, agents, groups, me, top=False):
     for st in steps:
         after = MARKER in seen
         timer = seen[:1] == [MARKER]  # a timer has no user message, dates or approver
-        kind = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
-        if len(kind) != 1:
+        kinds = [k for k in STEP_KEYS if isinstance(st, dict) and k in st]
+        if len(kinds) != 1:
             fail(file, f"step {st!r}: a step is one of tool, agent or if")
-        kind = kind[0]
+        kind = kinds[0]
         if set(st) - STEP_KEYS[kind] or not ID.match(str(st.get("id", ""))) or st["id"] in seen:
             fail(file, f"step {st.get('id')!r}: needs a unique id (lowercase words joined by '_'), and only "
                        f"{', '.join(sorted(STEP_KEYS[kind]))}")
@@ -222,7 +226,7 @@ def check_steps(file, steps, seen, tools, agents, groups, me, top=False):
                 check_steps(file, st["else"], seen, tools, agents, groups, me)
 
 
-def flat(steps):
+def flat(steps: list[Entry]) -> Iterator[Entry]:
     """Every tool and agent step, branches included."""
     for st in steps:
         if "if" in st:
@@ -231,7 +235,7 @@ def flat(steps):
             yield st
 
 
-def reads(steps, root):
+def reads(steps: list[Entry], root: pathlib.Path) -> dict[str, list[str]]:
     """{step id: what its result holds, untrusted and/or private} of the tool and agent steps (ADR 0048)."""
     import hosted
     tools = {t["name"]: t["flow"] for t in mcp.tools(mcp.load_all(root))}
@@ -239,7 +243,7 @@ def reads(steps, root):
     return {st["id"]: sorted(set(flow(st)) - {"egress"}) for st in flat(steps) if "tool" in st or "agent" in st}
 
 
-def runtime(loaded, root=ROOT):
+def runtime(loaded: dict[str, Entry], root: pathlib.Path = ROOT) -> str:
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by platform/catalog/workflows.py from tenants/contoso/workflows/: edit those, then run platform/catalog/hosted.py",
                        "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "groups", "maxSteps", "steps") if k in w},
@@ -253,7 +257,7 @@ def runtime(loaded, root=ROOT):
 HOOKS_HOST = "api.lab.xmunoz.dev"
 
 
-def hooks_manifest():
+def hooks_manifest() -> str:
     """The public path of the webhook workflows: POST api.lab/hooks/<name> -> the runner's hook port. The runner
     answers 404 to any other name and checks the signature itself; nothing else of it has a route."""
     return f"""# GENERATED by platform/catalog/hosted.py from tenants/contoso/workflows/: edit that, then run it.
@@ -299,7 +303,7 @@ spec:
 """
 
 
-def outputs(root=ROOT):
+def outputs(root: pathlib.Path = ROOT) -> dict[str, str]:
     """Path -> wanted text of the generated files (none without workflows)."""
     import hosted
     loaded = load(root)
@@ -322,7 +326,7 @@ def outputs(root=ROOT):
     return out
 
 
-def main():
+def main() -> None:
     try:
         load()
     except mcp.CatalogError as e:

@@ -50,7 +50,7 @@ class Designs(unittest.TestCase):
             for page_spec in spec["pages"]:
                 [page] = [v for k, v in pkg.items() if re.fullmatch(r"files/[^/]+/pages/[^/]+\.json", k)
                           and v["name"] == page_spec["name"]]
-                shapes = {v["id"]: v for k, v in pkg.items() if k.startswith(f"files/")
+                shapes = {v["id"]: v for k, v in pkg.items() if k.startswith("files/")
                           and f"/pages/{page['id']}/" in k}
                 frames = [s for s in shapes.values() if s["type"] == "frame" and s["id"] != ROOT
                           and s["parentId"] == ROOT and not s.get("mainInstance")]
@@ -79,7 +79,7 @@ class Designs(unittest.TestCase):
     def test_colors_typographies_and_components_match_the_yaml(self):
         for src in self.srcs:
             spec, pkg = yaml.safe_load(src.read_text(encoding="utf-8")), package(src)
-            got = lambda kind: [v for k, v in pkg.items() if re.fullmatch(rf"files/[^/]+/{kind}/[^/]+\.json", k)]
+            got = lambda kind, pkg=pkg: [v for k, v in pkg.items() if re.fullmatch(rf"files/[^/]+/{kind}/[^/]+\.json", k)]
             self.assertEqual({(c["name"], c["color"]) for c in got("colors")},
                              {(c["name"], c["color"]) for c in spec["tokens"]["colors"]})
             self.assertEqual({(t["name"], t["fontSize"], t["fontWeight"]) for t in got("typographies")},

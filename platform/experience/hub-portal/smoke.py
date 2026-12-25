@@ -116,7 +116,7 @@ for w, samples in series.items():
         key = (m["caller"], m["alias"].rpartition("/")[2])
         row = want.setdefault(key, {v: [0, 0] for v in series})
         row[w][0 if m["gen_ai_token_type"] == "input" else 1] += int(x["value"][1])
-for (who, alias), row in want.items():
+for (_, alias), row in want.items():
     for w, (i, o) in row.items():
         p = prices.get(alias)
         cost = None if p is None else (i * p["input"] + o * p["output"]) / 1e6

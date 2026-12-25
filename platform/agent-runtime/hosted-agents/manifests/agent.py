@@ -403,7 +403,7 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
                 before = reads >= TAINTS
                 if not (sub_agent and result == NOT_AVAILABLE):  # refused: the callee ran nothing
                     rule = own.get(fn["name"])
-                    mine = rule and reads_own(rule, args, lambda: login(rule["whoami"]))
+                    mine = rule and reads_own(rule, args, lambda rule=rule: login(rule["whoami"]))
                     reads |= flow[fn["name"]] & TAINTS - ({"untrusted"} if mine else set())
                 if reads >= TAINTS and not before and egress:
                     result += f"\n\n[Platform notice: {LOCKED}. Tell the user if they asked for one.]"

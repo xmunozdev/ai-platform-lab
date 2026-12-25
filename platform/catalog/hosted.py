@@ -26,12 +26,15 @@ import json
 import pathlib
 import re
 import sys
+from collections.abc import Collection, Iterable
+from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # in the portal image: /, never read
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import chat_prompt  # noqa: E402
 import mcp  # noqa: E402
 import workflows  # noqa: E402
+from mcp import Entry  # noqa: E402
 
 COMPONENT = "platform/agent-runtime/hosted-agents/manifests"
 CHAT_MODELS = "platform/experience/open-webui/manifests/models.json"  # the web chat's menus (seeded into Open WebUI's DB)
@@ -59,7 +62,7 @@ CAP_LINE = re.compile(r"You have (\d+) tool calls")
 LINKED_ACCOUNTS_URL = "https://auth.lab.xmunoz.dev/realms/contoso/account/account-security/linked-accounts"
 
 
-def agents(root=ROOT):
+def agents(root: pathlib.Path = ROOT) -> dict[str, Entry]:
     """{name: {model, maxToolCalls, linkedAccount?, groups}} of the hosted agents, validated."""
     out = {}
     for name, e in sorted(mcp.load_inventory(root)["agents"].items()):
@@ -93,38 +96,38 @@ def agents(root=ROOT):
     return out
 
 
-def realm_groups(root):
+def realm_groups(root: pathlib.Path) -> set[str]:
     return {g["name"] for g in json.loads((root / REALM).read_text())["groups"]}
 
 
-def realm_clients(root):
+def realm_clients(root: pathlib.Path) -> set[str]:
     return {c["clientId"] for c in json.loads((root / REALM).read_text())["clients"]}
 
 
-def identity_providers(root):
+def identity_providers(root: pathlib.Path) -> dict[str, str]:
     """{alias: display name} of the realm's identity providers."""
     return {p["alias"]: p.get("displayName") or p["alias"]
             for p in json.loads((root / REALM).read_text()).get("identityProviders", [])}
 
 
-def agent_servers(root, name):
+def agent_servers(root: pathlib.Path, name: str) -> list[Entry]:
     """The catalog's MCP servers (as dicts) with at least one tool for this agent."""
     return [s for s in mcp.load_all(root) if any(name in t.get("agents", []) for t in s["tools"])]
 
 
-def callees(root, name):
+def callees(root: pathlib.Path, name: str) -> dict[str, str]:
     """The hosted agents this agent calls as tools: {agent: its tool name}."""
     return {c: mcp.callee_tool(c) for c in mcp.load_inventory(root)["agents"][name].get("agents", [])}
 
 
-def flows(root, name):
+def flows(root: pathlib.Path, name: str) -> dict[str, list[str]]:
     """{tool: its flow flags} of the agent's MCP tools and sub-agents (ADR 0048). Asking a sub-agent may do
     whatever that agent's own tools do."""
     out = {t["name"]: t["flow"] for s in agent_servers(root, name) for t in s["tools"] if name in t["agents"]}
     return {**out, **{tool: sorted({x for f in flows(root, c).values() for x in f}) for c, tool in callees(root, name).items()}}
 
 
-def own_reads(root, name):
+def own_reads(root: pathlib.Path, name: str) -> dict[str, Entry]:
     """{tool: its ownWhen, and the tool and field that name the user} of the agent's MCP tools (ADR 0048)."""
     out = {}
     for s in agent_servers(root, name):
@@ -136,7 +139,7 @@ def own_reads(root, name):
     return out
 
 
-def catalog(root, name):
+def catalog(root: pathlib.Path, name: str) -> str:
     servers = {s["target"]: [t["name"] for t in s["tools"] if name in t.get("agents", [])] for s in agent_servers(root, name)}
     sub = callees(root, name)
     return json.dumps({"_generated": "by platform/catalog/hosted.py from tenants/contoso/: edit those, then run it",
@@ -147,7 +150,8 @@ def catalog(root, name):
                       indent=2, ensure_ascii=False) + "\n"
 
 
-def manifest(name, h, runtime="agent.py", intro=None, models=None, state=None, hooks=()):
+def manifest(name: str, h: Entry, runtime: str = "agent.py", intro: str | None = None, models: list[str] | None = None,
+             state: str | None = None, hooks: Collection[str] = ()) -> str:
     """An agent's Deployment, Service and NetworkPolicies, and its gateway models (by default one,
     named like the agent). runtime: the script of /etc/agent the pod runs; intro: its comment; state: a directory
     on a small PersistentVolumeClaim the pod keeps its state in (then one pod at a time: the old pod stops before the new one starts);
@@ -314,7 +318,7 @@ spec:
 """ + claim + "".join(gateway_model(m, name) for m in (models or [name]))
 
 
-def gateway_model(model, name):
+def gateway_model(model: str, name: str) -> str:
     """Gateway model `model`, served by agent `name`'s Service (its token's aud is the agent's)."""
     return f"""---
 # Model {model} on lab-gateway: listeners http (OpenCode, the laptop), web (Open WebUI) and eval
@@ -352,7 +356,7 @@ spec:
 """
 
 
-def replacements():
+def replacements() -> str:
     """Where an agent's settings go in base/agent.yaml (Kustomize replacements, one list for every overlay)."""
     env = lambda key: f"spec.template.spec.containers.[name=agent].env.[name={key}].value"
     deploy = lambda key, var: f"""- source: {{kind: ConfigMap, name: settings, fieldPath: data.{key}}}
@@ -393,7 +397,7 @@ def replacements():
 """ + deploy("model", "AGENT_MODEL") + deploy("maxToolCalls", "MAX_TOOL_CALLS") + deploy("groups", "REQUIRED_GROUPS")
 
 
-def base():
+def base() -> dict[str, str]:
     """File name -> text of base/, the workload every hosted agent shares."""
     return {"agent.yaml": manifest(BASE, {"model": UNSET, "maxToolCalls": UNSET, "groups": [UNSET]}),
             "replacements.yaml": replacements(),
@@ -404,7 +408,7 @@ resources: [agent.yaml]
 """}
 
 
-def overlay(name, h, root):
+def overlay(name: str, h: Entry, root: pathlib.Path) -> str:
     """<name>/kustomization.yaml: base/ with the agent's settings, code and catalog. `settings` is local-config (Kustomize
     drops it from the output); its namespace only keeps the agents' apart. With linkedAccount: that provider's env."""
     linked, q = h.get("linkedAccount"), json.dumps
@@ -425,7 +429,7 @@ replacements: [{{path: ../base/replacements.yaml}}]
 {patch}"""
 
 
-def chat_models(root, names, flows=()):
+def chat_models(root: pathlib.Path, names: list[str], flows: Iterable[str] = ()) -> str:
     """Open WebUI's model rows (platform/experience/open-webui seeds them): one On/Off menu per MCP server the agent
     or sub-agent uses, each choice a request field `agent_tools.<server>` (the agent only ever narrows its tools)."""
     rows = []
@@ -442,14 +446,14 @@ def chat_models(root, names, flows=()):
     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 
 
-def opencode_agent(name, purpose):
+def opencode_agent(name: str, purpose: str) -> str:
     """OpenCode's agent file: only these keys (1.19.5 sends an unknown one to the provider as a model option)."""
     return (f"---\ndescription: {json.dumps(purpose, ensure_ascii=False)}\nmode: primary\n"
             f"# GENERATED by platform/catalog/hosted.py from tenants/contoso/agents/{name}.yaml: edit that, then run it.\n"
             f"# The hosted agent holds the prompt, the tools and the tool-call cap.\nmodel: lab/{name}\n---\n")
 
 
-def opencode_models(text, names):
+def opencode_models(text: str, names: list[str]) -> str:
     """opencode.json.example with one model per hosted agent (one line each, its options kept) after the aliases;
     the workflows listed there stay."""
     m = re.search(r'^( *)"models": \{\n(.*?)^\1\}', text, re.M | re.S)
@@ -461,7 +465,7 @@ def opencode_models(text, names):
     return text[:m.start(2)] + lines + "\n" + text[m.end(2):]
 
 
-def kustomization(names, flows=False, hooks=False):
+def kustomization(names: list[str], flows: bool = False, hooks: bool = False) -> str:
     gens = ""
     if flows:  # the workflow runner: its own script and the workflows (workflows/, written by platform/catalog/workflows.py)
         gens = (f"configMapGenerator:\n  - name: {workflows.RUNNER}\n    namespace: agents\n"
@@ -477,14 +481,14 @@ resources: [{', '.join(names + (['workflows/workflows.yaml', 'backup/workflows.y
 {gens}"""
 
 
-def audience(name, client=False):
+def audience(name: str, client: bool = False) -> Entry:
     kind = "client" if client else "custom"
     return {"name": f"audience {name}", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
             "config": {f"included.{kind}.audience": name, "access.token.claim": "true", "id.token.claim": "false",
                        "introspection.token.claim": "true"}}
 
 
-def groups_claim():
+def groups_claim() -> Entry:
     """The mapper that puts the user's groups (names, no path) in the token as `groups`."""
     return {"name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
             "config": {"claim.name": "groups", "full.path": "false", "multivalued": "true", "jsonType.label": "String",
@@ -492,7 +496,7 @@ def groups_claim():
                        "introspection.token.claim": "true"}}
 
 
-def client(name, linked=None, own=False):
+def client(name: str, linked: str | None = None, own: bool = False) -> Entry:
     """Its confidential client, signed in by its pod's service-account token (no secret); with `linked`,
     the one client allowed that provider's stored tokens. own: it also gets a token of its own (client
     credentials, the workflow runner's timer runs)."""
@@ -515,7 +519,7 @@ def client(name, linked=None, own=False):
     return c
 
 
-def dump(v, ind=0, key=0, item=False):
+def dump(v: Any, ind: int = 0, key: int = 0, item: bool = False) -> str:
     """JSON like contoso.json's hand layout: lists and list items that fit WIDTH on one line."""
     flat = json.dumps(v, ensure_ascii=False)
     if not isinstance(v, (dict, list)) or not v or (ind and (item or isinstance(v, list)) and ind + key + len(flat) <= WIDTH):
@@ -527,7 +531,7 @@ def dump(v, ind=0, key=0, item=False):
     return "[\n" + ",\n".join(pad + dump(x, ind + 2, item=True) for x in v) + "\n" + " " * ind + "]"
 
 
-def upsert(items, new, key):
+def upsert(items: list[Entry], new: Entry, key: str) -> None:
     """Replace the item with the same key in place, else append it."""
     for i, it in enumerate(items):
         if it.get(key) == new[key]:
@@ -536,7 +540,7 @@ def upsert(items, new, key):
     items.append(new)
 
 
-def agent_clients(hosted):
+def agent_clients(hosted: dict[str, Entry]) -> str:
     """What the reconcile Job (platform/identity/keycloak/manifests/reconcile.py) adds to realm contoso: each agent's
     client, its (empty) scope mapping and its audience on the gateway's exchange client. An agent's own client
     carries no agent's audience, so Keycloak refuses its exchange for one."""
@@ -546,7 +550,7 @@ def agent_clients(hosted):
                  "protocolMappers": {EXCHANGE_CLIENT: [audience(n, client=True) for n in hosted]}}) + "\n"
 
 
-def realm(text, root):
+def realm(text: str, root: pathlib.Path) -> str:
     """contoso.json with the workflow runner's client, role and account."""
     data = json.loads(text)
     exchange = next((c for c in data["clients"] if c["clientId"] == EXCHANGE_CLIENT), None)
@@ -573,7 +577,7 @@ def realm(text, root):
     return dump(data) + "\n"
 
 
-def alias_rule(names):
+def alias_rule(names: list[str]) -> list[str]:
     """The CEL rule on lab-gateway's concrete models: who may call the aliases."""
     q = lambda xs: "[" + ", ".join(f'"{x}"' for x in xs) + "]"
     return ["- >-",
@@ -584,7 +588,7 @@ def alias_rule(names):
             "  r == \"platform-admin\" || r.startsWith(\"agent-\")))"]
 
 
-def replace_block(text, lines, where):
+def replace_block(text: str, lines: Iterable[str], where: str) -> str:
     """Every '# BEGIN' … '# END' block in text holds lines, at the markers' indent."""
     pat = re.compile(rf"^([ \t]*)# {re.escape(BEGIN)}[^\n]*\n(.*?)^[ \t]*# {re.escape(END)}", re.M | re.S)
     if not pat.search(text):
@@ -594,7 +598,7 @@ def replace_block(text, lines, where):
                    + m.group(0)[m.end(2) - m.start(0):], text)
 
 
-def outputs(root=ROOT):
+def outputs(root: pathlib.Path = ROOT) -> dict[str, str]:
     """Path -> wanted text for every generated file."""
     hosted = agents(root)
     names, inv = list(hosted), mcp.load_inventory(root)["agents"]
@@ -613,7 +617,7 @@ def outputs(root=ROOT):
     return out
 
 
-def stale(root=ROOT):
+def stale(root: pathlib.Path = ROOT) -> list[str]:
     """Generated files that differ from what the catalog gives, and agent files no agent wants."""
     want = outputs(root)
     extra = [str(p.relative_to(root)) for p in sorted([*(root / COMPONENT).glob("*.*"), *(root / COMPONENT).glob("*/kustomization.yaml")])
@@ -622,7 +626,7 @@ def stale(root=ROOT):
     return [p for p, t in want.items() if not (root / p).is_file() or (root / p).read_text() != t] + extra
 
 
-def main(argv):
+def main(argv: list[str]) -> None:
     try:
         if "--check" in argv:
             bad = stale()

@@ -2,7 +2,6 @@
 
 Run: python3 -m unittest discover -s platform/catalog/tests -p 'test_*.py'
 """
-import importlib.util
 import json
 import pathlib
 import shutil
@@ -32,7 +31,7 @@ steps:
 
 
 class WorkflowTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         for d in ["platform/catalog", "tenants/contoso", hosted.COMPONENT, "platform/identity/keycloak/manifests/realms",
@@ -40,22 +39,22 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
 
-    def put(self, text, name="other", grant=True):
+    def put(self, text: str, name: str = "other", grant: bool = True) -> None:
         (self.tmp / workflows.DIR / f"{name}.yaml").write_text(text)
         if grant and "trigger: chat" in text and name == "other":  # the manager role may run it
             roles = (self.tmp / mcp.ROLES).read_text()
             (self.tmp / mcp.ROLES).write_text(roles.replace("workflows: [team-absences]", "workflows: [team-absences, other]"))
 
-    def rejects(self, text, why, name="other", grant=True):
+    def rejects(self, text: str, why: str, name: str = "other", grant: bool = True) -> None:
         self.put(text, name, grant)
         with self.assertRaises(mcp.CatalogError) as e:
             workflows.load(self.tmp)
         self.assertIn(why, str(e.exception))
 
-    def test_repo_is_fresh(self):
+    def test_repo_is_fresh(self) -> None:
         self.assertEqual(hosted.stale(ROOT), [], "run python3 platform/catalog/hosted.py")
 
-    def test_a_valid_workflow_is_a_model_with_a_scoped_runner_client(self):
+    def test_a_valid_workflow_is_a_model_with_a_scoped_runner_client(self) -> None:
         self.put(GOOD)
         for p, text in hosted.outputs(self.tmp).items():
             (self.tmp / p).write_text(text)
@@ -78,7 +77,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(account["realmRoles"], ["workflow-runner"])
         self.assertIn("workflow-runner", next(m for m in realm["scopeMappings"] if m["client"] == "lab-gateway-exchange")["roles"])
 
-    def test_a_scheduled_workflow_runs_as_the_runner_and_is_never_a_chat_model(self):
+    def test_a_scheduled_workflow_runs_as_the_runner_and_is_never_a_chat_model(self) -> None:
         flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
         wf = flows["workflow-jira-digest"]
         self.assertEqual((wf["schedule"], "identity" in wf, "role" in wf), ("0 2 * * *", False, False))
@@ -86,7 +85,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("workflow-jira-digest", [d["metadata"]["name"] for d in yaml.safe_load_all(
             (ROOT / workflows.OUT / "workflows.yaml").read_text()) if d["kind"] == "AgentgatewayModel"])
 
-    def test_a_scheduled_workflow_has_a_cron_no_role_and_only_its_own_tools(self):
+    def test_a_scheduled_workflow_has_a_cron_no_role_and_only_its_own_tools(self) -> None:
         digest = (ROOT / workflows.DIR / "jira-digest.yaml").read_text()
         for bad, why in ((digest.replace("0 2 * * *", "61 2 * * *"), "five cron fields"),
                          (digest.replace("0 2 * * *", "0 2 * *"), "five cron fields"),
@@ -99,7 +98,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(all(workflows.cron_ok(c) for c in ("* * * * *", "*/15 1-5 * * 1,3,5", "0 2 * * *", "0 0 1 1 7")))
         self.assertFalse(any(workflows.cron_ok(c) for c in ("", "* * * *", "60 * * * *", "* 24 * * *", "5-1 * * * *", "*/0 * * * *", "a * * * *")))
 
-    def test_a_webhook_workflow_runs_as_the_runner_gets_the_issue_key_and_a_public_path_to_its_hook_port_only(self):
+    def test_a_webhook_workflow_runs_as_the_runner_gets_the_issue_key_and_a_public_path_to_its_hook_port_only(self) -> None:
         flows = json.loads((ROOT / workflows.OUT / "catalog.json").read_text())["workflows"]
         wf = flows["workflow-jira-triage"]
         self.assertEqual((wf["webhook"], "schedule" in wf, "role" in wf), ("jira", False, False))
@@ -116,7 +115,7 @@ class WorkflowTests(unittest.TestCase):
                          (triage + "  - id: ask\n    agent: contoso-assistant\n    ask: hi\n", "only tools run")):
             self.rejects(bad, why, "jira-triage")
 
-    def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self):
+    def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self) -> None:
         # In its own process: the portal's changes.py loads its own copies of the catalog modules.
         script = (
             "import subprocess, sys; sys.path.insert(0, 'platform/experience/hub-portal/app'); import changes\n"
@@ -134,7 +133,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(text, (ROOT / workflows.DIR / "leave-request.yaml").read_text())
         self.assertEqual((listed, roles_back), ("['tenants/contoso/roles.yaml', 'tenants/contoso/workflows/leave-request.yaml']", "True"))  # the role's grant, and the same outputs
 
-    def test_unknown_tool_agent_step_or_trigger_fails(self):
+    def test_unknown_tool_agent_step_or_trigger_fails(self) -> None:
         self.rejects(GOOD.replace("get_team_absences", "get_moon"), "unknown tool 'get_moon'")
         self.rejects(GOOD.replace("agent: contoso-assistant", "agent: nobody"), "unknown agent 'nobody'")
         self.rejects(GOOD.replace("    tool: get_team_absences", "    run: rm -rf /"), "one of tool, agent or if")
@@ -148,7 +147,7 @@ class WorkflowTests(unittest.TestCase):
         (self.tmp / mcp.ROLES).write_text((self.tmp / mcp.ROLES).read_text().replace("[team-absences]", "[team-absences, other]"))
         self.rejects(timer, "a scheduled workflow runs as the runner's client", grant=False)
 
-    def test_after_an_approval_the_steps_run_as_the_approver(self):
+    def test_after_an_approval_the_steps_run_as_the_approver(self) -> None:
         # A copy of the leave request: the booking runs as the approver, so its tools need the approval's role.
         leave = (ROOT / workflows.DIR / "leave-request.yaml").read_text()
         self.put(leave + "  - {id: more, agent: contoso-assistant, ask: hi}\n", "leave-request")
@@ -160,20 +159,20 @@ class WorkflowTests(unittest.TestCase):
         self.rejects(leave.replace("approval:\n      role: manager", "approval:\n      role: wizard"), "approval needs", "leave-request")
         self.rejects(leave.replace("{{approver}}", "{{nobody}}"), "is not an earlier step", "leave-request")
 
-    def test_a_workflow_only_tool_cannot_run_as_the_user(self):
+    def test_a_workflow_only_tool_cannot_run_as_the_user(self) -> None:
         self.rejects(GOOD.replace("tool: get_team_absences", "tool: book_absence"), "as the user")
 
-    def test_a_reference_must_name_an_earlier_step(self):
+    def test_a_reference_must_name_an_earlier_step(self) -> None:
         self.rejects(GOOD.replace("{{absences}}", "{{later}}"), "is not an earlier step")
 
-    def test_an_if_needs_an_earlier_step_and_a_then(self):
+    def test_an_if_needs_an_earlier_step_and_a_then(self) -> None:
         branch = "  - id: gate\n    if: {step: absences, contains: ABS}\n    then: [{id: more, agent: contoso-assistant, ask: hi}]\n"
         self.put(GOOD + branch)
         self.assertIn("other", workflows.load(self.tmp))
         self.rejects(GOOD + branch.replace("step: absences", "step: nope"), "if needs")
         self.rejects(GOOD + branch.replace("then: [{id: more, agent: contoso-assistant, ask: hi}]", "then: []"), "needs a then branch")
 
-    def test_max_steps_is_bounded(self):
+    def test_max_steps_is_bounded(self) -> None:
         self.rejects(GOOD.replace("maxSteps: 3", "maxSteps: 99"), "maxSteps must be 1-20")
 
 

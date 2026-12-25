@@ -3,7 +3,6 @@ for another agent's Deployment, gateway model and Keycloak client.
 
 Run: python3 -m unittest discover -s platform/catalog/tests -p 'test_*.py'
 """
-import importlib.util
 import json
 import pathlib
 import re
@@ -12,14 +11,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location("catalog_hosted", ROOT / "platform/catalog" / "hosted.py")
-hosted = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hosted)
-mcp = sys.modules["mcp"]
+sys.path.insert(0, str(ROOT / "platform/catalog"))
+import hosted  # noqa: E402
+import mcp  # noqa: E402
+
 KEYCLOAK = ["platform/identity/keycloak/manifests/realms", "platform/identity/keycloak/manifests/keycloak.yaml",
             "platform/identity/keycloak/manifests/realm-reconcile.yaml", "platform/identity/keycloak/check-secrets.sh",
             "platform/identity/keycloak/e2e/secrets.yaml", hosted.MODELS,
@@ -41,21 +41,21 @@ prompt: |
 
 
 class HostedAgentsTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         for d in ["platform/catalog", "tenants/contoso", hosted.COMPONENT] + KEYCLOAK + [f.relative_to(ROOT).as_posix() for f in ROOT.glob("platform/*/*/mcp-server.yaml")]:
             (self.tmp / d).parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if (ROOT / d).is_dir() else shutil.copy)(ROOT / d, self.tmp / d)
 
-    def write(self, rel, text):
+    def write(self, rel: str, text: str) -> None:
         (self.tmp / rel).parent.mkdir(parents=True, exist_ok=True)
         (self.tmp / rel).write_text(text)
 
-    def add_agent(self, entry=ENTRY):
+    def add_agent(self, entry: str = ENTRY) -> None:
         self.write(AGENT_FILE, entry)
 
-    def render(self):
+    def render(self) -> dict[tuple[str, str], Any]:
         """{(kind, name): object} of the component, rendered as Flux does; a ConfigMap's name without its hash."""
         r = subprocess.run(["kubectl", "kustomize", "--load-restrictor", "LoadRestrictionsNone", str(self.tmp / hosted.COMPONENT)],
                            capture_output=True, text=True)
@@ -71,14 +71,14 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertEqual(len(docs), len(out))
         return docs
 
-    def generate(self):
+    def generate(self) -> None:
         for p, text in {**mcp.outputs(mcp.load_all(self.tmp), self.tmp), **hosted.outputs(self.tmp)}.items():
             self.write(p, text)
 
-    def files(self):
+    def files(self) -> dict[str, bytes]:
         return {str(p.relative_to(self.tmp)): p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}
 
-    def test_adding_an_agent_is_one_authored_file(self):
+    def test_adding_an_agent_is_one_authored_file(self) -> None:
         before = self.files()
         self.add_agent()
         self.assertEqual({p for p, b in self.files().items() if before.get(p) != b}, {AGENT_FILE})
@@ -89,7 +89,7 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertLessEqual({f"{hosted.COMPONENT}/hr-helper/kustomization.yaml", "clients/opencode/agents/hr-helper.md", hosted.OPENCODE}, changed)
         self.assertEqual((mcp.stale(self.tmp), hosted.stale(self.tmp)), ([], []))
 
-    def test_opencode_gets_the_agent_and_keeps_its_other_models(self):
+    def test_opencode_gets_the_agent_and_keeps_its_other_models(self) -> None:
         before = json.loads((self.tmp / hosted.OPENCODE).read_text())
         self.add_agent()
         self.generate()
@@ -100,10 +100,10 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertIn("clients/opencode/agents/hr-helper.md", hosted.stale(self.tmp))
         self.assertEqual(json.loads(hosted.outputs(self.tmp)[hosted.OPENCODE]), before)
 
-    def test_repo_is_fresh(self):
+    def test_repo_is_fresh(self) -> None:
         self.assertEqual(hosted.stale(ROOT), [], "run python3 platform/catalog/hosted.py")
 
-    def test_second_agent_gets_its_manifests_and_client(self):
+    def test_second_agent_gets_its_manifests_and_client(self) -> None:
         before = json.loads((ROOT / hosted.AGENT_CLIENTS).read_text())
         self.add_agent()
         self.generate()
@@ -140,7 +140,7 @@ class HostedAgentsTests(unittest.TestCase):
             self.assertNotIn("hr-helper", (self.tmp / rel).read_text().lower().replace("_", "-"), rel)
         self.assertEqual(hosted.stale(self.tmp), [])
 
-    def test_every_overlay_renders_the_whole_workload_of_its_agent(self):
+    def test_every_overlay_renders_the_whole_workload_of_its_agent(self) -> None:
         self.add_agent(ENTRY.replace("[employee]", "[employee, developer]"))
         self.write("tenants/contoso/agents/hr2-researcher.yaml", ENTRY)  # a digit, and a last word as long as a hash
         self.generate()
@@ -163,7 +163,7 @@ class HostedAgentsTests(unittest.TestCase):
             lines = hosted.overlay(name, h, self.tmp).splitlines()
             self.assertLessEqual(len(lines), 15, name)
 
-    def test_agents_own_calls_may_use_the_aliases(self):
+    def test_agents_own_calls_may_use_the_aliases(self) -> None:
         self.add_agent()
         self.generate()
         rules = [m["spec"]["policies"]["authorization"]["policy"]["matchExpressions"]
@@ -175,7 +175,7 @@ class HostedAgentsTests(unittest.TestCase):
         self.write(hosted.MODELS, (ROOT / hosted.MODELS).read_text())
         self.assertEqual(hosted.stale(self.tmp), [hosted.MODELS])
 
-    def test_linked_account_allows_only_that_agents_client_its_stored_tokens(self):
+    def test_linked_account_allows_only_that_agents_client_its_stored_tokens(self) -> None:
         self.add_agent(ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 3\nlinkedAccount: github"))
         self.generate()
         docs = self.render()
@@ -190,7 +190,7 @@ class HostedAgentsTests(unittest.TestCase):
                          ("true", "github"))
         self.assertEqual(attrs["contoso-assistant"]["external.token.enabled"], "false")
 
-    def test_removed_agent_leaves_no_generated_file_behind(self):
+    def test_removed_agent_leaves_no_generated_file_behind(self) -> None:
         # Its client stays in Keycloak: the reconcile Job leaves it alone (test_reconcile.py).
         self.add_agent()
         self.generate()
@@ -202,19 +202,19 @@ class HostedAgentsTests(unittest.TestCase):
         self.assertNotIn("hr-helper", (self.tmp / hosted.AGENT_CLIENTS).read_text())
         self.assertNotIn("hr-helper", (self.tmp / hosted.COMPONENT / "kustomization.yaml").read_text())
 
-    def test_prompt_cap_matches_the_setting(self):
+    def test_prompt_cap_matches_the_setting(self) -> None:
         self.add_agent(ENTRY + "  You have 5 tool calls.\n")
         with self.assertRaisesRegex(mcp.CatalogError, "says 5 tool calls"):
             hosted.outputs(self.tmp)
 
-    def test_hand_edited_or_orphaned_file_is_stale(self):
+    def test_hand_edited_or_orphaned_file_is_stale(self) -> None:
         p = self.tmp / hosted.COMPONENT / "base/agent.yaml"
         p.write_text(p.read_text().replace("cpu: 200m", "cpu: 400m"))
         self.write(f"{hosted.COMPONENT}/old-agent.yaml", "kind: List\n")
         self.assertEqual(hosted.stale(self.tmp), [f"{hosted.COMPONENT}/base/agent.yaml",
                                                   f"{hosted.COMPONENT}/old-agent.yaml"])
 
-    def test_rejects_names_the_generated_manifests_use(self):
+    def test_rejects_names_the_generated_manifests_use(self) -> None:
         for name in ("base", "settings", "workflows"):
             path = f"tenants/contoso/agents/{name}.yaml"
             self.write(path, ENTRY)
@@ -222,7 +222,7 @@ class HostedAgentsTests(unittest.TestCase):
                 hosted.agents(self.tmp)
             (self.tmp / path).unlink()
 
-    def test_an_agent_named_like_another_client_of_the_realm_is_refused(self):
+    def test_an_agent_named_like_another_client_of_the_realm_is_refused(self) -> None:
         for name in ("open-webui", *hosted.RESERVED_CLIENTS):
             path = f"tenants/contoso/agents/{name}.yaml"
             self.write(path, ENTRY)
@@ -230,7 +230,7 @@ class HostedAgentsTests(unittest.TestCase):
                 hosted.agents(self.tmp)
             (self.tmp / path).unlink()
 
-    def test_rejects_bad_entries(self):
+    def test_rejects_bad_entries(self) -> None:
         for entry, want in ((ENTRY.replace("maxToolCalls: 3", "maxToolCalls: 99"), "maxToolCalls must be 1-20"),
                             (ENTRY.replace("model: fast\n", ""), "needs exactly .*model"),
                             (ENTRY.replace("model: fast", "model: contoso-assistant"), "not one of"),
@@ -250,14 +250,14 @@ class HostedAgentsTests(unittest.TestCase):
                 with self.assertRaisesRegex(mcp.CatalogError, "hr-helper.yaml: .*" + want):
                     hosted.outputs(self.tmp)
 
-    def test_an_agent_named_like_an_alias_or_a_workflow_is_rejected(self):
+    def test_an_agent_named_like_an_alias_or_a_workflow_is_rejected(self) -> None:
         for name in ("coder", "workflow-x"):
             self.setUp()
             self.write(f"tenants/contoso/agents/{name}.yaml", ENTRY)
             with self.assertRaisesRegex(mcp.CatalogError, f"{name}.yaml: the name is a model alias's"):
                 hosted.outputs(self.tmp)
 
-    def test_an_agent_calls_another_hosted_agent_as_a_tool_and_only_one_level(self):
+    def test_an_agent_calls_another_hosted_agent_as_a_tool_and_only_one_level(self) -> None:
         self.add_agent(ENTRY.replace("model:", "agents: [contoso-coder]\nmodel:"))
         self.generate()
         cat = json.loads((self.tmp / hosted.COMPONENT / "hr-helper.json").read_text())

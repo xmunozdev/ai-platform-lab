@@ -63,7 +63,7 @@ rc, out = s.sh(client, "nslookup kubernetes.default.svc.cluster.local && echo RE
 s.check("a pod in tools resolves kubernetes.default.svc.cluster.local", "RESOLVED" in out, out[-160:])
 for ns, pod in web.items():
     ip = s.out("-n", ns, "get", "pod", "smoke-web", "-o", "jsonpath={.status.podIP}")
-    fetch = lambda p: "Welcome to nginx" in s.sh(p, 'wget -qO- -T 5 "http://$1:8080"', ip)[1]
+    fetch = lambda p, ip=ip: "Welcome to nginx" in s.sh(p, 'wget -qO- -T 5 "http://$1:8080"', ip)[1]
     s.denial(f"tools can't reach a web server in {ns}", control=bool(ip) and fetch(pod), blocked=not fetch(client),
              control_why="the server doesn't answer itself")
 # busybox wget notes on stderr that it skips TLS validation: look for the marker line, not the last line.

@@ -71,6 +71,11 @@
       "groupName": "pip locks"
     },
     {
+      "description": "On their own: a new release's findings don't hold back the app images' locks",
+      "matchFileNames": ["scripts/lib/lint/requirements.txt"],
+      "groupName": "python lint tools"
+    },
+    {
       "description": "Python moves with the image, minor by hand: the pip locks are frozen on 3.13",
       "matchDepNames": ["python"],
       "groupName": "container images",

@@ -191,10 +191,6 @@ def user_budget_remove(read, user):
     return int(m.group(2)) + int(m.group(3)), {BUDGET_FILE: text[:m.start()] + text[m.end():]}
 
 
-def realm_groups(read):
-    return {g["name"] for g in json.loads(read(REALM_FILE))["groups"]}
-
-
 def matches(path, pattern):
     p, q = pathlib.PurePosixPath(path), pathlib.PurePosixPath(pattern)
     return len(p.parts) == len(q.parts) and p.match(pattern)
@@ -423,6 +419,7 @@ def skill_change(read, paths, name, description, instructions, owner, tools, tod
         if have != b:
             new[p] = b
     return new
+
 
 def realm_groups(read):
     return {g["name"] for g in json.loads(read(REALM_FILE)).get("groups") or []}

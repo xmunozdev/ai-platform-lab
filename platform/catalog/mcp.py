@@ -21,9 +21,14 @@ import json
 import pathlib
 import re
 import sys
+from collections.abc import Iterable, Iterator
+from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
+
+Entry = dict[str, Any]  # a mapping out of a catalog file or a manifest: a server, tool, agent, Service
+Roles = dict[str, dict[str, list[str]]]  # platform role -> its groups, realmRoles, tools, workflows
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent  # in the portal image: /, never read
 MANIFESTS = "platform/ai-gateway/mcp-gateway/manifests"
@@ -89,11 +94,11 @@ CREDENTIAL = re.compile(r"^\s*(basic|bearer)\s+\S", re.I)
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-def read_yaml(text):
+def read_yaml(text: str) -> Any:
     return yaml.load(text, Loader=LOADER)
 
 
-def read_yaml_all(text):
+def read_yaml_all(text: str) -> Iterator[Any]:
     return yaml.load_all(text, Loader=LOADER)
 
 
@@ -101,7 +106,7 @@ class CatalogError(Exception):
     pass
 
 
-def inline_credentials(node, path=""):
+def inline_credentials(node: Any, path: str = "") -> Iterator[str]:
     """Keys or values that look like a credential written into the catalog file."""
     if isinstance(node, dict):
         for k, v in node.items():
@@ -116,7 +121,7 @@ def inline_credentials(node, path=""):
         yield path
 
 
-def fields(node, prefix=""):
+def fields(node: Any, prefix: str = "") -> Iterator[str]:
     """Dotted paths of every mapping key in node; a list's items share its path (tools.name)."""
     if isinstance(node, dict):
         for k, v in node.items():
@@ -128,7 +133,7 @@ def fields(node, prefix=""):
             yield from fields(v, prefix)
 
 
-def undocumented(root, section, node, where):
+def undocumented(root: pathlib.Path, section: str, node: Any, where: str | pathlib.Path) -> None:
     """Raise CatalogError for a field of node that platform/catalog/schema.yaml doesn't describe."""
     path = root / SCHEMA
     docs = ((read_yaml(path.read_text()) if path.is_file() else None) or {}).get(section) or {}
@@ -137,10 +142,10 @@ def undocumented(root, section, node, where):
         raise CatalogError(f"{where}: field {', '.join(missing)} has no description in {SCHEMA} ({section}:)")
 
 
-def load(path, root=ROOT):
+def load(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
     """One catalog file -> validated dict. Raises CatalogError naming the file (and tool)."""
     rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
-    def err(msg, tool=None):
+    def err(msg: str, tool: str | None = None) -> CatalogError:
         return CatalogError(f"{rel}: {'tool ' + tool + ': ' if tool else ''}{msg}")
     s = read_yaml(path.read_text())
     if not isinstance(s, dict):
@@ -224,7 +229,7 @@ def load(path, root=ROOT):
     return s
 
 
-def load_roles(root=ROOT):
+def load_roles(root: pathlib.Path = ROOT) -> Roles:
     """tenants/contoso/roles.yaml -> {role: {groups, realmRoles, tools, workflows}} (lists, maybe empty). Raises CatalogError."""
     data = read_yaml((root / ROLES).read_text())
     roles = data.get("roles") if isinstance(data, dict) and set(data) == {"roles"} else None
@@ -232,7 +237,7 @@ def load_roles(root=ROOT):
         raise CatalogError(f"{ROLES}: want a mapping `roles:` of role name -> {sorted(ROLE_KEYS)}")
     out = {}
     for name, r in roles.items():
-        err = lambda msg: CatalogError(f"{ROLES}: role {name}: {msg}")
+        err = lambda msg, name=name: CatalogError(f"{ROLES}: role {name}: {msg}")
         if not ROLE.match(str(name)) or not isinstance(r, dict):
             raise err("name is lower-case words joined by '-', its value a mapping")
         undocumented(root, "roles", r, f"{ROLES}: role {name}")
@@ -252,13 +257,13 @@ def load_roles(root=ROOT):
     return out
 
 
-def granted(roles, name):
+def granted(roles: Roles, name: str) -> tuple[list[str], list[str]]:
     """(the platform roles granting workflow `name`, their groups)."""
     by = [n for n, r in roles.items() if name in r["workflows"]]
     return by, list(dict.fromkeys(g for n in by for g in roles[n]["groups"]))
 
 
-def grant_roles(servers, roles):
+def grant_roles(servers: list[Entry], roles: Roles) -> None:
     """Sets each tool's `by` (the platform roles granting it), `groups` and `realm` (what a token must
     carry for one of them) and `roles` (both, as the token names them). A tool no role grants, or a
     role's tool the catalog lacks, is an error."""
@@ -271,34 +276,34 @@ def grant_roles(servers, roles):
             by = [n for n, r in roles.items() if t["name"] in r["tools"]]
             if not by:
                 raise CatalogError(f"{s['file']}: tool {t['name']}: no role in {ROLES} grants it")
-            uniq = lambda k: list(dict.fromkeys(x for n in by for x in roles[n][k]))
+            uniq = lambda k, by=by: list(dict.fromkeys(x for n in by for x in roles[n][k]))
             t["by"], t["groups"], t["realm"] = by, uniq("groups"), uniq("realmRoles")
             t["roles"] = t["groups"] + t["realm"]
 
 
-def own_args(own):
+def own_args(own: Entry) -> list[tuple[Any, str]]:
     """[(argument, what it must be: user, name, branch or any)] of a tool's `ownWhen`."""
     rest = own.get("any", [])
     return [(own[k], k) for k in ("user", "name", "branch") if k in own] + [(a, "any") for a in (rest if isinstance(rest, list) else [None])]
 
 
-def after_approval(t):
+def after_approval(t: Entry) -> bool:
     """True for a tool only the workflow runner calls, after an approval, as the approver."""
     return t.get("afterApproval") is True
 
 
-def workflow_only(t):
+def workflow_only(t: Entry) -> bool:
     """True for a tool nobody's own token may call: after an approval only, or only the runner's role."""
     return after_approval(t) or t.get("roles") == [WORKFLOW_ROLE]
 
 
-def in_cluster(s):
+def in_cluster(s: Entry) -> tuple[str, str] | None:
     """(Service, namespace) of a server we run, else None."""
     m = IN_CLUSTER.match(urlsplit(str(s["url"])).hostname or "")
-    return m.groups() if m else None
+    return (m[1], m[2]) if m else None
 
 
-def unregistered(servers, root=ROOT):
+def unregistered(servers: list[Entry], root: pathlib.Path = ROOT) -> list[str]:
     """What keeps the gateway from finding a server we run, as error lines: its component's Service must carry the
     label lab-mcp selects, the target name its policies attach to, and the MCP appProtocol on the url's port. Any other Service with that label is an error: it could take a target's place."""
     out = []
@@ -310,9 +315,10 @@ def unregistered(servers, root=ROOT):
                     and (d["metadata"]["name"], d["metadata"].get("namespace")) not in own:
                 out.append(f"{f.relative_to(root)}: Service {d['metadata']['name']} has label {SERVER_LABEL} but no catalog entry")
     for s in servers:
-        if not in_cluster(s):
+        where = in_cluster(s)
+        if not where:
             continue
-        name, ns = in_cluster(s)
+        name, ns = where
         home = (root / s["file"]).parent
         found = [d for f in sorted((home / "manifests").rglob("*.yaml")) for d in read_yaml_all(f.read_text())
                  if isinstance(d, dict) and d.get("kind") == "Service" and d["metadata"]["name"] == name]
@@ -330,8 +336,10 @@ def unregistered(servers, root=ROOT):
     return out
 
 
-def load_all(root=ROOT):
-    servers, seen, targets = [], {}, {}
+def load_all(root: pathlib.Path = ROOT) -> list[Entry]:
+    servers: list[Entry] = []
+    seen: dict[str, str] = {}  # tool -> the file that names it
+    targets: dict[str, str] = {}  # target -> its file
     for f in [f for g in SERVER_GLOBS for f in sorted(root.glob(g))]:
         s = load(f, root)
         s["file"] = rel = f.relative_to(root).as_posix()
@@ -363,7 +371,7 @@ def load_all(root=ROOT):
     return servers
 
 
-def skill_tools(root, name):
+def skill_tools(root: pathlib.Path, name: str) -> list[str]:
     """The tools a skill needs (its `tools` front matter, like an agent's `tools`)."""
     tools = frontmatter(root / f"tenants/contoso/agents/skills/{name}/SKILL.md").get("tools", [])
     if not (isinstance(tools, list) and all(isinstance(x, str) and x for x in tools)):
@@ -371,7 +379,7 @@ def skill_tools(root, name):
     return tools
 
 
-def check_skill_roles(servers, inv, root):
+def check_skill_roles(servers: list[Entry], inv: Entry, root: pathlib.Path) -> None:
     """A tool a hosted agent has, itself or through a skill, that it can never call (none of its roles
     can be carried) is an error."""
     by_target = {s["target"]: s for s in servers}
@@ -387,13 +395,13 @@ def check_skill_roles(servers, inv, root):
                                        f"{' or '.join(t['roles'])}, which {name} can never carry")
 
 
-def check_linked_accounts(servers, inv):
+def check_linked_accounts(servers: list[Entry], inv: Entry) -> None:
     """A hosted agent with a linkedAccount server's tools fetches that account's token: its `linkedAccount`
     must name that server's identity provider (one per agent)."""
     for name, e in inv["agents"].items():
         if "hosted" not in e:
             continue
-        need = sorted({linked(s) for s in servers if linked(s) and any(name in t["agents"] for t in s["tools"])})
+        need = sorted({a for s in servers if (a := linked(s)) and any(name in t["agents"] for t in s["tools"])})
         have = e["hosted"].get("linkedAccount")
         if len(need) > 1:
             raise CatalogError(f"{source(name, e)}: tools of {' and '.join(need)} linked accounts; an agent holds one")
@@ -401,7 +409,7 @@ def check_linked_accounts(servers, inv):
             raise CatalogError(f"{source(name, e)}: its {need[0]} tools need linkedAccount: {need[0]}")
 
 
-def grant_tools(servers, agents):
+def grant_tools(servers: list[Entry], agents: dict[str, Entry]) -> None:
     """Sets each tool's `agents`: the agents whose `tools` name its server or the tool itself
     (`<target>:<tool>`). An unknown server or tool is an error; a linkedAccount server's tool needs an agent."""
     by_target = {s["target"]: s for s in servers}
@@ -430,26 +438,26 @@ def grant_tools(servers, agents):
                                    f"with it in its tools (only hosted agents may call it)")
 
 
-def tools(servers):
+def tools(servers: list[Entry]) -> list[Entry]:
     return [t for s in servers for t in s["tools"]]
 
 
-def own_tools(servers):
+def own_tools(servers: list[Entry]) -> list[Entry]:
     """The tools a person's own token may call: a linkedAccount server's are only its agents', a workflow's write tool only its own."""
     return [t for s in servers if not agent_only(s) for t in s["tools"] if not workflow_only(t)]
 
 
 # --- generated blocks: each returns the lines between the markers, without indentation ---
 
-def targets(servers):
+def targets(servers: list[Entry]) -> list[str]:
     """A server we run is found by its Service's label (one selector per server, so only a cataloged one is a target,
     and named like the target, or a policy's sectionName is refused); any other is a static host. Static ones first:
     mcp-gateway's e2e overlay patches them by index, so a new server in the cluster must not move them."""
     out = []
     for s in sorted(servers, key=lambda s: bool(in_cluster(s))):
-        if in_cluster(s):
+        if where := in_cluster(s):
             out += [f"- name: {s['target']}", "  selector:",
-                    f"    namespaces: {{matchLabels: {{kubernetes.io/metadata.name: {in_cluster(s)[1]}}}}}",
+                    f"    namespaces: {{matchLabels: {{kubernetes.io/metadata.name: {where[1]}}}}}",
                     f"    services: {{matchLabels: {{{SERVER_LABEL}: {s['target']}}}}}"]
             continue
         u = urlsplit(s["url"])
@@ -469,30 +477,30 @@ def targets(servers):
     return out
 
 
-def service(s):
+def service(s: Entry) -> str | None:
     """The Secret name a `service` server's own pod holds (the gateway sends nothing), else None."""
     return s["auth"]["service"]["name"] if isinstance(s["auth"], dict) and "service" in s["auth"] else None
 
 
-def agent_only(s):
+def agent_only(s: Entry) -> bool:
     """A server whose credential only hosted agents' calls may use: a linked account's or the service's."""
     return bool(linked(s) or service(s))
 
 
-def linked(s):
+def linked(s: Entry) -> str | None:
     """The identity provider alias of a `linkedAccount` server, else None."""
     return s["auth"].get("linkedAccount") if isinstance(s["auth"], dict) else None
 
 
-def linked_header(alias):
+def linked_header(alias: str) -> str:
     return f"x-{alias}-token"
 
 
-def allowlist(servers, hosted=()):
+def allowlist(servers: list[Entry], hosted: Iterable[str] = ()) -> list[str]:
     """One rule per (roles, hosted agents refused, agents required) group. A hosted agent's token
     (`azp` is its client) may call only the tools whose `agents` list it, whatever the user's roles;
     a `linkedAccount` server's tools only those agents may call (only they hold the token)."""
-    groups = {}  # (role tuple, refused agents, required agents, write) -> tool names, in first-seen order
+    groups: dict[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...], bool], list[str]] = {}  # (role tuple, refused agents, required agents, write) -> tool names, in first-seen order
     for s in servers:
         for t in s["tools"]:
             refused = tuple(a for a in sorted(hosted) if a not in t.get("agents", []))
@@ -518,10 +526,11 @@ def allowlist(servers, hosted=()):
     return out
 
 
-def guardrails(servers):
+def guardrails(servers: list[Entry]) -> list[str]:
     """lab-mcp's request guardrails: a write tool's branch must start with WRITE_BRANCH, then the
     tenant binding (every tools/call except those of a tenantBinding: false server gets cloudId)."""
-    out, by_arg = [], {}
+    out: list[str] = []
+    by_arg: dict[str, list[str]] = {}
     for t in tools(servers):
         if t["access"] == "write" and t["name"] in WRITE_TOOLS:
             by_arg.setdefault(WRITE_TOOLS[t["name"]], []).append(t["name"])
@@ -554,8 +563,8 @@ def guardrails(servers):
                   "          'cloudId': '${cloudId}'", "        })", "      }))"]
 
 
-def exchanges(servers):
-    out = []
+def exchanges(servers: list[Entry]) -> list[str]:
+    out: list[str] = []
     for s in servers:
         if not isinstance(s["auth"], dict) or "obo" not in s["auth"]:
             continue
@@ -575,11 +584,11 @@ def exchanges(servers):
     return out
 
 
-def linked_accounts(servers):
+def linked_accounts(servers: list[Entry]) -> list[str]:
     """The traffic policy that moves each linked-account header into request metadata (so no MCP
     target gets it: the backend copies the client's headers to every target), then per such server a
     backend policy that sends it as that target's Authorization."""
-    aliases = sorted({linked(s) for s in servers if linked(s)})
+    aliases = sorted({a for s in servers if (a := linked(s))})
     if not aliases:
         return []
     out = ["apiVersion: agentgateway.dev/v1alpha1", "kind: AgentgatewayPolicy",
@@ -602,17 +611,17 @@ def linked_accounts(servers):
     return out
 
 
-def agent_files(root=ROOT):
+def agent_files(root: pathlib.Path = ROOT) -> dict[str, pathlib.Path]:
     """{name: tenants/contoso/agents/<name>.yaml} of the hosted agents' files."""
     return {f.stem: f for f in sorted((root / AGENTS).glob("*.yaml")) if f.name != pathlib.Path(INVENTORY).name}
 
 
-def source(name, e):
+def source(name: str, e: Entry) -> str:
     """The authored file (and entry) of an agent, for messages."""
     return f"{INVENTORY}: agent {name}" if "manifest" in e else f"{AGENTS}/{name}.yaml"
 
 
-def load_agent(path, root=ROOT):
+def load_agent(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
     """One hosted agent's file -> its entry: the inventory fields, `groups`, `prompt`, tools, and its runtime
     settings under `hosted`. Raises CatalogError naming the file."""
     where = f"{AGENTS}/{path.name}"
@@ -630,7 +639,7 @@ def load_agent(path, root=ROOT):
     return {**{k: v for k, v in e.items() if k not in HOSTED_KEYS}, "hosted": {k: e[k] for k in HOSTED_KEYS if k in e}}
 
 
-def load_inventory(root=ROOT):
+def load_inventory(root: pathlib.Path = ROOT) -> dict[str, dict[str, Entry]]:
     """{"agents": {name: entry}, "skills": {name: entry}}: the hosted agents of tenants/contoso/agents/<name>.yaml
     (`hosted` in their entry), and the kagent agents (`manifest`: the file holding the Agent) and skills
     (tenants/contoso/agents/skills/<name>/SKILL.md) of inventory.yaml, each with an owner and a known tier."""
@@ -683,14 +692,14 @@ def load_inventory(root=ROOT):
     return {"agents": agents, "skills": skills}
 
 
-def check_owner(where, e):
+def check_owner(where: str, e: Entry) -> None:
     if not isinstance(e["owner"], str) or not e["owner"].strip():
         raise CatalogError(f"{where}: no owner")
     if e["tier"] not in TIERS:
         raise CatalogError(f"{where}: tier {e['tier']!r} not in {sorted(TIERS)}")
 
 
-def check_callees(name, e, entries):
+def check_callees(name: str, e: Entry, entries: dict[str, Entry]) -> None:
     """An agent's `agents` are hosted agents it calls as tools: one level only, so no loops."""
     where = f"{source(name, e)}: agents"
     callees = e["agents"]
@@ -706,12 +715,12 @@ def check_callees(name, e, entries):
             raise CatalogError(f"{where}: {c!r} gives the same tool name as another callee")
 
 
-def callee_tool(name):
+def callee_tool(name: str) -> str:
     """The tool through which an agent asks the hosted agent `name`."""
     return "ask_" + name.replace("-", "_")
 
 
-def overdue(root=ROOT, today=None):
+def overdue(root: pathlib.Path = ROOT, today: datetime.date | None = None) -> list[str]:
     """Agents whose last review is more than REVIEW_DAYS before today, as error lines."""
     today = today or datetime.date.today()
     return [f"agent {n}: reviewed {e['reviewed']}, over {REVIEW_DAYS} days ago: review its purpose, risk and "
@@ -719,7 +728,7 @@ def overdue(root=ROOT, today=None):
             if (today - e["reviewed"]).days > REVIEW_DAYS]
 
 
-def kagent_agent(root, manifest, name):
+def kagent_agent(root: pathlib.Path, manifest: str, name: str) -> Entry | None:
     """The kagent Agent `name` in the manifest file, or None."""
     path = root / str(manifest)
     if not path.is_file():
@@ -728,18 +737,18 @@ def kagent_agent(root, manifest, name):
                  if d and d.get("kind") == "Agent" and d.get("metadata", {}).get("name") == name), None)
 
 
-def frontmatter(path):
+def frontmatter(path: pathlib.Path) -> Entry:
     m = re.match(r"^---\n(.*?)\n---\n", path.read_text(), re.S)
     return (read_yaml(m.group(1)) if m else None) or {}
 
 
-def data_class(servers, agent):
+def data_class(servers: list[Entry], agent: str) -> str:
     """The highest data class among the servers of the agent's tools ("public" without tools)."""
     classes = [s["dataClass"] for s in servers if any(agent in t.get("agents", []) for t in s["tools"])]
     return max(classes, key=DATA_ORDER.index, default="public")
 
 
-def inventory(servers, root=ROOT):
+def inventory(servers: list[Entry], root: pathlib.Path = ROOT) -> list[str]:
     inv = load_inventory(root)
     out = ["**MCP servers**", "",
            "| Server (`lab-mcp` target) | Owner | Tier | Data class | Auth | Tools: roles |",
@@ -756,11 +765,11 @@ def inventory(servers, root=ROOT):
     out += ["", "**Agents** (data class: the highest of their MCP servers')", "",
             "| Agent | Purpose | Owner | Tier | Risk | Oversight | Reviewed | Data class | Model | MCP servers | Skills |",
             "|---|---|---|---|---|---|---|---|---|---|---|"]
-    users = {}
+    users: dict[str, list[str]] = {}
     for name, e in sorted(inv["agents"].items()):
         if "manifest" in e:  # kagent: the model is its ModelConfig
             link, skills = f"../../{e['manifest']}", []
-            model = f"kagent `{(kagent_agent(root, e['manifest'], name).get('spec', {}).get('declarative') or {}).get('modelConfig', '-')}`"
+            model = f"kagent `{((kagent_agent(root, e['manifest'], name) or {}).get('spec', {}).get('declarative') or {}).get('modelConfig', '-')}`"
         else:
             link, skills, model = f"../../{AGENTS}/{name}.yaml", e.get("skills", []), f"`lab/{name}`"
         for k in skills:
@@ -776,10 +785,10 @@ def inventory(servers, root=ROOT):
     return out
 
 
-def portal(servers, root=ROOT):
+def portal(servers: list[Entry], root: pathlib.Path = ROOT) -> str:
     """The hub portal's view: servers with their tools, agents with their inventory fields; a hosted
     agent adds `hosted` (model alias, tool-call cap, role, linked account, the skills it loads)."""
-    def auth(a):
+    def auth(a: Any) -> str:
         return ("none (public)" if a == "none" else f"OBO, aud {a['obo']['audience']}" if "obo" in a
                 else f"the user's linked {a['linkedAccount']} token" if "linkedAccount" in a
                 else f"its own Secret {a['service']['name']}" if "service" in a
@@ -795,7 +804,7 @@ def portal(servers, root=ROOT):
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
 
 
-def replace_block(text, lines, where):
+def replace_block(text: str, lines: Iterable[str], where: str) -> str:
     """Replace the lines between the BEGIN and END marker lines, indented like BEGIN."""
     m = re.search(rf"^([ \t]*)(?:#|<!--) {re.escape(BEGIN)}[^\n]*\n(.*?)^[ \t]*(?:#|<!--) {re.escape(END)}",
                   text, re.M | re.S)
@@ -806,7 +815,7 @@ def replace_block(text, lines, where):
     return text[:m.start(2)] + body + text[m.end(2):]
 
 
-def outputs(servers, root=ROOT):
+def outputs(servers: list[Entry], root: pathlib.Path = ROOT) -> dict[str, str]:
     """Path -> wanted text for every generated file."""
     blocks = {f"{MANIFESTS}/mcp.yaml": targets(servers),
               f"{MANIFESTS}/tool-allowlist.yaml": allowlist(servers, [n for n, e in load_inventory(root)["agents"].items()
@@ -824,13 +833,13 @@ def outputs(servers, root=ROOT):
     return {**out, PORTAL: portal(servers, root)}
 
 
-def stale(root=ROOT):
+def stale(root: pathlib.Path = ROOT) -> list[str]:
     """Generated files whose content differs from what the catalog gives."""
     return [p for p, want in outputs(load_all(root), root).items()
             if not (root / p).is_file() or (root / p).read_text() != want]
 
 
-def main(argv):
+def main(argv: list[str]) -> None:
     try:
         if "--roles" in argv:
             print(json.dumps({t["name"]: t["roles"] for t in own_tools(load_all())}))

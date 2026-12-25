@@ -413,6 +413,25 @@ if fd="$(scripts/render.sh platform/agent-runtime/kagent-crds vm 2>/dev/null |
   pass "hub-portal field-docs.json matches the pinned kagent CRDs"
 else fail "hub-portal field-docs.json matches the pinned kagent CRDs" "regenerate it (platform/experience/hub-portal/README.md)"; fi
 
+# --- scripts/lib/lint.py: a likely bug anywhere or a wrong type in the catalog fails; clean code passes ---
+li="$tmp/lint"; mkdir -p "$li/platform/catalog" "$li/clients"
+li_run() { lint_out="$(python3 scripts/lib/lint.py "$li" 2>&1)"; }
+printf 'def size(names: list[str]) -> int:\n    return len(names)\n' >"$li/platform/catalog/a.py"
+echo 'fs = [lambda i=i: i for i in range(3)]' >"$li/clients/b.py"
+li_run && pass "lint: clean, typed code passes (control)" || fail "lint: clean, typed code passes (control)" "$lint_out"
+while IFS='|' read -r file rule code; do
+  cp "$li/$file" "$li/keep"; printf '%b' "$code" >>"$li/$file"
+  li_run && fail "lint: $rule in $file fails" "$lint_out" ||
+    { grep -q "^$file:.*$rule" <<<"$lint_out" && pass "lint: $rule in $file fails" || fail "lint: $rule in $file fails" "$lint_out"; }
+  mv "$li/keep" "$li/$file"
+done <<'EOF'
+clients/b.py|F401|import os\n
+clients/b.py|F821|print(nobody)\n
+clients/b.py|B023|for i in range(3):\n    fs.append(lambda: i)\n
+platform/catalog/a.py|arg-type|size(3)\n
+platform/catalog/a.py|no-untyped-def|def untyped(x):\n    return x\n
+EOF
+
 # --- scripts/lib/unit_tests.py: finds every test_*.py by itself; one failing or empty suite fails the stage ---
 ut="$tmp/ut"; mkdir -p "$ut/new/folder" "$ut/other"; git -C "$ut" init -q
 printf 'import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(1, %s)\n' 1 >"$ut/new/folder/test_a.py"

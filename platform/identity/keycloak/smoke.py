@@ -7,7 +7,7 @@ reaches Postgres; no secret leaks into a log; the nightly backup's copies are re
 realm contoso drifted live (a client deleted, lab-cli's redirect URIs and scope changed) is put
 back as in Git by Job keycloak-realm-contoso, which leaves Marta's user and password alone.
 Secrets stay in a probe's env; values never reach this script's output."""
-import json, os, re, sys, time
+import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
 
@@ -225,7 +225,7 @@ else:
     for app in ("keycloak-postgres", "keycloak"):
         old = s.out("-n", I, "get", "pods", "-l", "app=" + app, "-o", "jsonpath={.items[0].metadata.name}")
         s.k("-n", I, "delete", "pod", old, "--timeout=120s", timeout=150)
-        wait_until(lambda: (lambda p: p and old not in p)(s.out("-n", I, "get", "pods", "-l", "app=" + app, "-o",
+        wait_until(lambda old=old, app=app: (lambda p: p and old not in p)(s.out("-n", I, "get", "pods", "-l", "app=" + app, "-o",
                                                                "jsonpath={.items[*].metadata.name}")), 180)
         s.k("-n", I, "wait", "pod", "-l", "app=" + app, "--for=condition=Ready", "--timeout=420s", timeout=450)
     found = wait_until(lambda: len(persist("GET")[1] or []) == 1, 150, step=5)

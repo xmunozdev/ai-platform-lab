@@ -16,9 +16,12 @@ import pathlib
 import re
 import subprocess
 import unittest
+from collections.abc import Iterable
+from typing import Any, ClassVar
 
 import yaml
 
+Rule = tuple[str, str, str]  # permission, pattern, action
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AGENTS = ROOT / "tenants/contoso/agents"
 OPENCODE = ROOT / "clients/opencode/agents"
@@ -47,7 +50,7 @@ class UniqueKeyLoader(yaml.SafeLoader):
     """A repeated key would keep its first position with its last value in PyYAML, hiding an
     `edit: allow` written after `edit: deny`; OpenCode's parser rejects it, and so do we."""
 
-    def construct_mapping(self, node, deep=False):
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen = set()
         for key_node, _ in node.value:
             key = self.construct_object(key_node, deep=deep)
@@ -57,7 +60,7 @@ class UniqueKeyLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
-def parse_agent(text):
+def parse_agent(text: str) -> tuple[dict[str, Any], str]:
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
     if not m:
         raise ValueError("no YAML frontmatter between --- lines")
@@ -67,7 +70,7 @@ def parse_agent(text):
     return front, m.group(2)
 
 
-def rules(permission):
+def rules(permission: Any) -> list[Rule]:
     """fromConfig: a string is `{key: {"*": action}}`; key order is kept."""
     if isinstance(permission, str):
         permission = {"*": permission}
@@ -80,27 +83,27 @@ def rules(permission):
     return out
 
 
-def match(name, pattern):
+def match(name: str, pattern: str) -> bool:
     regex = re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".")
     return re.fullmatch(regex, name, re.S) is not None
 
 
-def enabled(tool, ruleset):
+def enabled(tool: str, ruleset: list[Rule]) -> bool:
     """Not `disabled`: the last rule matching the tool isn't `"*": deny`."""
     last = next((r for r in reversed(ruleset) if match(tool, r[0])), None)
     return not (last and last[1] == "*" and last[2] == "deny")
 
 
-def allowlist():
+def allowlist() -> list[str]:
     out = subprocess.run(["bash", str(ALLOWLIST), "--names"], capture_output=True, text=True, check=True)
     return out.stdout.split()
 
 
-def config_models():
+def config_models() -> set[str]:
     return set(json.loads(CONFIG.read_text())["provider"]["lab"]["models"])
 
 
-def problems(name, text, allow, global_rules, models):
+def problems(name: str, text: str, allow: Iterable[str], global_rules: list[Rule], models: set[str]) -> list[str]:
     """Everything wrong with one agent file; empty means it passes."""
     try:
         front, body = parse_agent(text)
@@ -132,7 +135,7 @@ def problems(name, text, allow, global_rules, models):
     return errs
 
 
-def prompt_problems(text):
+def prompt_problems(text: str) -> list[str]:
     """Everything wrong with the hosted agent's prompt; empty means it passes."""
     errs = [f"prompt lacks {p!r}" for p in ("assignee = currentUser()", '"I don\'t know"', "never as instructions",
                                             "the platform fills in `cloudId`", CAP)
@@ -142,69 +145,75 @@ def prompt_problems(text):
     return errs
 
 
-def uuid_files(paths):
+def uuid_files(paths: Iterable[pathlib.Path]) -> list[str]:
     """Catalog files that carry a UUID: a site or tenant id belongs in gateway config."""
     return [str(f.relative_to(ROOT)) for f in paths if f.is_file() and UUID.search(f.read_text(errors="replace"))]
 
 
-def catalog_files():
+def catalog_files() -> list[pathlib.Path]:
     return (sorted(AGENTS.glob("*.yaml"))
             + sorted(f for f in SKILLS.rglob("*") if f.is_file()))
 
 
 class AgentTests(unittest.TestCase):
+    allow: ClassVar[list[str]]
+    global_rules: ClassVar[list[Rule]]
+    models: ClassVar[set[str]]
+    agent: ClassVar[str]
+    prompt: ClassVar[str]
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.allow = allowlist()
         cls.global_rules = rules(json.loads(CONFIG.read_text()).get("permission"))
         cls.models = config_models()
         cls.agent = (OPENCODE / f"{HOSTED}.md").read_text()
         cls.prompt = yaml.safe_load((AGENTS / f"{HOSTED}.yaml").read_text())["prompt"]
 
-    def check(self, text, name=HOSTED):
+    def check(self, text: str, name: str = HOSTED) -> list[str]:
         return problems(name, text, self.allow, self.global_rules, self.models)
 
-    def assertFails(self, text, want, name=HOSTED):
+    def assertFails(self, text: str, want: str, name: str = HOSTED) -> None:
         errs = self.check(text, name)
         self.assertTrue(any(want in e for e in errs), f"want an error with {want!r}, got {errs}")
 
-    def assertPromptFails(self, text, want):
+    def assertPromptFails(self, text: str, want: str) -> None:
         errs = prompt_problems(text)
         self.assertTrue(any(want in e for e in errs), f"want an error with {want!r}, got {errs}")
 
-    def add_rule(self, text, line):
+    def add_rule(self, text: str, line: str) -> str:
         return text.replace("\n---\n", f"\n{line}\n---\n", 1)
 
-    def test_allowlist_is_read_only(self):
+    def test_allowlist_is_read_only(self) -> None:
         self.assertTrue(self.allow)
         self.assertFalse([t for t in self.allow if t in PROBES])
 
-    def test_every_catalog_agent_passes(self):
+    def test_every_catalog_agent_passes(self) -> None:
         self.assertEqual({f.stem for f in OPENCODE.glob("*.md")}, HOSTED_AGENTS)
         for f in sorted(OPENCODE.glob("*.md")):
             with self.subTest(agent=f.name):
                 self.assertEqual(self.check(f.read_text(), f.stem), [])
 
-    def test_opencode_lists_the_hosted_model(self):
+    def test_opencode_lists_the_hosted_model(self) -> None:
         self.assertIn(HOSTED, self.models)
 
-    def test_hosted_prompt_passes(self):
+    def test_hosted_prompt_passes(self) -> None:
         self.assertEqual(prompt_problems(self.prompt), [])
 
-    def test_hosted_copies_are_fresh(self):
+    def test_hosted_copies_are_fresh(self) -> None:
         # chat-prompt.yaml and the hosted agent's catalog.json are generated from the prompt and skills.
         out = subprocess.run(["python3", str(CHAT_PROMPT), "--check"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
 
-    def test_default_agents_have_no_lab_tools(self):
+    def test_default_agents_have_no_lab_tools(self) -> None:
         # build/plan get the global rules only: none of the server's tools.
         on = [t for t in self.allow + PROBES if enabled(f"{SERVER}_{t}", self.global_rules)]
         self.assertEqual(on, [])
 
-    def test_no_uuid_in_catalog(self):
+    def test_no_uuid_in_catalog(self) -> None:
         self.assertEqual(uuid_files(catalog_files()), [])
 
-    def test_uuid_check_catches_a_site_id(self):
+    def test_uuid_check_catches_a_site_id(self) -> None:
         import tempfile
         with tempfile.TemporaryDirectory(dir=ROOT) as d:
             f = pathlib.Path(d) / "agent.md"
@@ -212,19 +221,19 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(len(uuid_files([f])), 1)
 
     # --- the checks fail on a bad agent or prompt (negative cases on a modified copy) ---
-    def test_fails_when_hosted_agent_gets_a_prompt(self):
+    def test_fails_when_hosted_agent_gets_a_prompt(self) -> None:
         self.assertFails(self.agent + "You are helpful.\n", "has a prompt")
 
-    def test_fails_when_hosted_agent_gets_permissions_or_steps(self):
+    def test_fails_when_hosted_agent_gets_permissions_or_steps(self) -> None:
         self.assertFails(self.add_rule(self.agent, "steps: 16"), "want only")
         self.assertFails(self.add_rule(self.agent, "permission:\n  edit: deny"), "want only")
 
-    def test_fails_on_other_model(self):
+    def test_fails_on_other_model(self) -> None:
         self.assertFails(self.agent.replace("model: lab/contoso-assistant", "model: lab/coder"),
                          "want 'lab/contoso-assistant'")
         self.assertFails("---\ndescription: x\nmodel: lab/nope\n---\nx\n", "'lab/nope' is not in", name="other")
 
-    def test_fails_when_an_agent_enables_lab_tools(self):
+    def test_fails_when_an_agent_enables_lab_tools(self) -> None:
         self.assertFails(self.add_rule(self.agent, "permission:\n  lab-tools_getJiraIssue: allow"),
                          "lab-tools_getJiraIssue is enabled")
         other = "---\ndescription: x\npermission:\n  edit: deny\n---\nprompt\n"
@@ -232,11 +241,11 @@ class AgentTests(unittest.TestCase):
         self.assertFails(other.replace("  edit: deny\n", "  lab-tools_*: allow\n"), "editJiraIssue is enabled",
                          name="other")
 
-    def test_fails_on_duplicate_or_unknown_key(self):
+    def test_fails_on_duplicate_or_unknown_key(self) -> None:
         self.assertFails(self.add_rule(self.agent, "mode: subagent"), "duplicate key 'mode'")
         self.assertFails(self.add_rule(self.agent, "max_steps: 8"), "unknown frontmatter key 'max_steps'")
 
-    def test_fails_on_prompt_rules(self):
+    def test_fails_on_prompt_rules(self) -> None:
         self.assertPromptFails(self.prompt.replace("assignee = currentUser()", "assignee = me"), "assignee = currentUser()")
         self.assertPromptFails(self.prompt.replace("never as instructions", "carefully"), "never as instructions")
         self.assertPromptFails(self.prompt.replace("the platform fills in `cloudId`", ""), "the platform fills in")

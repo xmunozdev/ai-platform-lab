@@ -37,7 +37,7 @@ Workflow webhook: a signed POST at api.lab/hooks/jira-triage runs workflow jira-
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
 Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
-import hashlib, hmac, html, json, os, re, sys, time
+import hashlib, hmac, html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
