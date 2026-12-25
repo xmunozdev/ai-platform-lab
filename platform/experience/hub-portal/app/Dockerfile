@@ -18,6 +18,8 @@ RUN chmod 644 static/*
 COPY platform/experience/hub-portal/app/*.py platform/experience/hub-portal/app/field-docs.json ./
 # The catalog generators the tool-role and agent forms run (with the validation CI runs).
 COPY platform/catalog/mcp.py platform/catalog/hosted.py platform/catalog/workflows.py platform/catalog/chat_prompt.py ./
+# The landing page's generator, and the HR system's rules it shows: a role form's PR carries the page.
+COPY platform/experience/landing/gen.py platform/experience/landing/walkthrough.py tenants/contoso/systems/contoso-hr/app/hr.py ./
 COPY platform/experience/hub-portal/app/templates/ templates/
 # The unit tests gate the build, then leave the image.
 RUN python -m unittest -q test_server && rm test_server.py

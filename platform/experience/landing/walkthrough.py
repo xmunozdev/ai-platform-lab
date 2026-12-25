@@ -9,7 +9,7 @@ import importlib.util
 import os
 import pathlib
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent.parent
 HR_CODE = "tenants/contoso/systems/contoso-hr/app/hr.py"  # slice-ok: a generator; the page shows what the HR system's own filter returns
 HR_DATA = "tenants/contoso/systems/fake-contoso/hr"  # slice-ok: a generator; the fake HR data
 PEOPLE = ["marta", "ana"]

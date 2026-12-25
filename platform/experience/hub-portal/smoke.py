@@ -328,15 +328,16 @@ s.denial("an agent with a tool its role can never call is refused with a message
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "can never carry" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="building hr-helper opened no PR")
 before = len(writes())
-r = post("/roles", "name=payroll-analyst&groups=finance&tools=get_salary_bands&agents=contoso-assistant")
+r = post("/roles", "name=payroll-analyst&groups=finance&groups=developer&tools=get_salary_bands&agents=contoso-assistant")
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 role_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and "  payroll-analyst:\n    groups: [finance]\n    tools: [get_salary_bands]\n"
+           and "  payroll-analyst:\n    groups: [finance, developer]\n    tools: [get_salary_bands]\n"
            in trees[0].get("tenants/contoso/roles.yaml", "")
-           and "\ngroups: [employee, finance]\n" in trees[0].get("tenants/contoso/agents/contoso-assistant.yaml", "") and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
+           and "\ngroups: [employee, finance, developer]\n" in trees[0].get("tenants/contoso/agents/contoso-assistant.yaml", "") and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
+           and re.search(r"<code>marta</code>.*<code>get_salary_bands</code>", trees[0].get("platform/experience/landing/manifests/index.html", ""))
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/role-payroll-analyst-"))
-s.check("creating a platform role opens one portal/ PR with its roles.yaml block, its groups on the agent and generated files, no realm change",
+s.check("creating a platform role opens one portal/ PR with its roles.yaml block, its groups on the agent, the generated files and the landing page saying who gained the tool, no realm change",
         role_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
 r = post("/roles", "name=payroll-spy&groups=finance&tools=get_payroll_secrets")

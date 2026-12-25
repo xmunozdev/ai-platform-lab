@@ -14,7 +14,8 @@ Git-managed config). It changes nothing itself: its forms open PRs. Own namespac
   While you build, `POST /workflows/check` returns each step's error from `platform/catalog/workflows.py`, against the portal's own catalog copy; saving checks `main`.
 - `/agents|skills|mcp/<name>/source` explain a file line by line. After a kagent-crds bump, regenerate the field docs (a self-test fails while they're stale):
   `scripts/render.sh platform/agent-runtime/kagent-crds vm | python3 platform/experience/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/experience/hub-portal/app/field-docs.json`
-- Image: `hub-portal-image` builds it (`k8s-component` skill, "Our images"). `platform/catalog/{mcp,hosted,workflows,chat_prompt}.py` are in it: a change there reaches the forms only with a new tag.
+- Image: `hub-portal-image` builds it (`k8s-component` skill, "Our images"). `platform/catalog/{mcp,hosted,workflows,chat_prompt}.py`, the landing page's `gen.py` and `walkthrough.py`,
+  and contoso-hr's `hr.py` are in it: a change there reaches the forms only with a new tag (role forms refuse while their page isn't `main`'s).
 
 ## Gotchas
 

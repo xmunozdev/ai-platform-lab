@@ -985,7 +985,7 @@ async def role_post(request):
 
     def make(snap):
         return f"Role {role} may call tool {tool}.", changes.role_change(snap.read, snap.blobs, tool, role)
-    return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}", changes.CATALOG_GLOBS)
+    return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}", changes.CATALOG_GLOBS + changes.LANDING_GLOBS)
 
 
 def build_options(files):
@@ -1163,7 +1163,7 @@ async def role_new_post(request):
         return (f"New platform role {name}: groups {', '.join(groups)}; grants {len(tools)} tool(s), "
                 f"{len(agents)} agent(s), {len(workflows)} workflow(s)."), files
     return change(request, lambda what: f"feat(catalog): platform role {name}", make, f"role-{name}",
-                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.LANDING_GLOBS)
 
 
 def healthz(request):

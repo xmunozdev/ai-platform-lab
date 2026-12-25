@@ -12,7 +12,9 @@ FILES = ("platform/catalog/*", "tenants/contoso/roles.yaml", "tenants/contoso/ag
          "platform/ai-gateway/agentgateway/manifests/agent-budget.yaml",
          "platform/ai-gateway/agentgateway/manifests/models.yaml",
          "platform/identity/keycloak/manifests/realms/contoso.json", "platform/identity/keycloak/manifests/realms/agents.json", "platform/agent-runtime/hosted-agents/manifests/*.*", "platform/agent-runtime/hosted-agents/manifests/*/*",
-         "platform/experience/open-webui/manifests/models.json", "docs/architecture.md")
+         "platform/experience/open-webui/manifests/models.json", "docs/architecture.md",
+         "platform/experience/landing/sites.yaml", "platform/experience/landing/manifests/index.html",
+         "platform/experience/hub-portal/app/static/favicon.svg", "tenants/contoso/systems/fake-contoso/hr/*.json")
 out, tree = sys.argv[1], []
 for path in sorted({p for g in FILES for p in glob.glob(g, root_dir=ROOT, recursive=True)}):
     full = os.path.join(ROOT, path)
