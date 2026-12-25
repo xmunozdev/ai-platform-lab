@@ -1,4 +1,4 @@
-// The workflow canvas. A flow is a list of steps {id, kind, target, text}; a condition (kind "if") has
+// The workflow canvas. A flow is a list of steps {id, kind, target, text} (`was`: the id in the file it was opened from); a condition (kind "if") has
 // {step, contains, then, else} instead, two more lists. A place is {path, at}: path [] is the main flow,
 // [i, "then"] a branch of its step i. Flow is pure (tested with Node); mount() draws it.
 var Flow = (function () {
@@ -73,7 +73,10 @@ else document.addEventListener("DOMContentLoaded", function () {
   var root = document.getElementById("canvas");
   if (!root) return;
   var board = root.querySelector(".board"), said = root.querySelector("[role=status]"), form = root.closest("form"), field = form.elements.steps;
-  var flow = (history.state && history.state.flow) || [];  // kept when the browser goes back from a refusal
+  // Kept when the browser goes back from a refusal, but not once the file on main is another version.
+  var version = root.dataset.version || "", back = history.state && history.state.version === version;
+  var flow = back ? history.state.flow : JSON.parse(root.dataset.flow || "[]");
+  var builtins = (root.dataset.uses || "requester input start end").split(" ");
   var here = null, moving = null, dragged = null, live = [];  // here: the chosen slot (none: the end)
   var LABEL = { tool: "Tool", agent: "Agent", approval: "Approval", if: "Condition" };
   var TEXT = { tool: "Arguments, name=value per line", agent: "Question to ask", approval: "Text to approve" };
@@ -181,8 +184,8 @@ else document.addEventListener("DOMContentLoaded", function () {
     }
     var uses = h("small", {});
     live.push(function () {
-      uses.textContent = "Can use " + ["requester", "input", "start", "end"].concat(Flow.earlier(flow, place))
-        .map(function (x) { return "{{" + x + "}}"; }).join(" ") + ", and {{approver}} after an approval.";
+      uses.textContent = "Can use " + builtins.concat(Flow.earlier(flow, place))
+        .map(function (x) { return "{{" + x + "}}"; }).join(" ") + (builtins.length > 2 ? ", and {{approver}} after an approval." : "");
     });
     box.append(id, input("text", TEXT[st.kind], h("textarea", { rows: "2", maxlength: "500", required: st.kind !== "tool" })), uses);
     return box;
@@ -201,7 +204,7 @@ else document.addEventListener("DOMContentLoaded", function () {
     root.classList.toggle("moving", !!moving);
     board.replaceChildren(h("div", { class: "end" }, "Start"), steps(flow, []), h("div", { class: "end" }, "End"));
     save();
-    history.replaceState({ flow: flow }, "");
+    history.replaceState({ flow: flow, version: version }, "");
   }
 
   root.querySelectorAll("[data-kind]").forEach(function (part) {
@@ -217,7 +220,7 @@ else document.addEventListener("DOMContentLoaded", function () {
   });
   form.addEventListener("submit", function (e) {
     if (!flow.length) { e.preventDefault(); say("Add at least one step."); said.scrollIntoView({ block: "center" }); }
-    history.replaceState({ flow: flow }, "");
+    history.replaceState({ flow: flow, version: version }, "");
   });
   draw();
 });

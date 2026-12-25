@@ -10,11 +10,13 @@
 - A new platform role: its block in tenants/contoso/roles.yaml (a realm group, catalog tools, workflows)
   and its groups in the files of the hosted agents it may call, then every output platform/catalog/mcp.py and platform/catalog/hosted.py generate.
 - A new skill: its SKILL.md and inventory line, then every output platform/catalog/mcp.py generates.
+- A workflow's steps: its file, rewritten only where the canvas changed it (flow_file.py), and the runner's files.
 - A new hosted agent: its one file, tenants/contoso/agents/<name>.yaml, then every output
   platform/catalog/mcp.py and platform/catalog/hosted.py generate (Deployment, gateway model, Keycloak client), with
   their validation (known parts, a role that can call every tool).
 """
 import datetime
+import hashlib
 import importlib.util
 import json
 import math
@@ -22,6 +24,8 @@ import pathlib
 import re
 import sys
 import tempfile
+
+import flow_file
 
 
 def _load(file, name):
@@ -554,39 +558,19 @@ def workflow_text(name, description, trigger, max_steps, steps):
         out.append("trigger: chat")
     else:
         out.append(f"trigger: {{schedule: {json.dumps(trigger)}}}")
-    out += [f"maxSteps: {max_steps}", "steps:", *step_lines(steps)]
+    out += [f"maxSteps: {max_steps}", "steps:", *flow_file.step_lines(steps)]
     return "\n".join(out) + "\n"
-
-
-def step_lines(steps):
-    """The YAML lines of a list of steps, each a `- id: …` item indented by two."""
-    out, q = [], json.dumps
-    for st in steps:
-        out.append(f"  - id: {st['id']}")
-        if st["kind"] == "tool":
-            out.append(f"    tool: {st['target']}")
-            if st["args"]:
-                out.append("    args: {" + ", ".join(f"{k}: {q(v)}" for k, v in st["args"].items()) + "}")
-        elif st["kind"] == "agent":
-            out += [f"    agent: {st['target']}", f"    ask: {q(st['text'])}"]
-        elif st["kind"] == "approval":
-            out += ["    approval:", f"      role: {st['target']}", f"      text: {q(st['text'])}"]
-        else:
-            out.append(f"    if: {{step: {st['step']}, contains: {q(st['contains'])}}}")
-            for branch in ("then", "else"):
-                if st[branch]:
-                    out += [f"    {branch}:", *("    " + line for line in step_lines(st[branch]))]
-    return out
 
 
 ARG_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TARGET = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
-def form_steps(rows, groups, count, top=True):
+def form_steps(rows, groups, count, top=True, old=None):
     """The canvas's steps [{id, kind, target, text}], checked as far as their text goes into YAML (the catalog checks the
     rest): a tool's text is its args, `name=value` per line; an `if` has {step, contains, then, else} instead. `count`
-    holds the number of steps so far, branches included."""
+    holds the number of steps so far, branches included; `old`: {id: step} of the file being edited, whose steps `was` names:
+    a text left as it was opened isn't checked again."""
     steps = []
     for row in rows if isinstance(rows, list) else []:
         count[0] += 1
@@ -594,20 +578,33 @@ def form_steps(rows, groups, count, top=True):
         row = row if isinstance(row, dict) else {}
         one = lambda key, row=row: str(row.get(key) or "").replace("\r\n", "\n").strip()
         kind, target, sid, text = one("kind"), one("target"), one("id"), one("text") or one("contains")
+        data = (old or {}).get(one("was"))
+        had = flow_file.row(data) if data else {}
+        if had and (had["kind"], had.get("target", "")) != (kind, target):
+            data, had = None, {}
+        key = "contains" if kind == "if" else "text"
+        kept = had and row.get(key) == had[key]
         if n > MAX_STEPS:
             raise Refused(f"1-{MAX_STEPS} steps")
-        if kind not in STEP_KINDS or (kind != "if" and not target) or len(text) > MAX_TEXT or not text.replace("\n", "").isprintable():
+        if kind not in STEP_KINDS or (kind != "if" and not target) or not kept and (
+                len(text) > MAX_TEXT or not text.replace("\n", "").isprintable()):
             raise Refused(f"step {n}: a kind (tool, agent, approval or if), what it uses and printable text of up to {MAX_TEXT} characters")
         if (kind != "if" and not TARGET.match(target)) or (sid and not hosted.workflows.ID.match(sid)):
             raise Refused(f"step {n}: an id is lowercase words joined by '_', a tool, agent or role a catalog name")
-        st = {"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": text, "args": {}}
-        if kind == "tool":
+        st = {"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": had["text"] if kept and kind != "if" else text, "args": {}}
+        if data:
+            st.update(was=one("was"), data=data)
+        if kept and kind == "tool":
+            st["args"] = data.get("args", {})
+        elif kind == "tool":
             for line in filter(None, (l.strip() for l in text.split("\n"))):
                 k, eq, v = line.partition("=")
                 if not eq or not ARG_KEY.match(k.strip()):
                     raise Refused(f"step {n}: a tool's arguments are `name=value`, one per line")
-                st["args"][k.strip()] = v.strip()
-        elif not text:
+                st["args"][k.strip()] = flow_file.unquoted(v.strip())
+                if not st["args"][k.strip()].replace("\n", "").isprintable():
+                    raise Refused(f"step {n}: printable text")
+        elif not text and not kept:
             raise Refused(f"step {n}: {'a condition needs the text to look for' if kind == 'if' else kind + ' needs its text'}")
         if kind == "approval" and target not in groups:
             raise Refused(f"step {n}: approval by {target!r}: a group of users")
@@ -616,7 +613,8 @@ def form_steps(rows, groups, count, top=True):
                 raise Refused(f"step {n}: a condition inside a condition's branch")
             if not hosted.workflows.ID.match(one("step")):
                 raise Refused(f"step {n}: a condition looks at an earlier step's result: pick the step")
-            st.update(step=one("step"), contains=text, **{b: form_steps(row.get(b), groups, count, top=False) for b in ("then", "else")})
+            st.update(step=one("step"), contains=had["contains"] if kept else text,
+                      **{b: form_steps(row.get(b), groups, count, top=False, old=old) for b in ("then", "else")})
             if not st["then"]:
                 raise Refused(f"step {n}: a condition needs a step in its \"then\" branch")
         steps.append(st)
@@ -641,33 +639,33 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     chat = trigger == "chat"
     if chat and role not in platform_roles(read):
         raise Refused(f"role {role!r}: a chat workflow needs a role of {mcp.ROLES} that people hold")
-    path = f"tenants/contoso/workflows/{name}.yaml"
+    path = workflow_path(name)
     if path in paths:
-        raise Refused(f"workflow {name} already exists (editing workflows isn't a form)")
-    try:
-        limit = int(str(max_steps).strip()) if str(max_steps or "").strip() else count[0]
-    except ValueError:
-        raise Refused("maxSteps must be a whole number") from None
-    if not 1 <= limit <= 20:
-        raise Refused("maxSteps must be 1-20")
+        raise Refused(f"workflow {name} already exists: edit it from the workflow list")
+    limit = whole(max_steps) if str(max_steps or "").strip() else count[0]
     text = workflow_text(name, description, trigger, limit, steps)
     files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
         matches(p, g) for g in HOSTED_GLOBS))})}
     if chat:
         files[mcp.ROLES] = add_grant(files[mcp.ROLES], "workflows", name, role)
     # A timer's steps run as the runner's own client (ADR 0045), an approval's followers as the approver: the catalog
-    # check below refuses a tool whose roles don't name that role. The form grants nothing: granting the runner a tool
+    # check refuses a tool whose roles don't name that role. The form grants nothing: granting the runner a tool
     # (every timer may then call it) is a catalog change the owner reviews.
+    return generated(read, paths, files, {path: text, **({mcp.ROLES: files[mcp.ROLES]} if chat else {})})
+
+
+def generated(read, paths, files, new):
+    """`new` ({path: text}) plus every generated file it changes, validated by the catalog; `files`: the catalog's on main."""
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
-        for p, body in {**files, path: text}.items():
+        for p, body in {**files, **new}.items():
             (root / p).parent.mkdir(parents=True, exist_ok=True)
             (root / p).write_text(body)
         try:
             out = {**mcp.outputs(mcp.load_all(root), root), **hosted.outputs(root)}
         except (mcp.CatalogError, mcp.yaml.YAMLError) as e:  # an unknown tool or agent, a tool the workflow may not call, …
             raise Refused(str(e).replace(tmp + "/", "")) from None
-    new = {path: text, **({mcp.ROLES: files[mcp.ROLES]} if chat else {})}
+    new = dict(new)
     for p, body in out.items():
         have = files.get(p)
         if have is None and p in paths:
@@ -675,6 +673,57 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
         if have != body:
             new[p] = body
     return new
+
+
+def whole(max_steps):
+    try:
+        limit = int(str(max_steps).strip())
+    except ValueError:
+        raise Refused("maxSteps must be a whole number") from None
+    if not 1 <= limit <= 20:
+        raise Refused("maxSteps must be 1-20")
+    return limit
+
+
+def workflow_path(name):
+    return f"tenants/contoso/workflows/{name}.yaml"
+
+
+def version(text):
+    """Names the text a form was opened with."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def longest(steps):
+    """The most steps one run of these checked steps takes: a condition counts, and one of its branches."""
+    return sum(1 + max(longest(st.get("then", [])), longest(st.get("else", []))) for st in steps)
+
+
+def workflow_edit(read, paths, name, opened, rows, max_steps):
+    """{path: text} with the workflow `name`'s steps and limit changed: its file, only where it changed, and the regenerated
+    outputs. `opened`: the version() of the text the canvas was opened with."""
+    path = workflow_path(name)
+    if path not in paths:
+        raise Refused(f"workflow {name} isn't on main")
+    text = read(path)
+    if opened != version(text):
+        raise Refused(f"workflow {name} changed on main since you opened it: open it again")
+    old = mcp.read_yaml(text)
+    steps = form_steps(rows, realm_groups(read), [0], old=flow_file.by_id(old["steps"]))
+    if not steps:
+        raise Refused(f"1-{MAX_STEPS} steps")
+    limit = whole(max_steps)
+    try:
+        new = flow_file.edit(text, steps, limit)
+    except flow_file.Layout as e:
+        raise Refused(f"{path}: {e}: edit it in Git") from None
+    if new == text:
+        raise Refused("nothing changed")
+    if longest(steps) > limit:
+        raise Refused(f"a run stops after {limit} steps and this flow takes up to {longest(steps)}: raise the limit")
+    files = {p: read(p) for p in sorted({*catalog_paths(paths, read), *(p for p in paths if any(
+        matches(p, g) for g in HOSTED_GLOBS))})}
+    return generated(read, paths, files, {path: new})
 
 
 CELL = re.compile(r"^(?P<name>.+) (?P<req>[^ /]+)/(?P<lim>[^ /]+)(?P<job> \(Job\))?$")

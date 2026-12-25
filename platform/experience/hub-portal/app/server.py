@@ -510,15 +510,15 @@ def models(text, prices):
     return sorted(out, key=lambda a: a["name"])
 
 
-def main_files(parse, *paths, also=None):
-    """parse({path: text}) of these files on main (plus `also(texts)`, more paths named by them), read
+def main_files(parse, *paths, also=None, glob=None):
+    """parse({path: text}) of these files on main (plus `also(texts)`, more paths named by them, and those matching `glob`), read
     with a contents-only token; (None, error) if GitHub isn't reachable or a file doesn't parse."""
     conf = github_conf()
     if conf is None:
         return None, "GitHub isn't configured: Secret hub-portal-github is missing (README)."
     try:
         snap = Snapshot(installation_token(conf, CONTENTS))
-        texts = {p: snap.read(p) for p in paths}
+        texts = {p: snap.read(p) for p in (*paths, *(p for p in sorted(snap.blobs) if glob and changes.matches(p, glob)))}
         if also:
             texts.update({p: snap.read(p) for p in also(texts)})
     except changes.Refused as e:
@@ -1024,20 +1024,71 @@ def workflow_options(files):
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a)}
 
 
+def trigger_text(trigger):
+    if trigger == "chat":
+        return "A user asks in chat"
+    return f"Timer {trigger['schedule']} (UTC)" if "schedule" in trigger else f"Webhook from {trigger['webhook']}"
+
+
+def workflows_page(request):
+    """Every workflow on main, each with a link to edit it."""
+    def parse(files):
+        flows = {pathlib.PurePosixPath(p).stem: yaml.safe_load(text) for p, text in files.items()}
+        return [{"name": n, "description": w["description"], "trigger": trigger_text(w["trigger"]), "steps": len(w["steps"])}
+                for n, w in sorted(flows.items())]
+    rows, error = main_files(parse, glob=changes.workflow_path("*"))
+    return page(request, "workflows.html", rows=rows or [], error=error)
+
+
+def opened_workflow(name, text):
+    """What the canvas shows of the workflow file `text`."""
+    w = yaml.safe_load(text)
+    hook = isinstance(w["trigger"], dict) and "webhook" in w["trigger"]
+    return {"name": name, "description": w["description"], "trigger": trigger_text(w["trigger"]), "chat": w["trigger"] == "chat",
+            "max_steps": w["maxSteps"], "version": changes.version(text), "steps": [changes.flow_file.row(st) for st in w["steps"]],
+            "uses": changes.hosted.workflows.HOOK_BUILTINS if hook else changes.hosted.workflows.BUILTINS[:None if w["trigger"] == "chat" else 1]}
+
+
+def workflow_edit_page(request):
+    name = request.path_params["name"]
+    if not changes.hosted.NAME.match(name):
+        raise HTTPException(404)
+    path = changes.workflow_path(name)
+    found, error = main_files(lambda f: (workflow_options(f), opened_workflow(name, f[path])), path, changes.REALM_FILE, changes.mcp.ROLES)
+    options, flow = found or (None, None)
+    return page(request, "workflow_new.html", options=options, flow=flow, error=error)
+
+
+async def workflow_edit_post(request):
+    f = await form(request)
+    name = request.path_params["name"]
+    rows = canvas_steps(f)
+
+    def make(snap):
+        return f"Steps of workflow {name}, edited on the canvas.", changes.workflow_edit(
+            snap.read, snap.blobs, name, f.get("version", ""), rows, f.get("max_steps", ""))
+    return change(request, lambda what: f"feat(workflows): change the steps of {name}", make, f"workflow-{name}",
+                  changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
+
+
+def canvas_steps(form):
+    try:
+        return json.loads(form.get("steps") or "[]")
+    except (ValueError, RecursionError):
+        return []
+
+
 def workflow_new_page(request):
     options, error = main_files(workflow_options, changes.REALM_FILE, changes.mcp.ROLES)
     return page(request, "workflow_new.html", options=options, error=error)
 
 
 async def workflow_post(request):
-    f = await form_lists(request)
-    one = lambda k: f.get(k, [""])[0].strip()
+    f = await form(request)
+    one = lambda k: f.get(k, "").strip()
     name = one("name")
     trigger = "chat" if one("trigger") != "schedule" else one("cron")
-    try:
-        rows = json.loads(one("steps") or "[]")  # the canvas's steps
-    except (ValueError, RecursionError):
-        rows = []
+    rows = canvas_steps(f)
 
     def make(snap):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
@@ -1088,7 +1139,8 @@ app = Starlette(routes=[
     Route("/skills", skills_page), Route("/skills", skill_post, methods=["POST"]), Route("/skills/new", skill_new_page), Route("/skills/{name}/source", source_page),
     Route("/prs", prs_page),
     Route("/prs/{number:int}", pr_page), Route("/status", status_page), Route("/activity", activity_page), Route("/workflows/runs", workflow_runs_page), Route("/workflows/new", workflow_new_page),
-    Route("/workflows", workflow_post, methods=["POST"]), Route("/healthz", healthz),
+    Route("/workflows", workflows_page), Route("/workflows", workflow_post, methods=["POST"]),
+    Route("/workflows/{name}/edit", workflow_edit_page), Route("/workflows/{name}/edit", workflow_edit_post, methods=["POST"]), Route("/healthz", healthz),
     Route("/budget", budget_post, methods=["POST"]), Route("/user-budgets", user_budget_post, methods=["POST"]),
     Route("/tools/{tool}/roles", role_post, methods=["POST"]),
     Route("/roles/new", role_new_page), Route("/roles", role_new_post, methods=["POST"]),
