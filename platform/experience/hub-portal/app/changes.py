@@ -77,9 +77,9 @@ CATALOG_GLOBS = (*mcp.SERVER_GLOBS, mcp.ROLES, f"{mcp.AGENTS}/*.yaml", "tenants/
 DOC = "docs/architecture.md"  # its Resources table has one cell per hosted agent
 HOSTED_GLOBS = (DOC, hosted.OPENCODE, f"{hosted.OPENCODE_AGENTS}/*.md", f"{hosted.COMPONENT}/*.*", f"{hosted.COMPONENT}/base/*", f"{hosted.COMPONENT}/*/kustomization.yaml", hosted.REALM, hosted.AGENT_CLIENTS, hosted.MODELS, hosted.CHAT_MODELS,
                 "tenants/contoso/workflows/*.yaml", f"{hosted.COMPONENT}/workflows/*")  # hosted.py checks the workflows roles grant
-MAX_STEPS = 8  # rows the workflow form offers
+MAX_STEPS = 20  # steps of a workflow the form writes, branches included
 MAX_TEXT = 500
-STEP_KINDS = {"tool", "agent", "approval"}
+STEP_KINDS = {"tool", "agent", "approval", "if"}
 MAX_PURPOSE = 200
 MAX_CAP = 20
 YAML_WORDS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}
@@ -539,23 +539,28 @@ def agent_change(read, paths, name, purpose, model, role, skills, tools, subagen
 
 
 def step_id(kind, target):
-    """A readable default id: the tool's name in snake_case, the agent's with '_', or `approval`."""
-    if kind == "approval":
-        return "approval"
+    """A readable default id: the tool's name in snake_case, the agent's with '_', `approval` or `check`."""
+    if kind in ("approval", "if"):
+        return "approval" if kind == "approval" else "check"
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", target).replace("-", "_").lower()
 
 
 def workflow_text(name, description, trigger, max_steps, steps):
     """tenants/contoso/workflows/<name>.yaml as the form writes it (the leave-request file has this very form).
-    `steps`: [{id, kind, target, text}]; a tool's text is its args, `name=value` per line."""
-    q = json.dumps
+    `steps`: what form_steps returns."""
     out = [f"# Workflow {name} (ADR 0042). Edit this file, then run `python3 platform/catalog/hosted.py`.",
            f"description: {scalar(description)}"]
     if trigger == "chat":
         out.append("trigger: chat")
     else:
-        out.append(f"trigger: {{schedule: {q(trigger)}}}")
-    out += [f"maxSteps: {max_steps}", "steps:"]
+        out.append(f"trigger: {{schedule: {json.dumps(trigger)}}}")
+    out += [f"maxSteps: {max_steps}", "steps:", *step_lines(steps)]
+    return "\n".join(out) + "\n"
+
+
+def step_lines(steps):
+    """The YAML lines of a list of steps, each a `- id: …` item indented by two."""
+    out, q = [], json.dumps
     for st in steps:
         out.append(f"  - id: {st['id']}")
         if st["kind"] == "tool":
@@ -564,19 +569,64 @@ def workflow_text(name, description, trigger, max_steps, steps):
                 out.append("    args: {" + ", ".join(f"{k}: {q(v)}" for k, v in st["args"].items()) + "}")
         elif st["kind"] == "agent":
             out += [f"    agent: {st['target']}", f"    ask: {q(st['text'])}"]
-        else:
+        elif st["kind"] == "approval":
             out += ["    approval:", f"      role: {st['target']}", f"      text: {q(st['text'])}"]
-    return "\n".join(out) + "\n"
+        else:
+            out.append(f"    if: {{step: {st['step']}, contains: {q(st['contains'])}}}")
+            for branch in ("then", "else"):
+                if st[branch]:
+                    out += [f"    {branch}:", *("    " + line for line in step_lines(st[branch]))]
+    return out
 
 
 ARG_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 TARGET = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
+def form_steps(rows, groups, count, top=True):
+    """The canvas's steps [{id, kind, target, text}], checked as far as their text goes into YAML (the catalog checks the
+    rest): a tool's text is its args, `name=value` per line; an `if` has {step, contains, then, else} instead. `count`
+    holds the number of steps so far, branches included."""
+    steps = []
+    for row in rows if isinstance(rows, list) else []:
+        count[0] += 1
+        n = count[0]
+        row = row if isinstance(row, dict) else {}
+        one = lambda key, row=row: str(row.get(key) or "").replace("\r\n", "\n").strip()
+        kind, target, sid, text = one("kind"), one("target"), one("id"), one("text") or one("contains")
+        if n > MAX_STEPS:
+            raise Refused(f"1-{MAX_STEPS} steps")
+        if kind not in STEP_KINDS or (kind != "if" and not target) or len(text) > MAX_TEXT or not text.replace("\n", "").isprintable():
+            raise Refused(f"step {n}: a kind (tool, agent, approval or if), what it uses and printable text of up to {MAX_TEXT} characters")
+        if (kind != "if" and not TARGET.match(target)) or (sid and not hosted.workflows.ID.match(sid)):
+            raise Refused(f"step {n}: an id is lowercase words joined by '_', a tool, agent or role a catalog name")
+        st = {"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": text, "args": {}}
+        if kind == "tool":
+            for line in filter(None, (l.strip() for l in text.split("\n"))):
+                k, eq, v = line.partition("=")
+                if not eq or not ARG_KEY.match(k.strip()):
+                    raise Refused(f"step {n}: a tool's arguments are `name=value`, one per line")
+                st["args"][k.strip()] = v.strip()
+        elif not text:
+            raise Refused(f"step {n}: {'a condition needs the text to look for' if kind == 'if' else kind + ' needs its text'}")
+        if kind == "approval" and target not in groups:
+            raise Refused(f"step {n}: approval by {target!r}: a group of users")
+        if kind == "if":
+            if not top:
+                raise Refused(f"step {n}: a condition inside a condition's branch")
+            if not hosted.workflows.ID.match(one("step")):
+                raise Refused(f"step {n}: a condition looks at an earlier step's result: pick the step")
+            st.update(step=one("step"), contains=text, **{b: form_steps(row.get(b), groups, count, top=False) for b in ("then", "else")})
+            if not st["then"]:
+                raise Refused(f"step {n}: a condition needs a step in its \"then\" branch")
+        steps.append(st)
+    return steps
+
+
 def workflow_change(read, paths, name, description, trigger, role, rows, max_steps=None):
     """{path: text} adding the workflow `name`: its file and the regenerated outputs (the runner's files; never the
     realm). `trigger`: `chat` or a cron expression; `rows`: the
-    form's step rows [{id, kind, target, text}], blank ones skipped."""
+    canvas's steps (form_steps)."""
     name = str(name).strip()
     description = one_line(description, "description", MAX_PURPOSE)
     if not hosted.NAME.match(name) or len(name) > 40:
@@ -584,30 +634,9 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     trigger = str(trigger).strip()
     if trigger != "chat" and not hosted.workflows.cron_ok(trigger):
         raise Refused(f"trigger {trigger!r}: chat, or five cron fields (UTC), e.g. 0 2 * * *")
-    steps = []
-    for row in rows:
-        kind, target = str(row.get("kind", "")).strip(), str(row.get("target", "")).strip()
-        if not kind and not target:
-            continue
-        text = str(row.get("text", "")).replace("\r\n", "\n").strip()
-        if kind not in STEP_KINDS or not target or len(text) > MAX_TEXT or not text.replace("\n", "").isprintable():
-            raise Refused(f"step {len(steps) + 1}: a kind (tool, agent or approval), what it uses and printable text of up to {MAX_TEXT} characters")
-        sid = str(row.get("id", "")).strip()
-        if not TARGET.match(target) or (sid and not hosted.workflows.ID.match(sid)):
-            raise Refused(f"step {len(steps) + 1}: an id is lowercase words joined by '_', a tool, agent or role a catalog name")
-        args = {}
-        if kind == "tool":
-            for line in filter(None, (l.strip() for l in text.split("\n"))):
-                k, eq, v = line.partition("=")
-                if not eq or not ARG_KEY.match(k.strip()):
-                    raise Refused(f"step {len(steps) + 1}: a tool's arguments are `name=value`, one per line")
-                args[k.strip()] = v.strip()
-        elif not text:
-            raise Refused(f"step {len(steps) + 1}: {kind} needs its text")
-        if kind == "approval" and target not in realm_groups(read):
-            raise Refused(f"step {len(steps) + 1}: approval by {target!r}: a group of users")
-        steps.append({"id": sid or step_id(kind, target), "kind": kind, "target": target, "text": text, "args": args})
-    if not steps or len(steps) > MAX_STEPS:
+    count = [0]
+    steps = form_steps(rows, realm_groups(read), count)
+    if not steps:
         raise Refused(f"1-{MAX_STEPS} steps")
     chat = trigger == "chat"
     if chat and role not in platform_roles(read):
@@ -616,7 +645,7 @@ def workflow_change(read, paths, name, description, trigger, role, rows, max_ste
     if path in paths:
         raise Refused(f"workflow {name} already exists (editing workflows isn't a form)")
     try:
-        limit = int(str(max_steps).strip()) if str(max_steps or "").strip() else len(steps)
+        limit = int(str(max_steps).strip()) if str(max_steps or "").strip() else count[0]
     except ValueError:
         raise Refused("maxSteps must be a whole number") from None
     if not 1 <= limit <= 20:

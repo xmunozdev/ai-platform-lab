@@ -1015,13 +1015,13 @@ async def agent_post(request):
 
 
 def workflow_options(files):
-    """What the workflow form offers: roles of users, the catalog's tools by name with their roles, the hosted agents."""
+    """What the workflow canvas offers: roles of users, the catalog's tools by name with who may call them, the hosted agents."""
     cat = catalog()
     return {"roles": changes.platform_roles(files.get),
             "approvers": sorted(changes.realm_groups(files.get)),
-            "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
-                             if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
-            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a), "rows": range(changes.MAX_STEPS)}
+            "tools": sorted({t["name"]: ("after approval by " if changes.mcp.after_approval(t) else "") + ", ".join(t["roles"])
+                             for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS}.items()),
+            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a)}
 
 
 def workflow_new_page(request):
@@ -1034,13 +1034,14 @@ async def workflow_post(request):
     one = lambda k: f.get(k, [""])[0].strip()
     name = one("name")
     trigger = "chat" if one("trigger") != "schedule" else one("cron")
-    cols = [f.get(k, []) for k in ("step_id", "step_kind", "step_target", "step_text")]
-    # strict=False: a hand-made post with uneven columns loses the incomplete steps.
-    rows = [dict(zip(("id", "kind", "target", "text"), r, strict=True)) for r in zip(*cols, strict=False)]
+    try:
+        rows = json.loads(one("steps") or "[]")  # the canvas's steps
+    except (ValueError, RecursionError):
+        rows = []
 
     def make(snap):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
-        return f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len([r for r in rows if r['kind']])} step(s).", files
+        return f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len(rows)} step(s).", files
     return change(request, lambda what: f"feat(workflows): workflow {name}", make, f"workflow-{name}",
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 

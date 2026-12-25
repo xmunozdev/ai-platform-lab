@@ -167,6 +167,47 @@ form.form-page legend small { font-weight: 400; color: var(--pico-muted-color); 
 .form-actions { display: flex; align-items: center; gap: 1rem; }
 .form-actions [type="submit"] { width: auto; margin: 0; }
 
+/* The workflow canvas: the catalog's parts on the left, the flow's steps and the slots between them on the right. */
+form.form-page.wide { max-width: 72rem; }
+.canvas { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.parts { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; display: flex; flex-direction: column; gap: .35rem; }
+.parts input, .parts button { margin: 0; }
+.parts b { margin-top: .4rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pico-muted-color); }
+.parts button { padding: .4rem .6rem; text-align: left; font-weight: 500; overflow-wrap: anywhere; cursor: grab;
+  color: inherit; background: var(--pico-card-sectioning-background-color); border: 1px solid var(--pico-muted-border-color); } /* inherit: Pico sets --pico-color to white in a button */
+.parts button[hidden] { display: none; }
+.parts button:hover { background: var(--portal-accent-soft); }
+.parts button small { display: block; font-weight: 400; color: var(--pico-muted-color); }
+#canvas [role="status"] { min-height: 1.5rem; margin: 0 0 .25rem; color: var(--pico-muted-color); }
+.end { width: fit-content; margin: 0 auto; padding: .1rem .9rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
+  color: var(--portal-muted); background: var(--portal-muted-bg); }
+.lane { display: flex; flex-direction: column; }
+.slot { align-self: center; min-width: 2rem; margin: .3rem 0; padding: 0 .5rem; line-height: 1.5; font-size: .85rem; color: var(--pico-muted-color);
+  background: none; border: 1px dashed var(--pico-muted-border-color); }
+.slot:hover, .slot[aria-pressed="true"] { color: var(--pico-primary); border-color: var(--pico-primary); background: var(--portal-accent-soft); }
+.dragging .slot, .moving .slot { align-self: stretch; border-color: var(--pico-primary); }
+/* A bigger drop area that moves nothing: a page that shifts as a drag starts puts the slot elsewhere. */
+.dragging .slot { position: relative; }
+.dragging .slot::after { content: ""; position: absolute; inset: -.9rem 0; }
+.slot.over { background: var(--portal-accent-soft); border-style: solid; }
+.step { padding: .7rem .9rem; border: 1px solid var(--pico-muted-border-color); border-left: 4px solid #6366f1; border-radius: .6rem;
+  background: var(--pico-card-background-color); }
+.step.agent { border-left-color: #a855f7; } .step.approval { border-left-color: var(--portal-warn); } .step.if { border-left-color: #0891b2; }
+.step label { font-size: .88rem; } .step input, .step select, .step textarea { margin-bottom: .5rem; }
+.step-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.step-head code { overflow-wrap: anywhere; } .step-head button { margin: 0; padding: .1rem .5rem; font-size: .8rem;
+  color: var(--pico-muted-color); background: none; border: 1px solid var(--pico-muted-border-color); }
+.step-head button:hover, .step-head button[aria-pressed="true"] { color: var(--pico-primary); border-color: var(--pico-primary); background: var(--portal-accent-soft); }
+.step-head button:first-of-type { margin-left: auto; }
+.grip { cursor: grab; color: var(--pico-muted-color); }
+.branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+.branch { padding: .6rem; border-radius: .5rem; background: var(--pico-card-sectioning-background-color); }
+@media (max-width: 768px) {
+  .canvas { grid-template-columns: minmax(0, 1fr); }
+  .step { scroll-margin-top: 15rem; } /* below the parts, which stay on top */
+  .parts { z-index: 1; top: 0; max-height: 14rem; padding-bottom: .5rem; background: var(--pico-card-background-color); border-bottom: 1px solid var(--pico-muted-border-color); }
+}
+
 /* Badges: state at a glance. */
 .badge {
   display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .55rem; border-radius: 999px; font-size: .75rem;
