@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 import changes
 import explain
+import flow_file
 import server
 
 CAT = {"servers": [{"target": "atlassian", "title": "Atlassian Rovo", "description": "Jira", "owner": "it",
@@ -597,6 +598,124 @@ class BuildWorkflow(BuildAgent):
             self.flow()  # it exists now
 
 
+COMMENTED = """# Why this workflow exists.
+description: Read the code  # one line
+trigger: chat
+maxSteps: 4  # a run stops here
+steps:
+  # Reads first.
+  - id: read
+    tool: read_code  # the only reader
+    args:
+      path: "README.md"  # the entry page
+      # A branch, not a tag.
+      ref: main
+
+  # Then decides.
+  - id: check
+    if: {step: read, contains: 'TODO'}  # case doesn't matter
+    then:
+      # The long way.
+      - id: ask
+        agent: helper
+        ask: >
+          Summarise
+          {{read}}
+    # Nothing to do.
+    else:
+      - {id: again, tool: read_code, args: {path: "x"}}  # one line
+  - id: last
+    tool: read_code
+# The end.
+"""
+
+
+class EditWorkflow(unittest.TestCase):
+    """The canvas over an existing file: what it opens, and what a save changes in the text."""
+    def setUp(self):
+        base = BuildWorkflow()  # its repo, not its tests
+        self.addCleanup(base.doCleanups)
+        base.setUp()
+        self.repo = base.repo
+        self.repo.update(base.flow())
+        self.path = "tenants/contoso/workflows/code-digest.yaml"
+        self.repo[self.path] = COMMENTED
+        self.repo.update(changes.hosted.outputs(base.tree()))
+        self.rows = [flow_file.row(st) for st in changes.mcp.read_yaml(COMMENTED)["steps"]]
+
+    def save(self, rows=None, opened=None, limit="4"):
+        rows = json.loads(json.dumps(self.rows if rows is None else rows))
+        return changes.workflow_edit(self.repo.get, set(self.repo), "code-digest", opened or changes.version(self.repo[self.path]), rows, limit)
+
+    def refused(self, why, **over):
+        with self.assertRaises(changes.Refused) as e:
+            self.save(**over)
+        self.assertIn(why, str(e.exception))
+
+    def test_one_changed_value_changes_only_itself(self):
+        for place, value, before, after in (
+                ((0, "text"), "path=docs/a.md\nref=main", 'path: "README.md"  #', 'path: "docs/a.md"  #'),
+                ((1, "contains"), "FIXME é", "contains: 'TODO'}  #", 'contains: "FIXME é"}  #'),
+                ((1, "then", 0, "text"), "Two\nlines", "ask: >\n          Summarise\n          {{read}}\n", 'ask: "Two\\nlines"\n'),
+                ((1, "else", 0, "text"), "path=y", 'args: {path: "x"}}  #', 'args: {path: "y"}}  #'),
+                ((2, "id"), "final", "- id: last", "- id: final"),
+                ((2, "text"), "ref=dev", "- id: final\n    tool: read_code\n", '- id: final\n    tool: read_code\n    args: {ref: "dev"}\n')):
+            old, target = self.repo[self.path], self.rows
+            for key in place[:-1]:
+                target = target[key]
+            target[place[-1]] = value
+            files = self.save()
+            self.assertEqual(files[self.path], old.replace(before, after))
+            self.assertNotEqual(files[self.path], old)
+            self.assertEqual(sorted(files), ["platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json", self.path])
+            self.repo.update(files)
+            self.rows = [flow_file.row(st) for st in changes.mcp.read_yaml(files[self.path])["steps"]]
+        self.assertEqual(len(flow_file.comments(old)), len(flow_file.comments(COMMENTED)))
+
+    def test_moved_added_and_deleted_steps_leave_the_others_and_their_comments(self):
+        read, check, last = self.rows
+        ask = check["then"][0]
+        new = {"id": "more", "kind": "tool", "target": "read_code", "text": ""}
+        text = self.save([read, {**check, "then": [new]}, ask, last], limit="5")[self.path]
+        self.assertIn("maxSteps: 5  # a run stops here\n", text)
+        self.assertIn("    then:\n      - id: more\n        tool: read_code\n    # Nothing to do.\n    else:\n", text)
+        self.assertIn("  # The long way.\n  - id: ask\n    agent: helper\n    ask: >\n      Summarise\n      {{read}}\n  - id: last\n", text)
+        self.assertEqual(text.split("  # Then decides.")[0].replace("5  #", "4  #"), COMMENTED.split("  # Then decides.")[0])
+        text = self.save([read, last])[self.path]  # its own comments go with a deleted step
+        self.assertEqual(text, COMMENTED[:COMMENTED.index("\n  # Then decides.")] + COMMENTED[COMMENTED.index("  - id: last"):])
+        text = self.save([read, {**check, "else": []}, last])[self.path]
+        self.assertIn("    # Nothing to do.\n  - id: last\n", text)
+        self.repo[self.path] = text
+        back = self.save([read, {**check, "else": [new]}, last])[self.path]
+        self.assertIn("          {{read}}\n    else:\n      - id: more\n", back)
+
+    def test_a_save_that_changes_nothing_or_isnt_from_mains_version_is_refused(self):
+        self.refused("nothing changed")
+        opened = changes.version(COMMENTED)
+        self.rows[0]["text"] = "path=other.md\nref=main"
+        self.assertIn(self.path, self.save(opened=opened))
+        self.repo[self.path] = COMMENTED.replace("one line", "a line")
+        self.refused("changed on main since you opened it", opened=opened)
+        del self.repo[self.path]
+        with self.assertRaises(changes.Refused):
+            changes.workflow_edit(self.repo.get, set(self.repo), "code-digest", opened, self.rows, "4")
+
+    def test_an_edit_is_refused_when_the_catalog_would_or_a_comment_would_be_lost(self):
+        read, check, last = self.rows
+        self.refused("up to 5: raise the limit", rows=[read, check, last, {**last, "id": "z", "was": ""}])
+        self.refused("{{gone}} is not an earlier step", rows=[read, {**check, "then": [{**check["then"][0], "text": "{{gone}}"}]}, last])
+        self.refused("edit it in Git", rows=[{**read, "text": "path=README.md"}, check, last])  # args' own comments
+        self.refused("steps", rows=[])
+        self.refused("maxSteps must be 1-20", limit="0")
+
+    def test_values_that_dont_fit_a_line_open_and_save_as_they_are(self):
+        args = {"jql": 'project = "A" AND x >= -1d', "note": "two\nlines", "pad": " x ", "q": '"quoted"', "none": ""}
+        text = flow_file.arg_text(args)
+        self.assertEqual(text.count("\n"), 4)
+        st = changes.form_steps([{"kind": "tool", "target": "read_code", "text": text}], set(), [0])[0]
+        self.assertEqual(st["args"], args)
+
+
 class ChangeSteps(unittest.TestCase):
     def setUp(self):
         self.calls = []
@@ -839,6 +958,20 @@ class Pages(unittest.TestCase):
         for part in ('data-kind="if"', 'data-kind="approval" data-target="manager"', 'data-kind="agent" data-target="helper"',
                      'data-kind="tool" data-target="read_code"'):
             self.assertIn(f'draggable="true" {part}', html)
+
+    def test_the_canvas_opens_a_workflow_with_its_steps_and_version(self):
+        options = {"roles": [], "approvers": ["manager"], "agents": ["helper"], "tools": [("read_code", "developer")]}
+        flow = server.opened_workflow("code-digest", COMMENTED)
+        html = self.render("workflow_new.html", options=options, flow=flow, error="")
+        self.assertIn('action="/workflows/code-digest/edit"', html)
+        self.assertIn(f'name="version" value="{changes.version(COMMENTED)}"', html)
+        self.assertEqual(json.loads(re.search(r"data-flow='([^']*)'", html)[1]), flow["steps"])
+        self.assertIn('data-kind="approval"', html)
+        for trigger, uses in (('{schedule: "0 2 * * *"}', "requester"), ("{webhook: jira}", "requester issue")):
+            flow = server.opened_workflow("nightly", COMMENTED.replace("trigger: chat", f"trigger: {trigger}"))
+            html = self.render("workflow_new.html", options=options, flow=flow, error="")
+            self.assertIn(f'data-uses="{uses}"', html)
+            self.assertNotIn('data-kind="approval"', html)  # nobody is there to decide
 
     def test_build_page_offers_the_parts_and_a_missing_main_is_an_error(self):
         options = {"models": ["fast"], "roles": ["hr"], "skills": ["notes"], "agents": ["helper"],

@@ -5,7 +5,8 @@
 <div class="page-head"><div><h1>Workflow runs</h1>
   <p>Every run of the last 30 days, newest first: trigger, requester, approver and each step's status and result.
   A user sees only their own through the <code>my_runs</code> tool.</p></div>
-  <div class="actions"><a class="button" href="/workflows/new" id="new">{{ icon("plus") }} New workflow</a></div></div>
+  <div class="actions"><a class="button secondary" href="/workflows">Edit a workflow</a>
+    <a class="button" href="/workflows/new" id="new">{{ icon("plus") }} New workflow</a></div></div>
 {% if error %}<p class="notice" id="runs-error"><strong>{{ error }}</strong></p>{% endif %}
 {% for r in rows %}
 <details id="run-{{ r.id }}"><summary><code>{{ r.id }}</code> {{ r.workflow }} · {{ badge(r.status) }} · {{ r.requester }}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, head %}
+{% block title %}Workflows{% endblock %}
+{% block main %}
+<a class="back" href="/workflows/runs">{{ icon("back") }} Workflow runs</a>
+{% call head("Workflows", ("/workflows/new", "New workflow")) %}<p>Every workflow in Git (<code>tenants/contoso/workflows/</code>). Editing one opens a PR.</p>{% endcall %}
+{% if error %}<p class="notice">{{ error }}</p>{% endif %}
+<div class="cards">{% for w in rows %}
+  <article id="workflow-{{ w.name }}"><header><strong>{{ w.name }}</strong></header>
+    <p>{{ w.description }}</p>
+    <p><small>{{ w.trigger }} · {{ w.steps }} step{{ "" if w.steps == 1 else "s" }}</small></p>
+    <a class="button secondary" href="/workflows/{{ w.name }}/edit" aria-label="Edit {{ w.name }}">Edit steps</a></article>
+{% endfor %}</div>
+{% endblock %}

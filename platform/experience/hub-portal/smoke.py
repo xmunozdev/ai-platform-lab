@@ -388,6 +388,31 @@ replies = {why: flow_post("hr-leave-bad", steps) for why, steps in bad.items()}
 s.denial("a workflow with an unknown tool, or with an approval inside a branch, is refused with its reason and opens no PR", control=flow_pr,
          blocked=all(r is not None and r.st == 200 and 'id="refused"' in r.body and why in r.body for why, r in replies.items()) and not writes()[before:],
          why=str({why: r.brief() if r else "no session" for why, r in replies.items()}), control_why="building hr-leave-demo opened no PR")
+# The canvas over a workflow on main: change one step's text, then save the same from an outdated copy.
+FLOW = "tenants/contoso/workflows/team-absences.yaml"
+flow_text = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", FLOW)).read()
+r = br.get("user", f"https://{HUB}/workflows/team-absences/edit") if step == "home" else None
+opened_flow = re.search(r'name="version" value="(\w+)"', r.body) if r else None
+steps = json.loads(html.unescape(re.search(r"data-flow='([^']*)'", r.body)[1])) if opened_flow else []
+for st in steps:
+    if st["kind"] == "agent":
+        st["text"] = "Summarise in one line: {{absences}}"
+save = lambda version: post("/workflows/team-absences/edit", urllib.parse.urlencode({"version": version, "max_steps": "4", "steps": json.dumps(steps)}))
+before = len(writes())
+r = save(opened_flow[1]) if opened_flow else r
+new = writes()[before:]
+trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
+edited = trees[0].get(FLOW, "").splitlines() if len(trees) == 1 else []
+diff = [(a, b) for a, b in zip(flow_text.splitlines(), edited, strict=False) if a != b]
+edit_pr = (r is not None and 'id="opened"' in r.body and len([1 for u, _ in new if u == "pulls"]) == 1 and "tenants/contoso/roles.yaml" not in trees[0]
+           and len(edited) == len(flow_text.splitlines()) and [b.strip() for _, b in diff] == ['ask: "Summarise in one line: {{absences}}"'])
+s.check("a workflow opened on the canvas and saved with one step changed opens one PR that changes only that line of its file, and no role",
+        edit_pr, f"{r.brief() if r else 'no session'}; changed {diff}; files {[sorted(t) for t in trees]}")
+before = len(writes())
+r = save("0" * 64)
+s.denial("saving an outdated copy of a workflow opens no PR", control=edit_pr,
+         blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "changed on main" in r.body and not writes()[before:],
+         why=r.brief() if r else "no session", control_why="saving the current copy opened no PR")
 before = len(writes())
 r = post("/budget", "tokens=123457", origin="https://attacker.example")
 s.denial("a form post from another origin, with the owner's session, opens no PR", control=opened,
