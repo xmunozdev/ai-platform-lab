@@ -51,6 +51,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13b Workflows** (ADRs 0042, 0045) — workflows as code in `tenants/contoso/workflows/`: chat, schedule
   and signed Jira webhook triggers; approval steps by a different person with the step's role,
   later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
+- **13g Public demo** — `lab.xmunoz.dev` walks through one invented question (login, token exchange,
+  guardrail, tool call, answer) as Marta and as Ana, animated without a script; tools, groups and
+  answers are computed from Git, so the page can't promise access a role lacks.
 - **13h Delivery hardening** (ADRs 0047, 0048, 0049, 0050) — `main` takes changes only through PRs with green
   checks; secret scanning and push protection; actions pinned by SHA, updates by Renovate; every unit
   test gates the PR; authorization paths wait for the owner; a hosted-agent run that read untrusted
@@ -91,11 +94,6 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a step
   that uses a later step's result, or an approval inside a branch, opens no PR; opening and saving an existing workflow
   gives an empty diff.
-- **13g Public demo** — `lab.xmunoz.dev` shows an animated walkthrough of one request (login,
-  token exchange, guardrail, tool call, answer) with the fake users, generated from Git as the
-  landing page is; one invented question, labelled as an example, no secret, no login. Like a product tour.
-  *Verify:* the page loads signed out; each step names the component that does it; Marta's and
-  Ana's paths differ where their roles do.
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.

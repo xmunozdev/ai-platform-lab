@@ -150,6 +150,13 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   Deployment to `Recreate`, so a pod with a volume claim rolls with no surge instead.
 - **Takeaway:** like Copilot Studio agent flows: approvals are an identity hand-off, not a flag.
 
+## Phase 13g — Public demo (2026-12-25)
+- The demo runs the real rules: contoso-hr's own filter over the fake data and the catalog's roles
+  give each person's answer, so a role change makes the page stale and the check red.
+- A strict page (no script) can still be animated and interactive: radio buttons and CSS are enough,
+  and "reduce motion" shows every step at once.
+- **Takeaway:** generate the product tour from the access rules, or it soon shows a product nobody has.
+
 ## Phase 13h — Delivery hardening (2026-12-23)
 - A gate proves only what it checks: a label shows that someone with write access set it, not that a
   person approved.
