@@ -62,6 +62,20 @@ token of `eval-ci-<identity>` and serves its own proxy on `127.0.0.1:8089` to
 `auth.lab.xmunoz.dev/eval` (stop `lab proxy` first). On the laptop "my absences" expects the
 user's own record ids instead. `score: n/3 (min 2) as <user>, leaks: 0`.
 
+**`feedback/`** (agent `contoso-assistant`): cases made from the web chat's thumbs-down answers. `add.py` fetches the ratings from the VM
+over ssh (`ssh_target` in `~/.config/lab/config`; sudo's password is asked there) and shows each one: keep it, writing the sources and the
+right answer, skip it for good, or leave it for later. It shows the exact case before writing it, since this repository is public; the bad
+answer, the comment and the user never go in. A question from the middle of a chat is flagged, to reword it. Other agents' ratings are left
+out: they can write, and the set asks again.
+
+```bash
+python3 tenants/contoso/evals/feedback/add.py               # or --file, with the output of ratings.py list --json (open-webui README)
+python3 tenants/contoso/evals/feedback/run.py --show --judge   # laptop: lab login, lab proxy; as the user who asked
+```
+
+Every case must pass (`--min` to override). Without `--judge` only the sources are checked, not the answer. Then open a PR with the new
+line of `golden.jsonl`; `check` tests its format and that its sources exist.
+
 **`judge/`**: `--judge` on either runner also asks the gateway's `judge` alias (through `lab proxy`,
 `--judge-url` to override) whether the answer agrees with the case's `reference`. A case passes
 only when the rules and the judge pass; the `judge` column shows the verdict and the provider
