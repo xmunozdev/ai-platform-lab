@@ -51,6 +51,9 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13b Workflows** (ADRs 0042, 0045) — workflows as code in `tenants/contoso/workflows/`: chat, schedule
   and signed Jira webhook triggers; approval steps by a different person with the step's role,
   later steps run as the approver; run history in the hub portal and on `/mcp`; a portal builder.
+- **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; `tenants/contoso/roles.yaml` maps
+  groups to tools, agents and workflows and generates the gateway's rules; contoso-hr decides rows from
+  its own data plus `groups`; the hub portal edits roles, one PR each, with no realm change.
 - **13g Public demo** — `lab.xmunoz.dev` walks through one invented question (login, token exchange,
   guardrail, tool call, answer) as Marta and as Ana, animated without a script; tools, groups and
   answers are computed from Git, so the page can't promise access a role lacks.
@@ -62,15 +65,6 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   in-cluster tools registered from their own slice.
 
 ## Next
-- **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; tokens carry `groups`.
-  `tenants/contoso/roles.yaml` defines each platform role (groups → tools, workflows) and
-  generates the gateway's rules; systems of record decide data rules from their own data plus
-  `groups`; the business realm roles go. The hub portal edits roles and opens one PR. Like Entra
-  security groups mapped to app roles.
-  *Verify:* a role added in the portal (group finance → `get_salary_bands`) lets Luis list the tool
-  after its PR merges, with no realm change; a token whose groups map to no role gets no tool and
-  no agent; Ana (`hr`) reads every team, Luis only his reports.
-
 - **13d Headroom** — the collector adds pod memory and CPU use (kubelet stats, metadata only) to
   Grafana Cloud with a dashboard of use against limits; limits and requests are cut to measured
   peaks plus a margin until headroom is back at 1.5 GB. Web search stays in the cluster as it is.
