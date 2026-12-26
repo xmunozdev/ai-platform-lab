@@ -1074,6 +1074,11 @@ class Pages(unittest.TestCase):
     def test_mcp_page_lists_tools_by_role(self):
         html = self.render("mcp.html", servers=CAT["servers"])
         self.assertIn("<td><code>searchConfluence</code></td><td>employee</td>", html)
+        tools = [{"name": "book", "roles": [], "agents": [], "params": [{"name": "start", "about": "First day", "example": "2027-02-01"}]},
+                 {"name": "mine", "roles": [], "agents": [], "params": []}, {"name": "get_me", "roles": [], "agents": ["coder"], "agentOnly": True}]
+        html = self.render("mcp.html", servers=[{**CAT["servers"][0], "tools": tools}])
+        for want in ("<code>start</code>: First day, e.g. <code>2027-02-01</code>", "<td>nothing</td>", "<td>only agents call it</td>"):
+            self.assertIn(want, html)
 
     def test_costs_page_shows_no_price_not_zero(self):
         rows = server.costs(SERIES, PRICES)

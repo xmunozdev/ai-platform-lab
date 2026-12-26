@@ -12,8 +12,28 @@ auth:
 # The gateway sets every call's cloudId from lab-settings (tenant-binding.yaml).
 tenantBinding: true
 tools:
-  - {name: searchJiraIssuesUsingJql, access: read, flow: [private]}
-  - {name: getJiraIssue, access: read, flow: [private]}
-  - {name: atlassianUserInfo, access: read, flow: [private]}
-  - {name: searchConfluence, access: read, flow: [private]}
-  - {name: getConfluenceContent, access: read, flow: [private]}
+  - name: searchJiraIssuesUsingJql
+    about: Finds Jira issues
+    access: read
+    flow: [private]
+    params:
+      - {name: jql, about: "Which issues to find, in Jira's query language (JQL)", example: "updated >= -1d ORDER BY updated DESC"}
+  - name: getJiraIssue
+    about: Reads one Jira issue
+    access: read
+    flow: [private]
+    params:
+      - {name: issueIdOrKey, about: "The issue's key", example: "OPS-1"}
+  - {name: atlassianUserInfo, access: read, flow: [private], about: "Tells which Atlassian account the calls use", params: []}
+  - name: searchConfluence
+    about: Finds Confluence pages
+    access: read
+    flow: [private]
+    params:
+      - {name: cql, about: "Which pages to find, in Confluence's query language (CQL)", example: "type = page AND text ~ \"vpn\""}
+  - name: getConfluenceContent
+    about: Reads one Confluence page
+    access: read
+    flow: [private]
+    params:
+      - {name: pageId, about: "The page's id: the number in its address", example: "123456"}

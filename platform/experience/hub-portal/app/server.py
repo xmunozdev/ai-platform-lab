@@ -1026,7 +1026,7 @@ def workflow_options(files):
     return {"roles": changes.platform_roles(files.get),
             "approvers": sorted(changes.realm_groups(files.get)),
             "tools": sorted({t["name"]: ("after approval by " if changes.mcp.after_approval(t) else "") + ", ".join(t["roles"])
-                             for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS}.items()),
+                             for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS and not t.get("agentOnly")}.items()),
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a)}
 
 

@@ -57,9 +57,10 @@ WORKFLOW_CLIENT = "workflows"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "flow", "ownWhen", "whoami", "afterApproval"}
+TOOL_KEYS = {"name", "access", "flow", "ownWhen", "whoami", "afterApproval", "about", "params"}
+PARAM = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FLOWS = {"untrusted", "private", "egress"}  # what a call does to a hosted agent's run (ADR 0048)
-PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow", "ownWhen", "whoami"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
+PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow", "ownWhen", "whoami", "about", "params"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -208,6 +209,10 @@ def load(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
                           f"or a tool marked afterApproval: true (ADR 0045)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
+        if "params" in t and not params_ok(t["params"]):
+            raise err("params: a list of {name, about, example} and maybe optional: true, each name once, all text", n)
+        if ("params" in t) != ("about" in t) or not isinstance(t.get("about", ""), str) or not t.get("about", "x").strip():
+            raise err("about (one line) and params go together", n)
         flow = t.get("flow")
         if not isinstance(flow, list) or not flow or not all(isinstance(x, str) for x in flow) or set(flow) - FLOWS:
             raise err(f"flow must list one or more of {', '.join(sorted(FLOWS))} (ADR 0048)", n)
@@ -227,6 +232,14 @@ def load(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
             if sum(isinstance(x, dict) and "whoami" in x for x in s["tools"]) != 1:
                 raise err("ownWhen: one tool of the server needs whoami (ADR 0048)", n)
     return s
+
+
+def params_ok(params: Any) -> bool:
+    text = lambda p, k: isinstance(p.get(k), str) and p[k].strip() and "\n" not in p[k].strip()
+    return isinstance(params, list) and all(
+        isinstance(p, dict) and set(p) - {"optional"} == {"name", "about", "example"} and p.get("optional", True) is True
+        and all(text(p, k) for k in ("name", "about", "example")) and PARAM.match(p["name"]) for p in params) \
+        and len({p["name"] for p in params}) == len(params)
 
 
 def load_roles(root: pathlib.Path = ROOT) -> Roles:
@@ -362,6 +375,9 @@ def load_all(root: pathlib.Path = ROOT) -> list[Entry]:
               for n, e in inv["agents"].items()}
     grant_roles(servers, load_roles(root))
     grant_tools(servers, agents)
+    for s in servers:
+        for t in s["tools"] if agent_only(s) else []:
+            t["agentOnly"] = True
     check_skill_roles(servers, inv, root)
     check_linked_accounts(servers, inv)
     for n, e in inv["agents"].items():
@@ -796,7 +812,7 @@ def portal(servers: list[Entry], root: pathlib.Path = ROOT) -> str:
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
-                                    **({"afterApproval": True} if after_approval(t) else {})} for t in s["tools"]]} for s in servers],
+                                    **{k: t[k] for k in ("afterApproval", "agentOnly", "about", "params") if k in t}} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
                            **({"hosted": {**e["hosted"], "groups": e["groups"], "skills": e.get("skills", []), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}

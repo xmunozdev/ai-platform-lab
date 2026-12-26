@@ -31,6 +31,7 @@ def jwt(claims):
 class Stub(http.server.BaseHTTPRequestHandler):
     """Realm token endpoint and eval endpoint: models, MCP tools/list and tools/call by caller."""
     lists = {"eval-ci-employee": EMPLOYEE, "eval-ci-hr": HR}
+    takes = {"searchJiraIssuesUsingJql": ["jql", "fields"], "searchConfluence": ["cql"], "web_search": ["renamed"]}  # the first is required
     failing = set()  # tool names whose call returns isError
 
     def reply(self, code, body, sse=False):
@@ -62,7 +63,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
             return self.reply(202, {})
         result = {}
         if msg["method"] == "tools/list":
-            result = {"tools": [{"name": n} for n in self.lists[self.caller()]]}
+            result = {"tools": [{"name": n, "inputSchema": {"properties": dict.fromkeys(self.takes.get(n, []), {}), "required": self.takes.get(n, [])[:1]}}
+                                for n in self.lists[self.caller()]]}
         elif msg["method"] == "tools/call":
             name = msg["params"]["name"]
             result = {"content": [{"type": "text", "text": f"{name} rows"}], "isError": name in self.failing}
@@ -98,6 +100,14 @@ class Check(unittest.TestCase):
         self.assertIn("ok   eval-ci-hr: tools/list 7 tool(s)", r.stdout)
         for target, (tool, _) in check.PROBES.items():
             self.assertIn(f"ok   eval-ci-hr: {target}: {tool} ok: {tool} rows", r.stdout)
+
+    def test_a_saas_parameter_the_catalog_has_wrong_fails(self):
+        self.addCleanup(setattr, Stub, "takes", Stub.takes)
+        Stub.takes = {**Stub.takes, "searchConfluence": ["query", "limit"]}
+        r = self.run_check()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("but searchConfluence takes limit, query (required: query)", r.stdout)
+        self.assertNotIn("searchJiraIssuesUsingJql takes", r.stdout)  # the control: an optional one it has more than the catalog
 
     def test_a_tool_the_roles_dont_allow_fails(self):
         Stub.lists["eval-ci-employee"] = EMPLOYEE + ["get_salary_bands"]

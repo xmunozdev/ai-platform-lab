@@ -5,7 +5,7 @@
 
 For each eval identity (ADR 0030): a client-credentials token; GET /v1/models at the eval
 endpoint (no completion, no token budget spent); MCP tools/list, which must hold only tools the
-identity's realm roles allow in the MCP catalog and at least one per target; one read call
+identity's realm roles allow in the MCP catalog and at least one per target, with the parameters the catalog gives; one read call
 per target (PROBES). Prints one line per check; exits 1 on any failure, 2 without a secret.
 The golden sets themselves run from the laptop (tenants/contoso/evals/README.md).
 """
@@ -35,15 +35,33 @@ OPEN = urllib.request.build_opener().open
 _spec = importlib.util.spec_from_file_location("ci_proxy", REPO / "tenants/contoso/evals/ci_proxy.py")
 ci = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci)
+_spec = importlib.util.spec_from_file_location("catalog_mcp", REPO / "platform/catalog/mcp.py")
+MCP = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(MCP)
 
 
 def catalog():
     """{tool: (target, roles)} from the MCP catalog and tenants/contoso/roles.yaml; a linkedAccount or service server's tools
     are only its hosted agents' (the gateway refuses them to an eval identity), so not listed."""
-    spec = importlib.util.spec_from_file_location("catalog_mcp", REPO / "platform/catalog/mcp.py")
-    mcp = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mcp)
-    return {t["name"]: (s["target"], set(t["roles"])) for s in mcp.load_all() if not mcp.agent_only(s) for t in s["tools"]}
+    return {t["name"]: (s["target"], set(t["roles"])) for s in MCP.load_all() if not MCP.agent_only(s) for t in s["tools"]}
+
+
+def saas_params():
+    """{tool: {parameter: optional?}} of the catalog's SaaS servers. Our own servers' are compared with their code in a unit
+    test: the VM runs main's, so a PR that changes one would fail here."""
+    return {t["name"]: {p["name"]: "optional" in p for p in t["params"]}
+            for s in MCP.load_all() if not MCP.in_cluster(s) for t in s["tools"] if "params" in t}
+
+
+def params_off(listed, known):
+    """How the catalog's parameters differ from the servers' own tools/list: one text per tool that does."""
+    for t in listed:
+        schema, mine = t.get("inputSchema") or {}, known.get(t["name"])
+        if mine is None:
+            continue
+        has, needs = set(schema.get("properties") or {}), set(schema.get("required") or [])
+        if set(mine) - has or needs - {n for n, optional in mine.items() if not optional} or {n for n, optional in mine.items() if not optional} - needs:
+            yield f"{t['name']} takes {', '.join(sorted(has)) or 'nothing'} (required: {', '.join(sorted(needs)) or 'none'})"
 
 
 def roles(identity):
@@ -111,7 +129,8 @@ def check(identity, a, tools):
     yield bool(models), f"{who}: GET /v1/models → {status}, {', '.join(sorted(models)) or text[:200]}"
     try:
         mcp = Mcp(f"{a.eval_url}/mcp", token)
-        listed = {t["name"] for t in mcp.call("tools/list", {}).get("tools", [])}
+        entries = mcp.call("tools/list", {}).get("tools", [])
+        listed = {t["name"] for t in entries}
     except (RuntimeError, OSError, ValueError) as e:
         yield False, f"{who}: MCP {e}"
         return
@@ -119,6 +138,8 @@ def check(identity, a, tools):
     allowed = {n for n, (_, r) in tools.items() if r & mine}
     extra = sorted(listed - allowed)
     yield not extra, f"{who}: tools/list {len(listed)} tool(s)" + (f", not allowed: {', '.join(extra)}" if extra else "")
+    off = list(params_off(entries, saas_params()))
+    yield not off, f"{who}: the catalog's parameters of SaaS tools are the servers'" + (f", but {'; '.join(off)}" if off else "")
     for target in sorted({tools[n][0] for n in allowed} - SKIPPED):
         if not {n for n in listed if tools.get(n, ("",))[0] == target}:
             yield False, f"{who}: {target}: no tool listed (target unreachable?)"

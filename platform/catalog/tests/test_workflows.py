@@ -152,6 +152,20 @@ class WorkflowTests(unittest.TestCase):
         (self.tmp / mcp.ROLES).write_text((self.tmp / mcp.ROLES).read_text().replace("[team-absences", "[other, team-absences"))
         self.rejects(timer, "a scheduled workflow runs as the runner's client", grant=False)
 
+    def test_a_missing_or_unknown_parameter_and_an_agents_tool_fail(self) -> None:
+        leave = (ROOT / workflows.DIR / "leave-request.yaml").read_text()
+        self.rejects(GOOD.replace("get_team_absences", "get_me"), "only hosted agents may call get_me: use an agent step that asks contoso-coder")
+        self.setUp()
+        self.rejects(leave.replace('start: "{{start}}", ', ""), "book_absence needs start", "leave-request")
+        self.rejects(leave.replace('start: "{{start}}"', 'start: ""'), "book_absence needs start", "leave-request")
+        self.rejects(leave.replace('start: "{{start}}"', 'from: "{{start}}"'), "book_absence takes no from: it takes employee, start", "leave-request")
+        self.put(leave, "leave-request")
+        self.assertIn("leave-request", workflows.load(self.tmp))
+        hr = self.tmp / "tenants/contoso/systems/contoso-hr/mcp-server.yaml"  # an optional one may be left out
+        hr.write_text(hr.read_text().replace('example: "{{start}}"}', 'example: "{{start}}", optional: true}'))
+        self.put(leave.replace('start: "{{start}}", ', ""), "leave-request")
+        self.assertIn("leave-request", workflows.load(self.tmp))
+
     def test_after_an_approval_the_steps_run_as_the_approver(self) -> None:
         # A copy of the leave request: the booking runs as the approver, so its tools need the approval's role.
         leave = (ROOT / workflows.DIR / "leave-request.yaml").read_text()

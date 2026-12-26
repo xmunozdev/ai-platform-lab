@@ -14,10 +14,11 @@
     <dt>Auth</dt><dd>{{ s.auth }}</dd>
   </dl>
   <div class="table-wrap"><table>
-    <thead><tr><th>Tool</th><th>Roles</th><th>Agents</th><th>Add a role (opens a PR)</th></tr></thead>
+    <thead><tr><th>Tool</th><th>Roles</th><th>Agents</th><th>Takes</th><th>Add a role (opens a PR)</th></tr></thead>
     <tbody>
     {% for t in s.tools %}
-      <tr><td><code>{{ t.name }}</code></td><td>{{ t.roles | join(", ") }}</td><td>{{ t.agents | join(", ") or "-" }}</td>
+      <tr><td><code>{{ t.name }}</code>{% if t.about %}<br><small>{{ t.about }}</small>{% endif %}</td><td>{{ t.roles | join(", ") }}</td><td>{{ t.agents | join(", ") or "-" }}</td>
+        <td>{% for p in t.params or [] %}<div><code>{{ p.name }}</code>{{ " (optional)" if p.optional }}: {{ p.about }}, e.g. <code>{{ p.example }}</code></div>{% else %}{{ "nothing" if t.params is defined else "only agents call it" if t.agentOnly else "-" }}{% endfor %}</td>
         <td><form class="inline" method="post" action="/tools/{{ t.name | urlencode }}/roles"><input name="role" placeholder="platform role" required aria-label="role for {{ t.name }}"><button type="submit">Open a PR</button></form></td></tr>
     {% endfor %}
     </tbody>

@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest discover -s platform/catalog/tests -p 'test_*.py'
 """
+import ast
 import datetime
 import json
 import pathlib
@@ -18,7 +19,7 @@ import chat_prompt  # noqa: E402
 import mcp  # noqa: E402
 
 HR = (ROOT / "tenants/contoso/systems/contoso-hr/mcp-server.yaml").read_text()
-TOOL = "  - {name: get_my_absences, access: read, flow: [private]}\n"
+TOOL = "  - {name: get_my_absences, access: read, flow: [private], about: \"Lists the person's own booked leave\", params: []}\n"
 ROLES = "tenants/contoso/roles.yaml"
 ASSISTANT = "tenants/contoso/agents/contoso-assistant.yaml"
 CODER = "tenants/contoso/agents/contoso-coder.yaml"
@@ -47,6 +48,37 @@ class McpCatalogTests(unittest.TestCase):
     def test_generated_files_are_fresh(self) -> None:
         out = subprocess.run(["python3", str(ROOT / "platform/catalog/mcp.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_a_bad_parameter_list_fails(self) -> None:
+        for bad in ("[{name: day}]", '[{name: day, about: "", example: x}]', "[{name: day, about: a, example: x, optional: false}]",
+                    "[{name: day, about: a, example: x}, {name: day, about: b, example: y}]", "[{name: a day, about: a, example: x}]", "day"):
+            self.setUp()
+            self.rejects("params: a list of", new=TOOL.replace("params: []", f"params: {bad}"))
+
+    def test_params_without_what_the_tool_does_fail(self) -> None:
+        self.rejects("about (one line) and params go together", new=TOOL.replace("about:", "x:").replace(', x: "Lists the person\'s own booked leave"', ""))
+
+    def test_our_servers_parameters_are_their_codes(self) -> None:
+        for s in mcp.load_all():
+            called = {t["name"]: {p["name"]: "optional" in p for p in t["params"]} if "params" in t else None
+                      for t in s["tools"] if t["name"] not in mcp.DECISIONS}
+            if mcp.agent_only(s):
+                continue
+            self.assertNotIn(None, called.values(), f"{s['file']}: a tool a workflow may call needs params")
+            home = (ROOT / s["file"]).parent
+            if not mcp.in_cluster(s):
+                continue  # a SaaS server: tenants/contoso/evals/endpoint compares it live
+            if (home / "app/server.py").is_file():
+                code = {}
+                for f in ast.walk(ast.parse((home / "app/server.py").read_text())):
+                    if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and any(ast.unparse(d).startswith("mcp.tool") for d in f.decorator_list):
+                        names = [a.arg for a in f.args.args]
+                        code[f.name] = {n: i >= len(names) - len(f.args.defaults) for i, n in enumerate(names)}
+            else:
+                tree = ast.parse((home / "manifests/workflows/workflow.py").read_text())
+                listed = next(ast.literal_eval(a.value) for a in tree.body if isinstance(a, ast.Assign) and ast.unparse(a.targets[0]) == "TOOLS")
+                code = {t["name"]: {p: p not in t["inputSchema"].get("required", []) for p in t["inputSchema"]["properties"]} for t in listed}
+            self.assertEqual({n: code.get(n) for n in called}, called, s["file"])
 
     def test_hand_edit_is_stale(self) -> None:
         self.assertEqual(mcp.stale(self.tmp), [])

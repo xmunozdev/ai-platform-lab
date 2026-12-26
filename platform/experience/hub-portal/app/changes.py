@@ -263,9 +263,7 @@ def role_change(read, paths, tool, role):
     known = (mcp.read_yaml(files[mcp.ROLES]) or {}).get("roles") or {}
     if role not in known:
         raise Refused(f"unknown role {role}: {mcp.ROLES} has {', '.join(sorted(known))}")
-    src = [p for p in files if is_server(p) and re.search(rf"\{{name: {re.escape(tool)},", files[p])]
-    names = {t.get("name") for p in src for t in (mcp.read_yaml(files[p]) or {}).get("tools") or []}
-    if len(src) != 1 or tool not in names:
+    if tool not in {t.get("name") for p in files if is_server(p) for t in (mcp.read_yaml(files[p]) or {}).get("tools") or []}:
         raise Refused(f"tool {tool}: not in the catalog")
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)

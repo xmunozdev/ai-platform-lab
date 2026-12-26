@@ -87,12 +87,20 @@
    "title": "Jira/Confluence",
    "tools": [
     {
+     "about": "Finds Jira issues",
      "access": "read",
      "agents": [
       "contoso-assistant",
       "jira-digest"
      ],
      "name": "searchJiraIssuesUsingJql",
+     "params": [
+      {
+       "about": "Which issues to find, in Jira's query language (JQL)",
+       "example": "updated >= -1d ORDER BY updated DESC",
+       "name": "jql"
+      }
+     ],
      "roles": [
       "employee",
       "agent-jira-digest",
@@ -100,12 +108,20 @@
      ]
     },
     {
+     "about": "Reads one Jira issue",
      "access": "read",
      "agents": [
       "contoso-assistant",
       "jira-digest"
      ],
      "name": "getJiraIssue",
+     "params": [
+      {
+       "about": "The issue's key",
+       "example": "OPS-1",
+       "name": "issueIdOrKey"
+      }
+     ],
      "roles": [
       "employee",
       "agent-jira-digest",
@@ -113,31 +129,49 @@
      ]
     },
     {
+     "about": "Tells which Atlassian account the calls use",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "atlassianUserInfo",
+     "params": [],
      "roles": [
       "employee"
      ]
     },
     {
+     "about": "Finds Confluence pages",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "searchConfluence",
+     "params": [
+      {
+       "about": "Which pages to find, in Confluence's query language (CQL)",
+       "example": "type = page AND text ~ \"vpn\"",
+       "name": "cql"
+      }
+     ],
      "roles": [
       "employee"
      ]
     },
     {
+     "about": "Reads one Confluence page",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "getConfluenceContent",
+     "params": [
+      {
+       "about": "The page's id: the number in its address",
+       "example": "123456",
+       "name": "pageId"
+      }
+     ],
      "roles": [
       "employee"
      ]
@@ -154,42 +188,76 @@
    "title": "Contoso HR",
    "tools": [
     {
+     "about": "Lists the person's own booked leave",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "get_my_absences",
+     "params": [],
      "roles": [
       "employee"
      ]
     },
     {
+     "about": "Lists the booked leave of a manager's team",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "get_team_absences",
+     "params": [],
      "roles": [
       "manager",
       "hr"
      ]
     },
     {
+     "about": "Lists the salary bands",
      "access": "read",
      "agents": [
       "contoso-assistant"
      ],
      "name": "get_salary_bands",
+     "params": [],
      "roles": [
       "hr",
       "finance"
      ]
     },
     {
+     "about": "Books one person's leave in the HR system",
      "access": "write",
      "afterApproval": true,
      "agents": [],
      "name": "book_absence",
+     "params": [
+      {
+       "about": "Whose leave it is, by username",
+       "example": "{{requester}}",
+       "name": "employee"
+      },
+      {
+       "about": "First day of the leave, as YYYY-MM-DD",
+       "example": "{{start}}",
+       "name": "start"
+      },
+      {
+       "about": "Last day of the leave, as YYYY-MM-DD",
+       "example": "{{end}}",
+       "name": "end"
+      },
+      {
+       "about": "Who asked for it, by username (kept in the audit record)",
+       "example": "{{requester}}",
+       "name": "requester"
+      },
+      {
+       "about": "Who approved it, by username (kept in the audit record)",
+       "example": "{{approver}}",
+       "name": "approver"
+      }
+     ],
      "roles": [
       "manager",
       "hr"
@@ -208,6 +276,7 @@
    "tools": [
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -219,6 +288,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -230,6 +300,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -241,6 +312,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -252,6 +324,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -263,6 +336,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder",
       "github-issuer"
@@ -274,6 +348,7 @@
     },
     {
      "access": "write",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -284,6 +359,7 @@
     },
     {
      "access": "write",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -294,6 +370,7 @@
     },
     {
      "access": "write",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -304,6 +381,7 @@
     },
     {
      "access": "write",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -325,6 +403,7 @@
    "tools": [
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -335,6 +414,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -345,6 +425,7 @@
     },
     {
      "access": "read",
+     "agentOnly": true,
      "agents": [
       "contoso-coder"
      ],
@@ -365,6 +446,7 @@
    "title": "Web search",
    "tools": [
     {
+     "about": "Searches the public web, up to 5 results",
      "access": "read",
      "agents": [
       "contoso-assistant",
@@ -372,11 +454,19 @@
       "github-issuer"
      ],
      "name": "web_search",
+     "params": [
+      {
+       "about": "What to search the web for",
+       "example": "bank holidays Barcelona 2027",
+       "name": "query"
+      }
+     ],
      "roles": [
       "employee"
      ]
     },
     {
+     "about": "Reads one public web page as text",
      "access": "read",
      "agents": [
       "contoso-assistant",
@@ -384,6 +474,13 @@
       "github-issuer"
      ],
      "name": "web_fetch",
+     "params": [
+      {
+       "about": "Address of one public web page to read",
+       "example": "https://www.example.com/news",
+       "name": "url"
+      }
+     ],
      "roles": [
       "employee"
      ]
@@ -400,17 +497,21 @@
    "title": "Workflow approvals",
    "tools": [
     {
+     "about": "Lists the runs waiting for the person's decision",
      "access": "read",
      "agents": [],
      "name": "list_pending_approvals",
+     "params": [],
      "roles": [
       "employee"
      ]
     },
     {
+     "about": "Lists the person's own workflow runs",
      "access": "read",
      "agents": [],
      "name": "my_runs",
+     "params": [],
      "roles": [
       "employee"
      ]

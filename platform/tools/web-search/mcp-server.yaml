@@ -11,5 +11,15 @@ url: http://web-search.tools.svc.cluster.local:8080/mcp
 auth: none
 tenantBinding: false
 tools:
-  - {name: web_search, access: read, flow: [untrusted, egress]}
-  - {name: web_fetch, access: read, flow: [untrusted, egress]}
+  - name: web_search
+    about: Searches the public web, up to 5 results
+    access: read
+    flow: [untrusted, egress]
+    params:
+      - {name: query, about: "What to search the web for", example: "bank holidays Barcelona 2027"}
+  - name: web_fetch
+    about: Reads one public web page as text
+    access: read
+    flow: [untrusted, egress]
+    params:
+      - {name: url, about: "Address of one public web page to read", example: "https://www.example.com/news"}
