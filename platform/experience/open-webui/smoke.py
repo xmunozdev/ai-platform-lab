@@ -15,7 +15,8 @@ file survive the pod replacement, and neither Ana nor platform-admin (no Open We
 web chat (a throwaway user spends through contoso-assistant), and role platform-admin has none; listener web takes only
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet.
 Each hosted agent shows one On/Off menu per MCP server it uses (kept after the pod is replaced); Marta's chat with Contoso HR
-Off answers "my absences" without a get_my_absences call, the default On calls it."""
+Off answers "my absences" without a get_my_absences call, the default On calls it. Marta's thumbs-down is listed with only
+its question and answer, Ana can't read it, and an old one is deleted."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, secret_env, wait_until
@@ -495,6 +496,33 @@ pa_after = web_chat(pa) if pa_spent else (False, False)
 user_now = web_chat(spender) if spender else (False, False)
 s.check("platform-admin past the users' daily token budget still gets model answers (a user past theirs gets 429)",
         pa_after == (True, False) and user_now == (False, True), f"spent={pa_spent}, then {pa_after}; the user {user_now}: {chat_seen}")
+
+# ---------------------------------------------------------------- ratings (the thumbs under an answer)
+def rate(question, comment):
+    """(status, id) of Marta's thumbs-down, sent as the chat page does: with a copy of the whole chat."""
+    said = [("user", "smoke earlier question"), ("assistant", "smoke earlier answer"), ("user", question), ("assistant", "smoke bad answer")]
+    msgs = {f"m{i}": {"id": f"m{i}", "parentId": f"m{i - 1}" if i else None, "role": r, "content": c} for i, (r, c) in enumerate(said)}
+    code, d = api("POST", "/api/v1/evaluations/feedback", token, json.dumps(
+        {"type": "rating", "data": {"rating": -1, "model_id": "contoso-assistant", "reason": "other", "comment": comment},
+         "meta": {"message_id": "m3"}, "snapshot": {"chat": {"chat": {"history": {"messages": msgs}}}}}))
+    return code, d.get("id", "") if isinstance(d, dict) else ""
+
+
+in_ow = lambda *cmd: s.k("-n", A, "exec", "deploy/open-webui", "-c", "open-webui", "--", "python3", *cmd)[1]
+listed = lambda: in_ow("/seed/ratings.py", "list")
+(rcode, new), (_, old) = rate("smoke rated question", "smoke comment"), rate("smoke old question", "")
+s.on_exit(lambda: [api("DELETE", f"/api/v1/evaluations/feedback/{r}", token) for r in (new, old) if r])
+seen = listed()
+rated = s.check("Marta's thumbs-down is listed with its question, answer and comment, and without the rest of her chat",
+                bool(new) and all(x in seen for x in (new, "smoke rated question", "smoke bad answer", "smoke comment")) and "smoke earlier" not in seen,
+                f"{rcode}: {seen[-300:]}")
+read = lambda tok: api("GET", f"/api/v1/evaluations/feedback/{new}", tok)[0]
+s.denial("Ana can't read Marta's rating; Marta can", control=bool(new and ana) and read(token) == 200, blocked=read(ana) == 404, why=f"Ana {read(ana)}")
+in_ow("-c", "import sqlite3, sys; c = sqlite3.connect('/app/backend/data/webui.db', timeout=30); "
+      "c.execute('UPDATE feedback SET updated_at = updated_at - 31 * 86400 WHERE id = ?', sys.argv[1:]); c.commit()", old)
+in_ow("/seed/ratings.py", "expire")
+seen = listed()
+s.check("a rating older than 30 days is deleted, a new one stays", rated and bool(old) and old not in seen and new in seen, seen[-300:])
 
 # ---------------------------------------------------------------- nightly backup and restore (last: it restarts Open WebUI)
 saved, blog = s.backup("agents", "open-webui", "full") if mine == (200, 200) else (False, "Marta can't read her project")

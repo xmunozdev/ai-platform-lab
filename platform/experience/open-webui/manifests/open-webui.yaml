@@ -41,8 +41,9 @@ spec:
           # The admin (WEBUI_ADMIN_EMAIL) is created at the first start only and can't sign in (random
           # password, no login form). It exists so that the first contoso user isn't the only user,
           # whom Open WebUI makes admin.
-          # seed.py writes the per-server menus (table `model`) once Open WebUI is up, each start.
-          command: [bash, -c, 'python3 /seed/seed.py & WEBUI_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64)" exec bash start.sh']
+          # seed.py writes the per-server menus (table `model`) once Open WebUI is up, each start; ratings.py deletes
+          # old ratings every hour (not Open WebUI: it keeps them for ever).
+          command: [bash, -c, 'python3 /seed/seed.py & while sleep 3600; do python3 /seed/ratings.py expire; done & WEBUI_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64)" exec bash start.sh']
           ports: [{name: http, containerPort: 8080}]
           env:
             - {name: HOME, value: /tmp}
@@ -112,6 +113,8 @@ spec:
             - {name: ENABLE_IMAGE_EDIT, value: "false"}
             - {name: ENABLE_AUTOMATIONS, value: "false"}
             - {name: ENABLE_MEMORIES, value: "false"}
+            # Thumbs under each answer; a rating is kept 30 days with a copy of its chat (ratings.py).
+            - {name: ENABLE_MESSAGE_RATING, value: "true"}
             # No background model calls (free-tier quota).
             - {name: ENABLE_TITLE_GENERATION, value: "false"}
             - {name: ENABLE_TAGS_GENERATION, value: "false"}
