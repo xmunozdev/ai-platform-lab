@@ -10,9 +10,9 @@ Git-managed config). It changes nothing itself: its forms open PRs. Own namespac
 - Forms (`app/changes.py`): budgets, tool roles, and new agents, skills, workflows and roles. Each validates with the catalog generators
   and opens one commit as a PR from `portal/<form>-<time>-<rand>`; the owner's ruleset on `main` stops the write token from updating it.
   `app/describe.py` writes the PR's text: the change in words, why it waits for the owner, the files to read and the generated ones.
-  A workflow is drawn on a canvas (`static/canvas.js`: slots, no free arrows) and posted as JSON; `canvas.test.js` tests its logic with Node.
+  A workflow is drawn on a canvas (`static/canvas.js`: slots, no free arrows) and posted as JSON; tested by `canvas.test.js`; a tool step has one field per `params` entry of its catalog tool.
   `/workflows` lists the ones in Git; saving one rewrites only the changed values in its text (`app/flow_file.py`), and refuses an outdated copy.
-  While you build, `POST /workflows/check` returns each step's error from `platform/catalog/workflows.py`, against the portal's own catalog copy; saving checks `main`.
+  While you build, `POST /workflows/check` returns the flow in words and each step's error from `platform/catalog/workflows.py`, against the portal's own catalog copy; saving checks `main`.
 - `/agents|skills|mcp/<name>/source` explain a file line by line. After a kagent-crds bump, regenerate the field docs (a self-test fails while they're stale):
   `scripts/render.sh platform/agent-runtime/kagent-crds vm | python3 platform/experience/hub-portal/app/explain.py --field-docs Agent ModelConfig RemoteMCPServer > /tmp/fd.json && mv /tmp/fd.json platform/experience/hub-portal/app/field-docs.json`
 - Image: `hub-portal-image` builds it (`k8s-component` skill, "Our images"). `platform/catalog/{mcp,hosted,workflows,chat_prompt}.py`, the landing page's `gen.py` and `walkthrough.py`,

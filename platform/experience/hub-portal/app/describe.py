@@ -44,6 +44,13 @@ def sentences(steps, who, depth=0):
     return out
 
 
+def summary(trigger, steps):
+    """The canvas's draft read back as plain text; `trigger`: chat, schedule or webhook."""
+    start, who = {"chat": ("When someone asks in chat:", "the person who asked"), "schedule": ("On the timer:", "the workflow runner"),
+                  "webhook": ("When the webhook arrives:", "the workflow runner")}[trigger]
+    return "\n".join([start, *sentences(steps, who)]).replace("`", "")
+
+
 def workflow(name, flow, roles):
     """Who starts the workflow (a file's parsed YAML) and its steps. `roles`: roles.yaml's."""
     trigger, who = flow["trigger"], "the workflow runner"

@@ -57,3 +57,26 @@ test("a step can use the results before it, not the other branch's or a later on
   assert.deepEqual(at([1, "else"], 0), ["read"]);
   assert.deepEqual(at([], 2), ["read", "a", "b", "c"]);
 });
+
+test("the approver can be used only after an approval in the main flow, branches included", () => {
+  const f = add(add(sample(), "approval", "hr", [], 1), "tool", "end"), uses = ["requester", "start"];
+  const at = (path, n) => Flow.values(f, { path, at: n }, uses);
+  assert.deepEqual(at([], 1), ["requester", "start", "read"]);
+  assert.deepEqual(at([], 2), ["requester", "start", "approver", "read"]);
+  assert.deepEqual(at([2, "else"], 0), ["requester", "start", "approver", "read"]);
+});
+
+test("a new tool step gets the values that clearly match its parameters", () => {
+  const p = (name, example = "x") => ({ name, example, about: "" });
+  const params = [p("employee", "{{requester}}"), p("start"), p("approver", "{{approver}}"), p("query")];
+  assert.equal(Flow.filled(params, ["requester", "start"]), "employee={{requester}}\nstart={{start}}");
+  assert.equal(Flow.filled(params, ["requester", "approver"]), "employee={{requester}}\napprover={{approver}}");
+});
+
+test("the fields' values survive the text they are saved as", () => {
+  const pairs = [["a", "x=y"], ["b", " spaced "], ["c", "two\nlines"], ["d", '"quoted"'], ["e", "{{start}}"]];
+  assert.deepEqual(Flow.args(Flow.argText(pairs)), pairs);
+  assert.equal(Flow.argText([["a", ""], ["b", "1"]]), "b=1");
+  assert.equal(Flow.only("{{ start }}"), "start");
+  assert.equal(Flow.only("from {{start}}"), "");
+});

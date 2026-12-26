@@ -673,16 +673,16 @@ def tool_args(text):
 
 
 def step_errors(trigger, rows, tools, agents, groups):
-    """The error of each step of the canvas ('' for none) in reading order: what saving would refuse, by the catalog's own check.
-    `trigger`: chat, schedule or webhook."""
+    """(errors, steps): the error of each step of the canvas ('' for none) in reading order, what saving would refuse by the
+    catalog's own check, and the steps as in the YAML. `trigger`: chat, schedule or webhook."""
     if trigger not in ("chat", "schedule", "webhook"):
         raise Refused(f"trigger {trigger!r}")
     found = []
     steps = form_steps(rows, [0], found=found)
     if not steps:
-        return []
+        return [], []
     flow = {"trigger": trigger if trigger == "chat" else {trigger: "jira"}, "steps": [flow_file.data(st) for st in steps]}
-    return [mine or its for mine, its in zip(found, hosted.workflows.step_errors(flow, tools, agents, groups), strict=True)]
+    return [mine or its for mine, its in zip(found, hosted.workflows.step_errors(flow, tools, agents, groups), strict=True)], flow["steps"]
 
 
 def workflow_change(read, paths, name, description, trigger, role, rows, max_steps=None):

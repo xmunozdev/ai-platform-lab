@@ -1021,13 +1021,16 @@ async def agent_post(request):
 
 
 def workflow_options(files):
-    """What the workflow canvas offers: roles of users, the catalog's tools by name with who may call them, the hosted agents."""
+    """What the workflow canvas offers: roles of users, the catalog's tools as (name, what it does, who may call it), what each takes,
+    and the hosted agents with their purpose."""
     cat = catalog()
+    tools = {t["name"]: t for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS and not t.get("agentOnly")}
     return {"roles": changes.platform_roles(files.get),
             "approvers": sorted(changes.realm_groups(files.get)),
-            "tools": sorted({t["name"]: ("after approval by " if changes.mcp.after_approval(t) else "") + ", ".join(t["roles"])
-                             for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS and not t.get("agentOnly")}.items()),
-            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a)}
+            "tools": [(n, t.get("about", ""), ("after approval by " if changes.mcp.after_approval(t) else "for ") + ", ".join(t["roles"]))
+                      for n, t in sorted(tools.items())],
+            "takes": {n: t["params"] for n, t in tools.items() if "params" in t},
+            "agents": sorted((n, a["purpose"]) for n, a in cat["agents"].items() if "hosted" in a)}
 
 
 def trigger_text(trigger):
@@ -1108,8 +1111,9 @@ def step_errors(body):
     try:
         flow = json.loads(body)
         cat = catalog()
-        return {"errors": changes.step_errors(flow["trigger"], flow["steps"], {t["name"]: t for s in cat["servers"] for t in s["tools"]},
-                                              {n for n, a in cat["agents"].items() if "hosted" in a}, approvers())}, 200
+        errors, steps = changes.step_errors(flow["trigger"], flow["steps"], {t["name"]: t for s in cat["servers"] for t in s["tools"]},
+                                            {n for n, a in cat["agents"].items() if "hosted" in a}, approvers())
+        return {"errors": errors, "summary": describe.summary(flow["trigger"], steps)}, 200
     except changes.Refused as e:
         return {"error": str(e)}, 400
     except (ValueError, KeyError, TypeError, RecursionError):
@@ -1125,9 +1129,27 @@ async def workflow_check(request):
     return JSONResponse(answer, status, headers={"Cache-Control": "no-store"})
 
 
+def copied_workflow(name, text, roles):
+    """The new-workflow form filled in from the workflow file `text`: its steps are new ones, and it has no name yet."""
+    w = changes.mcp.read_yaml(text)
+    fresh = lambda steps: [{**{k: v for k, v in st.items() if k != "was"}, **{b: fresh(st[b]) for b in ("then", "else") if b in st}} for st in steps]
+    timer = isinstance(w["trigger"], dict)
+    return {"name": name, "description": w["description"], "cron": w["trigger"]["schedule"] if timer else "", "max_steps": w["maxSteps"],
+            "role": next((r for r, x in sorted(roles.items()) if name in (x.get("workflows") or [])), ""),
+            "steps": fresh([changes.flow_file.row(st) for st in w["steps"]])}
+
+
 def workflow_new_page(request):
-    options, error = main_files(workflow_options, changes.REALM_FILE, changes.mcp.ROLES)
-    return page(request, "workflow_new.html", options=options, error=error)
+    """The empty form, or with ?from=<workflow> a copy of that one. A webhook workflow isn't offered: the form makes no webhooks."""
+    def parse(files):
+        flows = {pathlib.PurePosixPath(p).stem: text for p, text in files.items() if changes.matches(p, changes.workflow_path("*"))}
+        names = [n for n, text in sorted(flows.items()) if "webhook" not in changes.mcp.read_yaml(text)["trigger"]]
+        start = request.query_params.get("from", "")
+        roles = changes.mcp.read_yaml(files[changes.mcp.ROLES])["roles"]
+        return {**workflow_options(files), "copies": names}, copied_workflow(start, flows[start], roles) if start in names else None
+    found, error = main_files(parse, changes.REALM_FILE, changes.mcp.ROLES, glob=changes.workflow_path("*"))
+    options, copy = found or (None, None)
+    return page(request, "workflow_new.html", options=options, copy=copy, error=error)
 
 
 async def workflow_post(request):

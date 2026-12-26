@@ -7,39 +7,43 @@
   <p>{% if flow %}{{ flow.description }}. {{ flow.trigger }}. {% endif %}Drag parts from the catalog into the flow, or press <b>+</b> to choose a place and then a part.
     Saving opens one PR with the workflow and its generated files. {% if not flow %}A workflow people start from chat changes who may run what, so the owner approves its PR.{% endif %}</p></div></div>
 {% if error %}<p class="notice">{{ error }}</p>{% else %}
+{% if options.copies %}<form class="form-page wide start-from" method="get" action="/workflows/new">
+  <label>Start from <select name="from"><option value="">an empty flow</option>{% for n in options.copies %}<option{{ " selected" if copy and copy.name == n }}>{{ n }}</option>{% endfor %}</select></label>
+  <button type="submit" class="secondary">Open a copy</button></form>{% endif %}
 <form class="form-page wide" method="post" action="{{ "/workflows/" ~ flow.name ~ "/edit" if flow else "/workflows" }}" id="workflow-form">
   {% if flow %}<input type="hidden" name="version" value="{{ flow.version }}">{% else %}
   <fieldset><legend>Workflow</legend>
-    <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="hr-leave-demo" required></label>
-    <label>Description <input name="description" maxlength="200" placeholder="What it does, in one line" required></label></fieldset>
+    <label>Name <input name="name" pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*" maxlength="40" placeholder="{{ copy.name ~ "-copy" if copy else "leave-request" }}" required></label>
+    <label>Description <input name="description" maxlength="200" placeholder="What it does, in one line" value="{{ copy.description if copy }}" required></label></fieldset>
   <fieldset><legend>Trigger</legend>
     <div class="grid">
-      <label><input type="radio" name="trigger" value="chat" checked> A user asks in chat, needing the role
-        <select name="role">{% for r in options.roles %}<option>{{ r }}</option>{% endfor %}</select></label>
-      <label><input type="radio" name="trigger" value="schedule"> On a timer (UTC, as the workflow runner: tool steps only, tools granted to workflow-runner)
-        <input name="cron" placeholder="0 2 * * *" aria-label="Cron"></label>
+      <label><input type="radio" name="trigger" value="chat"{{ " checked" if not (copy and copy.cron) }}> A user asks in chat, needing the role
+        <select name="role">{% for r in options.roles %}<option{{ " selected" if copy and copy.role == r }}>{{ r }}</option>{% endfor %}</select></label>
+      <label><input type="radio" name="trigger" value="schedule"{{ " checked" if copy and copy.cron }}> On a timer (UTC, as the workflow runner: tool steps only, tools granted to workflow-runner)
+        <input name="cron" placeholder="0 2 * * *" value="{{ copy.cron if copy }}" aria-label="Cron"></label>
     </div></fieldset>
   {% endif %}
   <fieldset><legend>Limit</legend>
     <label>Most steps a run takes (1-20{{ "" if flow else "; blank: the number of steps" }})
-      <input type="number" name="max_steps" min="1" max="20" step="1"{% if flow %} value="{{ flow.max_steps }}" required{% endif %}></label></fieldset>
-  <fieldset id="canvas"{% if flow %} data-trigger="{{ flow.kind }}" data-version="{{ flow.version }}" data-flow='{{ flow.steps | tojson }}' data-uses="{{ flow.uses | join(" ") }}"{% endif %}><legend>Steps</legend>
+      <input type="number" name="max_steps" min="1" max="20" step="1"{% if flow %} value="{{ flow.max_steps }}" required{% elif copy %} value="{{ copy.max_steps }}"{% endif %}></label></fieldset>
+  <fieldset id="canvas" data-takes='{{ options.takes | tojson }}'{% if copy %} data-flow='{{ copy.steps | tojson }}'{% elif flow %} data-trigger="{{ flow.kind }}" data-version="{{ flow.version }}" data-flow='{{ flow.steps | tojson }}' data-uses="{{ flow.uses | join(" ") }}"{% endif %}><legend>Steps</legend>
     <noscript><p class="notice">The canvas needs JavaScript.</p></noscript>
     <input type="hidden" name="steps" value="[]">
     <div class="canvas">
       <div class="parts" aria-label="Catalog parts" role="region">
         <input type="search" placeholder="Find a part" aria-label="Find a part">
         <b>Flow</b>
-        <button type="button" draggable="true" data-kind="if">Condition</button>
+        <button type="button" draggable="true" data-kind="if">Condition<small>Goes one way or the other on what an earlier step returned</small></button>
         {% if not flow or flow.kind == "chat" %}<b>Approval by</b>
-        {% for r in options.approvers %}<button type="button" draggable="true" data-kind="approval" data-target="{{ r }}">{{ r }}</button>
+        {% for r in options.approvers %}<button type="button" draggable="true" data-kind="approval" data-target="{{ r }}">{{ r }}<small>Waits for someone else in this group to approve; the next steps run as them</small></button>
         {% endfor %}<b>Agents</b>
-        {% for a in options.agents %}<button type="button" draggable="true" data-kind="agent" data-target="{{ a }}">{{ a }}</button>
+        {% for a, purpose in options.agents %}<button type="button" draggable="true" data-kind="agent" data-target="{{ a }}">{{ a }}<small>{{ purpose }}</small></button>
         {% endfor %}{% endif %}<b>Tools</b>
-        {% for t, who in options.tools %}<button type="button" draggable="true" data-kind="tool" data-target="{{ t }}">{{ t }}<small>{{ who }}</small></button>
+        {% for t, about, who in options.tools %}<button type="button" draggable="true" data-kind="tool" data-target="{{ t }}">{{ t }}<small>{{ about }}</small><small><i>{{ who }}</i></small></button>
         {% endfor %}
       </div>
-      <div><p role="status"></p><p class="unchecked" role="alert"></p><div class="board"></div></div>
+      <div><p role="status"></p><p class="unchecked" role="alert"></p><div class="board"></div>
+        <section class="summary"><b>What it does</b><pre></pre></section></div>
     </div></fieldset>
   <div class="form-actions"><button type="submit">Open a PR</button> <a href="{{ "/workflows" if flow else "/workflows/runs" }}">Cancel</a></div>
 </form>
