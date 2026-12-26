@@ -43,7 +43,7 @@ class WorkflowTests(unittest.TestCase):
         (self.tmp / workflows.DIR / f"{name}.yaml").write_text(text)
         if grant and "trigger: chat" in text and name == "other":  # the manager role may run it
             roles = (self.tmp / mcp.ROLES).read_text()
-            (self.tmp / mcp.ROLES).write_text(roles.replace("workflows: [team-absences]", "workflows: [team-absences, other]"))
+            (self.tmp / mcp.ROLES).write_text(roles.replace("workflows: [team-absences", "workflows: [other, team-absences"))
 
     def rejects(self, text: str, why: str, name: str = "other", grant: bool = True) -> None:
         self.put(text, name, grant)
@@ -60,12 +60,14 @@ class WorkflowTests(unittest.TestCase):
             (self.tmp / p).write_text(text)
         self.assertEqual(hosted.stale(self.tmp), [])
         flows = json.loads((self.tmp / workflows.OUT / "catalog.json").read_text())["workflows"]
-        self.assertEqual(sorted(flows), ["workflow-jira-digest", "workflow-jira-triage", "workflow-leave-request", "workflow-other", "workflow-team-absences"])
+        files = {f"workflow-{p.stem}": yaml.safe_load(p.read_text()) for p in (self.tmp / workflows.DIR).glob("*.yaml")}
+        self.assertEqual(sorted(flows), sorted(files))
         self.assertNotIn("identity", flows["workflow-leave-request"])  # after its approval it runs as the approver
         self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
                   if d["kind"] == "AgentgatewayModel"]
-        self.assertEqual(models, ["workflow-leave-request", "workflow-other", "workflow-team-absences"])  # not the scheduled one
+        self.assertEqual(models, sorted(n for n, wf in files.items() if wf["trigger"] == "chat"))  # not a timer's or a webhook's
+        self.assertIn("workflow-other", models)
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
         self.assertEqual(scope["roles"], ["workflow-runner"])  # only the timers' role: people ride in groups
@@ -118,15 +120,18 @@ class WorkflowTests(unittest.TestCase):
     def test_the_portal_form_rebuilds_leave_request_as_the_file_in_git(self) -> None:
         # In its own process: the portal's changes.py loads its own copies of the catalog modules.
         script = (
-            "import subprocess, sys; sys.path.insert(0, 'platform/experience/hub-portal/app'); import changes\n"
+            "import re, subprocess, sys, yaml; sys.path.insert(0, 'platform/experience/hub-portal/app'); import changes\n"
             "paths = set(subprocess.check_output(['git', 'ls-files'], text=True).split()) - {'tenants/contoso/workflows/leave-request.yaml'}\n"
             "rows = [dict(id='approval', kind='approval', target='manager', text='Leave for {{requester}} from {{start}} to {{end}}'),\n"
             "        dict(id='book', kind='tool', target='book_absence', text='employee={{requester}}\\nstart={{start}}\\nend={{end}}\\n"
             "requester={{requester}}\\napprover={{approver}}')]\n"
-            "read = lambda p: open(p).read().replace('    workflows: [leave-request]\\n', '') if p == 'tenants/contoso/roles.yaml' else open(p).read()\n"
+            "ROLES = 'tenants/contoso/roles.yaml'\n"
+            "without = re.sub(r'    workflows: \\[\\]\\n', '', re.sub(r'(, )?\\bleave-request\\b(?(1)|(, )?)', '', open(ROLES).read()))\n"
+            "read = lambda p: without if p == ROLES else open(p).read()\n"
+            "grants = lambda text: {n: {k: sorted(v) for k, v in r.items()} for n, r in yaml.safe_load(text)['roles'].items()}\n"
             "files = changes.workflow_change(read, paths, 'leave-request', "
             "\"Book an employee's leave once a manager has approved it\", 'chat', 'employee', rows, '3')\n"
-            "print(sorted(files)); print(files['tenants/contoso/roles.yaml'] == open('tenants/contoso/roles.yaml').read()); sys.stdout.write(files['tenants/contoso/workflows/leave-request.yaml'])\n")
+            "print(sorted(files)); print('leave-request' not in without and grants(files[ROLES]) == grants(open(ROLES).read())); sys.stdout.write(files['tenants/contoso/workflows/leave-request.yaml'])\n")
         out = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         listed, roles_back, text = out.stdout.split("\n", 2)
@@ -144,7 +149,7 @@ class WorkflowTests(unittest.TestCase):
         self.setUp()
         timer = GOOD.replace("trigger: chat", 'trigger: {schedule: "0 2 * * *"}').replace("get_team_absences", "getJiraIssue").replace(
             '  - id: summary\n    agent: contoso-assistant\n    ask: "Summarise {{absences}}"\n', "")
-        (self.tmp / mcp.ROLES).write_text((self.tmp / mcp.ROLES).read_text().replace("[team-absences]", "[team-absences, other]"))
+        (self.tmp / mcp.ROLES).write_text((self.tmp / mcp.ROLES).read_text().replace("[team-absences", "[other, team-absences"))
         self.rejects(timer, "a scheduled workflow runs as the runner's client", grant=False)
 
     def test_after_an_approval_the_steps_run_as_the_approver(self) -> None:

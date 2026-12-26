@@ -91,3 +91,4 @@ fails, naming the agent, once its `reviewed` date is over 180 days old.
 ## Gotchas
 - A new workflow is a new model name: add it to `clients/opencode/opencode.json.example`. For a workflow or an agent, grep the lists in every `smoke.py`.
 - An agent file's `prompt: |` block keeps `#` and `:` as text; a line less indented than the first ends it.
+- The hub portal adds workflows and roles by PR: a test may name the ones it uses, never list all those in Git, or that PR goes red.
