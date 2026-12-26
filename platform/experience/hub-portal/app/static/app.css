@@ -202,6 +202,12 @@ form.form-page.wide { max-width: 72rem; }
 .step-error, .unchecked { margin: 0 0 .5rem; font-size: .88rem; color: var(--portal-bad); }
 .step-error:empty, .unchecked:empty { display: none; }
 .step:has(> .step-error:not(:empty)) { border-color: var(--portal-bad); }
+.param { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .2rem 1rem; margin-bottom: .4rem; }
+.param small { display: block; color: var(--pico-muted-color); } .param .required { color: var(--portal-warn); }
+.step select.values { padding-block: .35rem; font-size: .85rem; }
+.summary { margin-top: 1rem; padding: .7rem .9rem; border-radius: .6rem; background: var(--pico-card-sectioning-background-color); }
+.summary pre { margin: .3rem 0 0; padding: 0; white-space: pre-wrap; font-family: inherit; font-size: .88rem; background: none; }
+.start-from { display: flex; align-items: end; gap: 1rem; margin-bottom: 1rem; } .start-from label { flex: 1; } .start-from button { width: auto; margin-bottom: var(--pico-spacing); }
 .grip { cursor: grab; color: var(--pico-muted-color); }
 .branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
 .branch { padding: .6rem; border-radius: .5rem; background: var(--pico-card-sectioning-background-color); }

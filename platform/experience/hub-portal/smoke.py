@@ -364,9 +364,13 @@ s.denial("a skill with an unknown tool is refused with a message and opens no PR
          blocked=r is not None and r.st == 200 and 'id="refused"' in r.body and "unknown tool" in r.body and not writes()[before:],
          why=r.brief() if r else "no session", control_why="adding a valid skill opened no PR")
 before = len(writes())
+# What the form knows of a tool's parameters is all a person needs: each field with the example it shows.
+r = br.get("user", f"https://{HUB}/workflows/new") if step == "home" else None
+shown = re.search(r"data-takes='([^']*)'", r.body) if r else None
+booking = json.loads(html.unescape(shown[1])).get("book_absence", []) if shown else []
 LEAVE = [{"id": "approval", "kind": "approval", "target": "manager", "text": "Leave for {{requester}} from {{start}} to {{end}}"},
          {"id": "book", "kind": "tool", "target": "book_absence",
-          "text": "employee={{requester}}\nstart={{start}}\nend={{end}}\nrequester={{requester}}\napprover={{approver}}"},
+          "text": "\n".join(f"{p['name']}={p['example']}" for p in booking)},
          {"id": "check", "kind": "if", "step": "book", "contains": "approved", "else": [],
           "then": [{"id": "team", "kind": "tool", "target": "get_team_absences", "text": ""}]}]
 flow_post = lambda name, steps: post("/workflows", urllib.parse.urlencode({
@@ -381,7 +385,7 @@ flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(tre
                    for x in ("approval:\n      role: manager", "then:\n      - id: team"))
            and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-smoke-leave-")
            and "as the manager who approved" in [b["body"] for u, b in new if u == "pulls"][0])
-s.check("a workflow with an approval and a condition, posted as the canvas does, opens one portal/ PR that says its steps in words, with its file and the runner's files, no Keycloak client (it runs as the approver)",
+s.check("a workflow with an approval and a condition, its tool step filled in only from the parameters the form shows, opens one portal/ PR that says its steps in words, with its file and the runner's files, no Keycloak client (it runs as the approver)",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
 bad = {"unknown tool": [{"id": "peek", "kind": "tool", "target": "get_salary_moon", "text": ""}],

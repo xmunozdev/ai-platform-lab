@@ -560,7 +560,7 @@ class BuildWorkflow(BuildAgent):
 
     def errors(self, rows, trigger="chat"):
         tools = {"read_code": {"name": "read_code", "roles": ["developer"]}, "book": {"name": "book", "roles": ["hr"], "afterApproval": True}}
-        return changes.step_errors(trigger, rows, tools, {"helper"}, {"hr", "developer"})
+        return changes.step_errors(trigger, rows, tools, {"helper"}, {"hr", "developer"})[0]
 
     def test_every_wrong_step_gets_its_own_error_and_a_right_one_none(self):
         read, ask = {**self.ROWS[0], "id": "read"}, {**self.ROWS[1], "text": "{{read}}"}
@@ -976,14 +976,34 @@ class Pages(unittest.TestCase):
         return server.templates.get_template(template).render(user="owner@lab", **ctx)
 
     def test_the_workflow_canvas_offers_every_part_to_drag(self):
-        options = {"roles": ["employee"], "approvers": ["manager"], "agents": ["helper"], "tools": [("read_code", "developer")]}
+        options = {"roles": ["employee"], "approvers": ["manager"], "agents": [("helper", "Helps")],
+                   "tools": [("read_code", "Reads a file", "for developer")], "takes": {"read_code": [{"name": "path", "about": "Which file", "example": "a.md"}]}}
         html = self.render("workflow_new.html", options=options, error="")
         for part in ('data-kind="if"', 'data-kind="approval" data-target="manager"', 'data-kind="agent" data-target="helper"',
                      'data-kind="tool" data-target="read_code"'):
             self.assertIn(f'draggable="true" {part}', html)
 
+        self.assertEqual(json.loads(re.search(r"data-takes='([^']*)'", html)[1]), options["takes"])
+        for says in ("<small>Reads a file</small>", "<small>Helps</small>", "Waits for someone else"):
+            self.assertIn(says, html)
+
+    def test_a_copy_opens_as_a_new_workflow_with_new_steps(self):
+        options = {"roles": ["employee", "manager"], "approvers": [], "agents": [], "tools": [], "takes": {}, "copies": ["code-digest"]}
+        copy = server.copied_workflow("code-digest", COMMENTED, {"employee": {}, "manager": {"workflows": ["code-digest"]}})
+        html = self.render("workflow_new.html", options=options, copy=copy, error="")
+        steps = json.loads(re.search(r"data-flow='([^']*)'", html)[1])
+        self.assertEqual([st["id"] for st in steps], [st["id"] for st in server.opened_workflow("code-digest", COMMENTED)["steps"]])
+        self.assertNotIn('"was"', json.dumps(steps))
+        self.assertIn('method="post" action="/workflows"', html)
+        self.assertIn("<option selected>manager</option>", html)
+        self.assertNotIn('name="version"', html)
+        self.assertNotRegex(html, r'<input name="name"[^>]*value=')  # the person names it
+        timer = server.copied_workflow("nightly", COMMENTED.replace("trigger: chat", 'trigger: {schedule: "0 2 * * *"}'), {})
+        self.assertIn('value="0 2 * * *"', self.render("workflow_new.html", options=options, copy=timer, error=""))
+
     def test_the_canvas_opens_a_workflow_with_its_steps_and_version(self):
-        options = {"roles": [], "approvers": ["manager"], "agents": ["helper"], "tools": [("read_code", "developer")]}
+        options = {"roles": [], "approvers": ["manager"], "agents": [("helper", "Helps")],
+                   "tools": [("read_code", "Reads a file", "for developer")], "takes": {"read_code": [{"name": "path", "about": "Which file", "example": "a.md"}]}}
         flow = server.opened_workflow("code-digest", COMMENTED)
         html = self.render("workflow_new.html", options=options, flow=flow, error="")
         self.assertIn('action="/workflows/code-digest/edit"', html)
@@ -1006,7 +1026,7 @@ class Pages(unittest.TestCase):
         server._approvers["until"] = 0.0
         ask = lambda *steps: server.step_errors(json.dumps({"trigger": "chat", "steps": steps}))
         step = {"id": "a", "kind": "tool", "target": "read_code", "text": ""}
-        self.assertEqual(ask(step), ({"errors": [""]}, 200))
+        self.assertEqual(ask(step), ({"errors": [""], "summary": "When someone asks in chat:\n1. a: calls the tool read_code, as the person who asked."}, 200))
         answer, _ = ask({**step, "target": "get_moon"}, {"id": "b", "kind": "agent", "target": "other", "text": "hi"})
         self.assertIn("unknown tool 'get_moon'", answer["errors"][0])
         self.assertIn("unknown agent 'other'", answer["errors"][1])

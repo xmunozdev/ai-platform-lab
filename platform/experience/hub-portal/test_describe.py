@@ -53,5 +53,12 @@ class Describe(unittest.TestCase):
         self.assertEqual(sorted(describe.needs_approval(can_change)), sorted(guard))
 
 
+class Summary(unittest.TestCase):
+    def test_a_draft_reads_back_even_with_a_step_unfinished(self):
+        steps = [{"id": "book", "tool": "book_absence"}, {"id": "check", "if": {"step": "", "contains": ""}, "then": []}]
+        self.assertEqual(describe.summary("schedule", steps), "On the timer:\n1. book: calls the tool book_absence, as the workflow runner.\n"
+                         "2. check: if the result of  contains “”:")
+
+
 if __name__ == "__main__":
     unittest.main()

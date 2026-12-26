@@ -15,7 +15,7 @@ class CanvasCheck(unittest.TestCase):
         tools = {t["name"]: t for s in cat["servers"] for t in s["tools"]}
         for target, text, want in (("searchJiraIssuesUsingJql", "", "needs jql"), ("web_search", "query=x\nday=1", "takes no day"),
                                    ("get_me", "", "only hosted agents may call get_me"), ("searchJiraIssuesUsingJql", "jql=x", "")):
-            [error] = changes.step_errors("chat", [{"id": "x", "kind": "tool", "target": target, "text": text}], tools, set(), set())
+            [error], _ = changes.step_errors("chat", [{"id": "x", "kind": "tool", "target": target, "text": text}], tools, set(), set())
             self.assertTrue(want in error and bool(error) == bool(want), (target, text, error))
 
 

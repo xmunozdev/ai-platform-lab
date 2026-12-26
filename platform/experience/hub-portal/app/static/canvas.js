@@ -65,7 +65,40 @@ var Flow = (function () {
     return out;
   }
 
-  return { all: all, make: make, fits: fits, insert: insert, remove: remove, move: move, earlier: earlier, list: list };
+  // The names a step at `place` can use: the start's (`uses`), the approver once an approval in the main flow came before, and earlier results.
+  function values(flow, place, uses) {
+    var before = place.path.length ? place.path[0] : place.at;
+    var approved = flow.slice(0, before).some(function (st) { return st.kind === "approval"; });
+    return uses.concat(approved ? ["approver"] : [], earlier(flow, place));
+  }
+
+  // A tool's text, `name=value` per line (a value that wouldn't survive that is a JSON string), as [[name, value]] and back.
+  function unquoted(v) {
+    try { var out = v[0] === '"' ? JSON.parse(v) : v; return typeof out === "string" ? out : v; } catch (e) { return v; }
+  }
+  function args(text) {
+    return text.split("\n").filter(function (l) { return l.trim(); }).map(function (l) {
+      var eq = l.indexOf("=");
+      return eq < 0 ? [l.trim(), ""] : [l.slice(0, eq).trim(), unquoted(l.slice(eq + 1).trim())];
+    });
+  }
+  function argText(pairs) {
+    return pairs.filter(function (p) { return p[1].trim(); }).map(function (p) {
+      var v = p[1];
+      return p[0] + "=" + (v === v.trim() && v.indexOf("\n") < 0 && unquoted(v) === v ? v : JSON.stringify(v));
+    }).join("\n");
+  }
+  // The text of a new tool step: a parameter whose example is a value offered here, or that has such a value's name, gets it.
+  function filled(params, offered) {
+    return argText(params.map(function (p) {
+      var name = only(p.example) || p.name;
+      return [p.name, offered.indexOf(name) >= 0 ? "{{" + name + "}}" : ""];
+    }));
+  }
+  // The name in a text that is one {{name}} and nothing else, or "".
+  function only(text) { return (/^\{\{\s*([\w-]+)\s*\}\}$/.exec(text) || [])[1] || ""; }
+
+  return { values: values, args: args, argText: argText, filled: filled, only: only, all: all, make: make, fits: fits, insert: insert, remove: remove, move: move, earlier: earlier, list: list };
 })();
 
 if (typeof module !== "undefined") module.exports = Flow;
@@ -76,9 +109,13 @@ else document.addEventListener("DOMContentLoaded", function () {
   // Kept when the browser goes back from a refusal, but not once the file on main is another version.
   var version = root.dataset.version || "", back = history.state && history.state.version === version;
   var flow = back ? history.state.flow : JSON.parse(root.dataset.flow || "[]");
-  var builtins = (root.dataset.uses || "requester input start end").split(" ");
+  var takes = JSON.parse(root.dataset.takes || "{}"), summary = root.querySelector(".summary pre");  // takes: {tool: its parameters}
+  var trigger = function () { return root.dataset.trigger || form.elements.trigger.value; };
+  var uses = function () { return (root.dataset.uses || (trigger() === "chat" ? "requester input start end" : "requester")).split(" "); };
   var here = null, moving = null, dragged = null, live = [];  // here: the chosen slot (none: the end)
   var LABEL = { tool: "Tool", agent: "Agent", approval: "Approval", if: "Condition" };
+  var MEANS = { requester: "Person who asked: their username", input: "Their message: all they typed in chat", start: "Start date: the first date in their message",
+    end: "End date: the second date in their message", approver: "Approver: username of who approved", issue: "Jira issue: the key of the new one" };
   var TEXT = { tool: "Arguments, name=value per line", agent: "Question to ask", approval: "Text to approve" };
 
   function h(tag, attrs) {
@@ -104,12 +141,13 @@ else document.addEventListener("DOMContentLoaded", function () {
     clearTimeout(timer);
     timer = setTimeout(function () {
       var mine = ++asked, boxes = board.querySelectorAll(".step-error");  // in reading order, like the answer
-      if (!flow.length) return;
-      fetch("/workflows/check", { method: "POST", redirect: "error", body: JSON.stringify({ trigger: root.dataset.trigger || form.elements.trigger.value, steps: flow }) })
+      if (!flow.length) { summary.textContent = "Nothing yet: add a part."; return; }
+      fetch("/workflows/check", { method: "POST", redirect: "error", body: JSON.stringify({ trigger: trigger(), steps: flow }) })
         .then(function (r) { return r.json(); })
         .catch(function () { return { error: "no answer from the portal; reload the page" }; })
         .then(function (r) {
           if (mine !== asked) return;
+          if (r.summary) summary.textContent = r.summary;
           unchecked.textContent = r.errors ? "" : "The steps can't be checked now: " + r.error + ".";
           boxes.forEach(function (box, i) {
             var text = (r.errors || [])[i] || "";
@@ -124,6 +162,7 @@ else document.addEventListener("DOMContentLoaded", function () {
     place = place || here || { path: [], at: flow.length };
     if (!Flow.fits(kind, place.path)) return say(LABEL[kind] + "s go in the main flow, not in a branch.");
     var step = Flow.make(flow, kind, target);
+    if (kind === "tool" && takes[target]) step.text = Flow.filled(takes[target], Flow.values(flow, place, uses()));
     here = here && { path: place.path, at: place.at + 1 };
     set(Flow.insert(flow, place, step), "Added " + (target || "a condition") + ".");
     var card = document.getElementById("step-" + step.id);
@@ -169,6 +208,62 @@ else document.addEventListener("DOMContentLoaded", function () {
     el.addEventListener("dragend", function () { dragged = null; root.classList.remove("dragging"); });
   }
 
+  // A list of the values a step at `place` can use, kept up to date; `first` is its option for none of them.
+  function picker(place, first, label) {
+    var el = h("select", { class: "values", "aria-label": label });
+    live.push(function () {
+      var now = el.value;
+      el.replaceChildren(h("option", { value: "" }, first));
+      Flow.values(flow, place, uses()).forEach(function (x) { el.append(h("option", { value: x }, MEANS[x] || "Result of step " + x)); });
+      el.value = now;
+      if (el.selectedIndex < 0) el.value = "";
+    });
+    return el;
+  }
+  // Puts the picked value into a text box, at the cursor.
+  function inserter(box, place, label) {
+    var el = picker(place, "Insert a value\u2026", "Insert a value into " + label);
+    el.addEventListener("change", function () {
+      if (!el.value) return;
+      box.setRangeText("{{" + el.value + "}}", box.selectionStart, box.selectionEnd, "end");
+      el.value = "";
+      box.dispatchEvent(new Event("input"));
+      box.focus();
+    });
+    return el;
+  }
+  // One field per parameter: a value picked from the list, or typed.
+  function fields(st, place) {
+    var params = takes[st.target], have = Flow.args(st.text), box = h("div", { class: "params" });
+    var known = params.map(function (p) { return p.name; });
+    var pairs = params.map(function (p) { return [p.name, (have.find(function (a) { return a[0] === p.name; }) || ["", ""])[1]]; })
+      .concat(have.filter(function (a) { return known.indexOf(a[0]) < 0; }));
+    if (!pairs.length) box.append(h("p", {}, h("small", {}, "This tool needs nothing.")));
+    pairs.forEach(function (pair, i) {
+      var p = params[i] || { about: "Not a parameter of this tool: clear it", example: "", optional: true };
+      var pick = picker(place, "Type it:", pair[0] + ": where the value comes from");
+      var typed = h("input", { maxlength: "500", "aria-label": pair[0], placeholder: Flow.only(p.example) ? "" : p.example ? "e.g. " + p.example : "" });
+      var set = function (v) { pair[1] = v; st.text = Flow.argText(pairs); save(); };
+      typed.value = pair[1];
+      pick.addEventListener("change", function () {
+        typed.value = pick.value ? "{{" + pick.value + "}}" : "";
+        set(typed.value);
+        if (!pick.value) typed.focus();
+      });
+      typed.addEventListener("input", function () { set(typed.value); });
+      live.push(function () {
+        pick.value = Flow.only(pair[1]);
+        if (pick.selectedIndex < 0) pick.value = "";
+        // A name typed by hand stays in its box until the person leaves it.
+        typed.hidden = !!pick.value && document.activeElement !== typed;
+      });
+      typed.addEventListener("blur", function () { typed.hidden = !!pick.value; });
+      box.append(h("div", { class: "param" }, h("div", {}, h("b", {}, pair[0]), p.optional ? " (optional)" : h("span", { class: "required" }, " (required)"),
+        h("small", {}, p.about)), h("div", {}, pick, typed)));
+    });
+    return box;
+  }
+
   function card(st, place) {
     var input = function (key, label, el) {
       el.value = st[key];
@@ -188,7 +283,7 @@ else document.addEventListener("DOMContentLoaded", function () {
         set(Flow.remove(flow, place), "Deleted " + st.id + ".");
       } }, "Delete"));
     var box = h("div", { class: "step " + st.kind, id: "step-" + st.id }, head, h("p", { class: "step-error", "aria-live": "polite" }));
-    var id = input("id", "Id", h("input", { maxlength: "40", pattern: "[a-z][a-z0-9_]*", required: true }));
+    var id = input("id", "Step name, for later steps to refer to", h("input", { maxlength: "40", pattern: "[a-z][a-z0-9_]*", required: true }));
     if (st.kind === "if") {
       var pick = h("select", { required: true });
       pick.addEventListener("change", function () { st.step = pick.value; save(); });
@@ -203,12 +298,12 @@ else document.addEventListener("DOMContentLoaded", function () {
       box.append(h("div", { class: "branches" }, branch(place.at, "then", st), branch(place.at, "else", st)));
       return box;
     }
-    var uses = h("small", {});
-    live.push(function () {
-      uses.textContent = "Can use " + builtins.concat(Flow.earlier(flow, place))
-        .map(function (x) { return "{{" + x + "}}"; }).join(" ") + (builtins.length > 2 ? ", and {{approver}} after an approval." : "");
-    });
-    box.append(id, input("text", TEXT[st.kind], h("textarea", { rows: "2", maxlength: "500", required: st.kind !== "tool" })), uses);
+    if (st.kind === "tool" && takes[st.target]) {
+      box.append(fields(st, place), id);
+      return box;
+    }
+    var text = h("textarea", { rows: "2", maxlength: "500", required: st.kind !== "tool" });
+    box.append(input("text", TEXT[st.kind], text), inserter(text, place, TEXT[st.kind]), id);
     return box;
   }
   function branch(at, name, st) {
@@ -239,7 +334,7 @@ else document.addEventListener("DOMContentLoaded", function () {
     var q = e.target.value.toLowerCase();
     root.querySelectorAll("[data-kind]").forEach(function (p) { p.hidden = p.textContent.toLowerCase().indexOf(q) < 0; });
   });
-  form.addEventListener("change", function (e) { if (e.target.name === "trigger") check(); });
+  form.addEventListener("change", function (e) { if (e.target.name === "trigger") save(); });
   form.addEventListener("submit", function (e) {
     if (!flow.length) { e.preventDefault(); say("Add at least one step."); said.scrollIntoView({ block: "center" }); }
     history.replaceState({ flow: flow, version: version }, "");
