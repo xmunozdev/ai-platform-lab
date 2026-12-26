@@ -88,6 +88,11 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a step
   that uses a later step's result, or an approval inside a branch, opens no PR; opening and saving an existing workflow
   gives an empty diff.
+- **16 Feedback loop** — the web chat's thumbs (stored by Open WebUI with the turn, kept 30 days) are
+  read with one command on the VM; a laptop command turns a thumbs-down into a golden-set case once the
+  owner writes the right answer and merges it by PR. No new pod. Like thumbs feedback in Copilot Studio.
+  *Verify:* a thumbs-down appears in the list and another user can't read it; a kept case runs from the
+  laptop and holds no name or chat; a rating older than 30 days is gone.
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
@@ -99,11 +104,6 @@ Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 G
   before ranking; answers cite the document.
   *Verify:* Marta's search finds a manager-only policy; Ana's same query does not; the answer
   names its source.
-- **16 Feedback loop** — a rating on any answer (web chat thumbs, `lab feedback` in OpenCode),
-  stored with the turn under the user's `sub` for 30 days; a laptop job turns low-rated turns
-  into golden-set candidates the owner accepts by PR; quality per agent next to cost in Grafana.
-  *Verify:* a thumbs-down in either touchpoint appears as a candidate; another user cannot read
-  it; an accepted candidate runs in the CI eval gate.
 - **17 Orchestrator and human hand-off** — model `contoso` routes a request to the right hosted
   agent by the user's roles and intent, passing the conversation; a tool marked
   `approval: required` in the catalog runs through 13b's approval step; the agent tells the user
