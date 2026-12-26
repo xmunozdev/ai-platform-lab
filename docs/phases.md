@@ -72,13 +72,13 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* the dashboard shows every lab pod's use and limit; the limits table in
   `docs/architecture.md` totals ≤ 5 GiB; `vm-smoke` stays green with no OOM kill for a week.
 - **13e Persistent state** — one small Postgres (own namespace, a database and login per service,
-  its own limits) holds runtime data: contoso-hr reads and writes it, and the workflow runner keeps
-  its run history there. `tenants/contoso/systems/fake-contoso` stays in Git as seed data, loaded by an idempotent
-  Job that fills only empty tables, on a new install and in e2e. Like a system of record behind
-  its API, with Git holding only the platform.
+  its own limits, a nightly copy) holds runtime data: contoso-hr keeps absences, employees and salary
+  bands there. `tenants/contoso/systems/fake-contoso` stays in Git as seed data, loaded by an idempotent
+  Job that fills only empty tables, on a new install and in e2e. The workflow runner's history stays on
+  its own volume. Like a system of record behind its API, with Git holding only the platform.
   *Verify:* a leave booked through a workflow survives a contoso-hr restart; a fresh install
-  serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login cannot read
-  the runner's database.
+  serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login can't change
+  salary bands or open another service's database; a deleted booking comes back from the nightly copy.
 - **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
   from catalog parts (tool, agent, approval, condition) into the flow's slots, branch on a step's result,
   open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
