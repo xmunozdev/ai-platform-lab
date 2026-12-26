@@ -1,0 +1,14 @@
+# Workflow hr-leave-demo (ADR 0042). Edit this file, then run `python3 platform/catalog/hosted.py`.
+description: request for leave
+trigger: chat
+maxSteps: 3
+steps:
+  - id: mine
+    tool: get_my_absences
+  - id: approval
+    approval:
+      role: manager
+      text: "Leave for {{requester}} from {{start}} to {{end}}"
+  - id: book
+    tool: book_absence
+    args: {employee: "{{requester}}", start: "{{start}}", end: "{{end}}", requester: "{{requester}}", approver: "{{approver}}"}
