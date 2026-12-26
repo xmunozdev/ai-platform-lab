@@ -25,7 +25,7 @@ Git-managed config). It changes nothing itself: its forms open PRs. Own namespac
   `mcp.py` writes into `mcp-gateway/manifests/` joins its fixture list; a new folder a generator reads joins `CATALOG_GLOBS` or `HOSTED_GLOBS`.
 - Forms edit exact lines: the budget's `# agents`, `# users` and `# user <name>` lines, a role's one-line `tools: […]`, an agent's one-line `groups: […]`. Reformatted, the form refuses.
 - `role="group"` and `--pico-color` inside a button restyle what they touch (Pico): look at a new page in both themes. The change forms' response streams with status 200 even
-  when refused: read the body (`id="opened"` or `id="refused"`). Never style the running step with `:last-child` (it matches only once the list closes).
+  when refused: read the body (`id="opened"` or `id="refused"`). Never style the running step with `:last-child` (it matches only once the list closes). `smoke.py` matches the pages' HTML: grep there for a cell you change.
 - After a gateway or collector upgrade, run the costs query (`app/server.py`) in Grafana Explore once: e2e only has a stand-in for Grafana Cloud's metric names.
 - The root FS is read-only: writing a file needs the `/tmp` emptyDir, else "GitHub request failed".
 - The VM's realm `lab-admin` isn't re-imported: a change to client `hub-portal` is made in the console too.

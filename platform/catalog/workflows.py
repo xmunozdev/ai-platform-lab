@@ -204,6 +204,9 @@ def check_step(file: str, st: Any, seen: list[str], tools: dict[str, Entry], age
         if st["tool"] in mcp.DECISIONS:
             fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
         t = tools[st["tool"]]
+        if t.get("agentOnly"):
+            fail(file, f"step {st['id']}: only hosted agents may call {st['tool']}"
+                       + ("" if timer else f": use an agent step that asks {' or '.join(t['agents'])}"))
         if not after and mcp.workflow_only(t):
             fail(file, f"step {st['id']}: {st['tool']} is called as the user, so it can't be a tool only a workflow calls"
                        + (" (afterApproval: after an approval step)" if mcp.after_approval(t) else ""))
@@ -216,6 +219,12 @@ def check_step(file: str, st: Any, seen: list[str], tools: dict[str, Entry], age
         args = st.get("args", {})
         if not isinstance(args, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in args.items()):
             fail(file, f"step {st['id']}: args must map names to text")
+        if "params" in t:
+            takes = {p["name"]: "optional" in p for p in t["params"]}
+            if unknown := sorted(set(args) - set(takes)):
+                fail(file, f"step {st['id']}: {st['tool']} takes no {', '.join(unknown)}: it takes {', '.join(takes) or 'nothing'}")
+            if missing := [n for n, optional in takes.items() if not optional and not args.get(n, "").strip()]:
+                fail(file, f"step {st['id']}: {st['tool']} needs {', '.join(missing)}")
         texts = list(args.values())
     elif kind == "agent":
         if timer:
