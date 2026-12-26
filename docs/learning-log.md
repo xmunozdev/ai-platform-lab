@@ -150,6 +150,15 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   Deployment to `Recreate`, so a pod with a volume claim rolls with no surge instead.
 - **Takeaway:** like Copilot Studio agent flows: approvals are an identity hand-off, not a flag.
 
+## Phase 13c — Platform roles (2026-12-26)
+- The IdP says who is in which group; Git says what a group may do. A new role is a reviewed PR and
+  never an IdP change, but a group's name becomes a contract between the two.
+- Coarse access (which tool) belongs at the gateway, row access (whose data) in the system of record:
+  only HR knows who reports to whom.
+- One role file decides many things, so an edit can widen access far from where it is made: evaluate the
+  generated rules for every role and tool, and keep the groups that may hold confidential tools in a test.
+- **Takeaway:** like Entra groups mapped to app roles: group membership in the IdP, permissions in code.
+
 ## Phase 13g — Public demo (2026-12-25)
 - The demo runs the real rules: contoso-hr's own filter over the fake data and the catalog's roles
   give each person's answer, so a role change makes the page stale and the check red.
