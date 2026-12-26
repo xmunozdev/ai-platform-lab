@@ -65,9 +65,9 @@ flux/              guarded: kustomization.yaml + sync.yaml (one Kustomization na
 
 ## Rules
 
-- **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability`, `portal` (+ `cert-manager`,
+- **Namespaces:** `platform`, `identity`, `tools`, `agents`, `observability`, `portal`, `data` (+ `cert-manager`,
   `flux-system`, `lab-smoke` for their owners only).
-  A new namespace: `infra/k3s` (Namespace, quota, default-deny), `scripts/policy.py`, and the
+  A new namespace: `infra/k3s` (Namespace, quota, default-deny, `install.sh`, `smoke.py`), `scripts/policy.py`, `docs/flows.yaml` (DNS), `INSPECT_NS` in `deploy/verify.sh`, and the
   namespace lists it must be in (`grep -rn 'metadata.name, operator: In'`: Keycloak's ingress, agentgateway's
   discovery, else its routes never resolve).
 - **Resources:** requests + limits on every container; fit the namespace quota (`infra/k3s`),

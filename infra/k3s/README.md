@@ -1,13 +1,13 @@
 # infra/k3s: cluster baseline
 
 Landing-zone guardrails every lab namespace inherits (ADR 0011): `platform`, `identity`,
-`tools`, `agents`, `observability`, `portal`, `cert-manager`, `flux-system`, plus `lab-smoke`. k3s itself
+`tools`, `agents`, `observability`, `portal`, `data`, `cert-manager`, `flux-system`, plus `lab-smoke`. k3s itself
 is installed by `deploy/bootstrap-vm.sh`.
 
 Each namespace gets:
 - **Pod Security** `baseline` enforced, `restricted` warn/audit.
 - **LimitRange** `container-defaults`: 50m/64Mi requests, 500m/256Mi limits, max 2Gi.
-- **ResourceQuota** `memory` (`manifests/<ns>.yaml`; requests = limits, 20 pods). Ceilings,
+- **ResourceQuota** `memory` (`manifests/<ns>.yaml`; requests = limits, up to 20 pods). Ceilings,
   not reservations. Raise it in the PR that grows the component.
 - **NetworkPolicies** `default-deny` + `allow-dns`. Components ship their own allows.
 
