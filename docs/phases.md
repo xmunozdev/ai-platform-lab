@@ -92,12 +92,7 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
 Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 GB today, under the
-1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): 13d makes room before 13e, 14 and 15 add pods.
-- **14 Memory** — `memory` MCP server (`remember`, `recall`, `forget_me`) on 13e's Postgres (its
-  own database), rows keyed by the token's `sub`, written and read only as the user through
-  `/mcp`; entries expire; hosted agents load the user's memories at the start of a chat.
-  *Verify:* a preference Marta states is recalled in a new chat from OpenCode and the web chat;
-  Ana recalls nothing of Marta's; after `forget_me`, Marta recalls nothing.
+1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): 13d makes room before 13e and 15 add pods.
 - **15 Retrieval** — `contoso-docs` MCP server: fake documents in `tenants/contoso/systems/fake-contoso/docs` with
   allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
   `embed`, pgvector in 13e's Postgres (its own database). Search filters by the caller's roles
