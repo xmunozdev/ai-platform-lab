@@ -1,0 +1,27 @@
+# Namespace data: databases of the lab's own services, apart from the pods that use them, so a pod
+# reaches one only through a NetworkPolicy that names it. Pod Security labels, container defaults, memory
+# quota (ADR 0011): one small Postgres, its Jobs and one defaulted pod (256Mi) fit.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: container-defaults, namespace: data}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {cpu: 500m, memory: 256Mi}
+      max: {memory: 2Gi}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: memory, namespace: data}
+spec:
+  hard: {requests.memory: 768Mi, limits.memory: 768Mi, pods: "8"}

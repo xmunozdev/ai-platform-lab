@@ -65,8 +65,8 @@ flows:
   kube-system/*:
     '*': [any-ip]
   kube-system/kube-dns:
-    53: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
-    53/UDP: [agents/*, cert-manager/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
+    53: [agents/*, cert-manager/*, data/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
+    53/UDP: [agents/*, cert-manager/*, data/*, flux-system/*, identity/*, observability/*, platform/*, portal/*, tools/*]
   kube-system/svclb-public-gateway:
     80: [cert-manager/cert-manager]
   lab-smoke/*:
