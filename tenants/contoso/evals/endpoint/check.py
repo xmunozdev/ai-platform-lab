@@ -54,13 +54,14 @@ def saas_params():
 
 
 def params_off(listed, known):
-    """How the catalog's parameters differ from the servers' own tools/list: one text per tool that does."""
+    """How the catalog's parameters differ from the servers' own tools/list: one text per tool that does. The catalog may
+    require one the server doesn't (getConfluenceContent takes an id or an address: a call with neither is no use)."""
     for t in listed:
         schema, mine = t.get("inputSchema") or {}, known.get(t["name"])
         if mine is None:
             continue
         has, needs = set(schema.get("properties") or {}), set(schema.get("required") or [])
-        if set(mine) - has or needs - {n for n, optional in mine.items() if not optional} or {n for n, optional in mine.items() if not optional} - needs:
+        if set(mine) - has or needs - {n for n, optional in mine.items() if not optional}:
             yield f"{t['name']} takes {', '.join(sorted(has)) or 'nothing'} (required: {', '.join(sorted(needs)) or 'none'})"
 
 

@@ -36,4 +36,4 @@ tools:
     access: read
     flow: [private]
     params:
-      - {name: pageId, about: "The page's id: the number in its address", example: "123456"}
+      - {name: contentId, about: "The page's id: the number in its address", example: "655401"}

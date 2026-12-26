@@ -31,7 +31,7 @@ def jwt(claims):
 class Stub(http.server.BaseHTTPRequestHandler):
     """Realm token endpoint and eval endpoint: models, MCP tools/list and tools/call by caller."""
     lists = {"eval-ci-employee": EMPLOYEE, "eval-ci-hr": HR}
-    takes = {"searchJiraIssuesUsingJql": ["jql", "fields"], "searchConfluence": ["cql"], "web_search": ["renamed"]}  # the first is required
+    takes = {"searchJiraIssuesUsingJql": ["jql", "fields"], "searchConfluence": ["cql"], "web_search": ["renamed"]}  # the first is required by the server
     failing = set()  # tool names whose call returns isError
 
     def reply(self, code, body, sse=False):

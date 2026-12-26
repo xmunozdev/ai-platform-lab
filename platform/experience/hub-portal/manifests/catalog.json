@@ -168,8 +168,8 @@
      "params": [
       {
        "about": "The page's id: the number in its address",
-       "example": "123456",
-       "name": "pageId"
+       "example": "655401",
+       "name": "contentId"
       }
      ],
      "roles": [
