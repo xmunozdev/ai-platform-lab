@@ -1,6 +1,44 @@
 {
   "_generated": "by platform/catalog/workflows.py from tenants/contoso/workflows/: edit those, then run platform/catalog/hosted.py",
   "workflows": {
+    "workflow-hr-leave-demo": {
+      "name": "hr-leave-demo",
+      "description": "request for leave",
+      "groups": [
+        "employee"
+      ],
+      "maxSteps": 3,
+      "steps": [
+        {
+          "id": "mine",
+          "tool": "get_my_absences"
+        },
+        {
+          "id": "approval",
+          "approval": {
+            "role": "manager",
+            "text": "Leave for {{requester}} from {{start}} to {{end}}"
+          }
+        },
+        {
+          "id": "book",
+          "tool": "book_absence",
+          "args": {
+            "employee": "{{requester}}",
+            "start": "{{start}}",
+            "end": "{{end}}",
+            "requester": "{{requester}}",
+            "approver": "{{approver}}"
+          }
+        }
+      ],
+      "reads": {
+        "mine": [
+          "private"
+        ],
+        "book": []
+      }
+    },
     "workflow-jira-digest": {
       "name": "jira-digest",
       "description": "Nightly digest of the Jira issues updated in the last day",
