@@ -43,6 +43,7 @@ from starlette.templating import Jinja2Templates
 import yaml
 
 import changes
+import describe
 import explain
 
 HERE = pathlib.Path(__file__).parent
@@ -309,9 +310,9 @@ class Snapshot:
             list(pool.map(self.read, want))
 
 
-def open_pr(snap, files, title, what, user, slug, say=lambda step: None):
+def open_pr(snap, files, title, what, user, slug, say=lambda step: None, why=""):
     """One commit on main's head changing exactly `files`, on a new portal/ branch, and its PR.
-    The PR body names the portal user. Returns the PR number."""
+    The PR body names the portal user, and says `why` the owner must approve it if they must. Returns the PR number."""
     slug = re.sub(r"[^A-Za-z0-9-]+", "-", slug).strip("-")
     branch = f"portal/{slug}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{secrets.token_hex(2)}"
     if not slug or not branch.startswith("portal/"):  # the only ref the write token may create
@@ -322,12 +323,12 @@ def open_pr(snap, files, title, what, user, slug, say=lambda step: None):
         {"path": p, "mode": snap.blobs.get(p, ("", "100644"))[1], "type": "blob", "content": text}
         for p, text in sorted(files.items())]})
     commit = gh_request(f"/repos/{REPO}/git/commits", t, "POST", {
-        "message": f"{title}\n\n{what}\n\nPortal-User: {user}", "tree": tree["sha"], "parents": [snap.commit]})
+        "message": f"{title}\n\n{what.splitlines()[0]}\n\nPortal-User: {user}", "tree": tree["sha"], "parents": [snap.commit]})
     say(f"Creating branch {branch}")
     gh_request(f"/repos/{REPO}/git/refs", t, "POST", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
     say("Opening the pull request")
-    pr = gh_request(f"/repos/{REPO}/pulls", t, "POST", {"title": title, "head": branch, "base": "main", "body":
-                    f"{what}\n\nOpened by the hub portal (ADR 0029).\n\nPortal-User: {user}"})
+    pr = gh_request(f"/repos/{REPO}/pulls", t, "POST", {"title": title, "head": branch, "base": "main",
+                                                             "body": describe.pr_body(what, files, why, user)})
     return pr["number"]
 
 
@@ -915,8 +916,8 @@ def change_steps(request, conf, title, make, slug, warm, user):
             if warm:
                 snap.warm(warm, say)
             say("Checking the request and generating the files")
-            what, files = make(snap)
-            n = open_pr(snap, files, title(what), what, user, slug, say)
+            what, files, *why = make(snap)
+            n = open_pr(snap, files, title(what), what, user, slug, say, *why)
             events.put(("done", {"error": "", "pr": n, "files": sorted(files)}))
         except changes.Refused as e:
             events.put(("failed", {"error": f"Refused: {e}. No PR was opened.", "pr": None}))
@@ -942,7 +943,7 @@ def change_steps(request, conf, title, make, slug, warm, user):
 
 
 def change(request, title, make, slug, warm=()):
-    """Run a change form: make(snapshot) -> (what, {path: text}), then open its PR. Its page streams the
+    """Run a change form: make(snapshot) -> (what, {path: text}[, why it needs the owner]), then open its PR. Its page streams the
     steps, then says the PR or why not (invalid input: no PR; GitHub failing: the status). `warm`: globs of
     the files make() reads, fetched in parallel first."""
     if not same_origin(request):
@@ -984,7 +985,8 @@ async def role_post(request):
     tool, role = request.path_params["tool"], (await form(request)).get("role", "").strip()
 
     def make(snap):
-        return f"Role {role} may call tool {tool}.", changes.role_change(snap.read, snap.blobs, tool, role)
+        files = changes.role_change(snap.read, snap.blobs, tool, role)
+        return f"Role {role} may call tool {tool}.", files, f"everyone with role {role} may then call `{tool}`"
     return change(request, lambda what: f"feat(catalog): role {role} on tool {tool}", make, f"tool-role-{tool}", changes.CATALOG_GLOBS + changes.LANDING_GLOBS)
 
 
@@ -1013,7 +1015,8 @@ async def agent_post(request):
         files = changes.agent_change(snap.read, snap.blobs, name, one("purpose"), one("model"), one("role"),
                                      f.get("skills", []), f.get("tools", []), f.get("agents", []), one("cap"))
         return (f"New hosted agent {name}: {' '.join(one('purpose').split())} Model {one('model')}, role {one('role')}, "
-                f"at most {one('cap')} tool calls.\n\nIt adds a Keycloak client (realm contoso): the owner approves it."), files
+                f"at most {one('cap')} tool calls."), files, (
+                    f"people with role {one('role')} may then use the agent, and it gets its own Keycloak client (realm contoso)")
     return change(request, lambda what: f"feat(catalog): hosted agent {name}", make, f"agent-{name}", changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
 
@@ -1068,10 +1071,16 @@ async def workflow_edit_post(request):
     rows = canvas_steps(f)
 
     def make(snap):
-        return f"Steps of workflow {name}, edited on the canvas.", changes.workflow_edit(
-            snap.read, snap.blobs, name, f.get("version", ""), rows, f.get("max_steps", ""))
+        files = changes.workflow_edit(snap.read, snap.blobs, name, f.get("version", ""), rows, f.get("max_steps", ""))
+        return f"Steps of workflow {name}, edited on the canvas.\n\n{workflow_words(snap, name, files)}", files
     return change(request, lambda what: f"feat(workflows): change the steps of {name}", make, f"workflow-{name}",
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
+
+
+def workflow_words(snap, name, files):
+    """The workflow in `files`, in plain words."""
+    now = lambda path: changes.mcp.read_yaml(files[path] if path in files else snap.read(path))
+    return describe.workflow(name, now(changes.workflow_path(name)), now(changes.mcp.ROLES)["roles"])
 
 
 def canvas_steps(form):
@@ -1130,7 +1139,8 @@ async def workflow_post(request):
 
     def make(snap):
         files = changes.workflow_change(snap.read, snap.blobs, name, one("description"), trigger, one("role"), rows, one("max_steps"))
-        return f"New workflow {name}: {' '.join(one('description').split())} Trigger {trigger}, {len(rows)} step(s).", files
+        return (f"New workflow {name}: {' '.join(one('description').split())}\n\n{workflow_words(snap, name, files)}", files,
+                f"everyone with role {one('role')} may then run this workflow")
     return change(request, lambda what: f"feat(workflows): workflow {name}", make, f"workflow-{name}",
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS)
 
@@ -1160,8 +1170,9 @@ async def role_new_post(request):
 
     def make(snap):
         files = changes.role_new_change(snap.read, snap.blobs, name, groups, tools, agents, workflows)
-        return (f"New platform role {name}: groups {', '.join(groups)}; grants {len(tools)} tool(s), "
-                f"{len(agents)} agent(s), {len(workflows)} workflow(s)."), files
+        gets = [f"{what}: {', '.join(f'`{x}`' for x in xs)}" for what, xs in (("tools", tools), ("agents", agents), ("workflows", workflows)) if xs]
+        return (f"New platform role {name} for groups {', '.join(groups)}.\n\n**It grants** {'; '.join(gets) or 'nothing yet'}.", files,
+                f"everyone in {', '.join(groups)} may then use what it grants")
     return change(request, lambda what: f"feat(catalog): platform role {name}", make, f"role-{name}",
                   changes.CATALOG_GLOBS + changes.HOSTED_GLOBS + changes.LANDING_GLOBS)
 

@@ -371,16 +371,17 @@ LEAVE = [{"id": "approval", "kind": "approval", "target": "manager", "text": "Le
           "then": [{"id": "team", "kind": "tool", "target": "get_team_absences", "text": ""}]}]
 flow_post = lambda name, steps: post("/workflows", urllib.parse.urlencode({
     "name": name, "description": "Leave once a manager approves", "trigger": "chat", "role": "employee", "steps": json.dumps(steps)}))
-r = flow_post("hr-leave-demo", LEAVE)
+r = flow_post("smoke-leave", LEAVE)
 new = writes()[before:]
 trees = [{e["path"]: e.get("content", "") for e in b["tree"]} for u, b in new if u == "trees"]
 flow_pr = (r is not None and r.st == 200 and 'id="opened"' in r.body and len(trees) == 1
-           and {"tenants/contoso/workflows/hr-leave-demo.yaml", "platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
+           and {"tenants/contoso/workflows/smoke-leave.yaml", "platform/agent-runtime/hosted-agents/manifests/workflows/catalog.json"} <= set(trees[0])
            and not any(p.startswith("platform/identity/keycloak/") for p in trees[0])
-           and all(x in trees[0].get("tenants/contoso/workflows/hr-leave-demo.yaml", "")
+           and all(x in trees[0].get("tenants/contoso/workflows/smoke-leave.yaml", "")
                    for x in ("approval:\n      role: manager", "then:\n      - id: team"))
-           and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-hr-leave-demo-"))
-s.check("a workflow with an approval and a condition, posted as the canvas does, opens one portal/ PR with its file and the runner's files, no Keycloak client (it runs as the approver)",
+           and [b["head"] for u, b in new if u == "pulls"][0].startswith("portal/workflow-smoke-leave-")
+           and "as the manager who approved" in [b["body"] for u, b in new if u == "pulls"][0])
+s.check("a workflow with an approval and a condition, posted as the canvas does, opens one portal/ PR that says its steps in words, with its file and the runner's files, no Keycloak client (it runs as the approver)",
         flow_pr, f"{r.brief() if r else 'no session'}; files {[sorted(t) for t in trees]}")
 before = len(writes())
 bad = {"unknown tool": [{"id": "peek", "kind": "tool", "target": "get_salary_moon", "text": ""}],
@@ -388,7 +389,7 @@ bad = {"unknown tool": [{"id": "peek", "kind": "tool", "target": "get_salary_moo
 replies = {why: flow_post("hr-leave-bad", steps) for why, steps in bad.items()}
 s.denial("a workflow with an unknown tool, or with an approval inside a branch, is refused with its reason and opens no PR", control=flow_pr,
          blocked=all(r is not None and r.st == 200 and 'id="refused"' in r.body and why in r.body for why, r in replies.items()) and not writes()[before:],
-         why=str({why: r.brief() if r else "no session" for why, r in replies.items()}), control_why="building hr-leave-demo opened no PR")
+         why=str({why: r.brief() if r else "no session" for why, r in replies.items()}), control_why="building smoke-leave opened no PR")
 # The canvas over a workflow on main: change one step's text, then save the same from an outdated copy.
 FLOW = "tenants/contoso/workflows/team-absences.yaml"
 flow_text = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", FLOW)).read()
