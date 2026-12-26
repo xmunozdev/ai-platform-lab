@@ -405,6 +405,16 @@ if python3 scripts/lib/crd_schemas.py "$crd/out" <"$crd/in/crd.yaml" >/dev/null 
 else fail "crd_schemas: a valid resource passes (int-or-string, nullable, oneOf branch)" "$(widget '{size: 3, note: null}' | kc)"; fi
 widget '{size: 3, colour: red}' | kc >/dev/null && fail "crd_schemas: an unknown field fails (strict, like the catalog)" ||
   pass "crd_schemas: an unknown field fails (strict, like the catalog)"
+# A schema kept from an earlier download (check.sh's -cache) still judges, without the network.
+mkdir -p "$crd/kept"
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$crd/out" >"$crd/http.log" 2>&1 & http=$!
+for _ in $(seq 50); do port="$(sed -n 's/.*port \([0-9]*\).*/\1/p' "$crd/http.log")"; [[ -n "$port" ]] && break; sleep 0.1; done
+kept() { NO_PROXY=127.0.0.1 kubeconform -strict -cache "$crd/kept" -schema-location "http://127.0.0.1:$port/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" 2>&1; }
+widget '{size: 3}' | kept >/dev/null; first=$?
+kill "$http"; wait "$http" 2>/dev/null
+if ((first == 0)) && widget '{size: 3}' | kept >/dev/null && ! widget '{size: 3, colour: red}' | kept >/dev/null; then
+  pass "a kept schema passes a valid resource and fails an unknown field, offline"
+else fail "a kept schema passes a valid resource and fails an unknown field, offline" "$(widget '{size: 3}' | kept)"; fi
 
 # --- platform/experience/hub-portal: field-docs.json is what the pinned kagent CRDs say ---
 if fd="$(scripts/render.sh platform/agent-runtime/kagent-crds vm 2>/dev/null |
