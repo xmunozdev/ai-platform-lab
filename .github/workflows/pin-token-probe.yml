@@ -1,0 +1,19 @@
+# Throwaway: never merged. Shows what a workflow outside main gets of PIN_TOKEN; prints true/false, never a value.
+name: Pin token probe
+on: [pull_request]
+permissions: {}
+jobs:
+  without-environment:
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          PIN: ${{ secrets.PIN_TOKEN != '' }}
+          CONTROL: ${{ secrets.EVAL_HR_SECRET != '' }}
+        run: echo "PIN_TOKEN set=$PIN, control secret set=$CONTROL"
+  with-environment-pin:
+    runs-on: ubuntu-24.04
+    environment: pin
+    steps:
+      - env:
+          PIN: ${{ secrets.PIN_TOKEN != '' }}
+        run: echo "the job ran, PIN_TOKEN set=$PIN"
