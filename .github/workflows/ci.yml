@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A new PR starts with the caches main saved, and Automerge's merges start no `push` run: this one saves them.
+  schedule:
+    - cron: "41 2 * * *" # UTC
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -53,6 +56,12 @@ jobs:
             ~/.cache/ai-platform-lab
             ~/.cache/puppeteer
           key: check-${{ hashFiles('scripts/check.sh', 'scripts/lib/unit_tests.py', '**/requirements.txt') }}
+      # Apart from the cache above, so a changed lock or check.sh doesn't download every schema again.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ai-platform-lab/schemas
+          key: schemas-${{ hashFiles('scripts/check.sh') }}
+          restore-keys: schemas-
       - name: Install pinned tools
         run: |
           ./scripts/install-tools.sh
