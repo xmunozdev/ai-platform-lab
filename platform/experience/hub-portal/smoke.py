@@ -67,7 +67,7 @@ s.check("a lab-admin user logs in (password + TOTP) and sees the catalog's hoste
 roles = json.loads(subprocess.run([sys.executable, os.path.join(ROOT, "platform", "catalog", "mcp.py"), "--roles"],
                                   capture_output=True, text=True).stdout or "{}")
 mcp = br.get("user", f"https://{HUB}/mcp") if step == "home" else None
-absent = [t for t, r in roles.items() if mcp is None or f"<td><code>{t}</code></td><td>{', '.join(r)}</td>" not in mcp.body]
+absent = [t for t, r in roles.items() if mcp is None or not re.search(rf"<td><code>{t}</code>(<br><small>[^<]*</small>)?</td><td>{', '.join(r)}</td>", mcp.body)]
 s.check("the MCP page lists every catalog tool with the roles allowed to call it", roles and not absent,
         f"missing {absent[:5]}" if mcp else "no session")
 
@@ -76,7 +76,7 @@ with open(os.path.join(ROOT, "platform", "catalog", "schema.yaml")) as f:
     after_doc = re.escape(re.search(r"^  tools\.afterApproval: (.*)$", f.read(), re.M)[1])
 hr = br.get("user", f"https://{HUB}/mcp/contoso-hr/source") if step == "home" else None
 shown = (hr is not None and hr.st == 200 and "<code>tenants/contoso/systems/contoso-hr/mcp-server.yaml</code>" in hr.body
-         and re.search(r"afterApproval: true.*?<td>[^<]*afterApproval: " + after_doc, html.unescape(hr.body), re.S) is not None)
+         and re.search(r"afterApproval: true[^<]*</code></pre></td><td>(?:[^<]*afterApproval: )?" + after_doc, html.unescape(hr.body), re.S) is not None)
 s.check("contoso-hr's catalog file shows from main with each line explained: a tool's afterApproval flag with its description",
         shown, hr.brief() if hr else "no session")
 jd = br.get("user", f"https://{HUB}/agents/jira-digest/source") if step == "home" else None
