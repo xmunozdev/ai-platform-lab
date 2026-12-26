@@ -40,20 +40,24 @@ else cat /tmp/lab-selftests.log; fail "self-tests"; fi
 step "unit tests (every test_*.py; an app's in a venv with its requirements.txt)"
 python3 scripts/lib/unit_tests.py || fail "unit tests (scripts/lib/unit_tests.py)"
 
-# Schemas: Kubernetes built-ins, then the CRDs of our pinned charts (scripts/lib/crd_schemas.py),
-# then the community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it
-# can lag a pin: it rejected agentgateway v1.7.0's MCP guardrails.expression.
+# Schemas: the CRDs of our pinned charts (scripts/lib/crd_schemas.py), then Kubernetes built-ins, then the
+# community catalog for CRDs we don't install ourselves. The catalog tracks `main`, so it can lag a pin: it
+# rejected agentgateway v1.7.0's MCP guardrails.expression. Downloads are kept in $schema_cache, since GitHub refuses
+# a run that fetches each one per component; CI saves it when its cache key changes (ci.yml). "unexpected EOF" is a
+# cut-off download: delete the folder. A "not found" is never kept, so ours come first, and CRDs themselves, which
+# have no schema, are skipped.
 crd_schemas="$(mktemp -d)"; trap 'rm -rf "$crd_schemas"' EXIT
 inventory="$crd_schemas/inventory" # `component Kind namespace name` per vm object
 renders="$crd_schemas/renders"; mkdir -p "$renders" # vm render per component, for doc_tables.py and flow_matrix.py
 step "CRD schemas from pinned charts"
-scripts/render.sh platform/ai-gateway/agentgateway-crds vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
-  fail "CRD schemas from platform/ai-gateway/agentgateway-crds"
-scripts/render.sh platform/delivery/flux vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" ||
-  fail "CRD schemas from platform/delivery/flux"
-kubeconform_args=(-strict -summary -ignore-missing-schemas
-  -schema-location default
+for c in platform/ai-gateway/agentgateway-crds platform/agent-runtime/kagent-crds platform/edge/cert-manager platform/delivery/flux; do
+  scripts/render.sh "$c" vm 2>/dev/null | python3 scripts/lib/crd_schemas.py "$crd_schemas" || fail "CRD schemas from $c"
+done
+schema_cache="${XDG_CACHE_HOME:-$HOME/.cache}/ai-platform-lab/schemas"; mkdir -p "$schema_cache"
+kubeconform_pinned=(-strict -summary -cache "$schema_cache" -skip CustomResourceDefinition
   -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+  -schema-location default)
+kubeconform_args=("${kubeconform_pinned[@]}" -ignore-missing-schemas
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
 
 step "component folder names are unique (Flux names a Kustomization after the folder)"
@@ -99,9 +103,7 @@ step "clusters/vm (Flux root)"
 if rendered="$(kubectl kustomize clusters/vm 2>&1)"; then
   python3 scripts/policy.py --env vm --exemptions platform/delivery/flux/policy-exemptions <<<"$rendered" ||
     fail "clusters/vm: policy"  # the root renders Flux itself
-  kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
-    -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
-    fail "clusters/vm: kubeconform"
+  kubeconform "${kubeconform_pinned[@]}" <<<"$rendered" || fail "clusters/vm: kubeconform"
 else echo "$rendered" | tail -20; fail "clusters/vm: kustomize build"; fi
 kubectl kustomize clusters/vm/components >/dev/null || fail "clusters/vm/components: kustomize build"
 
@@ -122,9 +124,7 @@ for c in $(list_components); do
   for p in flux flux/e2e flux/release; do
     [[ -f "$c/$p/kustomization.yaml" ]] || continue
     if rendered="$(kubectl kustomize --load-restrictor LoadRestrictionsNone "$c/$p" 2>&1)"; then
-      kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default \
-        -schema-location "$crd_schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" <<<"$rendered" ||
-        fail "$c/$p: kubeconform"
+      kubeconform "${kubeconform_pinned[@]}" <<<"$rendered" || fail "$c/$p: kubeconform"
     else echo "$rendered" | tail -5; fail "$c/$p: kustomize build"; fi
   done
 done
