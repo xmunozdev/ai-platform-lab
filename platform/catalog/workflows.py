@@ -144,6 +144,16 @@ def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
             fail(file, "maxSteps must be 1-20")
         check_steps(file, w["steps"], start(w), tools, agents, realm_groups, RUNNER_ROLE, top=True)
         out[name] = {**w, "groups": groups}
+    for t in (t for t in tools.values() if "starts" in t):
+        w = chat(out).get(t["starts"])
+        if not w or "approval" not in w["steps"][0] or {p["name"] for p in t["params"]} - {"input", "start", "end"}:
+            raise mcp.CatalogError(f"tool {t['name']}: starts must name a chat workflow whose first step is an approval, and its params are input, start or end")
+        if "tool" in w:
+            raise mcp.CatalogError(f"tool {t['name']}: workflow {t['starts']} has a tool that starts it already")
+        needs = {x for x in ("start", "end") if "{{" + x + "}}" in json.dumps(w["steps"])}
+        if needs - {p["name"] for p in t["params"] if not p.get("optional")}:
+            raise mcp.CatalogError(f"tool {t['name']}: workflow {t['starts']} uses {', '.join(sorted(needs))}: each is a param, not optional")
+        w["tool"] = {k: t[k] for k in ("name", "about", "params")}
     stray = sorted({x for r in platform.values() for x in r["workflows"]} - set(out))
     if stray:
         fail("roles.yaml", f"workflows: {', '.join(stray)} is no workflow file")
@@ -206,6 +216,8 @@ def check_step(file: str, st: Any, seen: list[str], tools: dict[str, Entry], age
             fail(file, f"step {st['id']}: unknown tool {st['tool']!r}: not in the MCP catalog")
         if st["tool"] in mcp.DECISIONS:
             fail(file, f"step {st['id']}: {st['tool']} decides a run: only a person calls it")
+        if "starts" in tools[st["tool"]]:
+            fail(file, f"step {st['id']}: {st['tool']} starts a workflow itself: only an agent or a person calls it")
         t = tools[st["tool"]]
         if t.get("agentOnly"):
             fail(file, f"step {st['id']}: only hosted agents may call {st['tool']}"
@@ -283,7 +295,7 @@ def reads(steps: list[Entry], root: pathlib.Path) -> dict[str, list[str]]:
 def runtime(loaded: dict[str, Entry], root: pathlib.Path = ROOT) -> str:
     """What the runner reads: each workflow under its model name."""
     return json.dumps({"_generated": "by platform/catalog/workflows.py from tenants/contoso/workflows/: edit those, then run platform/catalog/hosted.py",
-                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "groups", "maxSteps", "steps") if k in w},
+                       "workflows": {PREFIX + n: {"name": n, **{k: w[k] for k in ("description", "groups", "maxSteps", "steps", "tool") if k in w},
                                                 "reads": reads(w["steps"], root),
                                                 **({"schedule": w["trigger"]["schedule"]} if scheduled(w) and not webhook(w) else {}),
                                                 **({"webhook": webhook(w)} if webhook(w) else {})}
@@ -352,7 +364,7 @@ def outputs(root: pathlib.Path = ROOT) -> dict[str, str]:
 # service-account token, audience {hosted.ISSUER}: no Secret) for their aud lab-gateway
 # token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
 # approval step the steps run as the approver, and a timer runs as the runner's own client (role {RUNNER_ROLE}); parked
-# runs are kept on a claim. The same pod serves the `workflows` MCP server (list_pending_approvals, approve, reject) behind lab-gateway's /mcp.
+# runs are kept on a claim. The same pod serves the `workflows` MCP server (list_pending_approvals, approve, reject, my_runs, and the tools with `starts`) behind lab-gateway's /mcp.
 """
     names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
     hooks = sorted(n for n, w in loaded.items() if webhook(w))

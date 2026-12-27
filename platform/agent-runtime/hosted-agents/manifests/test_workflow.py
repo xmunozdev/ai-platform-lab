@@ -218,6 +218,54 @@ class Approval(unittest.TestCase):
         self.assertIn(workflow.NEEDS_DATES, text)
         self.assertEqual([r["status"] for r in self.store.runs.values()], ["failed"])  # kept, but nobody can decide on it
 
+    def request(self, args, who=None):
+        wf = {"workflow-leave": {**LEAVE["workflow-leave"], "tool": {"name": "request_leave", "about": "Asks for leave", "params": [
+            {"name": "start", "about": "First day"}, {"name": "end", "about": "Last day"}]}}}
+        msg = {"id": 1, "method": "tools/call", "params": {"name": "request_leave", "arguments": args}}
+        r = workflow.mcp_reply(wf, self.store, who or self.who(["employee"], "s-marta", "marta"), msg, self.fake)["result"]
+        return wf, r["content"][0]["text"], r["isError"]
+
+    def test_a_tool_call_parks_the_callers_own_request_and_the_approval_books_it(self):
+        dates = {"start": "2099-01-05", "end": "2099-01-09"}
+        wf, text, err = self.request(dates)
+        rid = next(iter(self.store.runs))
+        self.assertEqual((err, self.fake.mcp_calls, self.fake.forms), (False, [], []))
+        self.assertIn(f"Waiting for approval (run {rid}): Leave for marta from 2099-01-05 to 2099-01-09.", text)
+        self.assertIn(rid, self.request(dates)[1])  # asked twice: the same request
+        self.assertEqual(len(self.store.runs), 1)
+        self.fake.roles, self.fake.sub, self.fake.name = ("manager",), "s-luis", "luis"
+        workflow.decide(wf, self.store, self.who(["manager"], "s-luis", "luis"), "approve", {"id": rid}, self.fake)
+        self.assertEqual(self.fake.mcp_calls[0][2], {"employee": "marta", **dates, "requester": "marta", "approver": "luis"})
+        self.assertNotIn(rid, self.request(dates)[1])  # decided: a new one
+        self.assertEqual(len(self.store.runs), 2)
+
+    def test_a_tool_call_naming_someone_else_or_with_bad_dates_starts_nothing(self):
+        good = {"start": "2099-01-05", "end": "2099-01-09"}
+        for args, why in (({**good, "employee": "jordi"}, "for the person asking"), ({**good, "requester": "jordi"}, "for the person asking"),
+                          ({"start": "2099-01-05"}, "for the person asking"), (["x"], "for the person asking"), ({**good, "end": 5}, "for the person asking"),
+                          ({**good, "start": "2099-02-30"}, "real day"), ({**good, "start": "5 January"}, "real day"),
+                          ({"start": "2099-01-09", "end": "2099-01-05"}, "end is before start"),
+                          ({"start": "2020-01-01", "end": "2099-01-05"}, "in the past: today is")):
+            _, text, err = self.request(args)
+            self.assertTrue(err and why in text, (args, text))
+        for who in (self.who(["finance"], "s-x", "x"), self.who(["employee"], "", "nobody")):
+            self.assertEqual(self.request(good, who)[1:], (workflow.NOT_AVAILABLE, True))
+        self.assertEqual(self.store.runs, {})
+
+    def test_one_person_has_at_most_ten_requests_waiting(self):
+        ask = lambda n, who=None: self.request({"start": "2099-01-05", "end": f"2099-02-{n:02}"}, who)[1:]
+        self.assertFalse(any(ask(n)[1] for n in range(1, workflow.MAX_WAITING + 1)))
+        text, err = ask(28)
+        self.assertTrue(err and "wait for approval already" in text)
+        self.assertFalse(ask(1)[1])  # the same request again is no new one
+        self.assertFalse(ask(28, self.who(["employee"], "s-ana", "ana"))[1])
+
+    def test_the_tool_is_listed_with_todays_date(self):
+        wf = self.request({})[0]
+        tool = workflow.mcp_reply(wf, self.store, {}, {"id": 1, "method": "tools/list"})["result"]["tools"][-1]
+        self.assertRegex(tool["description"], r"^Asks for leave\. Today is \w+day \d{4}-\d\d-\d\d\.$")
+        self.assertEqual((tool["inputSchema"]["required"], tool["inputSchema"]["additionalProperties"]), (["start", "end"], False))
+
     def test_the_mcp_server_takes_only_live_tokens_issued_for_it(self):
         who = workflow.introspect(token(["manager"], "s-luis", "luis"), self.fake)
         self.assertEqual((who["name"], who["groups"]), ("luis", ["manager"]))

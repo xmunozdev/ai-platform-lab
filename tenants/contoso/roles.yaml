@@ -7,7 +7,7 @@
 roles:
   employee:
     groups: [employee]
-    tools: [searchJiraIssuesUsingJql, getJiraIssue, atlassianUserInfo, searchConfluence, getConfluenceContent, get_my_absences, web_search, web_fetch, list_pending_approvals, my_runs, approve, reject]
+    tools: [searchJiraIssuesUsingJql, getJiraIssue, atlassianUserInfo, searchConfluence, getConfluenceContent, get_my_absences, web_search, web_fetch, list_pending_approvals, my_runs, approve, reject, request_leave]
     workflows: [leave-request]
   team-manager:
     groups: [manager]

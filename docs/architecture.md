@@ -138,7 +138,8 @@ flowchart LR
   a timer or a signed Jira webhook runs as the runner's client `workflows`. An approval step parks
   the run; a different person with the step's role approves in the web chat (model `workflow-approvals`,
   which the runner answers itself) or through the `workflows` MCP server on `/mcp`, and later steps run as the approver. Every run (requester, approver, each step) is kept
-  in the run history.
+  in the run history. An agent asks the same way: contoso-assistant's `request_leave` on `/mcp` parks a `leave-request`
+  run for the signed-in user, who can't name anyone else (ADR 0052).
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its
@@ -237,7 +238,7 @@ are bumped by hand.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.45`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.46`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |

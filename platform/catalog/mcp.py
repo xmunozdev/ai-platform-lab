@@ -57,10 +57,10 @@ WORKFLOW_CLIENT = "workflows"
 WRITE_PATHS = {"create_or_update_file": "mcp.params.arguments.path.matches('^/*[.]github/')",
                "push_files": "mcp.params.arguments.files.exists(f, f.path.matches('^/*[.]github/'))"}
 KEYS = {"target", "title", "description", "owner", "tier", "dataClass", "url", "auth", "tenantBinding", "tools"}
-TOOL_KEYS = {"name", "access", "flow", "ownWhen", "whoami", "afterApproval", "about", "params"}
+TOOL_KEYS = {"name", "access", "flow", "ownWhen", "whoami", "afterApproval", "starts", "about", "params"}
 PARAM = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 FLOWS = {"untrusted", "private", "egress"}  # what a call does to a hosted agent's run (ADR 0048)
-PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow", "ownWhen", "whoami", "about", "params"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
+PORTAL_TOOL_KEYS = TOOL_KEYS - {"flow", "starts", "ownWhen", "whoami", "about", "params"} | {"agents", "roles"}  # the portal also gets the agents that use a tool (from the agents' `tools`)
 TIERS = {"internal", "external"}
 DATA_CLASSES = {"public", "internal", "confidential", "restricted"}
 DATA_ORDER = ["public", "internal", "confidential", "restricted"]  # an agent's class: its servers' highest
@@ -201,12 +201,15 @@ def load(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
         if t.get("access") == "write" and after_approval(t):
             if linked(s) or service(s):
                 raise err("a workflow's write tool is not on a linkedAccount or service server", n)
+        elif "starts" in t:
+            if t.get("access") != "write" or s["target"] != WORKFLOW_CLIENT or not isinstance(t["starts"], str) or not t.get("params"):
+                raise err("starts: a workflow's name, on a write tool of the workflows server with params (ADR 0052)", n)
         elif t.get("access") == "write" and n in DECISIONS and not linked(s):
             pass
         elif t.get("access") == "write":
             if n not in WRITE_TOOLS or not linked(s):
                 raise err(f"access write: only {', '.join(WRITE_TOOLS)}, on a linkedAccount server (ADR 0037), "
-                          f"or a tool marked afterApproval: true (ADR 0045)", n)
+                          f"or a tool marked afterApproval: true (ADR 0045) or with starts (ADR 0052)", n)
         elif t.get("access") != "read" or WRITE_VERB.match(n):
             raise err(f"write tool (access {t.get('access')!r}): only read tools, or the ones of ADR 0037", n)
         if "params" in t and not params_ok(t["params"]):
@@ -438,7 +441,9 @@ def grant_tools(servers: list[Entry], agents: dict[str, Entry]) -> None:
             if target not in by_target:
                 raise CatalogError(f"{source(name, e)}: tools: {ref!r}: no server {target!r} "
                                    f"(servers: {', '.join(sorted(by_target))})")
-            granted = [t for t in by_target[target]["tools"] if (t["name"] == tool if tool else not after_approval(t))]
+            granted = [t for t in by_target[target]["tools"] if (t["name"] == tool if tool else not after_approval(t) and t["name"] not in DECISIONS)]
+            if tool in DECISIONS:
+                raise CatalogError(f"{source(name, e)}: tools: {ref!r}: only a person decides, never an agent")
             if tool and granted and after_approval(granted[0]):
                 raise CatalogError(f"{source(name, e)}: tools: {ref!r}: only the workflow runner calls it (afterApproval)")
             if not granted:
@@ -825,7 +830,7 @@ def portal(servers: list[Entry], root: pathlib.Path = ROOT) -> str:
     inv = load_inventory(root)["agents"]
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
-                                    **{k: t[k] for k in ("afterApproval", "agentOnly", "about", "params") if k in t}} for t in s["tools"]]} for s in servers],
+                                    **{k: t[k] for k in ("afterApproval", "agentOnly", "starts", "about", "params") if k in t}} for t in s["tools"]]} for s in servers],
             "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n, inv),
                            **({"hosted": {**e["hosted"], "groups": e["groups"], "skills": e.get("skills", []), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}

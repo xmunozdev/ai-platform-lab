@@ -61,7 +61,7 @@ class McpCatalogTests(unittest.TestCase):
     def test_our_servers_parameters_are_their_codes(self) -> None:
         for s in mcp.load_all():
             called = {t["name"]: {p["name"]: "optional" in p for p in t["params"]} if "params" in t else None
-                      for t in s["tools"] if t["name"] not in mcp.DECISIONS}
+                      for t in s["tools"] if t["name"] not in mcp.DECISIONS and "starts" not in t}  # starts: the runner lists it from the catalog
             if mcp.agent_only(s):
                 continue
             self.assertNotIn(None, called.values(), f"{s['file']}: a tool a workflow may call needs params")
@@ -410,7 +410,7 @@ class McpCatalogTests(unittest.TestCase):
     def test_agent_data_class_follows_its_tools(self) -> None:
         servers = mcp.load_all(self.tmp)
         self.assertEqual(mcp.data_class(servers, "contoso-assistant", mcp.load_inventory(self.tmp)["agents"]), "confidential")  # contoso-hr
-        self.edit(ASSISTANT, "tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search]",
+        self.edit(ASSISTANT, "tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search, workflows:request_leave]",
                   "tools: [atlassian, web-search]")
         self.edit(ASSISTANT, "skills: [cite-sources, web-research, absence-summary]", "skills: [cite-sources, web-research]")
         self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant", mcp.load_inventory(self.tmp)["agents"]), "internal")

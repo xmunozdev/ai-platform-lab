@@ -70,6 +70,22 @@
           }
         }
       ],
+      "tool": {
+        "name": "request_leave",
+        "about": "Asks for the signed-in person's own leave; it is booked only once their manager approves",
+        "params": [
+          {
+            "name": "start",
+            "about": "First day of the leave, as YYYY-MM-DD",
+            "example": "2027-01-11"
+          },
+          {
+            "name": "end",
+            "about": "Last day of the leave, as YYYY-MM-DD",
+            "example": "2027-01-15"
+          }
+        ]
+      },
       "reads": {
         "book": []
       }

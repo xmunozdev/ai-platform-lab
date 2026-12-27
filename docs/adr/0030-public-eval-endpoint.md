@@ -19,7 +19,8 @@ per-identity budget), routing to listener `http` (would admit every contoso toke
 **Consequences / accepted risk:** a public API path on the IdP's host and two internet-usable identities. A leaked
 CI secret gives, until rotated in Keycloak: employee/HR reads of fake contoso-hr data, reads of
 the owner's real Atlassian site through the gateway's read-only Rovo token (tenant-bound),
-`web_search`/`web_fetch` egress from the cluster, and model calls up to its daily budget, which
+`web_search`/`web_fetch` egress from the cluster, up to 10 leave requests waiting per identity (nobody can book them: neither is an
+employee of contoso-hr), and model calls up to its daily budget, which
 spend the shared provider quotas. The owner accepts this by merging. The NetworkPolicy lets
 public-gateway reach listener `eval` only, so an edge mistake still can't expose `http` or `chat`. Budgets live in proxy memory (a restart refills them).
 

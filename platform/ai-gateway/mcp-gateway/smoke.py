@@ -21,7 +21,7 @@ HR_URL = "http://contoso-hr.tools.svc.cluster.local:8080/mcp"
 MOCK_TOOLS = {"atlassianUserInfo", "createJiraIssue", "editJiraIssue", "getConfluenceContent", "getJiraIssue",
               "searchConfluence", "searchJiraIssuesUsingJql"}  # e2e/mock.js
 HR_TOOLS = {"get_my_absences", "get_salary_bands", "get_team_absences"}
-WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject"}  # the workflow runner's (platform/agent-runtime/hosted-agents proves them)
+WF_TOOLS = {"list_pending_approvals", "my_runs", "approve", "reject", "request_leave"}  # the workflow runner's (platform/agent-runtime/hosted-agents proves them)
 WRITE_TOOLS = ["createJiraIssue", "editJiraIssue"]  # the stand-in's write tools, never allowed
 # The catalog's tools and the groups (or platform identities' realm roles) that may call each (tenants/contoso/roles.yaml): every expected tool set below.
 ROLES = jload(subprocess.run([sys.executable, os.path.join(HERE, "..", "..", "catalog", "mcp.py"), "--roles"],

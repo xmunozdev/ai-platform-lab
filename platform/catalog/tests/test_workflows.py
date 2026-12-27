@@ -51,6 +51,31 @@ class WorkflowTests(unittest.TestCase):
             workflows.load(self.tmp)
         self.assertIn(why, str(e.exception))
 
+    def test_a_tool_starts_only_a_chat_workflow_that_begins_with_an_approval(self) -> None:
+        file = "platform/agent-runtime/hosted-agents/mcp-server.yaml"
+        self.assertEqual(workflows.load(self.tmp)["leave-request"]["tool"]["name"], "request_leave")
+        text = (self.tmp / file).read_text()
+        for old, new, why in (("starts: leave-request", "starts: team-absences", "first step is an approval"),
+                              ("starts: leave-request", "starts: jira-digest", "first step is an approval"),
+                              ("{name: end,", "{name: employee,", "its params are"), ("example: \"2027-01-15\"}", "example: \"2027-01-15\", optional: true}", "not optional"),
+                              ("    starts: leave-request\n", "", "access write: only")):
+            with self.subTest(why=why, new=new):
+                (self.tmp / file).write_text(text.replace(old, new))
+                with self.assertRaisesRegex(mcp.CatalogError, why):
+                    workflows.load(self.tmp)
+        (self.tmp / file).write_text(text)
+        self.rejects(GOOD.replace("get_team_absences", "request_leave"), "only an agent or a person calls it")
+
+    def test_no_agent_can_be_given_a_decision(self) -> None:
+        agent = self.tmp / "tenants/contoso/agents/contoso-assistant.yaml"
+        text = agent.read_text()
+        agent.write_text(text.replace("workflows:request_leave", "workflows:approve"))
+        with self.assertRaisesRegex(mcp.CatalogError, "only a person decides"):
+            mcp.load_all(self.tmp)
+        agent.write_text(text.replace("workflows:request_leave", "workflows"))
+        given = {t["name"] for t in mcp.tools(mcp.load_all(self.tmp)) if "contoso-assistant" in t["agents"]}
+        self.assertTrue("request_leave" in given and not given & mcp.DECISIONS)
+
     def test_repo_is_fresh(self) -> None:
         self.assertEqual(hosted.stale(ROOT), [], "run python3 platform/catalog/hosted.py")
 
