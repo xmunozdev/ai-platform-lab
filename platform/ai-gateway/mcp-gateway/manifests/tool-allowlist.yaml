@@ -32,7 +32,8 @@ spec:
                 "atlassianUserInfo",
                 "searchConfluence",
                 "getConfluenceContent",
-                "get_my_absences"
+                "get_my_absences",
+                "my_runs"
               ] && has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) && !(jwt.azp in ["contoso", "contoso-coder", "github-issuer"])
             - |-
               mcp.tool.name in ["get_team_absences"]
@@ -71,10 +72,8 @@ spec:
                 "web_fetch"
               ] && has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) && !(jwt.azp in ["contoso"])
             - |-
-              mcp.tool.name in [
-                "list_pending_approvals",
-                "my_runs"
-              ] && has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) && !(jwt.azp in ["contoso", "contoso-assistant", "contoso-coder", "github-issuer"])
+              mcp.tool.name in ["list_pending_approvals"]
+                && has(jwt.groups) && jwt.groups.exists(g, g in ["employee"]) && !(jwt.azp in ["contoso", "contoso-assistant", "contoso-coder", "github-issuer"])
             - |-
               mcp.tool.name in [
                 "approve",

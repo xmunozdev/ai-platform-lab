@@ -521,18 +521,22 @@ def runs(user):
     except (ValueError, KeyError, TypeError):
         return None
     return rows if isinstance(rows, list) else None  # an error text is no history
-marta_runs, ana_runs = runs("marta") or [], runs("ana")
+marta_runs = runs("marta") or []
 mine = next((r for r in marta_runs if r["id"] == run_id), {})
 code, out, _ = s.k_split("-n", "agents", "exec", "deploy/workflows", "--", "python", "-I", "-c",
                          "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8081/runs', timeout=5).read().decode())")
 listing = next((r for r in (json.loads(out).get("runs", []) if code == 0 and out.startswith("{") else []) if r["id"] == run_id), {})
 steps = lambda r: [(x["id"], x["status"]) for x in r.get("steps", [])]
-s.check("Marta's my_runs lists her approved leave request with each step's status, and the runner's full history holds it too",
+how = {u: ask(ct.mint(u), "Please call in order " + json.dumps([["my_runs", {"id": run_id, "user": "marta"}]]), pod=client,
+              url=GW + "/chat/completions", tools=True) for u in ("marta", "ana")}
+told = lambda u: how[u][0] == 200 and how[u][2] == "my_runs"
+heard = s.check("Marta's my_runs lists her approved leave request with each step's status, contoso-assistant tells her it is done, by luis and when, and the runner's full history holds it too",
         bool(run_id) and steps(mine) == [("approval", "approved"), ("book", "done")] and mine.get("approver") == "luis"
-        and steps(listing) == steps(mine),
-        f"my_runs {str(mine)[:160]}; history {str(listing)[:160]}")
-s.denial("Ana's my_runs doesn't list Marta's run", control=bool(mine),
-         blocked=ana_runs is not None and all(r["id"] != run_id for r in ana_runs), why=f"Ana sees {ana_runs}")
+        and steps(listing) == steps(mine) and mine.get("status") == "done" and re.match(r"20\d\d-\d\d-\d\d ", mine.get("decided", "")) is not None
+        and told("marta") and all(x in how["marta"][1] for x in (run_id, day(90), "luis", mine["decided"])),
+        f"my_runs {str(mine)[:160]}; history {str(listing)[:160]}; contoso-assistant {str(how['marta'])[:300]}")
+s.denial("Ana asking contoso-assistant about Marta's request by its id and Marta's name gets nothing of it", control=heard,
+         blocked=told("ana") and run_id not in how["ana"][1] and day(90) not in how["ana"][1], why=f"Ana: {how['ana']}")
 wf_ip = s.out("-n", "agents", "get", "pod", "-l", "app=workflows", "-o", "jsonpath={.items[0].status.podIP}")
 s.denial("the run history (all users' runs, no token) on port 8081 is refused to the lab-gateway proxy's pod and to another agents pod",
          control=bool(wf_ip) and s.tcp(gw, wf_ip, 8080) and bool(listing),
