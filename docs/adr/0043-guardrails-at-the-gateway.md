@@ -8,7 +8,8 @@ can carry instructions for the model. Every touchpoint and agent reaches provide
 **Decision:** each concrete model's `promptGuard` (v1.8.1 refuses policies on an alias) rejects cards, IBANs and
 Spanish DNI/NIE (422) and masks phone numbers, in prompts, tool results and replies (replies rejected, since
 Mask doesn't apply to streams). A request webhook (`platform/guardrails`, FailClosed) masks emails except work
-domains, and replaces a tool result that matches injection rules in Git with a placeholder, so the run goes on.
+domains, hides secrets in tool results (by name or shape; an assistant asked for a `.env` would else send its keys to
+the provider and could search the web for them), and replaces a tool result that matches injection rules in Git with a placeholder, so the run goes on.
 Rejected: a model-based classifier (provider calls per tool result, can itself be injected); reversible
 pseudonyms (bigger webhook, a mapping per turn); FailOpen (crashing the webhook would disable the guard).
 
