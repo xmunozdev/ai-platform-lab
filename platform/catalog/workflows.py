@@ -110,7 +110,7 @@ def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
     import hosted
     servers = mcp.load_all(root)
     tools = {t["name"]: t for t in mcp.tools(servers)}
-    agents = set(hosted.agents(root))
+    agents = {n for n, h in hosted.agents(root).items() if not h.get("router")}  # a step names the agent itself
     realm_groups = hosted.realm_groups(root)
     platform = mcp.load_roles(root)
     out = {}

@@ -98,8 +98,8 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
-Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 GB today, under the
-1.5 GB target (limits 5.9 GiB + OS ~1.5 GB): 13d makes room before 13e and 15 add pods.
+Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.5 GB today, under the
+1.5 GB target (limits 6.0 GiB + OS ~1.5 GB): 13d makes room before 13e and 15 add pods.
 - **15 Retrieval** — `contoso-docs` MCP server: fake documents in `tenants/contoso/systems/fake-contoso/docs` with
   allowed roles in front matter, indexed from Git by a Job, embeddings through a new gateway alias
   `embed`, pgvector in 13e's Postgres (its own database). Search filters by the caller's roles

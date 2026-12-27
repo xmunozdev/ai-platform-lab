@@ -156,9 +156,11 @@ class HostedAgentsTests(unittest.TestCase):
                     env = got["spec"]["template"]["spec"]["containers"][0]["env"]
                     self.assertEqual([e["name"] for e in env[-2:]], ["LINKED_ACCOUNT", "LINK_ANSWER"])
                     del env[-2:]
+                if key[0] == "Deployment" and h.get("router"):
+                    d["spec"]["template"]["spec"]["containers"][0]["command"][-1] = "/etc/agent/router.py"
                 self.assertEqual(got, d, key)
             code = docs[("ConfigMap", name)]
-            self.assertEqual((code["metadata"]["namespace"], sorted(code["data"])), ("agents", ["agent.py", "catalog.json"]))
+            self.assertEqual((code["metadata"]["namespace"], sorted(code["data"])), ("agents", ["agent.py", "catalog.json"] + ["router.py"] * bool(h.get("router"))))
             self.assertEqual(code["data"]["catalog.json"], hosted.catalog(self.tmp, name))
             lines = hosted.overlay(name, h, self.tmp).splitlines()
             self.assertLessEqual(len(lines), 15, name)
@@ -283,6 +285,25 @@ class HostedAgentsTests(unittest.TestCase):
         self.write(assistant, (self.tmp / assistant).read_text().replace("\nagents: [contoso-coder]\n", "\nagents: [hr-helper]\n"))
         with self.assertRaisesRegex(mcp.CatalogError, "itself calls agents"):
             hosted.outputs(self.tmp)
+
+    def test_a_router_offers_only_agents_with_a_when_line_and_nothing_calls_it(self) -> None:
+        self.add_agent(ENTRY.replace("model:", "when: HR policies\nmodel:"))
+        self.generate()
+        cat = json.loads((self.tmp / hosted.COMPONENT / "contoso.json").read_text())
+        self.assertEqual(cat["routes"]["hr-helper"], {"when": "HR policies", "groups": ["employee"]})
+        self.assertNotIn("github-issuer", cat["routes"])
+        pod = self.render()["Deployment", "contoso"]["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(pod["command"][-1], "/etc/agent/router.py")
+        router = ENTRY.replace("tools: [contoso-hr:get_my_absences]", "tools: []\nrouter: true")
+        for entry, want in ((router.replace("tools: []", "tools: [web-search]"), "a router has no tools"),
+                            (router.replace("router: true", "router: true\nwhen: x"), "a router has no tools"),
+                            (ENTRY.replace("model:", 'when: ""\nmodel:'), "when must be one line"),
+                            (ENTRY.replace("model:", "agents: [contoso]\nmodel:"), "'contoso' is a router")):
+            with self.subTest(want=want):
+                self.setUp()
+                self.add_agent(entry)
+                with self.assertRaisesRegex(mcp.CatalogError, want):
+                    hosted.outputs(self.tmp)
 
 
 if __name__ == "__main__":

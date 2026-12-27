@@ -7,6 +7,7 @@ oversight: human-in-the-loop
 reviewed: 2026-12-11
 groups: [employee]
 model: coder
+when: Contoso's own data and work - HR (absences, holidays, salary bands), Jira issues, Confluence pages, company policies - and any general or non-programming question
 maxToolCalls: 8
 tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search]
 skills: [cite-sources, web-research, absence-summary]

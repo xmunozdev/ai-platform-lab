@@ -15,7 +15,7 @@ sites:
   - name: Contoso chat
     url: https://code.lab.xmunoz.dev/
     about: >-
-      Open WebUI: the hosted agents (contoso-assistant; contoso-coder for developers), with
+      Open WebUI: the hosted agents (contoso picks one for you; contoso-assistant; contoso-coder for developers), with
       the MCP tools of the signed-in user's roles, and private Projects (instructions and files).
     enterprise: Copilot Chat / an internal ChatGPT
     access: {roles: [employee]}

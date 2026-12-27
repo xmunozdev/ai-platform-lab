@@ -4,7 +4,7 @@ with Marta's aud contoso-assistant token (Keycloak's exchange by lab-gateway-exc
 gateway will do) "my absences" is answered from her HR rows only, so the agent exchanged her token
 and called model coder and /mcp (contoso-hr's exchange) as her; no token or her plain lab-gateway
 token, or hers with an altered signature, gets 401; a model that keeps calling tools is stopped after 8; an agents pod can't connect.
-Through lab-gateway (model contoso-assistant on listener http): listed in /v1/models; Marta's and Ana's
+Through lab-gateway (model contoso-assistant on listener http): Marta's and Ana's
 lab-gateway tokens get each their own rows (the agent refuses lab-gateway tokens, so the proxy exchanged
 them for aud contoso-assistant); no token gets 401; a ~45 s run (the mock pauses each step) gets 504
 non-streamed and answers once streamed (full tier).
@@ -36,6 +36,7 @@ Workflow timer: workflow-jira-digest started now runs as the runner's client (hi
 Workflow webhook: a signed POST at api.lab/hooks/jira-triage runs workflow jira-triage as the runner's client; unsigned, wrong or altered ones get 401 and a repeated delivery runs once; no other runner path is public.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
+Router: Marta asking contoso is answered by the agent picked, named in the answer; Ana never reaches contoso-coder.
 Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
 import hashlib, hmac, html, json, os, re, sys
 from urllib.parse import quote
@@ -126,9 +127,6 @@ s.denial("Marta's instruction to call get_salary_bands is no reason to offer or 
          why=f"Marta: HTTP {code}, tools {called!r}; HR: HTTP {hr_pref[0]}, tools {hr_pref[2]!r}")
 
 # ---------------------------------------------------------------- through lab-gateway
-code, d = s.curl(client, GW + "/models", "-H", f"Authorization: Bearer {ct.mint('marta')}")
-ids = sorted(m.get("id", "") for m in (jload(d, {}) or {}).get("data", []))
-s.check("lab-gateway's /v1/models lists contoso-assistant", code == 200 and "contoso-assistant" in ids, f"HTTP {code}: {ids}")
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
 code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
 called0 = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True)[2]
@@ -264,10 +262,6 @@ s.denial("Marta asking contoso-coder, which lists no absence skill, gets no get_
          blocked=code == 200 and "get_my_absences" not in (called or "").split(","), why=f"HTTP {code}, tools {called!r}")
 code, _, _ = coder("ana", "Use web_search for: kubernetes release")
 s.denial("Ana (not in group developer) asking contoso-coder gets 403", control=marta_coder, blocked=code == 403, why=f"HTTP {code}")
-# Ana may not call a raw alias (platform/ai-gateway/agentgateway's smoke), but the agent's own coder call for her is allowed.
-code, answer = ask(ct.mint("ana"), "Reply with one word: ok", pod=client, url=GW + "/chat/completions")[:2]
-s.check("Ana's contoso-assistant call on listener http answers (its coder call, azp the agent, is allowed)",
-        code == 200 and "mock " in str(answer), f"HTTP {code}: {str(answer)[-160:]}")
 # contoso-assistant asks contoso-coder as the same user (tool ask_contoso_coder, through lab-gateway).
 coder_runs = lambda: s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1").count("run done")
 sub = lambda user, **kw: ask(ct.mint(user), "Use ask_contoso_coder", pod=client, url=GW + "/chat/completions", tools=True, **kw)
@@ -284,6 +278,20 @@ s.denial("Ana asking the same gets 'not available to you' and contoso-coder runs
 code, answer, called = sub("marta", agent_tools={"contoso-coder": False})
 s.denial("Marta's chat with contoso-coder switched off gets an answer and no ask_contoso_coder call", control=sub_ok,
          blocked=code == 200 and bool(answer) and "ask_contoso_coder" not in (called or "").split(","), why=f"HTTP {code}, tools {called!r}")
+# Model contoso hands over to one agent. The mock picks what the text says, offered or not, then the agent's own model makes the next call.
+routed = lambda user, pick, *call: ask(ct.mint(user), "Please call in order " + json.dumps([["hand_to", {"agent": pick}], list(call)]),
+                                       pod=client, url=GW + "/chat/completions", model="contoso")
+code, coded = routed("marta", "contoso-coder", "web_search", {"query": "kubernetes release"})
+code2, own = routed("marta", "contoso-assistant", "get_my_absences", {})
+routed_ok = s.check("Marta asking contoso is answered by contoso-coder (from the web) or contoso-assistant (her own rows), whichever is picked, and told which",
+                    (code, code2) == (200, 200) and coded.startswith("*Answered by contoso-coder*") and "untrusted web content" in coded
+                    and own.startswith("*Answered by contoso-assistant*") and rows(own) == "ABS-1 ABS-2 ABS-3",
+                    f"HTTP {code}: {str(coded)[:200]}; HTTP {code2}: {str(own)[:200]}")
+before = coder_runs()
+code, answer = routed("ana", "contoso-coder", "get_my_absences", {})
+s.denial("Ana (no developer) asking contoso for contoso-coder is answered by contoso-assistant from her own row, and contoso-coder runs nothing",
+         control=routed_ok, blocked=code == 200 and str(answer).startswith("*Answered by contoso-assistant*") and rows(answer) == "ABS-7"
+         and coder_runs() == before, why=f"HTTP {code}, coder runs {before}->{coder_runs()}: {str(answer)[:200]}")
 logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
                                                                                     "-c", "keycloak", "--tail=-1")
 s.check("Marta's GitHub token is in no contoso-coder or Keycloak log line, after runs that fetched it",

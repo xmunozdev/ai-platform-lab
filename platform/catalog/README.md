@@ -36,7 +36,7 @@ its tools, so a skill added with files only reaches the agents that list it; `pl
 carry a role for.
 
 A hosted agent's `agents` are other hosted agents it asks through `ask_<agent>(query)`, as the same user (one
-level: a callee can't list `agents`; ADR 0041).
+level: a callee can't list `agents`; ADR 0041). A `when` line lets the router `contoso` hand requests to the agent (ADR 0051).
 
 An agent is a recipe: its `tools` are whole servers (`contoso-hr`) or single tools
 (`github:get_me`), so adding one there gives that agent the tools and no other. One file per server (above) (ADR 0027): URL, owner, tier, data class, auth (`obo` +
@@ -74,6 +74,7 @@ fails, naming the agent, once its `reviewed` date is over 180 days old.
 
 | Agent | Purpose | Owner | Tier | Risk | Oversight | Reviewed | Data class | Model | MCP servers | Skills |
 |---|---|---|---|---|---|---|---|---|---|---|
+| [`contoso`](../../tenants/contoso/agents/contoso.yaml) | One assistant for everything - picks the agent that answers among those the person may use, and says which one did | ai-platform | internal | limited | human-in-the-loop | 2026-12-27 | confidential | `lab/contoso` | - | - |
 | [`contoso-assistant`](../../tenants/contoso/agents/contoso-assistant.yaml) | Read-only employee assistant over Jira, Confluence, HR data by role and public web search | ai-platform | internal | limited | human-in-the-loop | 2026-12-11 | confidential | `lab/contoso-assistant` | Jira/Confluence, Contoso HR, Web search | `cite-sources`, `web-research`, `absence-summary` |
 | [`contoso-coder`](../../tenants/contoso/agents/contoso-coder.yaml) | Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges) | ai-platform | internal | limited | human-in-the-loop | 2026-12-17 | internal | `lab/contoso-coder` | GitHub, Penpot, Web search | `web-research` |
 | [`github-issuer`](../../tenants/contoso/agents/github-issuer.yaml) | help with github issues and web exploration | ai-platform | internal | limited | human-in-the-loop | 2026-12-17 | internal | `lab/github-issuer` | GitHub, Web search | `web-research` |

@@ -51,6 +51,8 @@ agent:  # tenants/contoso/agents/<name>.yaml, the one authored file of a hosted 
   groups: IdP groups (the token's `groups` claim) whose members may call the agent; anyone else gets 403.
   model: lab-gateway model alias the agent calls.
   maxToolCalls: Its budget per answer - the most tool calls it may make (1-20); its model tokens count against the user's daily budget.
+  when: One line telling a router which requests this agent answers; without it no router offers the agent.
+  router: true makes this a router (ADR 0051) - no tools, it hands each request to an agent with a `when` that the person may call.
   linkedAccount: Realm identity provider (alias) whose stored token the agent fetches for each run; no link gives a link answer. Required when its tools are on a linkedAccount server.
   tools: The tools it may use, each a server's `target` (all its tools) or `<target>:<tool>`; access is still checked by the caller's roles.
   skills: The skills it uses (in tenants/contoso/agents/skills); their text is added to its prompt and their tools to its tools.

@@ -84,7 +84,7 @@ SCHEMA = "platform/catalog/schema.yaml"  # one description per field of the cata
 PORTAL = "platform/experience/hub-portal/manifests/catalog.json"  # whole file, read by the hub portal
 AGENTS = "tenants/contoso/agents"  # one <name>.yaml per hosted agent
 INVENTORY = f"{AGENTS}/inventory.yaml"  # the kagent agents and the skills: owner, tier, register fields
-HOSTED_KEYS = ("model", "maxToolCalls", "linkedAccount")  # an agent file's runtime settings
+HOSTED_KEYS = ("model", "maxToolCalls", "linkedAccount", "router", "when")  # an agent file's runtime settings
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 ROLE = re.compile(r"^[a-z]+(-[a-z]+)*$")
 SECRET_WORDS = re.compile(r"(token|password|secret|apikey|api_key|header|credential|authorization)", re.I)
@@ -645,13 +645,17 @@ def load_agent(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
     if not isinstance(e, dict):
         raise CatalogError(f"{where}: not a mapping")
     undocumented(root, "agent", e, where)
-    need, optional = AGENT_KEYS | {"groups", "model", "maxToolCalls", "tools", "prompt"}, {"linkedAccount", "skills", "agents"}
+    need, optional = AGENT_KEYS | {"groups", "model", "maxToolCalls", "tools", "prompt"}, {"linkedAccount", "skills", "agents", "router", "when"}
     if set(e) - optional != need:
         raise CatalogError(f"{where}: needs exactly {', '.join(sorted(need))} (optional: {', '.join(sorted(optional))})")
     if not (isinstance(e["groups"], list) and e["groups"] and all(isinstance(g, str) and ROLE.match(g) for g in e["groups"])):
         raise CatalogError(f"{where}: groups must list the IdP groups whose members may call it")
     if not isinstance(e["prompt"], str) or not e["prompt"].strip():
         raise CatalogError(f"{where}: no prompt")
+    if "when" in e and (not isinstance(e["when"], str) or not e["when"].strip() or "\n" in e["when"].strip()):
+        raise CatalogError(f"{where}: when must be one line of text")
+    if "router" in e and (e["router"] is not True or e["tools"] or set(e) & {"linkedAccount", "skills", "agents", "when"}):
+        raise CatalogError(f"{where}: router must be true, and a router has no tools, skills, agents, linkedAccount or when: it only hands over")
     return {**{k: v for k, v in e.items() if k not in HOSTED_KEYS}, "hosted": {k: e[k] for k in HOSTED_KEYS if k in e}}
 
 
@@ -725,6 +729,8 @@ def check_callees(name: str, e: Entry, entries: dict[str, Entry]) -> None:
         callee = entries.get(c)
         if c == name or callee is None or "hosted" not in callee:
             raise CatalogError(f"{where}: {c!r} must be another hosted agent")
+        if callee["hosted"].get("router"):
+            raise CatalogError(f"{where}: {c!r} is a router: name the agent itself (no loops)")
         if callee.get("agents"):
             raise CatalogError(f"{where}: {c!r} itself calls agents (one level only)")
         if f"ask_{c}".replace("-", "_") in {f"ask_{x}".replace("-", "_") for x in callees if x != c}:
@@ -758,9 +764,15 @@ def frontmatter(path: pathlib.Path) -> Entry:
     return (read_yaml(m.group(1)) if m else None) or {}
 
 
-def data_class(servers: list[Entry], agent: str) -> str:
-    """The highest data class among the servers of the agent's tools ("public" without tools)."""
-    classes = [s["dataClass"] for s in servers if any(agent in t.get("agents", []) for t in s["tools"])]
+def routes(entries: dict[str, Entry]) -> dict[str, Entry]:
+    """The hosted agents a router may hand a request to: those whose file says when."""
+    return {n: e for n, e in sorted(entries.items()) if e.get("hosted", {}).get("when")}
+
+
+def data_class(servers: list[Entry], agent: str, entries: dict[str, Entry]) -> str:
+    """The highest data class among the servers of the agent's tools ("public" without tools), or of a router's agents' tools."""
+    names = set(routes(entries)) if entries[agent].get("hosted", {}).get("router") else {agent}
+    classes = [s["dataClass"] for s in servers if any(names & set(t.get("agents", [])) for t in s["tools"])]
     return max(classes, key=DATA_ORDER.index, default="public")
 
 
@@ -792,7 +804,7 @@ def inventory(servers: list[Entry], root: pathlib.Path = ROOT) -> list[str]:
             users.setdefault(k, []).append(name)
         srv = [s["title"] for s in servers if any(name in t.get("agents", []) for t in s["tools"])]
         out.append(f"| [`{name}`]({link}) | {e['purpose']} | {e['owner']} | {e['tier']} | {e['risk']} | "
-                   f"{e['oversight']} | {e['reviewed']} | {data_class(servers, name)} | "
+                   f"{e['oversight']} | {e['reviewed']} | {data_class(servers, name, inv["agents"])} | "
                    f"{model} | {', '.join(srv) or '-'} | {', '.join(f'`{k}`' for k in skills) or '-'} |")
     out += ["", "**Skills**", "", "| Skill | Owner | Tier | Agents |", "|---|---|---|---|"]
     for name, e in sorted(inv["skills"].items()):
@@ -810,13 +822,14 @@ def portal(servers: list[Entry], root: pathlib.Path = ROOT) -> str:
                 else f"its own Secret {a['service']['name']}" if "service" in a
                 else f"Secret {a['secret']['name']}")
     keys = ("target", "title", "description", "owner", "tier", "dataClass")
+    inv = load_inventory(root)["agents"]
     data = {"servers": [{**{k: s[k] for k in keys}, "auth": auth(s["auth"]),
                          "tools": [{**{k: t.get(k, []) for k in PORTAL_TOOL_KEYS - {"afterApproval"}},
                                     **{k: t[k] for k in ("afterApproval", "agentOnly", "about", "params") if k in t}} for t in s["tools"]]} for s in servers],
-            "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n),
+            "agents": {n: {**{k: str(e[k]) for k in AGENT_KEYS}, "dataClass": data_class(servers, n, inv),
                            **({"hosted": {**e["hosted"], "groups": e["groups"], "skills": e.get("skills", []), "agents": e.get("agents", [])}}
                               if "hosted" in e else {})}
-                       for n, e in sorted(load_inventory(root)["agents"].items())}}
+                       for n, e in sorted(inv.items())}}
     return json.dumps(data, indent=1, sort_keys=True) + "\n"
 
 
