@@ -997,7 +997,8 @@ def build_options(files):
     cat = catalog()
     return {"roles": changes.platform_roles(files.get), "skills": sorted(inv.get("skills") or {}),
             "models": sorted(changes.hosted.ALIASES),
-            "tools": [(f"{s['target']}:{t['name']}", s["title"], t["roles"]) for s in cat["servers"] for t in s["tools"]],
+            "tools": [(f"{s['target']}:{t['name']}", s["title"], t["roles"]) for s in cat["servers"] for t in s["tools"]
+                      if t["name"] not in changes.mcp.DECISIONS],
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a and not (a["hosted"].get("agents") or a["hosted"].get("router")))}
 
 
@@ -1024,7 +1025,7 @@ def workflow_options(files):
     """What the workflow canvas offers: roles of users, the catalog's tools as (name, what it does, who may call it), what each takes,
     and the hosted agents with their purpose."""
     cat = catalog()
-    tools = {t["name"]: t for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS and not t.get("agentOnly")}
+    tools = {t["name"]: t for s in cat["servers"] for t in s["tools"] if t["name"] not in changes.mcp.DECISIONS and not t.get("agentOnly") and not t.get("starts")}
     return {"roles": changes.platform_roles(files.get),
             "approvers": sorted(changes.realm_groups(files.get)),
             "tools": [(n, t.get("about", ""), ("after approval by " if changes.mcp.after_approval(t) else "for ") + ", ".join(t["roles"]))
@@ -1172,7 +1173,7 @@ def role_options(files):
     cat = catalog()
     return {"groups": sorted(changes.realm_groups(files.get)),
             "tools": sorted({t["name"]: t["roles"] for s in cat["servers"] for t in s["tools"]
-                             if t["name"] not in changes.mcp.DECISIONS and not changes.mcp.workflow_only(t)}.items()),
+                             if t["name"] not in changes.mcp.DECISIONS and not t.get("starts") and not changes.mcp.workflow_only(t)}.items()),
             "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a),
             "workflows": sorted({w for r in (yaml.safe_load(files[changes.mcp.ROLES]) or {}).get("roles", {}).values()
                                  for w in r.get("workflows") or []})}

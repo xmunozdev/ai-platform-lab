@@ -11,7 +11,7 @@ Hosted agents (ADRs 0032, 0035): one runtime, and per agent one Deployment, serv
   GitHub token, else a "Link GitHub" answer. Sub-agents are tools, one level (ADR 0041). Rule of Two (ADR 0048): a run that read both untrusted and private data loses its egress tools; on GitHub only files of the user's own repositories aren't untrusted.
 - **Router** (ADR 0051): model `contoso` (`router: true`, `manifests/router.py`) hands the conversation to one agent whose file has a `when` line and whose `groups` the user is in. It has no tools.
 - **Workflows** (ADRs 0042, 0045): `tenants/contoso/workflows/<name>.yaml` is model `workflow-<name>`, run by Deployment `workflows` (`manifests/workflows/workflow.py`) as the caller, and after an
-  approval as the approver. People decide, and see their runs, in the web chat's Approvals (model `workflow-approvals`, no model call; only Open WebUI's tokens reach it) or with `lab approvals`. Timers (UTC) and webhooks run as client `workflows` (role `workflow-runner`), tool steps only. Runs are kept 30 days on PVC `workflows-state`.
+  approval as the approver. People decide, and see their runs, in the web chat's Approvals (model `workflow-approvals`, no model call; only Open WebUI's tokens reach it) or with `lab approvals`. An agent asks for an approval with a tool that has `starts` (`request_leave`, ADR 0052). Timers (UTC) and webhooks run as client `workflows` (role `workflow-runner`), tool steps only. Runs are kept 30 days on PVC `workflows-state`.
 - Tests: `manifests/test_*.py`, `platform/catalog/tests/test_hosted.py`. e2e mock: calls the tool named in the question; "again and again" loops; "pause 5 seconds".
 
 ## Gotchas

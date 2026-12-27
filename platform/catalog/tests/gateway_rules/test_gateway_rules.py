@@ -28,6 +28,7 @@ CONFINED: dict[str, set[str] | None] = {
     "book_absence": {"manager", "hr"},
     "approve": ANYONE,  # each approval step names the role that may decide it
     "reject": ANYONE,
+    "request_leave": ANYONE,  # for oneself, and nothing is booked before an approval
     "create_branch": {"developer"},
     "create_or_update_file": {"developer"},
     "push_files": {"developer"},

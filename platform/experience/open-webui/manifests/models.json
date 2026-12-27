@@ -81,6 +81,29 @@
             }
           }
         },
+        "workflows": {
+          "label": "Workflow approvals",
+          "description": "Pending approvals of workflow runs, approving or rejecting them, and requests that wait for one",
+          "default": "on",
+          "options": {
+            "on": {
+              "label": "On",
+              "params": {
+                "agent_tools": {
+                  "workflows": true
+                }
+              }
+            },
+            "off": {
+              "label": "Off",
+              "params": {
+                "agent_tools": {
+                  "workflows": false
+                }
+              }
+            }
+          }
+        },
         "contoso-coder": {
           "label": "contoso-coder",
           "description": "Coding help for developers, with public web research, Penpot designs (read-only) and the user's own GitHub (reads; PRs from coder/ branches, never merges)",

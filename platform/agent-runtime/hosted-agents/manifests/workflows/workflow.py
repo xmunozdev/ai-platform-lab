@@ -18,6 +18,10 @@ token for `aud: workflows`; Keycloak's introspection says it is live and ours). 
 the approver (ADR 0045): their approve call's token is exchanged like a chat user's, so the gateway's role rules,
 budget and audit see them. No token is kept on the claim, and the booking's own record names requester and approver.
 
+A tool of the catalog with `starts` (ADR 0052), such as request_leave, parks a run of its workflow the same way: how an
+agent asks for something a person must approve. The requester is the token's, never an argument, and nothing runs before
+the approval, so no token is needed for it.
+
 Chat model `workflow-approvals` (no model call): the same decisions in the web chat, and the caller's history. Only the
 exact text "approve <id>" or "reject <id>" decides (a button adds " · who, which workflow"), and only when the answer before it
 showed that run, so a prepared link can't decide on something the approver hasn't seen (the page sends the history: this
@@ -31,6 +35,7 @@ approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists a
 (the NetworkPolicy lets in nothing else). Standard library only; logs carry no tokens,
 arguments or results.
 """
+import datetime
 import hashlib
 import hmac
 import json
@@ -313,6 +318,67 @@ TOOLS = [
 ]
 
 
+def starters(workflows):
+    """{tool name: the model of the workflow it starts}."""
+    return {wf["tool"]["name"]: model for model, wf in workflows.items() if "tool" in wf}
+
+
+def tool_list(workflows):
+    """TOOLS and the tools that start a workflow. A model doesn't know the date: the description says it."""
+    today = datetime.datetime.now(datetime.UTC).date()
+    return TOOLS + [{"name": t["name"], "description": f"{t['about']}. Today is {today:%A} {today}.",
+                     "inputSchema": {"type": "object", "additionalProperties": False,
+                                     "properties": {p["name"]: {"type": "string", "description": p["about"]} for p in t["params"]},
+                                     "required": [p["name"] for p in t["params"] if not p.get("optional")]}}
+                    for t in (wf["tool"] for wf in workflows.values() if "tool" in wf)]
+
+
+def bad_dates(values, today):
+    """What is wrong with the start and end a tool call gave, or ""."""
+    given = [values[k] for k in ("start", "end") if values[k]]
+    try:
+        days = [datetime.date.fromisoformat(d) if DATE.fullmatch(d) else None for d in given]
+    except ValueError:
+        days = [None]
+    if None in days:
+        return "a date is a real day as YYYY-MM-DD"
+    if days != sorted(days):
+        return "end is before start"
+    return f"start is in the past: today is {today}" if days and days[0] < today else ""
+
+
+MAX_WAITING = 10  # requests one person may have waiting through tools: more would bury the others in Approvals
+
+
+def request(workflows, store, who, model, args, post=agent.http):
+    """(text, is_error): parks a run of `model`, whose first step is an approval, for `who`. The same request again while
+    it waits is the same run."""
+    wf = workflows[model]
+    takes = {p["name"]: not p.get("optional") for p in wf["tool"]["params"]}
+    if not who["sub"] or not set(wf["groups"]) & set(who["groups"]):
+        return NOT_AVAILABLE, True
+    if set(args) - set(takes) or not all(isinstance(v, str) for v in args.values()) or any(must and not args.get(n) for n, must in takes.items()):
+        return f"Tool error: it takes {', '.join(takes)} as text and nothing else: a request is always for the person asking", True
+    values = {"requester": who["name"], "input": args.get("input", "")[:MAX_INPUT], "start": args.get("start", ""), "end": args.get("end", "")}
+    if wrong := bad_dates(values, datetime.datetime.now(datetime.UTC).date()):
+        return f"Tool error: {wrong}", True
+    r = Run(wf, None, set(), "", post, values, store)
+    try:
+        r.execute(wf["steps"])
+        return "Tool error: the workflow has no approval first", True
+    except Parked as p:
+        step, text = p.args
+    with store.lock:
+        same = next((x["id"] for x in store.runs.values() if (x["model"], x["status"], x["requester"]["sub"], x["values"]) ==
+                     (model, "waiting", who["sub"], values)), "")
+        rid = same or uuid.uuid4().hex[:8]
+        if not same:
+            if sum(x["status"] == "waiting" and x["requester"]["sub"] == who["sub"] for x in store.runs.values()) >= MAX_WAITING:
+                return f"Tool error: {MAX_WAITING} of your requests wait for approval already", True
+            store.put(record_of(rid, model, r, "waiting", {"sub": who["sub"]}, trigger="tool", role=step["approval"]["role"], text=text, at=step["id"]))
+    return f"Waiting for approval (run {rid}): {text}. Nothing is done yet: a person of group {step['approval']['role']} decides in Approvals.", False
+
+
 def introspect(token, post=agent.http):
     """The caller (sub, name, groups) of a token Keycloak says is live and issued for this runner, else None."""
     form = urllib.parse.urlencode({"token": token, **agent.client_auth()}).encode()
@@ -341,6 +407,8 @@ def decide(workflows, store, who, name, args, post=agent.http):
         return json.dumps(rows), False
     if name == "my_runs":
         return json.dumps(history(workflows, store, who["sub"])), False
+    if name in starters(workflows):
+        return request(workflows, store, who, starters(workflows)[name], args if isinstance(args, dict) else {"": ""}, post)
     rid = args.get("id") if isinstance(args, dict) else None
     if name not in ("approve", "reject") or not isinstance(rid, str):
         return "Tool error: unknown tool or the id is missing", True
@@ -437,7 +505,7 @@ def mcp_reply(workflows, store, who, msg, post=agent.http):
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        return ok({"tools": TOOLS})
+        return ok({"tools": tool_list(workflows)})
     if method == "tools/call":
         p = msg.get("params") or {}
         text, err = decide(workflows, store, who, p.get("name"), p.get("arguments") or {}, post)

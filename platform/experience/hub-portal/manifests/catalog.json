@@ -35,12 +35,12 @@
      "web-research",
      "absence-summary"
     ],
-    "when": "Contoso's own data and work - HR (absences, holidays, salary bands), Jira issues, Confluence pages, company policies - and any general or non-programming question"
+    "when": "Contoso's own data and work - HR (absences, holidays, asking for leave, salary bands), Jira issues, Confluence pages, company policies - and any general or non-programming question"
    },
    "oversight": "human-in-the-loop",
    "owner": "ai-platform",
-   "purpose": "Read-only employee assistant over Jira, Confluence, HR data by role and public web search",
-   "reviewed": "2026-12-11",
+   "purpose": "Employee assistant over Jira, Confluence, HR data by role and public web search (read-only), and requests for the person's own leave, which their manager approves",
+   "reviewed": "2026-12-27",
    "risk": "limited",
    "tier": "internal"
   },
@@ -511,7 +511,7 @@
   {
    "auth": "OBO, aud workflows",
    "dataClass": "internal",
-   "description": "Pending approvals of workflow runs, and approving or rejecting them",
+   "description": "Pending approvals of workflow runs, approving or rejecting them, and requests that wait for one",
    "owner": "ai-platform",
    "target": "workflows",
    "tier": "internal",
@@ -552,6 +552,30 @@
      "roles": [
       "employee"
      ]
+    },
+    {
+     "about": "Asks for the signed-in person's own leave; it is booked only once their manager approves",
+     "access": "write",
+     "agents": [
+      "contoso-assistant"
+     ],
+     "name": "request_leave",
+     "params": [
+      {
+       "about": "First day of the leave, as YYYY-MM-DD",
+       "example": "2027-01-11",
+       "name": "start"
+      },
+      {
+       "about": "Last day of the leave, as YYYY-MM-DD",
+       "example": "2027-01-15",
+       "name": "end"
+      }
+     ],
+     "roles": [
+      "employee"
+     ],
+     "starts": "leave-request"
     }
    ]
   }

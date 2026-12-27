@@ -183,8 +183,8 @@ def menus(models, model):
 
 
 code, models = api("GET", "/api/models", token)
-want = {"contoso-assistant": ["atlassian", "contoso-coder", "contoso-hr", "web-search"], "contoso-coder": ["github", "penpot", "web-search"]}
-s.check("the chat shows one menu per MCP server or sub-agent on each hosted agent: Jira/Confluence, HR, web search "
+want = {"contoso-assistant": ["atlassian", "contoso-coder", "contoso-hr", "web-search", "workflows"], "contoso-coder": ["github", "penpot", "web-search"]}
+s.check("the chat shows one menu per MCP server or sub-agent on each hosted agent: Jira/Confluence, HR, web search, approvals "
         "and contoso-coder on contoso-assistant; GitHub, Penpot and web search on contoso-coder",
         code == 200 and {m: menus(models, m) for m in want} == want, f"{code} {({m: menus(models, m) for m in want})}")
 hr_q = "Use get_my_absences."

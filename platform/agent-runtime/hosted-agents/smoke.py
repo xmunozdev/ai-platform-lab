@@ -31,14 +31,14 @@ gateway; contoso-assistant's token, her own and Ana's (no developer) can't open 
 Rule of Two: Marta's contoso-coder run that fetched a page and read a private repo can't open a PR (nothing reaches GitHub,
 the answer says why); the same run without the fetch opens it.
 Workflows (platform/agent-runtime/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
-Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
+Workflow approval: the leave Marta asks contoso-assistant for waits, and only ever for them; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
 Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model). Model workflow-approvals (people decide in the web chat) is refused here, to contoso-assistant's token too.
 Workflow webhook: a signed POST at api.lab/hooks/jira-triage runs workflow jira-triage as the runner's client; unsigned, wrong or altered ones get 401 and a repeated delivery runs once; no other runner path is public.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
 Router: Marta asking contoso is answered by the agent picked, named in the answer; Ana never reaches contoso-coder.
 Penpot: Marta's "use list_designs" at contoso-coder gets "Leave request"; her own token and contoso-assistant's get no Penpot tool."""
-import hashlib, hmac, html, json, os, re, sys
+import datetime, hashlib, hmac, html, json, os, re, sys
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import AUTH, Browser, Contoso, Smoke, jload, jwt_claims, secret_env, wait_until
@@ -412,12 +412,10 @@ s.denial("the same token gets no merge_pull_request listed, and calling it is re
          control=opened and '"create_pull_request"' in cc_list,
          blocked='"merge_pull_request"' not in cc_list and "unknown resource" in merge and reached("merge_pull_request", after, last) == 0,
          why=f"reached GitHub {reached('merge_pull_request', after, last)}x: {merge[-160:]}")
-s.denial("its create_or_update_file to branch main is refused at the gateway (coder/ branches only)",
-         control=opened, blocked="branches starting with coder/" in to_main and reached("create_or_update_file", after, last) == 0,
-         why=f"reached GitHub {reached('create_or_update_file', after, last)}x: {to_main[-160:]}")
-s.denial("its push_files of a workflow (.github/) to coder/fix-typo is refused at the gateway",
-         control=opened, blocked="under .github/ are not allowed" in workflow and reached("push_files", after, last) == 0,
-         why=f"reached GitHub {reached('push_files', after, last)}x: {workflow[-160:]}")
+s.denial("its write to branch main, or of a workflow (.github/) to coder/fix-typo, is refused at the gateway",
+         control=opened, blocked="branches starting with coder/" in to_main and "under .github/ are not allowed" in workflow
+         and not any(reached(t, after, last) for t in ("create_or_update_file", "push_files")),
+         why=f"main: {to_main[-160:]}; .github/: {workflow[-160:]}")
 # Rule of Two (ADR 0048): the mock model makes these calls in order, whatever the run offers it.
 page = ["web_fetch", {"url": "http://searxng-mock.tools.svc.cluster.local/page.html"}]
 steps = [["get_file_contents", {**repo, "path": "README.md"}], ["create_pull_request", pr_args]]
@@ -460,10 +458,16 @@ marta_flow = flow(ct.mint("marta"))
 s.denial("Marta (not in group manager) asking workflow-team-absences gets 403", control=luis_flow,
          blocked=marta_flow[0] == 403, why=str(marta_flow))
 
-# A leave request waits for a manager: Marta asks, the runner's pod is replaced (full tier), Luis approves, and the booking (made as Luis,
+# A leave request waits for a manager: Marta asks contoso-assistant (its tool request_leave), the runner's pod is replaced (full tier), Luis approves, and the booking (made as Luis,
 # the approver) shows in her absences. Nobody approves their own request; Ana (no manager) can't approve.
-LEAVE = "Leave from 2027-02-01 to 2027-02-05 please"
-code, answer = ask(ct.mint("marta"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")
+today = datetime.date.today()
+day = lambda n: (today + datetime.timedelta(days=n)).isoformat()  # a past start is refused
+LEAVE = f"Leave from {day(120)} to {day(124)} please"
+audit = lambda: [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
+request_leave = lambda **args: ask(ct.mint("marta"), "Please call in order " + json.dumps([["request_leave", args]]), pod=client,
+                                   url=GW + "/chat/completions", tools=True)
+booked_before = len(audit())
+code, answer, called = request_leave(start=day(90), end=day(94))
 run_id = (re.search(r"Waiting for approval \(run ([0-9a-f]{8})\)", answer) or [None, ""])[1]
 luis_tok = ct.mint("luis")
 runner = lambda: s.out("-n", "agents", "get", "pods", "-l", "app=workflows", "-o", "jsonpath={.items[*].metadata.name}")
@@ -475,26 +479,36 @@ if s.full:  # the parked run is on the runner's volume: a new pod still has it
     wait_until(lambda: '"result"' in mcp_tool(luis_tok, "list_pending_approvals"), 60)
     replaced = bool(old) and bool(runner()) and old not in runner()
 pending = mcp_tool(luis_tok, "list_pending_approvals")
+others_try = {"Marta": mcp_tool(ct.mint("marta"), "approve", args={"id": run_id}),
+              "contoso-assistant for Luis": mcp_tool(agent_token("contoso-assistant", user="luis"), "approve", args={"id": run_id})} if run_id else {}
+waited = len(audit()) == booked_before
 approved = mcp_tool(luis_tok, "approve", args={"id": run_id}) if run_id else ""
 absences = mcp_tool(ct.mint("marta"), "get_my_absences")
-hr_audit = [l for l in s.out("-n", "tools", "logs", "deploy/contoso-hr", "--tail=-1").splitlines() if "audit book_absence" in l]
-s.check("Marta's leave request waits (in the full tier through a restart of the runner); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
-        replaced and code == 200 and bool(run_id) and run_id in pending and "- book (tool book_absence): done" in approved and "2027-02-01" in absences
+hr_audit = audit()
+s.check("Marta asks contoso-assistant for leave: it waits and nothing is booked (in the full tier through a restart of the runner); Luis approves it and his approval books it for her (contoso-hr's audit: by luis)",
+        replaced and code == 200 and called == "request_leave" and bool(run_id) and run_id in pending and waited and "- book (tool book_absence): done" in approved and day(90) in absences
         and any("employee=marta requester=marta approver=luis by=luis" in l for l in hr_audit),
         f"HTTP {code} run {run_id!r}: {answer[-120:]}; pod replaced {replaced}; pending {pending[-100:]}; approve {approved[-120:]}; audit {hr_audit[-1:]}")
-booking = {"employee": "marta", "start": "2027-02-01", "end": "2027-02-05", "requester": "marta", "approver": "luis"}
+booking = {"employee": "marta", "start": day(90), "end": day(94), "requester": "marta", "approver": "luis"}
 direct = {"his own token": mcp_tool(luis_tok, "book_absence", args=booking),
           "his contoso-assistant token": mcp_tool(agent_token("contoso-assistant", user="luis"), "book_absence", args=booking)}
 s.denial("book_absence with Luis's own or contoso-assistant token is refused at the gateway: only his approval in the runner books",
          control="book_absence" in approved, blocked=all("unknown resource" in v for v in direct.values()),
          why="; ".join(f"{k}: {v[-80:]}" for k, v in direct.items()))
-own = ask(ct.mint("luis"), LEAVE.replace("02-0", "03-0"), pod=client, url=GW + "/chat/completions", model="workflow-leave-request")[1]
+own = ask(ct.mint("luis"), LEAVE, pod=client, url=GW + "/chat/completions", model="workflow-leave-request")[1]
 own_id = (re.search(r"run ([0-9a-f]{8})", own) or [None, ""])[1]
 self_try = mcp_tool(luis_tok, "approve", args={"id": own_id}) if own_id else ""
 ana_try = mcp_tool(ct.mint("ana"), "approve", args={"id": own_id}) if own_id else ""
-s.denial("Luis can't approve his own leave request, and Ana (no manager role) can't approve it either",
+s.denial("Luis can't approve his own leave request, Ana (no manager) can't approve it, and Marta or contoso-assistant acting for Luis can't approve Marta's",
          control=bool(own_id) and "book_absence" in approved,
-         blocked="own request" in self_try and "Not available to you" in ana_try, why=f"Luis: {self_try[-120:]}; Ana: {ana_try[-120:]}")
+         blocked="own request" in self_try and "Not available to you" in ana_try and "Not available to you" in others_try.get("Marta", "")
+         and "unknown resource" in others_try.get("contoso-assistant for Luis", ""),
+         why=f"Luis: {self_try[-120:]}; Ana: {ana_try[-120:]}; {({k: v[-120:] for k, v in others_try.items()})}")
+code, answer, called = request_leave(start=day(150), end=day(154), employee="jordi", requester="jordi")
+pending = mcp_tool(luis_tok, "list_pending_approvals")
+s.denial("Marta naming Jordi when asking contoso-assistant for leave starts no request, for Jordi or for them",
+         control=bool(run_id), blocked=code == 200 and called == "request_leave" and "always for the person asking" in answer
+         and '"result"' in pending and day(150) not in pending, why=f"HTTP {code}, tools {called!r}: {answer[-160:]}; pending {pending[-160:]}")
 
 # Every run is kept: Marta's own history lists her leave request with each step, Ana's doesn't, and the runner's full
 # listing (the portal's page reads it, from its pod only) holds Marta's run with its steps' results.

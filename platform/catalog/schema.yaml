@@ -21,7 +21,7 @@ mcp:  # <component>/mcp-server.yaml (ours) or tenants/contoso/tools/<server>.yam
   tenantBinding: true pins every call to the lab's Atlassian site (cloudId set by the gateway); false skips it.
   tools: The server's tools the gateway lets through; any other tool is refused.
   tools.name: Tool name as the server exposes it; unique across all servers.
-  tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037); or write on a tool marked afterApproval (ADR 0045).
+  tools.access: read; or write, only for create_branch, create_or_update_file, push_files and create_pull_request on a linkedAccount server, and only to coder/ branches (ADRs 0003, 0037); or write on a tool marked afterApproval (ADR 0045) or with starts (ADR 0052).
   tools.flow: What a call does to a hosted agent's run (ADR 0048), a list - untrusted (its result is content outsiders write), private (its result is Contoso's or the user's data), egress (it writes, or sends its arguments to the open web; a query to a SaaS we use, like Jira or GitHub, is not). A read tool is untrusted or private, a write is egress; after an untrusted and a private result the run loses its egress tools.
   tools.ownWhen: For a read tool whose flow is untrusted and private, when a call reads only what the signed-in user owns, so its result is not untrusted (ADR 0048). A call with an argument not named here, or when the login can't be read, stays untrusted.
   tools.ownWhen.user: The argument that must be there and be the signed-in user's login.
@@ -29,7 +29,8 @@ mcp:  # <component>/mcp-server.yaml (ours) or tenants/contoso/tools/<server>.yam
   tools.ownWhen.branch: The argument that, if there, must be a branch or tag name (no pull request's ref, no commit).
   tools.ownWhen.any: The arguments that may have any value.
   tools.whoami: On one read tool without arguments of a server that uses ownWhen, the field of its JSON result that holds the signed-in user's login.
-  tools.about: What the tool does, in one line, for someone building a workflow; goes with params.
+  tools.starts: On a tool of the workflows server, the chat workflow a call starts for the person asking; its first step is an approval, so the call itself changes nothing (ADR 0052).
+  tools.about: What the tool does, in one line, for someone building a workflow (with starts, for the model too); goes with params.
   tools.params: What a call takes, a list ([] for nothing). A workflow step must give each one not marked optional, and no other; a SaaS tool's list may leave out optional ones the lab doesn't use. Not for tools only hosted agents call.
   tools.params.name: The parameter's name, exactly as the server has it.
   tools.params.about: What to give, in one line, for someone building a workflow.
