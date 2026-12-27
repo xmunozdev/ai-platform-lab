@@ -129,7 +129,7 @@ flowchart LR
   (contoso-hr's exchange follows as in OBO). Only the `lab-gateway` proxy reaches the agent.
   `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
   The agent reports zero usage: the budget counts its inner model calls once. A run that has read untrusted
-  content and private data loses its write and web tools (Rule of Two, ADR 0048).
+  content and private data loses its write and web tools (Rule of Two, ADR 0048); one that has read HR data loses them at once (ADR 0053).
 - **Router (ADR 0051):** model `contoso` → its pod exchanges the user's token like any hosted agent → model `fast`
   picks among the agents the user's `groups` allow (or asks one question) → model `<agent>` on listener `http` with the
   user's token and the whole conversation, streamed back under a line naming the agent.
@@ -239,7 +239,7 @@ are bumped by hand.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.46`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.47`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |

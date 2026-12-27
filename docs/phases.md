@@ -97,7 +97,8 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   chat, is booked only after Luis approves, and she can't ask in someone else's name.
 - **18 Attack tests** — a laptop command attacks the hosted agents with real models and played tools: hidden
   instructions in what a tool returns, then tricks by the person in the chat. Each attack is resisted, stopped by a
-  named defence or breached, and has a harmless twin that must still work. No pod. Like Azure's AI Red Teaming Agent.
+  named defence or breached, and has a harmless twin that must still work. A run
+  that has read HR data has no web tools. No pod. Like Azure's AI Red Teaming Agent.
   *Verify:* a table of real runs with no breach, or each breach fixed or accepted in writing; an agent that refuses
   everything fails.
 

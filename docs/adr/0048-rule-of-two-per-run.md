@@ -1,6 +1,6 @@
 # ADR 0048: A hosted-agent run never holds untrusted input, private data and egress
 
-**Status:** Accepted · 2026-12-21 (replaces the accepted risk of ADR 0041)
+**Status:** Accepted · 2026-12-21 (replaces the accepted risk of ADR 0041; stricter for confidential data: ADR 0053)
 
 **Context:** contoso-coder reads the user's private GitHub data and the public web, and can write and send
 queries out: an instruction planted in a page could exfiltrate. Only the prompt defended.

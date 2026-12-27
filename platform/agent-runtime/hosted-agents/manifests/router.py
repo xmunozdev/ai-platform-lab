@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent  # noqa: E402
 from agent import Forbidden, Upstream  # noqa: E402
 
-MARK = re.compile(r"\s*\*Answered by ([a-z0-9-]+)\*\s*")
+CONFIDENTIAL = " from confidential data"  # in the line naming the agent: its run read some, so the next agent's starts as having read it (ADR 0053)
+MARK = re.compile(r"\s*\*Answered by ([a-z0-9-]+)(" + CONFIDENTIAL + r")?\*\s*")
 # What the model reads of the conversation, in characters: free models allow about 8K tokens a minute (ADR 0013).
 TURNS, TURN_MAX, LAST_MAX, QUESTION_MAX = 10, 600, 4000, 600
 
@@ -32,14 +33,14 @@ def load_catalog(path):
 
 
 def turns(messages):
-    """[(role, text, the agent that gave it or "")] of the conversation, without the router's own line."""
+    """[(role, text, the agent that gave it or "", whether from confidential data)] of the conversation, without the router's own line."""
     out = []
     for m in messages if isinstance(messages, list) else []:
         text = agent.text_of(m.get("content")) if isinstance(m, dict) and m.get("role") in ("system", "user", "assistant") else None
         if not isinstance(text, str) or not text:
             continue
         mark = MARK.match(text) if m["role"] == "assistant" else None
-        out.append((m["role"], text[mark.end():] if mark else text, mark[1] if mark else ""))
+        out.append((m["role"], text[mark.end():] if mark else text, mark[1] if mark else "", bool(mark and mark[2])))
     return out
 
 
@@ -56,14 +57,14 @@ def hand_to(names):
 
 def choose(token, prompt, said, routes, post=agent.http):
     """(the agent, "", usage), or ("", a question for the person, usage)."""
-    last = next((by for _, _, by in reversed(said) if by in routes), "")
+    last = next((by for _, _, by, _ in reversed(said) if by in routes), "")
     system = f"{prompt.strip()}\n\nAgents:\n" + "\n".join(f"- {n}: {when}" for n, when in sorted(routes.items()))
     if last:
         system += f"\n\nThe last answer came from {last}."
     recent = [t for t in said if t[0] != "system"][-TURNS:]
     talk = "\n\n".join(f"{'User' if role == 'user' else by or 'Assistant'}: "
                        + cut(agent.TOOL_ENTRY.sub("", text).strip(), LAST_MAX if i == len(recent) else TURN_MAX)
-                       for i, (role, text, by) in enumerate(recent, 1))
+                       for i, (role, text, by, _) in enumerate(recent, 1))
     msg, usage = agent.model(token, [{"role": "system", "content": system}, {"role": "user", "content": talk}], [hand_to(routes)], post)
     calls, text = msg.get("tool_calls") or [], (msg.get("content") or "").strip()
     for c in calls:
@@ -100,7 +101,7 @@ def events(name, body, headers):
 
 
 def route(user_token, messages, catalog, post=agent.http, started=None, calling=None, step=None, agent_tools=None,
-          agent_reads=None, display="", stream=events):
+          agent_reads=None, seen=None, display="", stream=events):
     """agent.run for a router. calling(title, {}) also runs for each chunk of the agent's answer, so a long run
     keeps the caller's stream alive and the web chat shows the agent's steps."""
     prompt, routes = catalog
@@ -119,19 +120,21 @@ def route(user_token, messages, catalog, post=agent.http, started=None, calling=
         if not name:
             return question, [], usage
     tell(f"Asking {name}", {})
-    if any(by and by != name for _, _, by in said):  # another agent's answer may hold private data (ADR 0048)
-        agent_reads = [*(agent_reads if isinstance(agent_reads, list) else []), "private"]
-    body = {"messages": [{"role": role, "content": text} for role, text, _ in said],
+    others = [confidential for _, _, by, confidential in said if by and by != name]
+    if others:  # another agent's answer may hold private data (ADR 0048)
+        agent_reads = [*(agent_reads if isinstance(agent_reads, list) else []), "private", *(["confidential"] if any(others) else [])]
+    body = {"messages": [{"role": role, "content": text} for role, text, _, _ in said],
             **{k: v for k, v in (("agent_tools", agent_tools), ("agent_reads", agent_reads)) if v is not None}}
     headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
                **({agent.DISPLAY_HEADER: display} if display else {})}
-    answer = []
+    answer, read = [], seen if seen is not None else set()
     for chunk in stream(name, body, headers):
         answer += [(c.get("delta") or {}).get("content") or "" for c in chunk.get("choices") or []]
+        read |= set(chunk.get("agent_reads") or [])
         status = (chunk.get("event") or {}).get("data") or {}
         if not status.get("done"):
             tell(str(status.get("description") or "Thinking").rstrip("…"), {})
-    return f"*Answered by {name}*\n\n{''.join(answer)}", [], usage
+    return f"*Answered by {name}{CONFIDENTIAL if 'confidential' in read else ''}*\n\n{''.join(answer)}", [], usage
 
 
 class Handler(agent.Handler):

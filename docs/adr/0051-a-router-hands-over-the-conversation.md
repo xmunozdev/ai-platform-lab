@@ -16,6 +16,6 @@ models rewrite every answer, two levels); keywords (Spanish and English, follow-
 answer, never more access. An agent now reads what another answered earlier in the chat: HR rows reach contoso-coder, which can
 search and fetch the web and push `coder/` branches. So a run that follows another agent's answer starts as having read
 private data (ADR 0048): the first web page or other untrusted result takes its web and write tools away, and more
-research needs a new chat. Before that first result only the prompt keeps the rows out of a query or a branch.
+research needs a new chat. If the other run read confidential data, such as those HR rows, they are off from the start (ADR 0053).
 
 **Enterprise:** Copilot Studio's generative orchestration; Microsoft Agent Framework's handoff pattern.

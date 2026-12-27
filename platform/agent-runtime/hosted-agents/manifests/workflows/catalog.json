@@ -110,9 +110,11 @@
       ],
       "reads": {
         "absences": [
+          "confidential",
           "private"
         ],
         "summary": [
+          "confidential",
           "private",
           "untrusted"
         ]

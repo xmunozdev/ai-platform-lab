@@ -284,6 +284,37 @@ class RuleOfTwo(unittest.TestCase):
             self.assertEqual((sent, offered[1]), (["get_file_contents"], set(CODER_FLOW) - self.EGRESS), file)
             self.assertIn(f"Not done (create_pull_request): {agent.LOCKED}", text, file)
 
+    def test_confidential_data_takes_every_egress_tool_but_an_approval_request(self):
+        flow = {"get_salary_bands": {"private", "confidential"}, "web_search": {"untrusted", "egress"},
+                "request_leave": {"egress", "asks"}, "ask_helper": {"egress"}}
+        web, both = {"web_search", "ask_helper"}, {"private", "confidential"}
+        self.assertEqual(set(agent.barred(flow, both)), web)
+        self.assertEqual(set(agent.barred(flow, both).values()), {agent.SEALED})
+        self.assertEqual(agent.barred(flow, both | {"untrusted"}), dict.fromkeys(web | {"request_leave"}, agent.LOCKED))
+        self.assertEqual((agent.barred(flow, {"private"}), agent.barred(flow, {"untrusted"})), ({}, {}))
+        self.addCleanup(CODER_FLOW.pop, "request_leave", None)
+        self.addCleanup(CODER[1].remove, "request_leave")
+        CODER[1].append("request_leave")
+        CODER_FLOW["request_leave"] = {"egress", "asks"}
+        # In a run: the first web call after the read is refused before /mcp, and the answer says why.
+        self.addCleanup(CODER_FLOW.update, get_me=CODER_FLOW["get_me"])
+        CODER_FLOW["get_me"] = {"private", "confidential"}
+        text, offered, sent, callee = self.script("get_me", "web_search", "ask_helper", "request_leave", me='{"login": "marta"}')
+        self.assertEqual((offered[0], offered[1], sent, callee), (set(CODER_FLOW), set(CODER_FLOW) - self.EGRESS, ["request_leave"], []))
+        self.assertIn(f"Not done (web_search, ask_helper): {agent.SEALED}.", text)
+
+    def test_a_run_starts_sealed_after_a_caller_that_read_confidential_data_and_tells_what_it_read(self):
+        seen = set()
+        text, _, sent, _ = self.script("web_search", agent_reads=["private", "confidential"], seen=seen)
+        self.assertEqual((sent, seen), ([], {"private", "confidential"}))
+        self.assertIn(agent.SEALED, text)
+        for reads, told in ((["private", "confidential"], True), (["private"], False)):  # the model knows before its first call
+            prompts = []
+            post = Fake(listed=("web_search",))
+            agent.run(jwt("contoso-assistant"), [{"role": "user", "content": "x"}], CATALOG,
+                      lambda url, data, *a, post=post, prompts=prompts: (prompts.append(data) if b'"messages"' in data else None, post(url, data, *a))[1], agent_reads=reads)
+            self.assertEqual(agent.SEALED in json.loads(prompts[0])["messages"][0]["content"], told, reads)
+
     def test_an_unknown_login_owns_nothing(self):
         for me in (None, "Tool error: unknown resource", "{}", "[]", '{"login": ""}', '{"login": 7}'):
             self.assertEqual(self.script("get_file_contents", "create_pull_request", me=me)[2], ["get_file_contents"], me)

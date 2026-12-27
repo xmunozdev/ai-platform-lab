@@ -8,7 +8,8 @@ A request carries the user's token for this agent (else 401). The agent signs in
 exchanges the user's token (RFC 8693) for their lab-gateway one and runs the tool loop with it:
 AGENT_MODEL, /mcp and sub-agents (ADR 0041), so the gateway's roles, budgets and audit see the user. Prompt and tools come
 from catalog.json: the caller's tools are dropped, its system text is fenced as preferences (ADR 0038), and
-`agent_tools`/`agent_reads` only narrow. A run that read untrusted and private data loses its egress tools (ADR 0048).
+`agent_tools`/`agent_reads` only narrow. A run that read untrusted and private data loses its egress tools (ADR 0048), one that
+read confidential data (HR's) all but those asking for an approval (ADR 0053).
 Streams send headers after the exchange, so lab-gateway's 30 s timeout doesn't cut a long run; only other answers carry
 TOOLS_HEADER. DISPLAY_HEADER `web` adds Open WebUI status events. Standard library only; logs carry no tokens, prompts or tool data.
 """
@@ -39,11 +40,14 @@ LINK_ANSWER = os.environ.get("LINK_ANSWER", f"Link {LINKED_ACCOUNT} in your Keyc
 BROKER_URL = TOKEN_URL.replace("/protocol/openid-connect/token", f"/broker/{LINKED_ACCOUNT}/token")
 MAX_BODY = 1 << 20
 TAINTS = {"untrusted", "private"}  # a run that has read both kinds loses its egress tools
+KINDS = TAINTS | {"confidential"}  # what a run may have read; confidential alone takes the egress tools too, but those that `asks`
 # What an argument of the catalog's `ownWhen` must look like. A branch (or tag) is no pull request's ref and no commit:
 # those can hold a stranger's code in anyone's repository.
 OWN_FORMS = {"branch": re.compile(r"(?!/|(?i:refs/)?(?i:pull/))(?!(?i:refs)/(?!heads/|tags/))(?![0-9a-fA-F]{7,}$)[^\s?#%]+"),
              "name": re.compile(r"(?!\.+$)[A-Za-z0-9._-]+")}
 LOCKED = ("this run has read both untrusted content and private data, so its write and web tools are off "
+          "until a new question, or a new chat if several agents answered in this one")
+SEALED = ("this run has read confidential data (such as HR data), so its web tools, other agents and direct writes are off (asking for an approval isn't) "
           "until a new question, or a new chat if several agents answered in this one")
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
@@ -281,7 +285,7 @@ def ask_tools(sub, off):
 def ask_agent(token, agent, args, post=http, reads=()):
     """The answer of the hosted agent `agent` to args['query'], asked as the same user: a model call on
     lab-gateway with the user's token, which exchanges it for the callee's own. The callee refuses a user
-    without its role (403) before it runs anything. reads: what the asking run has read (TAINTS)."""
+    without its role (403) before it runs anything. reads: what the asking run has read (KINDS)."""
     question = args.get("query")
     if not isinstance(question, str) or not question.strip():
         return "Tool error: query must be a non-empty string"
@@ -328,6 +332,20 @@ def reads_own(rule, args, login):
     return bool(me) and all(o.lower() == me for o in owners)
 
 
+def barred(flow, reads):
+    """{tool: why} of the egress tools a run may no longer use after what it has read. A tool that only asks for an
+    approval (`asks`) stays after confidential data: what it sends goes to the approver, not out."""
+    if reads >= TAINTS:
+        return {n: LOCKED for n, f in flow.items() if "egress" in f}
+    return {n: SEALED for n, f in flow.items() if "egress" in f and "asks" not in f} if "confidential" in reads else {}
+
+
+def notices(flow, reads, before=()):
+    """What tells the model which tools went off, and why; before: those that were off already."""
+    return "".join(f"\n\n[Platform notice: {why}. Tell the user only if they asked for something it stops.]"
+                   for why in dict.fromkeys(w for n, w in barred(flow, reads).items() if n not in before))
+
+
 def switched_off(agent_tools, servers):
     """The tools of the MCP servers a request switches off (`agent_tools: {"<server>": false}`).
     Only false counts: true, unknown servers and other shapes change nothing, so a request never
@@ -338,8 +356,8 @@ def switched_off(agent_tools, servers):
 
 
 def run(user_token, messages, catalog, post=http, started=None, calling=None, step=None, agent_tools=None,
-        agent_reads=None):
-    """(answer text, names of the tool calls asked for, usage). started() runs once the exchange
+        agent_reads=None, seen=None):
+    """(answer text, names of the tool calls asked for, usage). seen: a set that gets what the run has read. started() runs once the exchange
     succeeds; calling(name, args) before and step(name, args, refused) after each tool call (a
     streamed answer's progress; name as in TOOLS_HEADER)."""
     prompt, allowed, servers, sub, flow, own = catalog
@@ -357,8 +375,11 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
     tools = function_tools(mcp.start(), allowed) + ask_tools(sub, off)
     names = {t["function"]["name"] for t in tools}
     convo, calls, usage = conversation(messages, prompt), [], {}
-    reads = {r for r in agent_reads if r in TAINTS} if isinstance(agent_reads, list) and all(isinstance(r, str) for r in agent_reads) else set()
-    egress = {n for n in names if "egress" in flow[n]}
+    reads = set() if seen is None else seen
+    if isinstance(agent_reads, list) and all(isinstance(r, str) for r in agent_reads):
+        reads |= KINDS & set(agent_reads)
+    flow = {n: flow[n] for n in names}
+    convo[0] = {**convo[0], "content": convo[0]["content"] + notices(flow, reads)}  # a hand-over's reads
     logins = {}  # the user's login per whoami tool, once known
 
     def login(whoami):
@@ -366,11 +387,11 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
             logins[whoami[0]] = login_of(mcp, whoami)
         return logins[whoami[0]]
 
-    stopped = []  # egress tools refused in this run
-    said = lambda text: text + (f"\n\nNot done ({', '.join(dict.fromkeys(stopped))}): {LOCKED}." if stopped else "")
+    stopped = {}  # egress tools refused in this run: {why: [tool]}
+    said = lambda text: text + "".join(f"\n\nNot done ({', '.join(dict.fromkeys(tools_))}): {why}." for why, tools_ in stopped.items())
     while True:
-        locked = reads >= TAINTS
-        msg, u = model(token, convo, [t for t in tools if not (locked and t["function"]["name"] in egress)], post)
+        off_now = barred(flow, reads)
+        msg, u = model(token, convo, [t for t in tools if t["function"]["name"] not in off_now], post)
         for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
             usage[k] = usage.get(k, 0) + int(u.get(k) or 0)
         tcs = msg.get("tool_calls") or []
@@ -386,27 +407,26 @@ def run(user_token, messages, catalog, post=http, started=None, calling=None, st
             except ValueError:
                 args = None
             name = fn.get("name") if fn.get("name") in allowed or fn.get("name") in asked else "other"
-            barred = reads >= TAINTS and fn.get("name") in egress
-            refused = barred or fn.get("name") not in names or not isinstance(args, dict)
+            why = barred(flow, reads).get(fn.get("name"))
+            refused = bool(why) or fn.get("name") not in names or not isinstance(args, dict)
             if calling and not refused:
                 calling(name, args)
             if fn.get("name") not in names:
                 result = "Tool error: not available"
-            elif barred:
-                stopped.append(name)
-                result = f"Tool error: refused: {LOCKED}"
+            elif why:
+                stopped.setdefault(why, []).append(name)
+                result = f"Tool error: refused: {why}"
             elif not isinstance(args, dict):
                 result = "Tool error: arguments are not a JSON object"
             else:
                 sub_agent = fn["name"] in asked
                 result = ask_agent(token, asked[fn["name"]], args, post, reads) if sub_agent else mcp.call(fn["name"], args)
-                before = reads >= TAINTS
+                before = barred(flow, reads)
                 if not (sub_agent and result == NOT_AVAILABLE):  # refused: the callee ran nothing
                     rule = own.get(fn["name"])
                     mine = rule and reads_own(rule, args, lambda rule=rule: login(rule["whoami"]))
-                    reads |= flow[fn["name"]] & TAINTS - ({"untrusted"} if mine else set())
-                if reads >= TAINTS and not before and egress:
-                    result += f"\n\n[Platform notice: {LOCKED}. Tell the user if they asked for one.]"
+                    reads |= flow[fn["name"]] & KINDS - ({"untrusted"} if mine else set())
+                result += notices(flow, reads, before)
             calls.append(name)
             convo.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": result})
             if step:
@@ -504,11 +524,13 @@ class Handler(BaseHTTPRequestHandler):
         """SSE: headers and a first chunk once the exchange succeeds, a chunk per tool call, then the
         answer and [DONE]. Refused before the headers → 401; a failure after them ends the stream
         with a short error answer. web: status events and tool entries for Open WebUI."""
-        open_, entries = [], []
+        open_, entries, seen = [], [], set()
 
         def event(delta, finish=None, status=None):
             chunk = {**base, "object": "chat.completion.chunk",
                      "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+            if finish:  # what the run read, for the router (ADR 0053)
+                chunk["agent_reads"] = sorted(seen)
             if status and web:  # Open WebUI emits a chunk's `event` to the chat (middleware.py)
                 chunk["event"] = {"type": "status", "data": {"description": status[0], "done": status[1]}}
             self.chunk(f"data: {json.dumps(chunk)}\n\n".encode())
@@ -531,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 text, calls, usage = self.run(token, req.get("messages"), self.catalog, self.post,
                                               started=started, step=after, agent_tools=req.get("agent_tools"),
-                                              agent_reads=req.get("agent_reads"),
+                                              agent_reads=req.get("agent_reads"), seen=seen,
                                               calling=lambda name, args: event({}, status=(step_title(name, args), False)))
                 self.done(calls, usage)
             except Refused as e:
