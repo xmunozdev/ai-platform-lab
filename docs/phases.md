@@ -88,6 +88,13 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   owner writes the right answer and merges it by PR. No new pod. Like thumbs feedback in Copilot Studio.
   *Verify:* a thumbs-down appears in the list and another user can't read it; a kept case runs from the
   laptop and holds no name or chat; a rating older than 30 days is gone.
+- **17 Orchestrator and human hand-off** — model `contoso` hands a request, with the conversation, to the
+  hosted agent that fits, chosen by a small model among those the person may call; a golden set scores the
+  choice and its cost. An agent's call to a tool that needs approval is parked with the workflow runner and
+  runs as the approver; the person asks the agent how it went. One small pod. Like a Copilot Studio
+  orchestrator with approvals.
+  *Verify:* Marta's coding request reaches contoso-coder, Ana's does not; Marta's leave, asked for in a
+  chat, is booked only after Luis approves, and she can't ask in someone else's name.
 
 ## Later
 Platform layers that enterprise agent platforms (Wonderful, Cohere North) have and the lab lacks.
@@ -99,9 +106,3 @@ Channels stay OpenCode + web chat; one tenant (Contoso). Headroom is about 0.6 G
   before ranking; answers cite the document.
   *Verify:* Marta's search finds a manager-only policy; Ana's same query does not; the answer
   names its source.
-- **17 Orchestrator and human hand-off** — model `contoso` routes a request to the right hosted
-  agent by the user's roles and intent, passing the conversation; a tool marked
-  `approval: required` in the catalog runs through 13b's approval step; the agent tells the user
-  it is waiting.
-  *Verify:* Marta's coding request reaches contoso-coder, Ana's does not; Ana's parked tool call
-  runs only after her manager approves.
