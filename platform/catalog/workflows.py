@@ -285,11 +285,11 @@ def flat(steps: list[Entry]) -> Iterator[Entry]:
 
 
 def reads(steps: list[Entry], root: pathlib.Path) -> dict[str, list[str]]:
-    """{step id: what its result holds, untrusted and/or private} of the tool and agent steps (ADR 0048)."""
+    """{step id: what its result holds, untrusted, private and/or confidential} of the tool and agent steps (ADR 0048)."""
     import hosted
-    tools = {t["name"]: t["flow"] for t in mcp.tools(mcp.load_all(root))}
+    tools = {t["name"]: mcp.run_flow(s, t) for s in mcp.load_all(root) for t in s["tools"]}
     flow = lambda st: tools[st["tool"]] if "tool" in st else [x for f in hosted.flows(root, st["agent"]).values() for x in f]
-    return {st["id"]: sorted(set(flow(st)) - {"egress"}) for st in flat(steps) if "tool" in st or "agent" in st}
+    return {st["id"]: sorted(set(flow(st)) - {"egress", "asks"}) for st in flat(steps) if "tool" in st or "agent" in st}
 
 
 def runtime(loaded: dict[str, Entry], root: pathlib.Path = ROOT) -> str:

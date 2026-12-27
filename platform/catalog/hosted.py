@@ -124,9 +124,9 @@ def callees(root: pathlib.Path, name: str) -> dict[str, str]:
 
 def flows(root: pathlib.Path, name: str) -> dict[str, list[str]]:
     """{tool: its flow flags} of the agent's MCP tools and sub-agents (ADR 0048). Asking a sub-agent may do
-    whatever that agent's own tools do."""
-    out = {t["name"]: t["flow"] for s in agent_servers(root, name) for t in s["tools"] if name in t["agents"]}
-    return {**out, **{tool: sorted({x for f in flows(root, c).values() for x in f}) for c, tool in callees(root, name).items()}}
+    whatever that agent's own tools do, and is more than asking for an approval."""
+    out = {t["name"]: mcp.run_flow(s, t) for s in agent_servers(root, name) for t in s["tools"] if name in t["agents"]}
+    return {**out, **{tool: sorted({x for f in flows(root, c).values() for x in f} - {"asks"}) for c, tool in callees(root, name).items()}}
 
 
 def own_reads(root: pathlib.Path, name: str) -> dict[str, Entry]:

@@ -60,13 +60,16 @@
       "private"
     ],
     "get_my_absences": [
-      "private"
+      "private",
+      "confidential"
     ],
     "get_team_absences": [
-      "private"
+      "private",
+      "confidential"
     ],
     "get_salary_bands": [
-      "private"
+      "private",
+      "confidential"
     ],
     "web_search": [
       "untrusted",
@@ -80,7 +83,8 @@
       "private"
     ],
     "request_leave": [
-      "egress"
+      "egress",
+      "asks"
     ],
     "ask_contoso_coder": [
       "egress",

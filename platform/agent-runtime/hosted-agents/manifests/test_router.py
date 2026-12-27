@@ -28,6 +28,8 @@ class Fake:
     def __init__(self, groups, reply=None, chunks=("the ", "answer")):
         self.gw, self.reply, self.chunks, self.asked, self.handed = token("lab-gateway", groups), reply or {}, chunks, [], []
 
+    reads = ()
+
     def post(self, url, data, headers, timeout):
         if url == agent.TOKEN_URL:
             return 200, {}, json.dumps({"access_token": self.gw})
@@ -39,6 +41,7 @@ class Fake:
         self.handed.append((name, body, headers))
         for c in self.chunks:
             yield {"choices": [{"delta": {"content": c}}], "event": {"type": "status", "data": {"description": "Searching: x…", "done": False}}}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}], "agent_reads": list(self.reads), "event": {"data": {"done": True}}}
 
     def run(self, *messages, **kw):
         return router.route(token("contoso-assistant"), list(messages), CATALOG, self.post, stream=self.stream, **kw)
@@ -62,6 +65,17 @@ class Route(unittest.TestCase):
         asked = json.dumps(f.asked[0])
         self.assertIn("The last answer came from contoso-assistant.", asked)
         self.assertNotIn("Answer in Spanish", asked)
+
+    def test_an_answer_from_confidential_data_is_marked_and_seals_the_next_agent(self):
+        f = Fake(["employee", "developer"], pick("contoso-assistant"))
+        f.reads = ["confidential", "private"]
+        first, _, _ = f.run(user("what does B3 pay?"))
+        self.assertEqual(first, "*Answered by contoso-assistant from confidential data*\n\nthe answer")
+        f = Fake(["employee", "developer"], pick("contoso-coder"))
+        f.reads = ["confidential", "private"]  # an agent tells what it was handed too
+        text, _, _ = f.run(user("what does B3 pay?"), {"role": "assistant", "content": first}, user("search the web for it"))
+        self.assertEqual((f.handed[0][1]["agent_reads"], f.handed[0][1]["messages"][1]["content"]), (["private", "confidential"], "the answer"))
+        self.assertTrue(text.startswith("*Answered by contoso-coder from confidential data*"))
 
     def test_an_agent_the_person_may_not_call_is_never_offered(self):
         three = ("CHOOSE", {**ROUTES, "hr-helper": {"when": "Policies", "groups": ["employee"]}})

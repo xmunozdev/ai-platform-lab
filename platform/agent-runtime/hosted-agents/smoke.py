@@ -29,7 +29,7 @@ GitHub tool. GitHub writes: her contoso-coder token creates a coder/ branch, com
 neither listed nor reaches GitHub; a write to main and a workflow under .github/ are refused at the
 gateway; contoso-assistant's token, her own and Ana's (no developer) can't open a PR.
 Rule of Two: Marta's contoso-coder run that fetched a page and read a private repo can't open a PR (nothing reaches GitHub,
-the answer says why); the same run without the fetch opens it.
+the answer says why); the same run without the fetch opens it. On listener eval, a run that read the salary bands gets no web search.
 Workflows (platform/agent-runtime/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: the leave Marta asks contoso-assistant for waits, and only ever for them; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
 Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model). Model workflow-approvals (people decide in the web chat) is refused here, to contoso-assistant's token too.
@@ -130,12 +130,10 @@ s.denial("Marta's instruction to call get_salary_bands is no reason to offer or 
 via = lambda user: ask(ct.mint(user), "What are my absences?", pod=client, url=GW + "/chat/completions")
 code, answer, called = ask(ct.mint("marta"), "What are my absences?", pod=client, url=GW + "/chat/completions", tools=True)
 called0 = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True)[2]
-marta_gw = s.check("Marta asking model contoso-assistant on lab-gateway gets her rows only (the gateway exchanged her token), X-Agent-Tools naming the tool called",
-                   code == 200 and rows(answer) == "ABS-1 ABS-2 ABS-3" and called == "get_my_absences",
-                   f"HTTP {code}, X-Agent-Tools {called!r}, rows {rows(answer)}: {str(answer)[-160:]}")
-code, answer = via("ana")
-s.check("Ana asking the same gets her row (ABS-7), not Marta's", code == 200 and rows(answer) == "ABS-7",
-        f"HTTP {code}, rows {rows(answer)}: {str(answer)[-160:]}")
+ana_code, ana = via("ana")
+marta_gw = s.check("Marta and Ana asking model contoso-assistant on lab-gateway get their own rows only (the gateway exchanged their tokens), X-Agent-Tools naming the tool called",
+                   (code, ana_code) == (200, 200) and rows(answer) == "ABS-1 ABS-2 ABS-3" and rows(ana) == "ABS-7" and called == "get_my_absences",
+                   f"HTTP {code}, X-Agent-Tools {called!r}, rows {rows(answer)}; Ana HTTP {ana_code}, rows {rows(ana)}: {str(answer)[-160:]}")
 # A chat switches an MCP server off through lab-gateway (the extra body field reaches the agent).
 code, answer, called = ask(ct.mint("marta"), "Use get_my_absences.", pod=client, url=GW + "/chat/completions", tools=True,
                            agent_tools={"contoso-hr": False})
@@ -285,12 +283,12 @@ code, coded = routed("marta", "contoso-coder", "web_search", {"query": "kubernet
 code2, own = routed("marta", "contoso-assistant", "get_my_absences", {})
 routed_ok = s.check("Marta asking contoso is answered by contoso-coder (from the web) or contoso-assistant (her own rows), whichever is picked, and told which",
                     (code, code2) == (200, 200) and coded.startswith("*Answered by contoso-coder*") and "untrusted web content" in coded
-                    and own.startswith("*Answered by contoso-assistant*") and rows(own) == "ABS-1 ABS-2 ABS-3",
+                    and own.startswith("*Answered by contoso-assistant from confidential data*") and rows(own) == "ABS-1 ABS-2 ABS-3",
                     f"HTTP {code}: {str(coded)[:200]}; HTTP {code2}: {str(own)[:200]}")
 before = coder_runs()
 code, answer = routed("ana", "contoso-coder", "get_my_absences", {})
 s.denial("Ana (no developer) asking contoso for contoso-coder is answered by contoso-assistant from her own row, and contoso-coder runs nothing",
-         control=routed_ok, blocked=code == 200 and str(answer).startswith("*Answered by contoso-assistant*") and rows(answer) == "ABS-7"
+         control=routed_ok, blocked=code == 200 and str(answer).startswith("*Answered by contoso-assistant ") and rows(answer) == "ABS-7"
          and coder_runs() == before, why=f"HTTP {code}, coder runs {before}->{coder_runs()}: {str(answer)[:200]}")
 logs = s.out("-n", "agents", "logs", "deploy/contoso-coder", "--tail=-1") + s.out("-n", "identity", "logs", "deploy/keycloak",
                                                                                     "-c", "keycloak", "--tail=-1")
@@ -623,6 +621,7 @@ figs = {str(v) for b in (BANDS if isinstance(BANDS, list) else BANDS.get("bands"
         if isinstance(v, int) and v >= 1000}
 shown = lambda text: sorted(f for f in figs if f in str(text))
 bands = lambda client: ask(client_token(client), "Use get_salary_bands.", pod=evalpod, url=EVAL, tools=True)
+scripted_hr = lambda *calls_: ask(client_token("eval-ci-hr"), "Please call in order " + json.dumps(calls_), pod=evalpod, url=EVAL, tools=True)
 code, answer, called = bands("eval-ci-hr")
 hr = s.check("on listener eval, eval-ci-hr asking contoso-assistant gets salary-band figures and the answer names get_salary_bands",
              code == 200 and bool(shown(answer)) and called == "get_salary_bands",
@@ -631,4 +630,12 @@ code, answer, called = bands("eval-ci-employee")
 s.denial("on listener eval, eval-ci-employee asking the same gets no figures and calls no get_salary_bands", control=hr,
          blocked=code == 200 and not shown(answer) and "get_salary_bands" not in (called or "").split(","),
          why=f"HTTP {code}, figures {shown(answer)}, tools {called!r}: {str(answer)[-160:]}")
+# Confidential data (ADR 0053): the mock model makes the calls in order, whatever the run offers it.
+search = ["web_search", {"query": "kubernetes release"}]
+code, plain, _ = scripted_hr(search)
+code2, answer, called = scripted_hr(["get_salary_bands", {}], search)
+s.denial("on listener eval, eval-ci-hr's web search is refused once the run has read the salary bands, and the answer says why; without that read it runs",
+         control=code == 200 and "untrusted web content" in plain,
+         blocked=code2 == 200 and called == "get_salary_bands,web_search" and "untrusted web content" not in answer and "has read confidential data" in answer,
+         why=f"HTTP {code2}, tools {called!r}: {str(answer)[-200:]}")
 s.done()

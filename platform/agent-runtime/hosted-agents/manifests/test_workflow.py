@@ -94,7 +94,7 @@ class RunTests(unittest.TestCase):
         catalog = workflow.load_workflows(HERE / "workflows/catalog.json")
         f = Fake()
         workflow.run(catalog, "workflow-team-absences", jwt(["contoso-assistant"]), None, f)
-        self.assertEqual((len(f.asked), f.agent_reads), (1, ["private"]))
+        self.assertEqual((len(f.asked), f.agent_reads), (1, ["confidential", "private"]))
         ids = lambda steps: {x for st in steps for x in (ids(st["then"] + st.get("else", [])) if "if" in st else
                                                          {st["id"]} if "approval" not in st else ())}
         for name, wf in catalog.items():  # every tool or agent step says what it reads

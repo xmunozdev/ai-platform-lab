@@ -237,6 +237,13 @@ def load(path: pathlib.Path, root: pathlib.Path = ROOT) -> Entry:
     return s
 
 
+def run_flow(s: Entry, t: Entry) -> list[str]:
+    """A tool's flow flags, as a hosted agent's run takes them (ADR 0053): `confidential` for what a server of
+    that class returns, `asks` for a tool that only parks a run for an approval."""
+    more = ["confidential"] if t["access"] == "read" and s["dataClass"] in ("confidential", "restricted") else ["asks"] if "starts" in t else []
+    return [*t["flow"], *more]
+
+
 def params_ok(params: Any) -> bool:
     text = lambda p, k: isinstance(p.get(k), str) and p[k].strip() and "\n" not in p[k].strip()
     return isinstance(params, list) and all(
