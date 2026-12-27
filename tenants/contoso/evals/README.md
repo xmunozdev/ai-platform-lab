@@ -12,7 +12,7 @@ the laptop, and their scoring is unit-tested on fixed answers in `check`. Autome
 `evals` on those PRs only. `tenants/contoso/evals/ci_proxy.py --identity <i> -- <command>` runs any set as an
 eval identity (same proxy as contoso-hr's CI mode).
 
-Every runner asks model `contoso-assistant` (the hosted agent, the same one OpenCode's agent and the
+Every runner but `router/`'s asks model `contoso-assistant` (the hosted agent, the same one OpenCode's agent and the
 web chat use) at `/v1/chat/completions` through `lab proxy` (`--url` to override), or through
 `ci_proxy.py` on listener `eval`; the answer's `X-Agent-Tools` header names the tools the model asked for.
 
@@ -61,6 +61,17 @@ With `EVAL_EMPLOYEE_SECRET` / `EVAL_HR_SECRET` set (CI), the runner takes a clie
 token of `eval-ci-<identity>` and serves its own proxy on `127.0.0.1:8089` to
 `auth.lab.xmunoz.dev/eval` (stop `lab proxy` first). On the laptop "my absences" expects the
 user's own record ids instead. `score: n/3 (min 2) as <user>, leaks: 0`.
+
+**`router/`** (model `contoso`, ADR 0051): 15 questions, 6 in Spanish, each with a person and the agent that should answer, or `question` when
+the router should ask back. As marta, the router's code and prompt from the checkout make the choice on alias `fast` and no agent runs, so the table's
+seconds and tokens are what the choice adds. As ana, who may use one agent, the deployed router is asked: an answer from any other agent is a LEAK and fails
+the run whatever `--min`.
+
+```bash
+python3 tenants/contoso/evals/router/run.py --show   # laptop: lab login --user marta, lab proxy; then again as ana
+```
+
+`score: n/13 (min 11) as marta, leaks: 0, errors: 0`. A wrong pick → reword the `when` line of the agent's file, regenerate, run it again.
 
 **`feedback/`** (agent `contoso-assistant`): cases made from the web chat's thumbs-down answers. `add.py` fetches the ratings from the VM
 over ssh (`ssh_target` in `~/.config/lab/config`; sudo's password is asked there) and shows each one: keep it, writing the sources and the

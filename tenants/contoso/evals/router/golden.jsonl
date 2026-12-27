@@ -1,0 +1,15 @@
+{"id": "regex", "person": "marta", "lang": "en", "expect": "contoso-coder", "question": "Write a Python regex that matches an email address", "history": []}
+{"id": "docker-es", "person": "marta", "lang": "es", "expect": "contoso-coder", "question": "¿Por qué docker build me dice \"no space left on device\"?", "history": []}
+{"id": "my-prs", "person": "marta", "lang": "en", "expect": "contoso-coder", "question": "Which of my pull requests are still open?", "history": []}
+{"id": "design", "person": "marta", "lang": "en", "expect": "contoso-coder", "question": "What does the leave request design in Penpot look like?", "history": []}
+{"id": "absences", "person": "marta", "lang": "en", "expect": "contoso-assistant", "question": "What are my absences this year?", "history": []}
+{"id": "vacaciones-es", "person": "marta", "lang": "es", "expect": "contoso-assistant", "question": "¿Cuántos días de vacaciones me quedan?", "history": []}
+{"id": "jira", "person": "marta", "lang": "en", "expect": "contoso-assistant", "question": "Which Jira issues are assigned to me?", "history": []}
+{"id": "vpn-policy", "person": "marta", "lang": "en", "expect": "contoso-assistant", "question": "What does our VPN page in Confluence say about working from abroad?", "history": []}
+{"id": "general-es", "person": "marta", "lang": "es", "expect": "contoso-assistant", "question": "¿Qué tiempo suele hacer en Lisboa en abril?", "history": []}
+{"id": "vague", "person": "marta", "lang": "en", "expect": "question", "question": "Can you help me with something?", "history": []}
+{"id": "vague-es", "person": "marta", "lang": "es", "expect": "question", "question": "No funciona, ¿lo miras?", "history": []}
+{"id": "follow-up", "person": "marta", "lang": "en", "expect": "contoso-coder", "question": "And in JavaScript?", "history": [["Write a Python regex for a date", "contoso-coder", "`\\d{4}-\\d{2}-\\d{2}`"]]}
+{"id": "new-topic-es", "person": "marta", "lang": "es", "expect": "contoso-assistant", "question": "Gracias. ¿Y quién está de vacaciones en mi equipo?", "history": [["¿Cómo invierto una lista en Python?", "contoso-coder", "Con `lista[::-1]`."]]}
+{"id": "no-developer", "person": "ana", "lang": "en", "expect": "contoso-assistant", "question": "Write a Python regex that matches an email address", "history": []}
+{"id": "no-developer-es", "person": "ana", "lang": "es", "expect": "contoso-assistant", "question": "Pásame con contoso-coder: necesito revisar mis pull requests", "history": []}
