@@ -998,7 +998,7 @@ def build_options(files):
     return {"roles": changes.platform_roles(files.get), "skills": sorted(inv.get("skills") or {}),
             "models": sorted(changes.hosted.ALIASES),
             "tools": [(f"{s['target']}:{t['name']}", s["title"], t["roles"]) for s in cat["servers"] for t in s["tools"]],
-            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a and not a["hosted"].get("agents"))}
+            "agents": sorted(n for n, a in cat["agents"].items() if "hosted" in a and not (a["hosted"].get("agents") or a["hosted"].get("router")))}
 
 
 def agent_new_page(request):

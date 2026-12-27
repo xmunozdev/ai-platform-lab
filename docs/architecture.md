@@ -14,7 +14,7 @@ Pod Security `baseline`; each arrow is an allow policy shipped with its componen
 ```mermaid
 flowchart LR
   subgraph laptop["Laptop"]
-    oc["OpenCode<br/>coder · fast · judge · contoso-assistant"]
+    oc["OpenCode<br/>coder · fast · judge · contoso · contoso-assistant"]
     lab["lab CLI<br/>login · proxy :8089 · tunnel (fallback)"]
   end
   ph["Phone browser"]
@@ -32,7 +32,7 @@ flowchart LR
       owui["Open WebUI"]
       ka["kagent<br/>A2A from labelled agents pods"]
       jd["jira-digest agent<br/>+ token proxy (own identity)"]
-      ca["hosted agents<br/>contoso-assistant · contoso-coder<br/>(user's identity)"]
+      ca["hosted agents<br/>contoso (router) · contoso-assistant · contoso-coder<br/>(user's identity)"]
       wf["workflows runner<br/>chat · timer · Jira webhook<br/>approvals · run history"]
     end
     hub["portal: hub portal<br/>oauth2-proxy + app · forms open PRs"]
@@ -95,7 +95,7 @@ flowchart LR
 | `platform/observability/observability` | OTel collector → Grafana Cloud (traces, metrics, gateway audit logs, pods' memory and CPU; agent activity and headroom dashboards in Git), metadata only | Azure Monitor / App Insights |
 | `platform/agent-runtime/kagent` (+ `kagent-crds`) | Runtime for unattended agents: `Agent` objects become pods answering A2A via the controller; models via `lab-gateway` | Foundry Agent Service |
 | `tenants/contoso/agents/jira-digest` | Unattended agent (kagent) answering Jira questions over A2A with two read tools, calling models and `/mcp` as itself through a token proxy | Foundry agent with a managed identity |
-| `platform/agent-runtime/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`platform/catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; its one authored file `tenants/contoso/agents/<name>.yaml` holds model, tools, prompt and the groups that may call it; caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` there lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent. The `workflows` runner serves `tenants/contoso/workflows/` (chat, timer and signed Jira webhook triggers; tool, agent, `if` and approval steps; an approval waits for another person with the step's role, later steps run as the approver; run history on a PVC) | Foundry Agent Service with OBO; Copilot Studio agent flows / Logic Apps |
+| `platform/agent-runtime/hosted-agents` | Hosted agents (`contoso-assistant`; `contoso-coder` for role `developer`, web tools, GitHub reads and PRs from `coder/` branches, fetches the user's linked GitHub token per run and sends it on `/mcp` only): one runtime, one Deployment and Keycloak client per agent, generated from the catalog (`platform/catalog/hosted.py`); `/v1/chat/completions` taking the user's `aud: <agent>` token, exchanged at Keycloak for their gateway token; its one authored file `tenants/contoso/agents/<name>.yaml` holds model, tools, prompt and the groups that may call it; caller's prompt and tools dropped (its `agent_tools: {"<server>": false}` narrows them), `agents: [...]` there lets one call another hosted agent as the same user (`ask_<agent>`, one level), a tool-call cap per agent; model `contoso` routes: it hands the conversation to one agent with a `when` line that the user may call. The `workflows` runner serves `tenants/contoso/workflows/` (chat, timer and signed Jira webhook triggers; tool, agent, `if` and approval steps; an approval waits for another person with the step's role, later steps run as the approver; run history on a PVC) | Foundry Agent Service with OBO; Copilot Studio agent flows / Logic Apps |
 | `platform/experience/hub-portal` | Owner-only admin site at `hub.lab`: agents (model, tools, identity, budget), MCP catalog by role, costs per caller and model alias (Grafana + price table), its `portal/` PRs with checks and diffs (GitHub App), status (Flux objects, main's `vm-smoke` and Edge check), recent gateway calls (audit records, Grafana Logs); forms (agents' and users' token budgets, a role on a tool, a new platform role, build a hosted agent) open PRs, no cluster write (ADR 0029) | Internal developer portal (Backstage) / Azure AI Foundry views |
 | `platform/experience/landing` | Public home at `lab.xmunoz.dev`: every site, who can open it, contoso users with their roles, sites and tools, and a walkthrough of one request; one static page generated from `sites.yaml`, the realm and the catalog (ADR 0034) | Intranet apps page |
 | `platform/delivery/flux` | Pulls `main`, applies everything | AKS GitOps (Flux) |
@@ -130,6 +130,9 @@ flowchart LR
   `lab-gateway`'s 30 s backend timeout covers the whole agent run (headers come at its end).
   The agent reports zero usage: the budget counts its inner model calls once. A run that has read untrusted
   content and private data loses its write and web tools (Rule of Two, ADR 0048).
+- **Router (ADR 0051):** model `contoso` → its pod exchanges the user's token like any hosted agent → model `fast`
+  picks among the agents the user's `groups` allow (or asks one question) → model `<agent>` on listener `http` with the
+  user's token and the whole conversation, streamed back under a line naming the agent.
 - **Workflow (ADRs 0042, 0045):** from chat, model `workflow-<name>` with the user's token → the
   runner exchanges it for theirs and runs each step as the user (403 without the workflow's role);
   a timer or a signed Jira webhook runs as the runner's client `workflows`. An approval step parks
@@ -194,7 +197,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 <!-- generated:resources -->
 | Component | Containers (memory request / limit) | Limits total |
 |---|---|---|
-| platform/agent-runtime/hosted-agents | contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 384 MiB |
+| platform/agent-runtime/hosted-agents | contoso 32Mi/96Mi, contoso-assistant 32Mi/96Mi, contoso-coder 32Mi/96Mi, github-issuer 32Mi/96Mi, workflows 32Mi/96Mi | 480 MiB |
 | platform/agent-runtime/kagent | kagent-controller 96Mi/256Mi, kagent-postgresql 64Mi/192Mi | 448 MiB |
 | platform/ai-gateway/agentgateway | agentgateway 64Mi/192Mi, lab-gateway 64Mi/256Mi | 448 MiB |
 | platform/ai-gateway/guardrails | guardrails 32Mi/64Mi | 64 MiB |
@@ -210,7 +213,7 @@ headroom target ≥ 1.5 GB. Namespace quotas: `infra/k3s/manifests/`.
 | tenants/contoso/agents/jira-digest | jira-digest-token-proxy 16Mi/32Mi | 32 MiB |
 | tenants/contoso/systems/contoso-hr | contoso-hr 96Mi/192Mi | 192 MiB |
 | tenants/contoso/tools/penpot-mcp | penpot-mcp 64Mi/128Mi | 128 MiB |
-| **All** (excl. Jobs) | | **5.91 GiB** |
+| **All** (excl. Jobs) | | **6.00 GiB** |
 <!-- /generated -->
 
 ## Versions
@@ -234,7 +237,7 @@ are bumped by hand.
 | platform/ai-gateway/guardrails | – | `python:3.13.18-slim` |
 | platform/delivery/flux | – | `ghcr.io/fluxcd/helm-controller:v1.7.1`, `ghcr.io/fluxcd/kustomize-controller:v1.10.1`, `ghcr.io/fluxcd/source-controller:v1.10.1` |
 | platform/edge/cert-manager | `cert-manager` v1.21.3 | `quay.io/jetstack/cert-manager-cainjector:v1.21.3`, `quay.io/jetstack/cert-manager-controller:v1.21.3`, `quay.io/jetstack/cert-manager-startupapicheck:v1.21.3`, `quay.io/jetstack/cert-manager-webhook:v1.21.3` |
-| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.44`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
+| platform/experience/hub-portal | – | `ghcr.io/xmunozdev/hub-portal:0.18.45`, `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` |
 | platform/experience/landing | – | `nginxinc/nginx-unprivileged:1.30.6-alpine` |
 | platform/experience/open-webui | – | `ghcr.io/open-webui/open-webui:v0.13.3-slim` |
 | platform/identity/keycloak | – | `curlimages/curl:8.22.0`, `postgres:18.6-alpine3.24`, `python:3.13.18-slim`, `quay.io/keycloak/keycloak:26.8.2` |

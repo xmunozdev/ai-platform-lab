@@ -44,7 +44,7 @@ TAINTS = {"untrusted", "private"}  # a run that has read both kinds loses its eg
 OWN_FORMS = {"branch": re.compile(r"(?!/|(?i:refs/)?(?i:pull/))(?!(?i:refs)/(?!heads/|tags/))(?![0-9a-fA-F]{7,}$)[^\s?#%]+"),
              "name": re.compile(r"(?!\.+$)[A-Za-z0-9._-]+")}
 LOCKED = ("this run has read both untrusted content and private data, so its write and web tools are off "
-          "until a new question")
+          "until a new question, or a new chat if several agents answered in this one")
 STOPPED = f"Stopped: this run reached its limit of {MAX_TOOL_CALLS} tool calls."
 TOOLS_HEADER = "X-Agent-Tools"
 DISPLAY_HEADER = "X-Agent-Display"
@@ -433,6 +433,9 @@ class Handler(BaseHTTPRequestHandler):
     post = staticmethod(http)  # Keycloak and lab-gateway calls (tests swap it)
     protocol_version = "HTTP/1.1"
 
+    def run(self, *args, **kw):  # a router's differs (router.py)
+        return run(*args, **kw)
+
     def send(self, code, body, ctype="application/json", extra=()):
         data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
         self.send_response(code)
@@ -479,8 +482,8 @@ class Handler(BaseHTTPRequestHandler):
         if req.get("stream"):
             return self.stream(auth[7:].strip(), req, base, self.headers.get(DISPLAY_HEADER, "") == "web")
         try:
-            text, calls, usage = run(auth[7:].strip(), req.get("messages"), self.catalog, self.post,
-                                     agent_tools=req.get("agent_tools"), agent_reads=req.get("agent_reads"))
+            text, calls, usage = self.run(auth[7:].strip(), req.get("messages"), self.catalog, self.post,
+                                          agent_tools=req.get("agent_tools"), agent_reads=req.get("agent_reads"))
         except Refused as e:
             return self.error(401, str(e))
         except Forbidden as e:
@@ -526,10 +529,10 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             try:
-                text, calls, usage = run(token, req.get("messages"), self.catalog, self.post,
-                                         started=started, step=after, agent_tools=req.get("agent_tools"),
-                                         agent_reads=req.get("agent_reads"),
-                                         calling=lambda name, args: event({}, status=(step_title(name, args), False)))
+                text, calls, usage = self.run(token, req.get("messages"), self.catalog, self.post,
+                                              started=started, step=after, agent_tools=req.get("agent_tools"),
+                                              agent_reads=req.get("agent_reads"),
+                                              calling=lambda name, args: event({}, status=(step_title(name, args), False)))
                 self.done(calls, usage)
             except Refused as e:
                 return self.error(401, str(e))

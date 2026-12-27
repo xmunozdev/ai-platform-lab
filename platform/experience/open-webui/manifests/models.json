@@ -1,5 +1,13 @@
 [
   {
+    "id": "contoso",
+    "name": "contoso",
+    "params": {
+      "model_controls": {}
+    },
+    "meta": {}
+  },
+  {
     "id": "contoso-assistant",
     "name": "contoso-assistant",
     "params": {

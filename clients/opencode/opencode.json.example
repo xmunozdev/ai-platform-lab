@@ -15,6 +15,7 @@
         "coder": {},
         "fast": {},
         "judge": {},
+        "contoso": {},
         "contoso-assistant": {"options": {"agent_tools": {"web-search": false}}},
         "contoso-coder": {},
         "github-issuer": {},

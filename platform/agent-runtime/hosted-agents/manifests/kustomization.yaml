@@ -3,7 +3,7 @@
 # of the shared runtime and the agent's prompt and tools; and the workflow runner's objects and ConfigMap.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [contoso-assistant, contoso-coder, github-issuer, workflows/workflows.yaml, workflows/hooks.yaml]
+resources: [contoso, contoso-assistant, contoso-coder, github-issuer, workflows/workflows.yaml, workflows/hooks.yaml]
 configMapGenerator:
   - name: workflows
     namespace: agents

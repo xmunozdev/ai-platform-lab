@@ -409,11 +409,11 @@ class McpCatalogTests(unittest.TestCase):
 
     def test_agent_data_class_follows_its_tools(self) -> None:
         servers = mcp.load_all(self.tmp)
-        self.assertEqual(mcp.data_class(servers, "contoso-assistant"), "confidential")  # contoso-hr
+        self.assertEqual(mcp.data_class(servers, "contoso-assistant", mcp.load_inventory(self.tmp)["agents"]), "confidential")  # contoso-hr
         self.edit(ASSISTANT, "tools: [atlassian, contoso-hr:get_team_absences, contoso-hr:get_salary_bands, web-search]",
                   "tools: [atlassian, web-search]")
         self.edit(ASSISTANT, "skills: [cite-sources, web-research, absence-summary]", "skills: [cite-sources, web-research]")
-        self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant"), "internal")
+        self.assertEqual(mcp.data_class(mcp.load_all(self.tmp), "contoso-assistant", mcp.load_inventory(self.tmp)["agents"]), "internal")
         self.assertRegex(mcp.outputs(mcp.load_all(self.tmp), self.tmp)["platform/catalog/README.md"],
                          r"\| \[`contoso-assistant`\].* \| internal \| `lab/contoso-assistant` \|")
 
