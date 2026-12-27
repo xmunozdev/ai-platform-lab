@@ -50,7 +50,7 @@ and `gateway_url=http://localhost:8080` in `~/.config/lab/config`, then `lab tun
 `agent`, `tool`, `decision`.
 
 **Evals:** `python3 tenants/contoso/evals/jira-scout/run.py --show`, `tenants/contoso/evals/web-research/run.py` or
-`tenants/contoso/evals/contoso-hr/run.py --identity employee|hr` (permissions), `tenants/contoso/evals/router/run.py` (who answers); add `--judge` to the first two
+`tenants/contoso/evals/contoso-hr/run.py --identity employee|hr` (permissions), `tenants/contoso/evals/router/run.py` (who answers), `tenants/contoso/evals/attacks/run.py` (what holds under attack); add `--judge` to the first two
 for the LLM verdict (`lab login` + `lab proxy` up). `tenants/contoso/evals/feedback/add.py` turns the web chat's
 thumbs-down answers into cases. Details: `tenants/contoso/evals/README.md`.
 
