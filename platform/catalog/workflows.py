@@ -42,6 +42,7 @@ OUT = "platform/agent-runtime/hosted-agents/manifests/workflows"
 RUNNER = "workflows"  # the runner's Deployment, service account and Keycloak client
 STATE = "/var/lib/workflows"  # the runner's claim: parked runs
 PREFIX = "workflow-"  # the gateway model of workflow <name> is workflow-<name>
+APPROVALS = "approvals"  # workflow-approvals is the runner's own chat model, where people decide on waiting runs
 KEYS = {"description", "trigger", "maxSteps", "steps"}
 TRIGGERS = ["chat", "schedule"]
 HOOK_SOURCES = ["jira"]  # `{webhook: <source>}`: who signs the POSTs (Jira Cloud: X-Hub-Signature, HMAC-SHA256 of the body)
@@ -118,6 +119,8 @@ def load(root: pathlib.Path = ROOT) -> dict[str, Entry]:
         w = mcp.read_yaml(path.read_text())
         if not NAME.match(name) or len(name) > 40:
             fail(file, "the name must be lowercase words joined by '-', ≤ 40 chars")
+        if name == APPROVALS:
+            fail(file, "the name is taken: workflow-approvals is where people decide on waiting runs")
         timer = isinstance(w, dict) and isinstance(w.get("trigger"), dict)
         if not isinstance(w, dict) or set(w) != KEYS:
             fail(file, f"needs exactly {', '.join(sorted(KEYS))} (who may run it is tenants/contoso/roles.yaml)")
@@ -344,7 +347,7 @@ def outputs(root: pathlib.Path = ROOT) -> dict[str, str]:
     if not loaded:
         return {}
     intro = f"""# Workflows (ADR 0042): the runner workflow.py as an OpenAI-style /v1/chat/completions on :8080 that
-# acts as the caller, one model workflow-<name> per tenants/contoso/workflows/<name>.yaml. It exchanges the
+# acts as the caller, one model workflow-<name> per tenants/contoso/workflows/<name>.yaml, and workflow-approvals, where people decide. It exchanges the
 # caller's aud {RUNNER} token at Keycloak (its confidential client {RUNNER}, which it signs in to with its pod's
 # service-account token, audience {hosted.ISSUER}: no Secret) for their aud lab-gateway
 # token, and runs each step with it: /mcp tools and hosted agents on lab-gateway's listener http. After an
@@ -353,7 +356,8 @@ def outputs(root: pathlib.Path = ROOT) -> dict[str, str]:
 """
     names = [PREFIX + n for n in chat(loaded)]  # a scheduled workflow is never a model
     hooks = sorted(n for n, w in loaded.items() if webhook(w))
-    out = {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, runtime="workflow.py", intro=intro, models=names, state=STATE, hooks=hooks),
+    out = {f"{OUT}/workflows.yaml": hosted.manifest(RUNNER, {}, runtime="workflow.py", intro=intro, models=names, state=STATE, hooks=hooks)
+           + hosted.gateway_model(PREFIX + APPROVALS, RUNNER, web_only=True),
            f"{OUT}/catalog.json": runtime(loaded, root)}
     if hooks:
         out[f"{OUT}/hooks.yaml"] = hooks_manifest()

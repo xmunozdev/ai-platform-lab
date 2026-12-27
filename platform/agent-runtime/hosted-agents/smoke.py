@@ -32,7 +32,7 @@ Rule of Two: Marta's contoso-coder run that fetched a page and read a private re
 the answer says why); the same run without the fetch opens it.
 Workflows (platform/agent-runtime/hosted-agents/manifests/workflows): a manager's workflow-team-absences answers with both steps done, Marta gets 403.
 Workflow approval: Marta's workflow-leave-request waits; after the runner restarts Luis approves and the booking, made as Luis, shows in her absences; his own or contoso-assistant's token can't book; Luis can't approve his own, Ana can't approve.
-Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model).
+Workflow timer: workflow-jira-digest started now runs as the runner's client (history; its token lists the Jira search and read tools, atlassianUserInfo refused; no chat model). Model workflow-approvals (people decide in the web chat) is refused here, to contoso-assistant's token too.
 Workflow webhook: a signed POST at api.lab/hooks/jira-triage runs workflow jira-triage as the runner's client; unsigned, wrong or altered ones get 401 and a repeated delivery runs once; no other runner path is public.
 Sub-agent: Marta's "use ask_contoso_coder" at contoso-assistant is answered by contoso-coder, which ran once for
 her; Ana gets "not available to you" and contoso-coder runs nothing; with contoso-coder switched off no call.
@@ -548,8 +548,10 @@ s.denial("the runner's token (role workflow-runner) lists the Jira search and re
          blocked=not any(t in listed for t in ("get_salary_bands", "get_my_absences", "atlassianUserInfo", "web_search", "book_absence"))
          and "service-account-workflows" in listed and "'workflow-runner'" in listed and ("unknown resource" in called or "refused:" in called),
          why=asked[:300])
-code, _ = ask(ct.mint("luis"), "Run it.", pod=client, url=GW + "/chat/completions", model="workflow-jira-digest")
-s.denial("workflow-jira-digest is no chat model: asking for it is refused", control=luis_flow, blocked=code in (400, 404), why=f"HTTP {code}")
+refused = [ask(tok, "Run it.", pod=client, url=GW + "/chat/completions", model=m)[0] for tok, m in (
+    (ct.mint("luis"), "workflow-jira-digest"), (ct.mint("luis"), "workflow-approvals"), (agent_token("contoso-assistant", user="luis"), "workflow-approvals"))]
+s.denial("workflow-jira-digest is no chat model, and workflow-approvals none outside the web chat: Luis's own or contoso-assistant token can't decide there",
+         control=luis_flow, blocked=all(c in (400, 404) for c in refused), why=f"HTTP {refused}")
 
 # A webhook workflow starts from a signed POST at api.lab/hooks/<name>, from "the internet" (a hostNetwork pod calling the
 # LoadBalancer): the runner checks X-Hub-Signature against the owner's Secret, runs once per delivery identifier, as its own client.

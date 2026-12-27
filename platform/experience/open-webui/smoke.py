@@ -16,7 +16,7 @@ web chat (a throwaway user spends through contoso-assistant), and role platform-
 Open WebUI's tokens, and Open WebUI can't reach the keyed listener chat; Open WebUI reaches only what it needs and no internet.
 Each hosted agent shows one On/Off menu per MCP server it uses (kept after the pod is replaced); Marta's chat with Contoso HR
 Off answers "my absences" without a get_my_absences call, the default On calls it. Marta's thumbs-down is listed with only
-its question and answer, Ana can't read it, and an old one is deleted."""
+its question and answer, Ana can't read it, and an old one is deleted. In Approvals Luis approves Marta's leave request, never his own."""
 import datetime, json, os, re, sys, time, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "lib"))
 from smoke import CODE, Browser, Contoso, Smoke, jload, secret_env, wait_until
@@ -151,18 +151,18 @@ _, cfg = api("GET", "/api/config", token)
 HOSTED = {f[:-5] for f in os.listdir(os.path.join(os.path.dirname(__file__), "..", "..", "agent-runtime", "hosted-agents", "manifests")) if f.endswith(".json")}  # slice-ok: generated, one per hosted agent
 WF_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "tenants", "contoso", "workflows")  # slice-ok: the names a deployed tenant adds to the menu
 # Only a chat workflow is a chat model: a timer's or a webhook's runs as the runner's client.
-HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(WF_DIR) if f.endswith(".yaml") and re.search(r"^trigger: chat\s*$", open(os.path.join(WF_DIR, f)).read(), re.M)}
+HOSTED |= {"workflow-" + f[:-5] for f in os.listdir(WF_DIR) if f.endswith(".yaml") and re.search(r"^trigger: chat\s*$", open(os.path.join(WF_DIR, f)).read(), re.M)} | {"workflow-approvals"}
 ids = " ".join(sorted(x["id"] for x in d.get("data", []))) if isinstance(d, dict) else str(d)[:80]
 s.check("the chat offers only the hosted agents (default contoso-assistant): no bare alias",
         code == 200 and ids == " ".join(sorted(HOSTED)) and isinstance(cfg, dict)
         and cfg.get("default_models") == "contoso-assistant", f"{code} '{ids}', default {(cfg or {}).get('default_models')}")
 
 
-def say(tok, model, message="Reply with one word: ok", controls=None):
+def say(tok, model, message="Reply with one word: ok", controls=None, before=None):
     """(HTTP status, answer) of a non-streamed chat through Open WebUI's API; controls: the menu choices
-    ({"<server>": "off"}) the chat picked for the model."""
+    ({"<server>": "off"}) the chat picked for the model; before: the model's previous answer in the chat."""
     code, d = api("POST", "/api/chat/completions", tok, json.dumps(
-        {"model": model, "stream": False, "messages": [{"role": "user", "content": message}],
+        {"model": model, "stream": False, "messages": [*([{"role": "assistant", "content": before}] if before else []), {"role": "user", "content": message}],
          **({"params": {"model_controls": {model: controls}}} if controls else {})}))
     return code, (((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "") if isinstance(d, dict) else str(d)[:120]
 
@@ -496,6 +496,27 @@ pa_after = web_chat(pa) if pa_spent else (False, False)
 user_now = web_chat(spender) if spender else (False, False)
 s.check("platform-admin past the users' daily token budget still gets model answers (a user past theirs gets 429)",
         pa_after == (True, False) and user_now == (False, True), f"spent={pa_spent}, then {pa_after}; the user {user_now}: {chat_seen}")
+
+# ---------------------------------------------------------------- Approvals: people decide on workflow runs in the chat
+luis = signin("luis")
+LEAVE, APPROVALS = "workflow-leave-request", "workflow-approvals"
+day = lambda n: f"2027-04-0{n}"
+waits = lambda tok, n: (re.search(r"run ([0-9a-f]{8})", say(tok, LEAVE, f"Leave from {day(n)} to {day(n)} please")[1]) or [None, "none"])[1]
+run_id, own_id = waits(marta, 6), waits(luis, 7)
+listed = say(luis, APPROVALS, "hi")[1]
+unseen = say(luis, APPROVALS, f"approve {run_id}")[1]
+own = say(luis, APPROVALS, f"approve {own_id}", before=f"run `{own_id}`")[1]
+norole = say(marta, APPROVALS, f"approve {run_id}", before=listed)[1]
+ana_sees = say(ana, APPROVALS, "hi")[1]
+decided = say(luis, APPROVALS, f"approve {run_id}", before=listed)[1]
+histories = [say(t, APPROVALS, "hi")[1] for t in (luis, marta)]
+in_chat = s.check("Luis sees Marta's leave request in the chat's Approvals and approves it there: it is booked, and in both their histories",
+                  f"`{run_id}`" in listed and "- book (tool book_absence): done" in decided and all(day(6) in h for h in histories),
+                  f"listed {listed[:200]}; decided {decided[:200]}; histories {[h[-120:] for h in histories]}")
+s.denial("in Approvals Luis can't approve his own request or one the chat hasn't shown him, Marta (no manager) can't approve, and Ana sees neither request",
+         control=in_chat, blocked=own_id not in listed.split("**Your history")[0] and "own request" in own and "Nothing decided" in unseen
+         and "Not available to you" in norole and "Waiting for you (0)" in ana_sees and day(6) not in ana_sees and day(7) not in ana_sees,
+         why=f"own {own[:120]}; unseen {unseen[:80]}; Marta {norole[:120]}; Ana {ana_sees[:120]}")
 
 # ---------------------------------------------------------------- ratings (the thumbs under an answer)
 def rate(question, comment):

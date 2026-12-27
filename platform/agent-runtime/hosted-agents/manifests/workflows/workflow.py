@@ -18,6 +18,11 @@ token for `aud: workflows`; Keycloak's introspection says it is live and ours). 
 the approver (ADR 0045): their approve call's token is exchanged like a chat user's, so the gateway's role rules,
 budget and audit see them. No token is kept on the claim, and the booking's own record names requester and approver.
 
+Chat model `workflow-approvals` (no model call): the same decisions in the web chat, and the caller's history. Only the
+exact text "approve <id>" or "reject <id>" decides (a button adds " · who, which workflow"), and only when the answer before it
+showed that run, so a prepared link can't decide on something the approver hasn't seen (the page sends the history: this
+guards the person, it is no authorization). The gateway serves the model to Open WebUI's tokens only: no agent can decide.
+
 Timer: a scheduled workflow runs at its cron minute as the runner's own client (client credentials, realm role
 workflow-runner): tool steps only, those /mcp lists for that role.
 
@@ -59,6 +64,8 @@ DELIVERY = "X-Atlassian-Webhook-Identifier"  # one per delivery event; a retry c
 ISSUE_KEY = re.compile(r"[A-Z][A-Z0-9_]{1,19}-\d{1,9}")
 HOOK_EVENT = "jira:issue_created"
 PREFIX = "workflow-"  # a workflow's model name is workflow-<name>
+APPROVALS = PREFIX + "approvals"  # the chat model where people decide; no workflow may have this name
+DECISION = re.compile(r"\s*(approve|reject) `?([0-9a-f]{8})`?( · .*)?\s*", re.I)
 MAX_SHOWN = 500  # what of a step's result a history row shows
 INTROSPECT_URL = agent.TOKEN_URL.replace("/protocol/openid-connect/token", "/protocol/openid-connect/token/introspect")
 
@@ -344,7 +351,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
         if not who["sub"] or not rec["requester"]["sub"] or rec["requester"]["sub"] == who["sub"]:
             return "You can't decide on your own request", True
         rec["status"] = "running" if name == "approve" else "rejected"
-        rec["approver"] = who["name"]
+        rec["approver"], rec["approver_sub"] = who["name"], who["sub"]
         if name == "reject":
             rec["steps"][-1] = [rec["steps"][-1][0], rec["steps"][-1][1], "rejected"]
         store.save()
@@ -362,6 +369,60 @@ def decide(workflows, store, who, name, args, post=agent.http):
         rec.update(status="failed" if r.failed else "done", steps=r.steps, results=r.results, n=r.n)
         store.save()
     return text, False
+
+
+# ---------------------------------------------------------------- the chat model `workflow-approvals`
+def plain(text):
+    """Other people's text on one line as a code span, the one form Open WebUI shows as typed: it doesn't decode
+    HTML entities, and an escaped bracket starts a formula."""
+    return "`" + " ".join(str(text).replace("`", "'").split()) + "`"
+
+
+def answer_before(messages):
+    """The assistant's message just before the last one of the user, or ""."""
+    rest = [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    while rest and rest.pop().get("role") != "user":
+        pass
+    text = agent.text_of(rest[-1].get("content")) if rest and rest[-1].get("role") == "assistant" else ""
+    return text if isinstance(text, str) else ""
+
+
+def my_history(workflows, store, sub):
+    """The runs `sub` asked for or decided, newest first, one line each: who and what, never a step's result."""
+    store.purge()
+    day = lambda r: time.strftime("%Y-%m-%d", time.gmtime(r["created"]))
+    with store.lock:
+        runs = sorted(store.runs.values(), key=lambda r: r["created"], reverse=True)
+        lines = []
+        for r in runs:
+            decided = r["status"] != "waiting" and r.get("approver_sub") == sub
+            if not sub or not (decided or r["requester"]["sub"] == sub):
+                continue
+            name = workflows[r["model"]]["name"] if r["model"] in workflows else r["model"]
+            by = f" · {'rejected' if r['status'] == 'rejected' else 'approved'} by {plain(r['approver'])}" \
+                if r.get("approver") and r["status"] != "waiting" else ""
+            what = f" · {plain(r['text'])}" if r.get("text") else ""
+            lines.append(f"- {day(r)} · **{name}** · {r['status']}{what} · asked by {plain(r['requester']['name'])}{by}")
+    return lines
+
+
+def approvals(workflows, store, who, messages, post=agent.http):
+    """(answer, button texts) of one message to `workflow-approvals`: a decision, or what waits and the history."""
+    m, out = DECISION.fullmatch(last_user_text(messages)), []
+    if m:
+        verb, rid = m.group(1).lower(), m.group(2).lower()
+        if f"run `{rid}`" in answer_before(messages):  # a requester's text can't hold it: no backticks
+            text, _ = decide(workflows, store, who, verb, {"id": rid}, post)
+            out += ["```text", text.replace("```", "'''"), "```", ""]
+        else:
+            out += [f"Nothing decided: look at run `{rid}` below first, then choose.", ""]
+    pending = json.loads(decide(workflows, store, who, "list_pending_approvals", {})[0])
+    out.append(f"**Waiting for you ({len(pending)})**\n")
+    out += [f"- **{r['workflow']}** · {plain(r['text'])} · asked by {plain(r['requester'])} · run `{r['id']}`" for r in pending] or ["Nothing."]
+    if pending:
+        out.append("\nUse a button (after a reload, send any message to get them back), or type `approve` or `reject` and the run.")
+    out += ["\n**Your history (30 days)**\n", *(my_history(workflows, store, who["sub"]) or ["Nothing yet."])]
+    return "\n".join(out), [f"{verb} {r['id']} · {r['requester']}, {r['workflow']}" for r in pending[:5] for verb in ("Approve", "Reject")]
 
 
 def mcp_reply(workflows, store, who, msg, post=agent.http):
@@ -419,13 +480,19 @@ class Handler(agent.Handler):
         if got is None:
             return
         token, req = got
-        if req.get("model") not in self.workflows or runs_as_runner(self.workflows[req["model"]]):
+        if req.get("model") != APPROVALS and (req.get("model") not in self.workflows or runs_as_runner(self.workflows[req["model"]])):
             return self.error(400, "the body must name a workflow model")  # a timer's or webhook's is no chat model
         base = {"id": "chatcmpl-" + uuid.uuid4().hex, "created": int(time.time()), "model": req["model"]}
         model, stream, started = req["model"], bool(req.get("stream")), []
+        buttons = []
         try:
             try:
-                wf, utoken, claims = start(self.workflows, model, token, self.post)
+                if model == APPROVALS:  # anyone signed in: each run's own rule says who may decide
+                    claims = agent.claims(agent.exchange(token, self.post))
+                    who = {"sub": claims.get("sub", ""), "name": claims.get("preferred_username") or claims.get("sub", ""),
+                           "groups": claims.get("groups") or [], "token": token}
+                else:
+                    wf, utoken, claims = start(self.workflows, model, token, self.post)
                 if stream:  # headers at once: a run may outlast lab-gateway's 30 s wait for them
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -434,9 +501,12 @@ class Handler(agent.Handler):
                     self.end_headers()
                     started.append(True)
                     self.sse(base, {"role": "assistant", "content": ""})
-                text, r = run_started(self.workflows, model, wf, utoken, claims, req.get("messages"), self.post, self.store,
-                                      (lambda sid: self.sse(base, {})) if stream else None)
-                self.log_message("run done: %d steps", len(r.steps))
+                if model == APPROVALS:
+                    text, buttons = approvals(self.workflows, self.store, who, req.get("messages"), self.post)
+                else:
+                    text, r = run_started(self.workflows, model, wf, utoken, claims, req.get("messages"), self.post, self.store,
+                                          (lambda sid: self.sse(base, {})) if stream else None)
+                    self.log_message("run done: %d steps", len(r.steps))
             except Refused as e:
                 return self.error(401, str(e))
             except Forbidden as e:
@@ -450,7 +520,9 @@ class Handler(agent.Handler):
                 zero = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
                 return self.send(200, {**base, "object": "chat.completion", "usage": zero, "choices": [
                     {"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]})
-            self.sse(base, {"content": text}, "stop")
+            # Open WebUI shows an `event` of this type as buttons under the answer; each sends its text.
+            self.sse({**base, **({"event": {"type": "chat:message:follow_ups", "data": {"follow_ups": buttons}}} if buttons else {})},
+                     {"content": text}, "stop")
             self.chunk(b"data: [DONE]\n\n")
             self.chunk(b"")
         except Gone:

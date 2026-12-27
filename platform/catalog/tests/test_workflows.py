@@ -66,8 +66,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("identity", flows["workflow-team-absences"])
         models = [d["metadata"]["name"] for d in yaml.safe_load_all((self.tmp / workflows.OUT / "workflows.yaml").read_text())
                   if d["kind"] == "AgentgatewayModel"]
-        self.assertEqual(models, sorted(n for n, wf in files.items() if wf["trigger"] == "chat"))  # not a timer's or a webhook's
+        self.assertEqual(models, [*sorted(n for n, wf in files.items() if wf["trigger"] == "chat"), "workflow-approvals"])  # not a timer's or a webhook's
         self.assertIn("workflow-other", models)
+        listeners = {d["metadata"]["name"]: [r["sectionName"] for r in d["spec"]["parentRefs"]] for d in yaml.safe_load_all(
+            (self.tmp / workflows.OUT / "workflows.yaml").read_text()) if d["kind"] == "AgentgatewayModel"}
+        self.assertEqual((listeners["workflow-approvals"], listeners["workflow-other"]), (["web"], ["http", "web", "eval"]))
         realm = json.loads((self.tmp / hosted.REALM).read_text())
         scope = next(m for m in realm["scopeMappings"] if m["client"] == workflows.RUNNER)
         self.assertEqual(scope["roles"], ["workflow-runner"])  # only the timers' role: people ride in groups

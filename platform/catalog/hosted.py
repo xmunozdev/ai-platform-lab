@@ -318,11 +318,17 @@ spec:
 """ + claim + "".join(gateway_model(m, name) for m in (models or [name]))
 
 
-def gateway_model(model: str, name: str) -> str:
-    """Gateway model `model`, served by agent `name`'s Service (its token's aud is the agent's)."""
+def gateway_model(model: str, name: str, web_only: bool = False) -> str:
+    """Gateway model `model`, served by agent `name`'s Service (its token's aud is the agent's). web_only: on listener
+    web alone, which admits only tokens Keycloak issued to Open WebUI."""
+    listeners = "".join(f"\n    - {{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: {x}}}"
+                        for x in (("web",) if web_only else ("http", "web", "eval")))
+    where = """listener web only (Open WebUI's tokens): a person decides there, so no
+# agent's, laptop's or CI's token reaches it. It lists it in /v1/models, and the""" if web_only else \
+        """listeners http (OpenCode, the laptop), web (Open WebUI) and eval
+# (CI's eval identities; the agent's own calls still go to http) list it in /v1/models, and the"""
     return f"""---
-# Model {model} on lab-gateway: listeners http (OpenCode, the laptop), web (Open WebUI) and eval
-# (CI's eval identities; the agent's own calls still go to http) list it in /v1/models, and the
+# Model {model} on lab-gateway: {where}
 # proxy sends its chat completions to the agent's Service. Before each call the proxy exchanges the
 # caller's validated lab-gateway token at Keycloak (RFC 8693, client lab-gateway-exchange) for one
 # with aud {name} and sends only that one; the JWT policy strips the caller's token, so the subject
@@ -334,10 +340,7 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata: {{name: {model}, namespace: platform}}
 spec:
-  parentRefs:
-    - {{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: http}}
-    - {{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: web}}
-    - {{group: gateway.networking.k8s.io, kind: Gateway, name: lab-gateway, sectionName: eval}}
+  parentRefs:{listeners}
   provider: OpenAI
   baseURL: http://{name}.agents.svc.cluster.local:8080/v1
   policies:
@@ -443,6 +446,9 @@ def chat_models(root: pathlib.Path, names: list[str], flows: Iterable[str] = ())
                         for state in ("on", "off")}} for target, label, description in menu}
         rows.append({"id": n, "name": n, "params": {"model_controls": controls}, "meta": {}})
     rows += [{"id": workflows.PREFIX + f, "name": workflows.PREFIX + f, "params": {"model_controls": {}}, "meta": {}} for f in flows]
+    if flows:
+        rows.append({"id": workflows.PREFIX + workflows.APPROVALS, "name": "Approvals", "params": {"model_controls": {}},
+                     "meta": {"description": "Decide on requests waiting for you, and see your workflow runs. Send any message."}})
     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 
 
