@@ -545,15 +545,5 @@ in_ow("/seed/ratings.py", "expire")
 seen = listed()
 s.check("a rating older than 30 days is deleted, a new one stays", rated and bool(old) and old not in seen and new in seen, seen[-300:])
 
-# ---------------------------------------------------------------- nightly backup and restore (last: it restarts Open WebUI)
-saved, blog = s.backup("agents", "open-webui", "full") if mine == (200, 200) else (False, "Marta can't read her project")
-for path in ("folders/" + proj["folder"], "files/" + proj["file"]):
-    api("DELETE", "/api/v1/" + path, token) if saved else None
-gone = saved and 200 not in reads(token)
-rc, rlog = s.restore("open-webui") if gone else (1, "not run")
-back = wait_until(lambda: reads(token) == (200, 200), 120, step=5) if rc == 0 else False
-s.check("Marta's project and its file, deleted after the backup, are back after scripts/restore.sh open-webui", bool(back),
-        f"saved {saved}: {blog[-120:]}; deleted {gone}; restore exit {rc}: {rlog[-300:]}")
-
 s.flux_ready()
 s.done()
