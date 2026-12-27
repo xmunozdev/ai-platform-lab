@@ -159,6 +159,16 @@ One short entry per closed phase: what I learned and the enterprise takeaway.
   generated rules for every role and tool, and keep the groups that may hold confidential tools in a test.
 - **Takeaway:** like Entra groups mapped to app roles: group membership in the IdP, permissions in code.
 
+## Phase 13f — Visual workflow builder (2026-12-27)
+- Slots beat free arrows: a canvas that only offers valid places has fewer errors to explain, and it
+  still writes the same file a person would.
+- The first real use found what the tests couldn't: a form is useless without the values it expects, and
+  an approval nobody can find in the interface isn't usable. Try it as the user before calling it done.
+- A second door to a decision needs the first one's rules: agents were barred from approving over MCP,
+  and the chat model needed the same bar at the gateway.
+- **Takeaway:** like Copilot Studio's designer with approvals in Teams: the designer writes reviewed code,
+  and people decide where they already work.
+
 ## Phase 13g — Public demo (2026-12-25)
 - The demo runs the real rules: contoso-hr's own filter over the fake data and the catalog's roles
   give each person's answer, so a role change makes the page stale and the check red.

@@ -54,6 +54,10 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
 - **13c Platform roles** (ADR 0046) — Keycloak holds people and groups; `tenants/contoso/roles.yaml` maps
   groups to tools, agents and workflows and generates the gateway's rules; contoso-hr decides rows from
   its own data plus `groups`; the hub portal edits roles, one PR each, with no realm change.
+- **13f Visual workflow builder** — the hub portal draws a workflow on a canvas of slots from catalog
+  parts, opens the existing ones, shows the flow in words and each step's error while you build, and
+  opens one PR; no model helps, the guided form was clear enough. People decide on waiting runs and
+  see their own in the web chat's Approvals or with `lab approvals`.
 - **13g Public demo** — `lab.xmunoz.dev` walks through one invented question (login, token exchange,
   guardrail, tool call, answer) as Marta and as Ana, animated without a script; tools, groups and
   answers are computed from Git, so the page can't promise access a role lacks.
@@ -79,15 +83,6 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* a leave booked through a workflow survives a contoso-hr restart; a fresh install
   serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login can't change
   salary bands or open another service's database; a deleted booking comes back from the nightly copy.
-- **13f Visual workflow builder** — the hub portal's workflow page becomes a canvas: drag steps
-  from catalog parts (tool, agent, approval, condition) into the flow's slots, branch on a step's result,
-  open an existing workflow to edit it, and see the catalog schema's errors live; the canvas
-  writes the same `tenants/contoso/workflows/<name>.yaml` and opens one PR. No new
-  pod, no build step (a pinned, vendored library or plain JS). Like Copilot Studio's or Logic
-  Apps' designer.
-  *Verify:* a three-step workflow with an approval, built by dragging, merges and runs; a step
-  that uses a later step's result, or an approval inside a branch, opens no PR; opening and saving an existing workflow
-  gives an empty diff.
 - **16 Feedback loop** — the web chat's thumbs (stored by Open WebUI with the turn, kept 30 days) are
   read with one command on the VM; a laptop command turns a thumbs-down into a golden-set case once the
   owner writes the right answer and merges it by PR. No new pod. Like thumbs feedback in Copilot Studio.
