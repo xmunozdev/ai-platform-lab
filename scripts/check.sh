@@ -97,6 +97,9 @@ if [[ -z "$dups" ]]; then echo "ok"; else echo "$dups"; fail "objects defined by
 step "NetworkPolicies allow exactly the flows in docs/flows.yaml"
 python3 scripts/lib/flow_matrix.py "$renders" docs/flows.yaml || fail "flow matrix (scripts/lib/flow_matrix.py; --print shows what is allowed)"
 
+step "every Secret a manifest reads is one deploy/owner_secrets.py creates"
+python3 scripts/lib/secret_refs.py "$renders" || fail "owner Secrets (scripts/lib/secret_refs.py)"
+
 # The VM's Flux root: every object must have a schema (Flux CRs from the vendored CRDs),
 # except the CRDs themselves (kubeconform has none for apiextensions; the export check below covers them).
 step "clusters/vm (Flux root)"
