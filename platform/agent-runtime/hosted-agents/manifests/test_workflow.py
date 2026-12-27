@@ -227,6 +227,61 @@ class Approval(unittest.TestCase):
         self.assertIsNone(workflow.introspect(jwt(["lab-gateway"]), self.fake))
 
 
+    def say(self, who, text, before=""):
+        return workflow.approvals(LEAVE, self.store, who, [*([{"role": "assistant", "content": before}] if before else []),
+                                                           {"role": "user", "content": text}], self.fake)
+
+    def test_in_chat_a_manager_sees_the_request_and_the_button_decides_it_as_them(self):
+        _, rid = self.park()
+        luis = self.who(["manager"], "s-luis", "luis")
+        self.fake.roles, self.fake.sub, self.fake.name = ("manager",), "s-luis", "luis"
+        shown, buttons = self.say(luis, "hi")
+        self.assertIn(f"`Leave for marta from 2027-01-11 to 2027-01-15` · asked by `marta` · run `{rid}`", shown)
+        self.assertEqual(buttons, [f"Approve {rid} · marta, leave", f"Reject {rid} · marta, leave"])
+        text, buttons = self.say(luis, buttons[0], shown)
+        self.assertIn("- book (tool book_absence): done", text)
+        self.assertEqual((buttons, len(self.fake.mcp_calls), self.store.runs[rid]["status"]), ([], 1, "done"))
+        for who in (luis, self.who(["employee"], "s-marta", "marta")):
+            self.assertRegex(self.say(who, "hi")[0], r"leave\*\* · done · `Leave for marta .*` · asked by `marta` · approved by `luis`")
+        self.assertNotIn("asked by", self.say(self.who(["manager"], "s-other", "other"), "hi")[0])
+        self.say(luis, f"Approve {rid}", shown)  # sent again: nothing more happens
+        self.assertEqual(len(self.fake.mcp_calls), 1)
+
+    def test_in_chat_nothing_is_decided_on_a_run_not_shown_or_in_other_words_or_by_the_wrong_person(self):
+        _, rid = self.park()
+        luis, marta, ana = self.who(["manager"], "s-luis", "luis"), self.who(["manager"], "s-marta", "marta"), self.who(["employee"], "s-ana", "ana")
+        shown = self.say(luis, "hi")[0]
+        for who, text, before in ((luis, f"approve {rid}", ""), (luis, f"please approve {rid}", shown), (luis, "approve", shown),
+                                  (marta, f"approve {rid}", shown), (ana, f"approve {rid}", shown)):
+            self.say(who, text, before)
+            self.assertEqual((self.fake.mcp_calls, self.store.runs[rid]["status"]), ([], "waiting"), (who["name"], text))
+        for who in (marta, ana):
+            self.assertIn("Waiting for you (0)", self.say(who, "hi")[0])
+
+    def test_in_chat_a_requesters_text_is_shown_as_typed(self):
+        _, rid = self.park()
+        self.store.runs[rid]["text"] = "x\n![a](https://evil.test) (1 day % 30 $ñ) `12345678`"
+        shown = self.say(self.who(["manager"], "s-luis", "luis"), "hi")[0]
+        self.assertIn("· `x ![a](https://evil.test) (1 day % 30 $ñ) '12345678'` ·", shown)
+
+    def test_the_chat_sends_the_buttons_as_an_event_of_the_stream(self):
+        _, rid = self.park()
+        class H(workflow.Handler):
+            def __init__(self): self.sent = b""
+            def send_response(self, *a): pass
+            send_header = send_response
+            def end_headers(self): pass
+            def chunk(self, data): self.sent += data
+        h = H()
+        self.fake.roles, self.fake.sub, self.fake.name = ("manager",), "s-luis", "luis"
+        h.workflows, h.store, h.post, h.path = LEAVE, self.store, self.fake, "/v1/chat/completions"
+        h.body = lambda: (token(["manager"]), {"model": workflow.APPROVALS, "stream": True, "messages": [{"role": "user", "content": "hi"}]})
+        h.do_POST()
+        last = [json.loads(line[6:]) for line in h.sent.decode().splitlines() if line.startswith("data: {")][-1]
+        self.assertEqual(last["event"], {"type": "chat:message:follow_ups", "data": {"follow_ups": [f"Approve {rid} · marta, leave", f"Reject {rid} · marta, leave"]}})
+        self.assertIn(rid, last["choices"][0]["delta"]["content"])
+
+
 class History(unittest.TestCase):
     def setUp(self):
         self.store = workflow.Store("")

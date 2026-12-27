@@ -256,5 +256,15 @@
       "model_controls": {}
     },
     "meta": {}
+  },
+  {
+    "id": "workflow-approvals",
+    "name": "Approvals",
+    "params": {
+      "model_controls": {}
+    },
+    "meta": {
+      "description": "Decide on requests waiting for you, and see your workflow runs. Send any message."
+    }
   }
 ]
