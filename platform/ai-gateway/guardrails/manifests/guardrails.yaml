@@ -1,5 +1,5 @@
 # Guard webhook for lab-gateway's models (ADR 0043): masks personal email addresses in every model
-# request, work addresses kept. Models call it with FailClosed: while it is down, model calls fail.
+# request, work addresses kept, and hides secrets and injected instructions in tool results. Models call it with FailClosed: while it is down, model calls fail.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: guardrails}

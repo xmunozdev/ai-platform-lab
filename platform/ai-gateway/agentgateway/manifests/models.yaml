@@ -33,7 +33,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
@@ -102,7 +102,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
@@ -174,7 +174,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
@@ -243,7 +243,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
@@ -327,7 +327,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:
@@ -412,7 +412,7 @@ spec:
     health: {unhealthyCondition: '!has(response.code) || response.code >= 500 || response.code == 429', eviction: {duration: 30s, consecutiveFailures: 1}}
     # Cards (Luhn), IBANs and Spanish DNI/NIE are rejected, in prompts, tool results and replies
     # (streamed replies too); phone numbers are masked in requests (Mask can't rewrite a stream); the
-    # webhook in platform/ai-gateway/guardrails masks personal emails, withholds tool results that carry a prompt
+    # webhook in platform/ai-gateway/guardrails masks personal emails, hides secrets in tool results, withholds those that carry a prompt
     # injection, and fails closed.
     # The same block is repeated per model (README "Guardrails").
     promptGuard:

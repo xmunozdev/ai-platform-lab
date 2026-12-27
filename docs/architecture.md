@@ -84,7 +84,7 @@ flowchart LR
 |---|---|---|
 | `infra/k3s` | Namespaces, quotas, LimitRanges, PSA, default-deny | Landing zone guardrails |
 | `platform/ai-gateway/agentgateway` | `lab-gateway`: aliases `coder`/`fast`/`judge` → failover chains; `/mcp`; JWT on `http` and `web`, static key on `chat` | AI gateway (APIM AI Gateway) |
-| `platform/ai-gateway/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
+| `platform/ai-gateway/guardrails` | Guard webhook on every model call (`FailClosed`): personal email addresses masked in prompts and tool results (work addresses kept), secrets in tool results hidden, tool results with a prompt injection replaced by a placeholder | Azure AI Language PII and Prompt Shields behind APIM |
 | `platform/ai-gateway/mcp-gateway` | `/mcp` federates Rovo (credential injected, tenant bound), contoso-hr (token exchanged), GitHub (the user's own token, contoso-coder only; writes only to `coder/` branches, never merge), web-search and Penpot (its own service token, contoso-coder only); servers in the cluster register from their own slice, by their Service's labels; 19 read and 4 write tools | MCP gateway, PEP |
 | `tenants/contoso/systems/contoso-hr` | Our MCP server: validates `aud: contoso-hr` tokens, filters HR rows by user | API behind Entra OBO, data-level authz |
 | `platform/tools/web-search` | Our MCP server: `web_search` over an in-cluster SearXNG (≤ 5 short results) and `web_fetch` of one public page (text ≤ 8000 chars, no private addresses), labelled untrusted | APIM in front of a search API (Bing grounding) |
