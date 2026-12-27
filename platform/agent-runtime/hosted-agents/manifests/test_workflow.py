@@ -343,15 +343,39 @@ class History(unittest.TestCase):
         text, _ = workflow.decide(WF, self.store, {"sub": sub, "name": sub, "groups": ["employee"]}, "my_runs", {}, self.fake)
         return json.loads(text)
 
-    def test_every_run_is_kept_with_its_steps_status_and_result_and_only_the_requester_sees_it(self):
+    def test_every_run_is_kept_with_its_steps_and_only_the_requester_sees_it_without_results(self):
         self.run_as(WF, "s-marta", "marta")
         [row] = self.mine("s-marta")
-        self.assertEqual((row["workflow"], row["trigger"], row["status"], row["requester"]), ("team", "chat", "done", "marta"))
+        self.assertEqual((row["workflow"], row["status"]), ("team", "done"))
         self.assertEqual([(s["id"], s["status"]) for s in row["steps"]], [("absences", "done"), ("found", "then"), ("summary", "done")])
-        self.assertIn("ABS-4", row["steps"][0]["result"])
+        self.assertNotIn("ABS-4", json.dumps(row))  # an agent reads this: a result can hold what outsiders wrote
+        [full] = workflow.history(WF, self.store)
+        self.assertIn("ABS-4", full["steps"][0]["result"])
+        self.assertEqual((full["trigger"], full["requester"]), ("chat", "marta"))
         self.assertEqual(self.mine("s-ana"), [])
         self.assertEqual(workflow.history(WF, self.store, ""), [])  # a caller without a sub sees nothing
         self.assertEqual([r["id"] for r in workflow.history(WF, self.store)], [row["id"]])  # the portal's view: all
+
+    def test_a_requester_reads_what_they_asked_and_who_decided_when(self):
+        luis = {"sub": "s-luis", "name": "luis", "groups": ["manager"], "token": token(["manager"], "s-luis", "luis")}
+        for tool, status in (("approve", "done"), ("reject", "rejected")):
+            self.store.runs.clear()
+            self.run_as(LEAVE, "s-marta", "marta")
+            [row] = self.mine("s-marta")
+            self.assertEqual((row["status"], row["request"]), ("waiting", "Leave for marta from 2027-01-11 to 2027-01-15"))
+            self.assertNotIn("approver", row)
+            workflow.decide(LEAVE, self.store, luis, tool, {"id": row["id"]}, self.fake)
+            [row] = self.mine("s-marta")
+            self.assertEqual((row["status"], row["approver"]), (status, "luis"))
+            self.assertRegex(row["decided"], r"^\d{4}-\d\d-\d\d \d\d:\d\d UTC$")
+            self.assertEqual(self.mine("s-luis"), [])  # who decided isn't who asked
+        self.store.runs[row["id"]].update(status="waiting")  # an approval that could not go on
+        self.assertNotIn("approver", self.mine("s-marta")[0])
+        self.store.runs[row["id"]].update(trigger="tool")
+        self.assertNotIn("request", self.mine("s-marta")[0])  # an agent wrote its {{input}}
+        self.store.runs[row["id"]].update(trigger="chat")
+        self.store.runs[row["id"]]["steps"].insert(0, ["read", "tool searchJira", "done"])
+        self.assertNotIn("request", self.mine("s-marta")[0])  # its text may quote what a step read
 
     def test_runs_older_than_thirty_days_are_deleted(self):
         self.run_as(WF, "s-marta", "marta")

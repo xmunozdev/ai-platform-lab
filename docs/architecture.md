@@ -139,7 +139,8 @@ flowchart LR
   the run; a different person with the step's role approves in the web chat (model `workflow-approvals`,
   which the runner answers itself) or through the `workflows` MCP server on `/mcp`, and later steps run as the approver. Every run (requester, approver, each step) is kept
   in the run history. An agent asks the same way: contoso-assistant's `request_leave` on `/mcp` parks a `leave-request`
-  run for the signed-in user, who can't name anyone else (ADR 0052).
+  run for the signed-in user, who can't name anyone else (ADR 0052); its `my_runs`
+  says how that user's requests went.
 - **Agent identity:** an unattended agent calls `/mcp` as itself: client-credentials token of its
   own confidential client (`jira-digest-agent`, role `agent-jira-digest`), like an Entra service
   principal with an app role. No user token, no OBO. The `jira-digest` agent gets it through its

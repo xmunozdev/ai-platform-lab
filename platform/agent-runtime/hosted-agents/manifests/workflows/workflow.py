@@ -31,7 +31,8 @@ Timer: a scheduled workflow runs at its cron minute as the runner's own client (
 workflow-runner): tool steps only, those /mcp lists for that role.
 
 History: every run is kept 30 days in the same file with its trigger, steps (status, result), requester and
-approver. `my_runs` (MCP) lists the caller's own; GET /runs on port 8081 lists all, for the hub portal only
+approver. `my_runs` (MCP) lists the caller's own without the steps' results: an agent reads it, and a result can hold what
+outsiders wrote (ADR 0048); GET /runs on port 8081 lists all, for the hub portal only
 (the NetworkPolicy lets in nothing else). Standard library only; logs carry no tokens,
 arguments or results.
 """
@@ -309,7 +310,8 @@ def resume(workflows, rec, approver, post=agent.http):
 TOOLS = [
     {"name": "list_pending_approvals", "description": "The workflow runs waiting for your approval (not your own).",
      "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "my_runs", "description": "Your workflow runs of the last 30 days, with each step's status and result.",
+    {"name": "my_runs", "description": "Your own requests and workflow runs of the last 30 days, newest first: what was asked and when, the status "
+     "(waiting for approval, running, done, rejected, failed or stopped), each step's status, and who decided and when.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "approve", "description": "Approve a waiting workflow run by its id; it then continues.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
@@ -406,7 +408,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
                     if r["model"] in workflows and r["status"] == "waiting" and r["role"] in who["groups"] and r["requester"]["sub"] != who["sub"]]
         return json.dumps(rows), False
     if name == "my_runs":
-        return json.dumps(history(workflows, store, who["sub"])), False
+        return json.dumps(my_runs(workflows, store, who["sub"])), False
     if name in starters(workflows):
         return request(workflows, store, who, starters(workflows)[name], args if isinstance(args, dict) else {"": ""}, post)
     rid = args.get("id") if isinstance(args, dict) else None
@@ -419,7 +421,7 @@ def decide(workflows, store, who, name, args, post=agent.http):
         if not who["sub"] or not rec["requester"]["sub"] or rec["requester"]["sub"] == who["sub"]:
             return "You can't decide on your own request", True
         rec["status"] = "running" if name == "approve" else "rejected"
-        rec["approver"], rec["approver_sub"] = who["name"], who["sub"]
+        rec["approver"], rec["approver_sub"], rec["decided"] = who["name"], who["sub"], int(time.time())
         if name == "reject":
             rec["steps"][-1] = [rec["steps"][-1][0], rec["steps"][-1][1], "rejected"]
         store.save()
@@ -730,6 +732,22 @@ def history(workflows, store, sub=None):
                  "steps": [{"id": sid, "kind": label, "status": status, "result": str(r["results"].get(sid, ""))[:MAX_SHOWN]}
                            for sid, label, status in r["steps"]]}
                 for r in runs if sub is None or (sub and r["requester"]["sub"] == sub)]
+
+
+def my_runs(workflows, store, sub):
+    """The runs `sub` asked for, newest first, as a model reads them: no step's result, times in words, and the approval's
+    text only when nothing was read before it (else it could quote a result) and no agent wrote it ({{input}} of a tool call)."""
+    utc = lambda t: time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(t))
+    rows = []
+    for row in history(workflows, store, sub):
+        r = store.runs.get(row["id"], {})
+        steps = [{k: st[k] for k in ("id", "kind", "status")} for st in row["steps"]]
+        rows.append({"id": row["id"], "workflow": row["workflow"], "asked": utc(row["created"]), "status": row["status"],
+                     **({"request": r["text"]} if r.get("text") and steps and steps[0]["kind"] == "approval"
+                        and not (r.get("trigger") == "tool" and r["values"]["input"]) else {}),
+                     **({"approver": row["approver"], "decided": utc(r["decided"]) if r.get("decided") else "unknown"}
+                        if row["approver"] and row["status"] != "waiting" else {}), "steps": steps})
+    return rows
 
 
 class History(agent.Handler):

@@ -528,9 +528,11 @@
      ]
     },
     {
-     "about": "Lists the person's own workflow runs",
+     "about": "Lists the person's own requests and workflow runs, with the status and who decided when",
      "access": "read",
-     "agents": [],
+     "agents": [
+      "contoso-assistant"
+     ],
      "name": "my_runs",
      "params": [],
      "roles": [
