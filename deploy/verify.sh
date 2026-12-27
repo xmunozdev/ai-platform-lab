@@ -9,7 +9,6 @@
 #      GitRepository status) and install the pinned kubectl and gitleaks from it -> `success`.
 #   4. Keep that tree as VERIFY_TREES/releases/<sha> and point VERIFY_TREES/current at it (the
 #      owner re-runs current/deploy/bootstrap-vm.sh from there); keep the 5 newest trees.
-# With no new commit it looks at the backups once an hour: a stale one gets an issue (check_backups).
 # It runs no smoke.py: smokes run on k3d only; `vm-smoke` means Flux is Ready at the commit (ADR 0022).
 # Issue `fix: VM smoke failed on <sha7>` (or a comment on it): the not-Ready Flux objects and inspect
 # output (lab-inspector) for their namespaces, scanned by gitleaks first.
@@ -18,7 +17,7 @@
 # is something to report, and reaches curl on stdin, never on a command line or in a log.
 #
 # Env (tests override): VERIFY_HOME, VERIFY_TOKEN_FILE, GITHUB_API, GITHUB_REPO, VERIFY_READY_TIMEOUT,
-#   VERIFY_BACKUP_MAX_AGE, VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
+#   VERIFY_ARTIFACT_HOST (host:port of source-controller), VERIFY_TREES.
 set -euo pipefail
 # No `| head`: systemd runs services with SIGPIPE ignored, so a writer cut off by head fails
 # (EPIPE) and pipefail stops the agent. Filters that read all their input (awk) instead.
@@ -28,7 +27,6 @@ TOKEN_FILE="${VERIFY_TOKEN_FILE:-/etc/ai-platform-lab/verify-token}"
 GITHUB_API="${GITHUB_API:-https://api.github.com}"
 GITHUB_REPO="${GITHUB_REPO:-xmunozdev/ai-platform-lab}"
 READY_TIMEOUT="${VERIFY_READY_TIMEOUT:-900}"
-BACKUP_MAX_AGE="${VERIFY_BACKUP_MAX_AGE:-108000}" # 30 h: a nightly run, late
 TREES="${VERIFY_TREES:-/srv/ai-platform-lab}"
 STATE="$VERIFY_HOME/state"
 CONTEXT=vm-smoke
@@ -123,63 +121,7 @@ create_issue() { # <title> <body-file>
   log "opened issue #$n"
 }
 
-# ---------------------------------------------------------------- backups
-# Once an hour while there is no new commit: a CronJob labelled lab.ai/backup=true whose last success (or, before
-# the first, its creation) is over BACKUP_MAX_AGE old gets one issue; an open one is left as it is, and one closed
-# within that time too: the fix waits for its first night. Stale means at two looks in a row and not
-# running: after a night with the VM off, Kubernetes first makes up for the missed run.
-# "<namespace> <name> <hours>" per stale one.
-stale_backups() {
-  k get cronjobs.batch -A -l lab.ai/backup=true -o json | python3 -c 'import datetime, json, sys
-now = datetime.datetime.now(datetime.timezone.utc)
-for o in json.load(sys.stdin)["items"]:
-    if o.get("status", {}).get("active"):
-        continue
-    last = o.get("status", {}).get("lastSuccessfulTime") or o["metadata"]["creationTimestamp"]
-    age = (now - datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds()
-    if age > int(sys.argv[1]):
-        print(o["metadata"]["namespace"], o["metadata"]["name"], int(age // 3600))' "$BACKUP_MAX_AGE"
-}
-just_closed() { # <title>: the number of an issue with it closed within BACKUP_MAX_AGE, or nothing
-  local since
-  since="$(date -u -d "-$BACKUP_MAX_AGE seconds" +%Y-%m-%dT%H:%M:%SZ)"
-  gh GET "/repos/$GITHUB_REPO/issues?state=closed&labels=bug&since=$since&per_page=100" |
-    python3 -c 'import json, sys
-print(next((str(i["number"]) for i in json.load(sys.stdin) if i["title"] == sys.argv[1] and (i.get("closed_at") or "") >= sys.argv[2]), ""))' "$1" "$since"
-}
-backup_logs() { # <namespace> <name>: of the CronJob's own pods, labelled app=<name>
-  local ki=(kubectl --kubeconfig "$VERIFY_HOME/.kube/inspector" -n "$1")
-  "${ki[@]}" get pods -l "app=$2" -o wide 2>&1 || true
-  "${ki[@]}" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>&1 | grep -F -- "$2" | tail -10 || true
-  "${ki[@]}" logs -l "app=$2" --all-containers --prefix --tail=30 2>&1 || true
-}
-check_backups() {
-  local ns name hours title n stale before
-  stale="$(stale_backups)" || return 1
-  before="$(cat "$VERIFY_HOME/backups-stale" 2>/dev/null || true)"
-  while read -r ns name hours; do
-    if [[ -z "$ns" ]] || ! grep -qxF "$ns $name" <<<"$before"; then continue; fi
-    title="fix: backup $ns/$name is stale"
-    n="$(open_issue "$title")" || return 1
-    [[ -n "$n" ]] || n="$(just_closed "$title")" || return 1
-    [[ -z "$n" ]] || continue
-    {
-      echo "The VM verify agent (deploy/verify.sh): CronJob \`$name\` in \`$ns\` hasn't succeeded for ${hours}h."
-      echo; echo "### Its pods"; echo '```'; backup_logs "$ns" "$name"; echo '```'
-    } >"$work/backup.md"
-    publishable "$work/backup.md"
-    create_issue "$title" "$work/backup.md" || return 1
-  done <<<"$stale"
-  cut -d' ' -f1,2 <<<"$stale" >"$VERIFY_HOME/backups-stale"
-}
-if [[ "$sha" == "$verified" ]]; then
-  checked="$(cat "$VERIFY_HOME/backups-checked" 2>/dev/null || true)"
-  [[ "$checked" =~ ^[0-9]+$ ]] || checked=0
-  (($(date +%s) - checked >= 3600)) || exit 0
-  check_backups || { log "backups not checked; retrying next minute"; exit 1; }
-  date +%s >"$VERIFY_HOME/backups-checked"
-  exit 0
-fi
+[[ "$sha" != "$verified" ]] || exit 0
 
 if [[ "$sha" != "$pending" ]]; then
   [[ -n "$pending" ]] && status "$pending" error "not verified: main moved on to ${sha:0:7} first" || true

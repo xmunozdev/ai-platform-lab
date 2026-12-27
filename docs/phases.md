@@ -76,13 +76,13 @@ Phase = milestone, task = issue. Status lives in GitHub; this file is scope and 
   *Verify:* the dashboard shows every lab pod's use and limit; the limits table in
   `docs/architecture.md` totals ≤ 5 GiB; `vm-smoke` stays green with no OOM kill for a week.
 - **13e Persistent state** — one small Postgres (own namespace, a database and login per service,
-  its own limits, a nightly copy) holds runtime data: contoso-hr keeps absences, employees and salary
+  its own limits) holds runtime data: contoso-hr keeps absences, employees and salary
   bands there. `tenants/contoso/systems/fake-contoso` stays in Git as seed data, loaded by an idempotent
   Job that fills only empty tables, on a new install and in e2e. The workflow runner's history stays on
   its own volume. Like a system of record behind its API, with Git holding only the platform.
   *Verify:* a leave booked through a workflow survives a contoso-hr restart; a fresh install
   serves the seed data; a re-run of the seed Job changes nothing; contoso-hr's login can't change
-  salary bands or open another service's database; a deleted booking comes back from the nightly copy.
+  salary bands or open another service's database.
 - **16 Feedback loop** — the web chat's thumbs (stored by Open WebUI with the turn, kept 30 days) are
   read with one command on the VM; a laptop command turns a thumbs-down into a golden-set case once the
   owner writes the right answer and merges it by PR. No new pod. Like thumbs feedback in Copilot Studio.

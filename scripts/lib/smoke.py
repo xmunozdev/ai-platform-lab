@@ -107,20 +107,6 @@ class Smoke:
         """(rc, output) of kubectl --context <ctx> <args>."""
         return self.run(["kubectl", "--context", self.ctx, *args], input=input, timeout=timeout)
 
-    def backup(self, ns, name, tag):
-        """Runs CronJob <name>-backup now: (it completed, its log)."""
-        job = f"smoke-backup-{tag}"
-        drop = lambda: self.k("-n", ns, "delete", "job", job, "--ignore-not-found", "--wait=true", timeout=90)
-        drop()
-        self.on_exit(drop)
-        self.k("-n", ns, "create", "job", job, f"--from=cronjob/{name}-backup")
-        ok = self.k("-n", ns, "wait", "job/" + job, "--for=condition=complete", "--timeout=120s", timeout=150)[0] == 0
-        return ok, self.out("-n", ns, "logs", "job/" + job, "--tail=-1")
-
-    def restore(self, name, *copy):
-        """(exit code, output) of scripts/restore.sh <name> [copy]: the service is down meanwhile."""
-        return self.run([os.path.join(ROOT, "scripts", "restore.sh"), name, *copy], timeout=900)
-
     def k_split(self, *args, input=None, timeout=120):
         """(rc, stdout, stderr) of kubectl, for answers whose warnings must stay apart."""
         try:
@@ -163,9 +149,8 @@ class Smoke:
 
     # ------------------------------------------------------------ probe pods
     def probe(self, ns, name, labels=None, image=BUSYBOX, cmd=("sleep", "1800"), env=None,
-              host_network=False, pod_security=None, mem="32Mi", uid=65534, claim=""):
-        """Starts a long-lived, restricted pod; returns "ns/name". labels: dict of the labels under test;
-        claim: a PersistentVolumeClaim to mount read-only at /claim."""
+              host_network=False, pod_security=None, mem="32Mi", uid=65534):
+        """Starts a long-lived, restricted pod; returns "ns/name". labels: dict of the labels under test."""
         lab = {self.label.split("=")[0]: self.label.split("=")[1], **(labels or {})}
         c = {"name": "c", "image": image, "command": list(cmd),
              "resources": {"requests": {"cpu": "10m", "memory": "16Mi"}, "limits": {"cpu": "100m", "memory": mem}},
@@ -177,9 +162,6 @@ class Smoke:
                "spec": {"terminationGracePeriodSeconds": 1, "automountServiceAccountToken": False,
                         "hostNetwork": host_network, "restartPolicy": "Never",
                         "securityContext": pod_security or {}, "containers": [c]}}
-        if claim:
-            c["volumeMounts"] = [{"name": "claim", "mountPath": "/claim", "readOnly": True}]
-            pod["spec"]["volumes"] = [{"name": "claim", "persistentVolumeClaim": {"claimName": claim}}]
         if not self._probe_ns:
             self._cleanup_probes()  # leftovers of an interrupted run
         self._probe_ns.add(ns)
